@@ -262,7 +262,7 @@ for (const mode of ["vault", "split"] as const) {
 test("首启与普通空态共用同一内容和语义；双 pane 各自隔离正文", async ({ page }) => {
   await stubTauri(page, FIRST_RUN_VAULT);
   await page.goto("/");
-  const rootSurface = page.locator(".editor-pane").first().locator(".workspace-tips:not(.pane-empty-workspace)");
+  const rootSurface = page.locator(".editor-pane").first().locator(".workspace-tips:not(.pane-empty-workspace):not(.workspace-tips-embedded)");
   await expectWorkspaceTips(rootSurface);
   await expect(rootSurface).toBeFocused();
   await expect(page.locator(".lumir-harness")).toBeVisible();
@@ -275,7 +275,7 @@ test("首启与普通空态共用同一内容和语义；双 pane 各自隔离�
   await expect(page.locator(".editor-pane")).toHaveCount(2);
   const left = page.locator(".editor-pane").nth(0);
   const right = page.locator(".editor-pane").nth(1);
-  const leftTips = left.locator(".workspace-tips:not(.pane-empty-workspace)");
+  const leftTips = left.locator(".workspace-tips:not(.pane-empty-workspace):not(.workspace-tips-embedded)");
   const rightTips = right.locator(".pane-empty-workspace");
   await expectWorkspaceTips(leftTips);
   await expectWorkspaceTips(rightTips);

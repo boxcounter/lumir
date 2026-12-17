@@ -192,11 +192,14 @@ test("composer 控制行：合并选择器三维写回 / 形态合同 / ctx 读�
     els.map((el) => el.classList[0]),
   );
   // change add-harness-steer-message-dec06：独立停止钮插在发送钮左侧（design §5 的子项顺序）。
+  // change harness-composer-and-tips-dec17：上下文标签进底栏（模式选择器之后、ctx 读数之前），展开钮在停止钮之前。
   expect(ctlOrder).toEqual([
     "lumir-hp-modelwrap",
     "lumir-hp-permwrap",
+    "lumir-hp-chip",
     "lumir-hp-ctxwrap",
     "lumir-hp-ctl-spacer",
+    "lumir-hp-expand",
     "lumir-hp-stop",
     "lumir-hp-send",
   ]);

@@ -5021,8 +5021,28 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   stopRect.setAttribute("rx", "1.5");
   stopGlyph.append(stopRect);
   stopButton.append(stopGlyph);
-  // 控制行子项顺序（design §5）：modelWrap → permWrap → ctxWrap → ctlSpacer → 停止钮 → 发送钮。
-  ctl.append(modelWrap, permWrap, ctxWrap, ctlSpacer, stopButton, sendButton);
+  // 展开 / 收起钮（change harness-composer-and-tips-dec17）：运行期 UI 状态，不入配置 / 会话 / 草稿。
+  // 原生 button、可 Tab 聚焦；pointer 按下不抢 composer 焦点（mousedown preventDefault），
+  // 所以点击前后光标 / 选区 / 撤销历史原样；键盘触发走 click，不动焦点。
+  const expandButton = document.createElement("button");
+  expandButton.type = "button";
+  expandButton.className = "lumir-hp-expand";
+  const expandGlyph = document.createElementNS(SVG_NS, "svg");
+  expandGlyph.setAttribute("width", "13");
+  expandGlyph.setAttribute("height", "13");
+  expandGlyph.setAttribute("viewBox", "0 0 14 14");
+  expandGlyph.setAttribute("fill", "none");
+  expandGlyph.setAttribute("stroke", "currentColor");
+  expandGlyph.setAttribute("stroke-width", "1.4");
+  expandGlyph.setAttribute("stroke-linecap", "round");
+  expandGlyph.setAttribute("stroke-linejoin", "round");
+  expandGlyph.setAttribute("aria-hidden", "true");
+  const expandGlyphPath = document.createElementNS(SVG_NS, "path");
+  expandGlyph.append(expandGlyphPath);
+  expandButton.append(expandGlyph);
+  // 控制行子项顺序（change harness-composer-and-tips-dec17）：modelWrap → permWrap → 上下文标签 chip →
+  // ctxWrap → ctlSpacer → 展开钮 → 停止钮 → 发送钮。chip 从 composerBox 上方的独立一行移进本行。
+  ctl.append(modelWrap, permWrap, chip, ctxWrap, ctlSpacer, expandButton, stopButton, sendButton);
   // 引用失败的持久留痕（M662，Alex 2026-10-24 反馈 #3 / survey §2.4）：卡片能挂留痕时挂在
   // 卡片的出处行（D586），但「只有图片、没有文本卡片」的引用（图片悬停引用钮 / 只选图片）
   // 没有可挂的卡——状态行落在输入区上方，直到下一次引用 / 发送 / 切会话。呈现复用出处行的
@@ -5041,7 +5061,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   persistenceNote.dataset.persistenceHealth = "true";
   persistenceNote.hidden = true;
   composerBox.append(composer, ctl);
-  composerArea.append(chip, quoteNote, persistenceNote, composerBox);
+  composerArea.append(quoteNote, persistenceNote, composerBox);
   // 沙箱状态常驻块（change add-cli-run-sandbox-dec12 design §2a / §3）：级别 off 时「沙箱已关闭」不可关闭，
   // 随级别改回自动消失；被授权 vault 的策略非法告警同块显示。样式复用留存健康警示块。
   const sandboxNote = document.createElement("div");
@@ -5780,8 +5800,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   let activeTools: ToolsBlock | null = null;
   /** 已封板的工具块（开出新文本段时旧块封板）——定稿时与在途块一起折叠。 */
   let sealedToolBlocks: ToolsBlock[] = [];
-  /** 最近一条 assistant 消息（快照恢复路径的工具记录挂点；live 路径恒为 streamingEl）。 */
-  let lastAssistantEl: HTMLElement | null = null;
   /** when 的低频刷新定时器（30s；attach 起、detach 清——meta chrome，不在
    *  keypress-to-paint 路径，ADR 0002 §6）。 */
   let whenTimer: number | null = null;
@@ -6855,6 +6873,45 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     composer.classList.toggle("is-empty", composerIsEmpty(composerView.state));
   }
 
+  // ── composer 高度（change harness-composer-and-tips-dec17）──
+  // 常规态：自适应增长，上限 = 面板高度的 40%；展开态：高度 = 面板高度的 80%；两档都在盒内纵滚。
+  // 上限以 CSS 变量 --lumir-hp-composer-cap 施加（样式在 harness-panel.css），仅在面板高度变化时
+  // 经 ResizeObserver 重算——不进编辑器 keypress-to-paint 路径，无轮询 / scroll 监听。
+  let composerExpanded = false;
+  let expandedBeforeSend = false;
+  let appliedComposerCap = -1;
+  function applyComposerCap(): void {
+    const height = panel.clientHeight;
+    if (height <= 0) return;
+    const cap = Math.max(48, Math.floor(height * (composerExpanded ? 0.8 : 0.4)));
+    if (cap === appliedComposerCap) return;
+    appliedComposerCap = cap;
+    panel.style.setProperty("--lumir-hp-composer-cap", `${cap}px`);
+  }
+  function syncExpandButton(): void {
+    const label = t(composerExpanded ? "D1351" : "D1350");
+    expandButton.setAttribute("aria-expanded", String(composerExpanded));
+    expandButton.setAttribute("aria-label", label);
+    expandButton.title = label;
+    expandGlyphPath.setAttribute(
+      "d",
+      composerExpanded
+        ? "M11 6.5H8v-3M8 6.5l3.5-3.5M3 7.5h3v3M6 7.5 2.5 11"
+        : "M8.5 2.5h3v3M11.5 2.5 7.5 6.5M5.5 11.5h-3v-3M2.5 11.5l4-4",
+    );
+  }
+  function setComposerExpanded(next: boolean): void {
+    composerExpanded = next;
+    composerBox.classList.toggle("is-expanded", next);
+    appliedComposerCap = -1;
+    applyComposerCap();
+    syncExpandButton();
+  }
+  expandButton.addEventListener("mousedown", (event) => event.preventDefault());
+  expandButton.addEventListener("click", () => setComposerExpanded(!composerExpanded));
+  new ResizeObserver(() => applyComposerCap()).observe(panel);
+  syncExpandButton();
+
   function resetComposer(content: Parameters<typeof createComposerState>[0] = { text: "", caret: 0, cards: [], skills: [] }): void {
     programmaticComposerReset += 1;
     try {
@@ -7087,6 +7144,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     applySessionName();
     composer.dataset.placeholder = t("D328");
     composer.setAttribute("aria-label", t("D328"));
+    syncExpandButton();
     composerView.contentDOM.setAttribute("aria-label", t("D328"));
     applyEmptyTips();
     applyChip();
@@ -9013,7 +9071,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     ensureMessageActions(el);
     if (source !== "") attachCopyButton(el, source);
     appendTranscriptNode(el);
-    lastAssistantEl = null; // 用户消息开新轮：恢复路径的工具记录挂点作废
     syncEmptyHint();
     follow.jumpToBottom(); // 分流表 #1：用户发送 = 白名单动作，新消息必须在眼前
     // 撤回钮只挂最后一条用户消息（每来一条用户消息就搬家一次，重放路径同样收敛到最后一条）。
@@ -9165,6 +9222,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     syncEmptyHint();
     if (withdrawn === null) return;
     const restored = composerContentFromMessage(withdrawn.text, withdrawn.skills);
+    setComposerExpanded(expandedBeforeSend);
     resetComposer(mergeRejectedComposerContent(restored, composerContentOf(composerView.state)));
     markDraft();
     composerView.focus();
@@ -9367,8 +9425,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   }
 
   /** 当前轮次的清单块（无则建）：live 路径挂在当前流式 agent 消息的**当时末尾**——
-   *  即它发生的位置（段之间或消息尾）；恢复路径挂 lastAssistantEl；都无 = 孤儿工具
-   *  记录（协议外）兜底挂 transcript 末尾。新文本段开出时旧块封板（sealedToolBlocks）。 */
+   *  即它发生的位置（段之间或消息尾）；恢复路径与 live 共用同一条流式消息机制。新文本段开出时旧块封板（sealedToolBlocks）。 */
   function ensureToolsBlock(): ToolsBlock {
     // 先把缓冲里的正文与待落位结构落进当前帧（M383：正文 chunk 的 rAF 合帧可能还没跑，
     // 而工具事件是同步处理的——不先落的话，缓冲中的正文会开新段跑到工具块之后，时序再
@@ -9379,15 +9436,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (activeTools !== null) return activeTools;
     const el = document.createElement("div");
     el.className = "lumir-hp-tools";
-    const host = streamingEl ?? lastAssistantEl;
-    if (host !== null) {
-      host.append(el);
-      // 恢复路径的消息在创建时就建了底部操作行；工具块后到 ⇒ 把操作行再置尾（始终是最后一项）。
-      const actions = messageActionsOf(host);
-      if (actions !== null) host.append(actions);
-    } else {
-      appendTranscriptNode(el);
-    }
+    // 工具块永远挂在当前 Agent 消息里（change harness-composer-and-tips-dec17）：工具先于正文到达
+    // （live）或工具记录开头的恢复段，都先立一条 Agent 消息，不再有 transcript 根孤儿块。
+    ensureStreamingMessage(null);
+    const host = streamingEl!;
+    host.append(el);
+    // 操作行（若已建）始终是消息的最后一项。
+    const actions = messageActionsOf(host);
+    if (actions !== null) host.append(actions);
     activeTools = { el, rows: [], running: null, extras: [], collapsed: false };
     // 工具块落位后，其后的正文必须开新段（留在工具块之后）——currentSeg 封在这里：
     // 不清的话下一轮正文会继续追加进工具块之前的旧段，工具行被埋回消息末尾（M374 的
@@ -10348,7 +10404,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       if (btn !== null) btn.disabled = true;
     }
     collapseTools();
-    lastAssistantEl = null;
     stageWaiting = true;
     const generation = viewGeneration;
     // 乐观起点与普通发送同一条通道：定格 vault + 捕获 before / 版本，拒绝时只撤销自己那一步
@@ -11036,12 +11091,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   }
 
   // ── 流式 assistant 消息 ──────────────────────────────────────────────────
-  function ensureStreamingMessage(): void {
+  function ensureStreamingMessage(at: number | null = Date.now()): void {
     if (streamingEl !== null) return;
     streamingEl = document.createElement("div");
     streamingEl.className = "lumir-hp-msg lumir-hp-msg-assistant";
     // 流式期间不渲染操作行：只记时刻（终态 finalize 时建带 when 的操作行）；who 只剩角色。
-    stampMessageMoment(streamingEl, Date.now());
+    stampMessageMoment(streamingEl, at);
     streamingEl.append(createWhoLine("assistant"));
     // 正文段与工具块按到达序懒建追加（who 行之后），见 textSegments 的注释。
     appendTranscriptNode(streamingEl);
@@ -12541,8 +12596,25 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       if (typeof message !== "object" || message === null) continue;
       appendSnapshotMessage(message as Record<string, unknown>, index);
     }
-    collapseTools(); // 恢复尾部可能吊着未收尾的清单块（最后一条记录是 tool 时）
+    finishRestoredRun(); // 尾部的连续 assistant / tool 段在此收口（含吊着未收尾的清单块）
     syncLatestRound();
+  }
+
+  /** 恢复路径里当前连续段最后一条 assistant 记录的终态标注来源（收口时挂一次）。 */
+  let restoredRunStatus: string | null = null;
+
+  /** 收口恢复路径的当前连续段：一段连续的 assistant / tool 记录 = 一轮 = 一个 Agent 消息块
+   *  （change harness-composer-and-tips-dec17）。与 live 终态共用 `finalizeStreamingMessage`：
+   *  段内正文按序拼成复制源、工具块逐块折叠、操作行只建一条。新的 user / compact / notice 记录
+   *  结束当前连续段。 */
+  function finishRestoredRun(): void {
+    const el = finalizeStreamingMessage();
+    const status = restoredRunStatus;
+    restoredRunStatus = null;
+    if (el === null) return;
+    // 中断轮留存的产出：标注「已停止」（M348，D383）；被 steer 转向的半截回答标注 D1131。
+    if (status === "stopped") attachStoppedMark(el);
+    else if (status === "steer_interrupted") attachSteerInterruptedMark(el);
   }
 
   /** 面板下标 → 该记录上屏出的用户气泡（`renderSnapshotMessages` 期间有效，见其注释）。 */
@@ -12552,6 +12624,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   function appendSnapshotMessage(record: Record<string, unknown>, panelIndex = -1): void {
     const role = record.role;
     if (role === "user" && typeof record.text === "string") {
+      finishRestoredRun();
       // 已发送消息的存留是序列化文本（含 <quote> 块与上下文节）：解析回块序列同构呈现。
       // headingPath 不在协议里（人侧专用字段），恢复的卡片 hover 退化为 heading 链。
       const blocks = parseQuoteMessage(record.text);
@@ -12560,6 +12633,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       const el = appendUserMessage(blocks, record.text, messageTs(record)); // 复制源 = 留存原文；戳 = 后端 ts（无则不显示）
       if (panelIndex >= 0) snapshotUserEls.set(panelIndex, el);
     } else if (role === "notice" && typeof record.text === "string") {
+      finishRestoredRun();
       // 后台完成通知（change add-harness-subagents design §12.6.4 / §19.3）：留存里的面板行
       // 是后端渲染好的展示串（固定前缀 + 每 run 一行 + 固定收尾）。能还原出 run 行就按
       // 通知样式上屏；还原不出（文案形态变了）整段原文上屏——不丢内容，也不伪造结构。
@@ -12570,53 +12644,43 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         appendNoticePlain(record.text);
       }
     } else if (role === "assistant") {
-      // 消息边界（M368）：上一条 assistant 消息的工具清单块在此收尾。不收尾的话
-      // ensureToolsBlock 会把其后的工具记录塞回**上一条**消息的块里——一段长会话的全部
-      // 历史工具于是堆进第一条消息的折叠块（Alex 2026-10-07 现场：红框里 21 行）。
-      collapseTools();
+      // 一段连续的 assistant / tool 记录 = 一个 Agent 消息块（change harness-composer-and-tips-dec17）：
+      // 复用 live 的流式消息 / 正文段 / 工具块机制，按记录发生序交错追加；上一块工具清单在此封板，
+      // 其后的正文开新段留在工具块之后。消息时刻取块内**首个**记录的 ts。
       const text = restoredAssistantText(record);
       // 恢复的思考块（M398）：仅当 record 带 reasoning 明文时渲染（kimi 的不透明回放项
       // 取不到明文则缺席——core 侧不伪造块）。
       const reasoning = restoredReasoningText(record);
-      if (text === null && reasoning === null) {
-        // 旧快照的空正文轮（模型只发工具调用，无正文；core 侧 M367 起不再落这类记录）：
-        // 不渲染光秃 who 行、不挂复制钮。它原本是其后工具记录的挂点，这里把挂点交回
-        // transcript 兜底——工具行各自成块、按原时序留痕（顺序不因跳过而改变）。
-        lastAssistantEl = null;
-      } else {
-        const el = document.createElement("div");
-        el.className = "lumir-hp-msg lumir-hp-msg-assistant";
-        stampMessageMoment(el, messageTs(record)); // 无 ts 的旧快照：不建 when（不伪造）
-        el.append(createWhoLine("assistant"));
-        if (reasoning !== null) el.append(createRestoredThinking(reasoning));
-        if (text !== null) {
-          const body = document.createElement("div");
-          body.className = "lumir-hp-body";
-          renderMarkdownInto(body, text, pathLinks, blockOpeners);
-          el.append(body);
-        }
-        // 恢复消息即终态：操作行现在建（时间 + 可选终态标注），再挂复制钮；随后工具记录
-        // 经 ensureToolsBlock 追加时会把操作行重新置尾。
-        ensureMessageActions(el);
-        if (text !== null) attachCopyButton(el, text); // 复制源 = 模型原始输出（留存原文）
-        // 中断轮留存的产出：标注「已停止」（M348，D383；status 缺省 = 正常完成不标）。
-        // 被 steer 转向的半截回答（change add-harness-steer-message-dec06，文案按
-        // fix-steer-mark-dec08 更新）：同一处 meta 行位，只换文案（D1131）——`stopped` 是用户
-        // 主动停止的语义，MUST NOT 用在这里。后端只为产出了正文的抢占轮落这条面板行，
-        // 因此恢复路径天然不会在「只有思考 / 只有未执行调用」的轮次上挂标注。
-        if (record.status === "stopped") attachStoppedMark(el);
-        else if (record.status === "steer_interrupted") attachSteerInterruptedMark(el);
-        appendTranscriptNode(el);
-        lastAssistantEl = el; // 其后的 tool 记录挂进这条消息的清单块
+      // 旧快照的空正文轮（模型只发工具调用，无正文；core 侧 M367 起不再落这类记录）：不单独开块，
+      // 其后的工具记录会立块。
+      if (text === null && reasoning === null) return;
+      ensureStreamingMessage(messageTs(record)); // 无 ts 的旧快照：不建 when（不伪造）
+      // 块以工具记录开头时消息根还没有时刻：补上首个 assistant 记录的 ts。
+      if (streamingEl!.dataset.msgTs === undefined) stampMessageMoment(streamingEl!, messageTs(record));
+      if (activeTools !== null) {
+        sealedToolBlocks.push(activeTools);
+        activeTools = null;
       }
+      currentSeg = null;
+      if (reasoning !== null) streamingEl!.append(createRestoredThinking(reasoning));
+      if (text !== null) {
+        const seg = ensureCurrentSegment();
+        seg.source = text;
+        seg.el.replaceChildren();
+        renderMarkdownInto(seg.el, text, pathLinks, blockOpeners);
+        seg.renderedFinalized = text.length;
+        streamingText += text; // 复制源 = 模型原始输出（段内正文按记录序拼接）
+        currentSeg = null; // 下一条 assistant 记录的正文另开一段
+      }
+      if (typeof record.status === "string") restoredRunStatus = record.status;
     } else if (role === "tool" && typeof record.name === "string") {
+      ensureStreamingMessage(null);
       appendRestoredToolRow(record as Record<string, unknown> & { name: string });
     } else if (role === "compact" && typeof record.summary === "string") {
       // 压缩记录 = 逻辑会话边界：其后的用户消息属于新逻辑会话——会话名归 null 重算；
-      // 工具清单块同样在此收尾（边界两侧的记录不属于同一块）。
-      collapseTools();
+      // 当前连续段在此收口（边界两侧的记录不属于同一块）。
+      finishRestoredRun();
       firstUserText = null;
-      lastAssistantEl = null; // 压缩边界同样是工具记录的挂点边界
       appendCompactMarker(record.summary);
     }
   }
@@ -13128,7 +13192,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 轮次闸门不在这里写：`resetView` 的 reset_view 投影是它的
     // 唯一写入口（tasks 2.5：闸门与相位同源收口，分散写会出现「相位收口了、闸门还开着」）。
     activeTools = null;
-    lastAssistantEl = null;
     lastErrorEl = null;
     lastErrorText = "";
     // 重试动作是渲染面的派生装饰：换会话 / 清面即失效；快照重建路径随后按 `retry` 幂等重建。
@@ -13330,6 +13393,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     optimistic.remove();
     firstUserText = previousFirstUserText;
     applySessionName();
+    setComposerExpanded(expandedBeforeSend);
     resetComposer(mergeRejectedComposerContent(content, composerContentOf(composerView.state)));
     markDraft();
     syncEmptyHint();
@@ -13407,7 +13471,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         } else {
           appendError(t("D347", { reason: errorText(e) }));
         }
-        resetComposer(mergeRejectedComposerContent(args.content, composerContentOf(composerView.state)));
+        setComposerExpanded(expandedBeforeSend);
+    resetComposer(mergeRejectedComposerContent(args.content, composerContentOf(composerView.state)));
         markDraft();
         composerView.focus();
       });
@@ -13436,6 +13501,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       const steerDraftEditVersion = draft.editVersion();
       const partsJson = JSON.stringify(parts);
       const contextJson = block !== null ? serializeHarnessContext(block) : "";
+      expandedBeforeSend = composerExpanded;
+      setComposerExpanded(false);
       resetComposer();
       composerView.focus();
       performSteer({
@@ -13468,6 +13535,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       firstUserText = firstUserTextOf(blocks);
       applySessionName();
     }
+    expandedBeforeSend = composerExpanded;
+    setComposerExpanded(false);
     resetComposer();
     composerView.focus();
     // 新轮次开始：旧的重试动作失效（design §9.1）。

@@ -890,11 +890,12 @@
 /* ── 工具调用清单（M351，原型屏 4 .tools；Alex 2026-10-06 裁决还原清单形态）：上下
    hairline 夹出的区块，挂在 agent 消息内（body 之后）。步骤行最小 28px、高度随内容：
    done = ✓（ok 色）、running = 脉冲圆点（--run）。轮次结束 ≥2 行折叠为一行摘要钮（可展开回看）。 ── */
+/* change harness-composer-and-tips-dec17：工具块不再有上下 hairline 与块级 padding——它是 Agent 消息内的
+   普通一段，外边距对齐 .lumir-hp-think；折叠摘要钮与 Thinking 折叠行共用同一份折叠头样式（见下）。 */
 .lumir-hp-tools {
   margin: var(--sp-2) 0 0;
-  padding: var(--sp-2) 0;
-  border-top: 1px solid var(--border-soft);
-  border-bottom: 1px solid var(--border-soft);
+  padding: 0;
+  border: 0;
 }
 .lumir-hp-tool-row {
   display: flex;
@@ -1033,29 +1034,8 @@
 }
 /* 折叠摘要钮（原型 .tool-summary）：chevron + 「N 个工具调用 · 全部完成」，展开时
    chevron 转 90°。 */
-.lumir-hp-tool-summary {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  height: 24px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--text-3);
-  font: inherit;
-  font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
-  cursor: pointer;
-  transition: color var(--dur-ui) var(--ease-standard);
-}
-.lumir-hp-tool-summary:hover {
-  color: var(--text);
-}
-.lumir-hp-tool-summary svg {
-  transition: transform var(--dur-ui) var(--ease-standard);
-}
-.lumir-hp-tool-summary.is-open svg {
-  transform: rotate(90deg);
-}
+/* 折叠摘要钮与 Thinking 折叠行共用同一份「折叠头」样式：左缘、22px 行高、字号 / 颜色 / gap / chevron /
+   hover / 展开旋转都只有这一处来源（.lumir-hp-think-head 见思考块一节）。 */
 
 /* ── 压缩标记：上下 hairline 夹出的一段，摘要可展开 ────────────────────────── */
 .lumir-hp-compact {
@@ -1148,7 +1128,8 @@
 .lumir-hp-think {
   margin: var(--sp-2) 0 0;
 }
-.lumir-hp-think-head {
+.lumir-hp-think-head,
+.lumir-hp-tool-summary {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -1165,14 +1146,17 @@
   cursor: pointer;
   transition: color var(--dur-ui) var(--ease-standard);
 }
-.lumir-hp-think-head:hover {
+.lumir-hp-think-head:hover,
+.lumir-hp-tool-summary:hover {
   color: var(--text);
 }
-.lumir-hp-think-head > svg {
+.lumir-hp-think-head > svg,
+.lumir-hp-tool-summary > svg {
   flex: none;
   transition: transform var(--dur-ui) var(--ease-standard);
 }
-.lumir-hp-think.is-open .lumir-hp-think-head > svg {
+.lumir-hp-think.is-open .lumir-hp-think-head > svg,
+.lumir-hp-tool-summary.is-open > svg {
   transform: rotate(90deg);
 }
 .lumir-hp-think-text {
@@ -1476,16 +1460,14 @@
   display: none;
 }
 
-/* ── 上下文 chip（M370 起在 composer 区顶部：横线之下、composerBox 之上——发送前可核对
-   的读数与输入同区，Alex 2026-10-07）：描边 chip（eink 规则⑥同形——本就描边、无底色，
-   eink 只把描边提到结构档）；单行省略，全文在 title。水平余量归零（composerArea 自带
-   sp-8 侧 padding），底部留 sp-2 与 composerBox 的间距。 ─────────────────────────── */
+/* ── 上下文标签（chip）：change harness-composer-and-tips-dec17 起在 composer 底栏（.lumir-hp-ctl）里，
+   与模型 / 模式选择器同一行，不再占 composerBox 上方独立一行。沿用既有 chip 的描边 / 字号 / 颜色 / 圆角
+   （eink 规则⑥同形——本就描边、无底色，eink 只把描边提到结构档）；可收缩的单行省略，全文在 title。 ── */
 .lumir-hp-chip {
-  /* 与 composer 输入区同栏（change widen-harness-reading-column-dec17）：上下文读数不悬在
-     栏外，宽度上限与左右位置跟 composer-box 一致。 */
-  inline-size: min(100%, var(--layout-harness-measure));
-  margin: 0 auto var(--sp-2);
-  padding: var(--sp-2) var(--sp-3);
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-1) var(--sp-3);
   border: 1px solid var(--border-soft);
   border-radius: var(--r4);
   color: var(--text-2);
@@ -2248,7 +2230,9 @@
   min-width: 0;
   /* 空态与首行输入态同高；48px 最小高不随共享字号倍率二次放大。 */
   min-height: 48px;
-  max-height: 150px;
+  /* 常规态上限 = 面板高度 40%（--lumir-hp-composer-cap 由面板按 .lumir-harness 的 clientHeight 重算）；
+     展开态见 .is-expanded。两档都在盒内纵滚。 */
+  max-height: var(--lumir-hp-composer-cap, 40vh);
   overflow-y: auto;
   padding: var(--sp-5) var(--sp-6) var(--sp-2);
   border: none;
@@ -2262,6 +2246,29 @@
 }
 .lumir-hp-composer:focus {
   outline: none;
+}
+/* 展开态：高度 = 面板高度 80%（同一个变量，JS 在展开时把它算成 80%）。 */
+.lumir-hp-composer-box.is-expanded .lumir-hp-composer {
+  height: var(--lumir-hp-composer-cap);
+}
+/* 展开 / 收起钮：底栏最右、发送钮之前；次级描边无底，hover 给 --hover，与停止钮同族。 */
+.lumir-hp-expand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r6);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--dur-ui) var(--ease-standard);
+}
+.lumir-hp-expand:hover {
+  background: var(--hover);
 }
 /* 占位：JS 在「无卡片且唯一空段落」时挂 .is-empty（contenteditable 的 :empty 不可靠——
    浏览器会塞 <br> 或空段落占位）。绝对定位压在首行行位（= 光标位，padding sp-5 sp-6）：

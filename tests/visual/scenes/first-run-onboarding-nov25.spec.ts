@@ -45,7 +45,7 @@ for (const theme of THEMES) {
   test(`首启 tips（${theme}）：tips + 默认 harness`, async ({ page }) => {
     await stubTauri(page, { ...FIRST_RUN_VAULT, config: { language: "en", theme } });
     await page.goto("/");
-    await expect(page.locator(".workspace-tips:not(.pane-empty-workspace)")).toBeVisible();
+    await expect(page.locator(".workspace-tips:not(.pane-empty-workspace):not(.workspace-tips-embedded)")).toBeVisible();
     await expect(page.locator(".lumir-harness")).toBeVisible();
     await expect(page.locator("#startup")).toHaveCount(0);
     await expectScreenshot(page, `tips-${theme}.png`);

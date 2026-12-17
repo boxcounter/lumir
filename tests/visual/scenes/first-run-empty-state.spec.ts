@@ -218,7 +218,7 @@ pageTest("首启空工作区：tips + 默认 harness，空工作区标题与动�
   await stubTauri(page, FIRST_RUN_VAULT);
   await page.goto("/");
 
-  const tips = page.locator(".workspace-tips:not(.pane-empty-workspace)");
+  const tips = page.locator(".workspace-tips:not(.pane-empty-workspace):not(.workspace-tips-embedded)");
   await expect(tips).toBeVisible();
   await expect(tips).toContainText("Tips");
   await expect(tips.locator(".workspace-tips-item")).toHaveCount(6);
@@ -238,7 +238,7 @@ pageTest("首启空工作区：tips + 默认 harness，空工作区标题与动�
 
   // tips 只覆盖 root doc pane；harness 是另一个 pane，不被 tips 盖住。
   const structure = await page.evaluate(() => {
-    const tipsEl = document.querySelector<HTMLElement>(".workspace-tips:not(.pane-empty-workspace)");
+    const tipsEl = document.querySelector<HTMLElement>(".workspace-tips:not(.pane-empty-workspace):not(.workspace-tips-embedded)");
     const harness = document.querySelector<HTMLElement>(".lumir-harness");
     const tipsPane = tipsEl?.closest<HTMLElement>(".editor-pane");
     const harnessPane = harness?.closest<HTMLElement>(".editor-pane");
@@ -285,14 +285,14 @@ pageTest("首 vault restore 延迟、第二空 vault 先完成：第二不继承
 
   // 第二个空 vault 先完成空态：资格仍属于第一个 vault，第二个不得继承 tips / harness。
   // 先判 tips / harness（本用例的核心），再判空工作区；首个 restore 的迟到结果不遮盖这条判据。
-  await expect(page.locator(".workspace-tips:not(.pane-empty-workspace)")).toHaveCount(0);
+  await expect(page.locator(".workspace-tips:not(.pane-empty-workspace):not(.workspace-tips-embedded)")).toHaveCount(0);
   await expect(page.locator(".pane-divider")).toHaveCount(0);
   await expect(page.locator(".pane-empty-workspace")).toBeVisible({ timeout: 10_000 });
   await expect(page.locator(".pane-empty-workspace .workspace-tips-title")).toHaveText("Tips", { timeout: 10_000 });
 
   // 等过第一个 restore 的延迟窗：迟到的首个 restore 也不得把 tips / harness 补到第二个。
   await page.waitForTimeout(2400);
-  await expect(page.locator(".workspace-tips:not(.pane-empty-workspace)")).toHaveCount(0);
+  await expect(page.locator(".workspace-tips:not(.pane-empty-workspace):not(.workspace-tips-embedded)")).toHaveCount(0);
   await expect(page.locator(".pane-divider")).toHaveCount(0);
 });
 

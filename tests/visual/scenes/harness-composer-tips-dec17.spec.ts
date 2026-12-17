@@ -1,0 +1,441 @@
+import { expect, test, type Page } from "@playwright/test";
+import { stubTauri, type VaultFixture } from "./tauri-stub";
+import { providerEntry } from "./provider-config";
+// Guards: openspec:harness/Harness 输入框自适应高度与展开
+// Guards: openspec:harness/Harness 上下文标签进输入框底栏
+// Guards: openspec:harness/工具调用呈现
+// Guards: openspec:harness/Harness 空态 tips 与 content pane 同式
+// Guards: openspec:pane-layout/Tips 列表新增文件树快捷键条目
+
+// change harness-composer-and-tips-dec17：输入框 40% 自适应 + 80% 展开、上下文标签进底栏、工具折叠行与
+// Thinking 同式、一轮一个 Agent 块（live 与快照恢复同构）、Harness 空态与 content pane 同式的 tips。
+// 全部是结构 / 计算属性断言，不含像素基线；每条的反向必红步骤见
+// .local/missions/harness-composer-and-tips-dec17/mutations.md。fixture 全部合成。
+
+const DOC = "# 合成笔记\n\n第一段，给上下文标签一个视口口径。\n";
+const DOC_TWO = "# 第二份\n\n切换文件后标签必须换读数。\n";
+const VAULT: VaultFixture = {
+  entries: [
+    { path: "harness-note.md", kind: "file", size: DOC.length, mtime_ms: 0 },
+    { path: "harness-two.md", kind: "file", size: DOC_TWO.length, mtime_ms: 0 },
+  ],
+  files: { "harness-note.md": DOC, "harness-two.md": DOC_TWO },
+  links: {},
+};
+const PROVIDERS = { mock: providerEntry("mock", { fixture: "f.json" }) };
+
+type PanelMessage = Record<string, unknown>;
+
+async function stubHarness(page: Page, messages: PanelMessage[] = []): Promise<void> {
+  await page.addInitScript((providers) => {
+    (window as unknown as Record<string, unknown>).__VISUAL_PROVIDERS = providers;
+  }, PROVIDERS);
+  await page.addInitScript((panelMessages) => {
+    const w = window as unknown as Record<string, any>;
+    const internals = w.__TAURI_INTERNALS__;
+    const origInvoke = internals.invoke;
+    w.__harnessEventHandlerIds = [];
+    w.__sent = [];
+    internals.invoke = async (cmd: string, args: any) => {
+      if (cmd === "harness_send") {
+        w.__sent.push(args);
+        if (w.__rejectSend === true) throw { code: "harness_busy", message: "busy" };
+        return null;
+      }
+      if (cmd === "harness_abort") return null;
+      if (cmd === "harness_list_sessions") return JSON.stringify([]);
+      if (cmd === "harness_state") {
+        return JSON.stringify({
+          messages: panelMessages,
+          usage: { ctx_pct: 0, cache_pct_session: 0 },
+          pending_approval: null,
+          warn_ctx_pct: 85,
+          thinking: { level: "high", supported: true },
+        });
+      }
+      if (cmd === "plugin:event|listen" && args.event === "harness:event") {
+        w.__harnessEventHandlerIds.push(args.handler ?? 0);
+      }
+      const result = await origInvoke(cmd, args);
+      if (cmd === "config_get" && result?.config) {
+        result.config.harness = {
+          provider: "mock",
+          providers: w.__VISUAL_PROVIDERS,
+          permissions: { allow: [], deny: [] },
+          loop_max: 8,
+          warn_ctx_pct: 85,
+          auto_compact: true,
+        };
+      }
+      return result;
+    };
+    w.__fireHarnessEvent = (payload: unknown) => {
+      for (const id of w.__harnessEventHandlerIds) {
+        internals.runCallback(id, { event: "harness:event", id, payload });
+      }
+    };
+    w.__copied = [];
+    Object.assign(navigator.clipboard, {
+      writeText: (text: string) => {
+        w.__copied.push(text);
+        return Promise.resolve();
+      },
+    });
+  }, messages);
+}
+
+async function openPanel(page: Page, messages: PanelMessage[] = []): Promise<void> {
+  await stubTauri(page, VAULT);
+  await stubHarness(page, messages);
+  await page.goto("/");
+  await page.locator('.ft-row[title="harness-note.md"]').click();
+  await expect(page.locator(".cm-content").first()).toContainText("第一段");
+  await page.locator(".lumir-hp-toggle").click();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+}
+
+const fire = (page: Page, payload: unknown) =>
+  page.evaluate(
+    (p) => (window as unknown as { __fireHarnessEvent: (x: unknown) => void }).__fireHarnessEvent(p),
+    payload,
+  );
+
+const harnessHeight = (page: Page) => page.locator(".lumir-harness").evaluate((el) => el.clientHeight);
+const composerHeight = (page: Page) =>
+  page.locator(".lumir-hp-composer").evaluate((el) => el.getBoundingClientRect().height);
+
+async function typeLines(page: Page, count: number, prefix = "行"): Promise<void> {
+  await page.locator(".lumir-hp-composer .cm-content").click();
+  for (let i = 0; i < count; i += 1) {
+    await page.keyboard.type(`${prefix}${i + 1}`);
+    if (i < count - 1) await page.keyboard.press("Shift+Enter");
+  }
+}
+
+// ── 1.2 composer 自适应高度 ─────────────────────────────────────────────────
+
+test("composer：空 48px；随内容增长至 pane 高度 40% 封顶后盒内滚动；删字回落；pane 高度变化重算", async ({ page }) => {
+  await openPanel(page);
+  const composer = page.locator(".lumir-hp-composer");
+  expect(Math.abs((await composerHeight(page)) - 48)).toBeLessThanOrEqual(1);
+
+  const h = await harnessHeight(page);
+  const cap = h * 0.4;
+  await typeLines(page, 2);
+  const h2 = await composerHeight(page);
+  await typeLines(page, 4);
+  const h4 = await composerHeight(page);
+  expect(h4, "未超限时高度随内容增加").toBeGreaterThan(h2);
+  expect(await composer.evaluate((el) => el.scrollHeight - el.clientHeight), "未超限时无内部纵滚").toBeLessThanOrEqual(1);
+  expect(h4).toBeLessThan(cap);
+
+  await typeLines(page, 40);
+  const capped = await composerHeight(page);
+  expect(Math.abs(capped - cap), "封顶 = harness 高度 40%（±1px）").toBeLessThanOrEqual(1);
+  expect(await composer.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  expect(await composer.evaluate((el) => getComputedStyle(el).overflowY)).toBe("auto");
+
+  await page.keyboard.press("Meta+a");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("短");
+  expect(Math.abs((await composerHeight(page)) - 48), "删字后回落").toBeLessThanOrEqual(1);
+
+  await typeLines(page, 40);
+  await page.setViewportSize({ width: 1200, height: 600 });
+  await expect.poll(async () => Math.abs((await composerHeight(page)) - (await harnessHeight(page)) * 0.4)).toBeLessThanOrEqual(1);
+});
+
+// ── 1.3 展开钮 ──────────────────────────────────────────────────────────────
+
+test("展开钮：可 Tab 聚焦；点击 → 80% 且 aria-expanded=true；再点回 40% 档；草稿 / 选区 / 撤销不变", async ({ page }) => {
+  await openPanel(page);
+  const composer = page.locator(".lumir-hp-composer");
+  const button = page.locator(".lumir-hp-expand");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await expect(button).toHaveAttribute("aria-label", "展开输入框");
+  await expect(button).toHaveAttribute("title", "展开输入框");
+  expect(await button.evaluate((el) => el.tagName)).toBe("BUTTON");
+
+  await typeLines(page, 6);
+  const before = await page.evaluate(() => {
+    const view = document.querySelector(".lumir-hp-composer .cm-content") as HTMLElement;
+    return { text: view.innerText, sel: window.getSelection()?.anchorOffset ?? -1 };
+  });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await expect(button).toHaveAttribute("aria-label", "收起输入框");
+  await expect(button).toHaveAttribute("title", "收起输入框");
+  const h = await harnessHeight(page);
+  await expect.poll(async () => Math.abs((await composerHeight(page)) - h * 0.8)).toBeLessThanOrEqual(1);
+  const after = await page.evaluate(() => {
+    const view = document.querySelector(".lumir-hp-composer .cm-content") as HTMLElement;
+    return { text: view.innerText, sel: window.getSelection()?.anchorOffset ?? -1 };
+  });
+  expect(after, "切换前后草稿文本与光标逐值不变").toEqual(before);
+  await expect(page.locator(".lumir-hp-composer .cm-content")).toBeFocused();
+
+  await typeLines(page, 80);
+  expect(await composer.evaluate((el) => el.scrollHeight > el.clientHeight), "展开态内容超限仍内部滚动").toBe(true);
+
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await expect(button).toHaveAttribute("aria-label", "展开输入框");
+  await expect.poll(async () => Math.abs((await composerHeight(page)) - h * 0.4)).toBeLessThanOrEqual(1);
+
+  // 键盘可达：Tab 链上有展开钮，聚焦后 Space 触发。
+  await button.focus();
+  await page.keyboard.press("Space");
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+});
+
+test("展开态：发送成功后复位；发送被拒（草稿仍在）时保持展开", async ({ page }) => {
+  await openPanel(page);
+  const button = page.locator(".lumir-hp-expand");
+  await typeLines(page, 3, "拒");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__rejectSend = true;
+  });
+  await page.locator(".lumir-hp-send").click();
+  await expect(page.locator(".lumir-hp-error").first()).toBeVisible();
+  await expect(button, "发送被拒：草稿还原，展开态保持").toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".lumir-hp-composer .cm-content")).toContainText("拒1");
+
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__rejectSend = false;
+  });
+  await page.locator(".lumir-hp-send").click();
+  await expect(button, "发送成功：回常规态").toHaveAttribute("aria-expanded", "false");
+});
+
+// ── 1.4 上下文标签进底栏 ─────────────────────────────────────────────────────
+
+test("上下文标签：进底栏与模型 / 模式选择器同排；无溢出无重叠；单行省略且 title 为完整路径；随文件切换", async ({ page }) => {
+  await openPanel(page);
+  const chip = page.locator(".lumir-hp-chip");
+  await expect(chip).toContainText("harness-note.md");
+  await expect(chip).toContainText("视口");
+  expect(await chip.evaluate((el) => el.closest(".lumir-hp-ctl") !== null)).toBe(true);
+  expect(await page.locator(".lumir-hp-composer-area > .lumir-hp-chip").count(), "不再是 composerBox 上方独立一行").toBe(0);
+  await expect(chip).toHaveAttribute("title", "harness-note.md");
+
+  const geo = await page.evaluate(() => {
+    const centre = (sel: string) => {
+      const r = document.querySelector(sel)!.getBoundingClientRect();
+      return { cy: r.top + r.height / 2, left: r.left, right: r.right };
+    };
+    const ctl = document.querySelector(".lumir-hp-ctl") as HTMLElement;
+    const box = document.querySelector(".lumir-hp-composer-box")!.getBoundingClientRect();
+    const ids = [".lumir-hp-model", ".lumir-hp-perm", ".lumir-hp-chip", ".lumir-hp-ctx", ".lumir-hp-expand", ".lumir-hp-send"];
+    return {
+      overflow: ctl.scrollWidth - ctl.clientWidth,
+      boxLeft: box.left,
+      boxRight: box.right,
+      items: ids.map((sel) => ({ sel, ...centre(sel) })),
+      white: getComputedStyle(document.querySelector(".lumir-hp-chip")!).whiteSpace,
+    };
+  });
+  expect(geo.overflow, "控制行无横向溢出").toBeLessThanOrEqual(0);
+  expect(geo.white).toBe("nowrap");
+  const model = geo.items[0];
+  for (const item of geo.items.slice(1)) expect(Math.abs(item.cy - model.cy), `${item.sel} 与模型 chip 同一中心线`).toBeLessThanOrEqual(1);
+  const sorted = [...geo.items].sort((a, b) => a.left - b.left);
+  for (let i = 1; i < sorted.length; i += 1) {
+    expect(sorted[i].left, `${sorted[i].sel} 不与前一项重叠`).toBeGreaterThanOrEqual(sorted[i - 1].right - 1);
+  }
+  for (const item of geo.items) {
+    expect(item.left).toBeGreaterThanOrEqual(geo.boxLeft - 1);
+    expect(item.right).toBeLessThanOrEqual(geo.boxRight + 1);
+  }
+
+  await page.locator('.ft-row[title="harness-two.md"]').click();
+  await expect(chip).toContainText("harness-two.md");
+  await expect(chip).not.toContainText("harness-note.md");
+  await expect(chip).toHaveAttribute("title", "harness-two.md");
+});
+
+// ── 1.5 / 1.6 工具折叠行与一轮一块 ──────────────────────────────────────────
+
+const TOOL_RECORDS = (name: string, summary: string): PanelMessage => ({ role: "tool", name, summary, status: "done" });
+const RESTORED_ROUND: PanelMessage[] = [
+  { role: "user", text: "问题甲", ts: 1765900000 },
+  { role: "assistant", text: "正文段A。", reasoning: "思考甲。", ts: 1765900001 },
+  TOOL_RECORDS("vault_read", "a.md"),
+  TOOL_RECORDS("vault_read", "b.md"),
+  { role: "assistant", text: "正文段B。", ts: 1765900002 },
+  TOOL_RECORDS("vault_read", "c.md"),
+  { role: "assistant", text: "正文段C。", ts: 1765900003 },
+];
+
+async function childSequence(page: Page): Promise<string[]> {
+  return page.locator(".lumir-hp-msg-assistant").first().evaluate((el) =>
+    [...el.children].map((child) => {
+      const c = child as HTMLElement;
+      if (c.classList.contains("lumir-hp-who")) return "who";
+      if (c.classList.contains("lumir-hp-think")) return "think";
+      if (c.classList.contains("lumir-hp-body")) return "body:" + (c.textContent ?? "").trim();
+      if (c.classList.contains("lumir-hp-tools")) return "tools";
+      if (c.classList.contains("lumir-hp-msg-actions")) return "actions";
+      return c.className;
+    }),
+  );
+}
+
+test("快照恢复：一轮 = 一个 Agent 块；正文 / 工具按发生序交错；一条操作行；复制源 A+B+C；时刻取首个 assistant", async ({ page }) => {
+  await openPanel(page, RESTORED_ROUND);
+  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
+  await expect(page.locator(".lumir-hp-msg-assistant .lumir-hp-msg-actions")).toHaveCount(1);
+  expect(await page.locator(".lumir-hp-msg-assistant .lumir-hp-who").count(), "只有一个 Agent 角色行").toBe(1);
+  expect(await childSequence(page)).toEqual(["who", "think", "body:正文段A。", "tools", "body:正文段B。", "tools", "body:正文段C。", "actions"]);
+  expect(await page.locator(".lumir-hp-msg-assistant").first().getAttribute("data-msg-ts")).toBe(String(1765900001 * 1000));
+  await page.locator(".lumir-hp-msg-assistant .lumir-hp-copy").click();
+  const copied = await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
+  expect(copied).toEqual(["正文段A。正文段B。正文段C。"]);
+  expect(await page.locator(".lumir-hp-transcript > .lumir-hp-tools").count(), "工具块不得成 transcript 根孤儿").toBe(0);
+});
+
+test("快照恢复：user / compact 边界不合并；纯工具回复也生成 Agent 消息块", async ({ page }) => {
+  await openPanel(page, [
+    { role: "user", text: "问一", ts: 1765900000 },
+    TOOL_RECORDS("vault_read", "x.md"),
+    TOOL_RECORDS("vault_read", "y.md"),
+    { role: "user", text: "问二", ts: 1765900010 },
+    { role: "assistant", text: "答二。", ts: 1765900011 },
+    { role: "compact", summary: "压缩摘要" },
+    { role: "assistant", text: "压缩后答。", ts: 1765900020 },
+  ]);
+  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(3);
+  expect(await page.locator(".lumir-hp-transcript > .lumir-hp-tools").count()).toBe(0);
+  const first = page.locator(".lumir-hp-msg-assistant").nth(0);
+  await expect(first.locator(".lumir-hp-tools")).toHaveCount(1);
+  await expect(first.locator(".lumir-hp-body")).toHaveCount(0);
+  await expect(first.locator(".lumir-hp-copy")).toHaveCount(0);
+});
+
+test("live：同一轮正文→工具→正文→工具→正文只有一个 Agent 块，顺序与恢复同构；工具先到也先建块", async ({ page }) => {
+  await openPanel(page);
+  await fire(page, { type: "auto_turn_started" });
+  const tool = (status: "started" | "done", n: string) => ({ type: "tool_call", name: "vault_read", status, summary: n });
+  await fire(page, tool("started", "a.md"));
+  await fire(page, tool("done", "a.md"));
+  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
+  await fire(page, { type: "text_chunk", text: "正文段A。" });
+  await fire(page, tool("started", "b.md"));
+  await fire(page, tool("done", "b.md"));
+  await fire(page, tool("started", "c.md"));
+  await fire(page, tool("done", "c.md"));
+  await fire(page, { type: "text_chunk", text: "正文段B。" });
+  await fire(page, { type: "done" });
+  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
+  expect(await page.locator(".lumir-hp-who").count()).toBe(1);
+  expect(await childSequence(page)).toEqual(["who", "tools", "body:正文段A。", "tools", "body:正文段B。", "actions"]);
+  expect(await page.locator(".lumir-hp-transcript > .lumir-hp-tools").count()).toBe(0);
+});
+
+test("工具折叠行与 Thinking 折叠行同式；工具块无上下分隔线；摘要按内容收缩", async ({ page }) => {
+  await openPanel(page, RESTORED_ROUND);
+  const think = page.locator(".lumir-hp-think-head").first();
+  const summary = page.locator(".lumir-hp-tool-summary").first();
+  await expect(think).toBeVisible();
+  await expect(summary).toBeVisible();
+  const read = (sel: string) =>
+    page.locator(sel).first().evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const chev = el.querySelector("svg");
+      const ccs = chev ? getComputedStyle(chev) : null;
+      return {
+        left: el.getBoundingClientRect().left,
+        height: cs.height,
+        fontSize: cs.fontSize,
+        color: cs.color,
+        gap: cs.columnGap,
+        chevW: ccs?.width,
+        chevH: ccs?.height,
+        width: el.getBoundingClientRect().width,
+      };
+    });
+  const a = await read(".lumir-hp-think-head");
+  const b = await read(".lumir-hp-tool-summary");
+  expect(Math.abs(a.left - b.left), "左缘一致").toBeLessThanOrEqual(1);
+  expect(a.height).toBe("22px");
+  expect(b.height).toBe("22px");
+  expect(b.fontSize).toBe(a.fontSize);
+  expect(b.color).toBe(a.color);
+  expect(b.gap).toBe(a.gap);
+  expect(b.chevW).toBe(a.chevW);
+  expect(b.chevH).toBe(a.chevH);
+  const bodyWidth = await page.locator(".lumir-hp-msg-assistant").first().evaluate((el) => el.getBoundingClientRect().width);
+  expect(b.width, "摘要按内容收缩，不铺满阅读栏").toBeLessThan(bodyWidth * 0.8);
+  const borders = await page.locator(".lumir-hp-tools").first().evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return [cs.borderTopWidth, cs.borderBottomWidth];
+  });
+  expect(borders).toEqual(["0px", "0px"]);
+  // 展开 / 收起旋转与 hover 提色一致。
+  await summary.hover();
+  const hoverSummary = await summary.evaluate((el) => getComputedStyle(el).color);
+  await think.hover();
+  const hoverThink = await think.evaluate((el) => getComputedStyle(el).color);
+  expect(hoverSummary).toBe(hoverThink);
+  await summary.click();
+  const rotate = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el.querySelector("svg")!).transform);
+  await think.click();
+  expect(await rotate(".lumir-hp-tool-summary")).toBe(await rotate(".lumir-hp-think-head"));
+});
+
+// ── 1.7 tips ────────────────────────────────────────────────────────────────
+
+test("Harness 空态：「使用小贴士」+ 两条 tips，与 content pane 同样式；无 Quote / Select 条目", async ({ page }) => {
+  await stubTauri(page, { ...VAULT, entries: [], files: {}, config: { language: "zh" } });
+  await stubHarness(page);
+  await page.goto("/");
+  await page.locator(".lumir-hp-toggle").click();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  const empty = page.locator(".lumir-hp-empty");
+  await expect(empty.locator("h2")).toHaveText("使用小贴士");
+  await expect(empty.locator(".workspace-tips-item")).toHaveCount(2);
+  await expect(empty.locator(".workspace-tips-index")).toHaveText(["01", "02"]);
+  await expect(empty.locator(".workspace-tips-label")).toHaveText(["Harness 面板", "Harness 会话"]);
+  await expect(empty.locator(".workspace-tips-description")).toHaveText(["展开或收起。", "选择并切换。"]);
+  await expect(empty.locator(".workspace-tips-token")).toHaveText(["⇧ ⌘ A", "⇧ ⌘ H"]);
+  await expect(empty).not.toContainText("摘录到对话");
+  await expect(empty).not.toContainText("选中文本");
+  await expect(empty.locator("button, input, textarea")).toHaveCount(0);
+
+  const style = (root: string) =>
+    page.locator(root).first().evaluate((el) => {
+      const pick = (sel: string, props: string[]) => {
+        const node = el.querySelector(sel)!;
+        const cs = getComputedStyle(node);
+        return Object.fromEntries(props.map((p) => [p, cs.getPropertyValue(p)]));
+      };
+      return {
+        title: pick(".workspace-tips-title", ["font-size", "font-weight", "color", "border-bottom-width"]),
+        item: pick(".workspace-tips-item", ["padding-top", "column-gap", "border-bottom-width", "display"]),
+        index: pick(".workspace-tips-index", ["font-size", "color", "font-family"]),
+        label: pick(".workspace-tips-label", ["font-size", "font-weight", "color"]),
+        desc: pick(".workspace-tips-description", ["font-size", "color"]),
+        token: pick(".workspace-tips-token", ["font-size", "color", "font-family"]),
+      };
+    });
+  const harness = await style(".lumir-hp-empty");
+  await expect(page.locator(".pane-empty-workspace .workspace-tips-item")).toHaveCount(6);
+  const content = await style(".pane-empty-workspace");
+  expect(harness, "两处计算样式逐项一致").toEqual(content);
+});
+
+test("content pane：六条，末位文件树，右侧 ⌘ B；切语言逐项重取", async ({ page }) => {
+  await stubTauri(page, { ...VAULT, entries: [], files: {}, config: { language: "zh" } });
+  await stubHarness(page);
+  await page.goto("/");
+  const items = page.locator(".pane-empty-workspace .workspace-tips-item");
+  await expect(items).toHaveCount(6);
+  await expect(items.last().locator(".workspace-tips-label")).toHaveText("文件树");
+  await expect(items.last().locator(".workspace-tips-description")).toHaveText("收起或展开左侧文件树。");
+  await expect(items.last().locator(".workspace-tips-token")).toHaveText("⌘ B");
+  await expect(items.last().locator(".workspace-tips-index")).toHaveText("06");
+});
