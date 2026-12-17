@@ -78,6 +78,10 @@ MUST 只决定「取哪一段」，MUST NOT 决定「怎么配对」：不得把
 `$$` 的文档与块级公式装饰共用同一份缓存条目（change fix-math-window-span-dec14；属性测试
 `tests/unit/math-window-spans.test.ts`）。
 
+## C8 — 选区层不进入行号 gutter
+
+行号开启时，对任意视口宽度 × 行号位数（1..3 位）× 选区（起点为空行或非空行、跨 1..N 行）× 主题：每个 `.cm-selectionBackground` 矩形的左缘 MUST >= `.cm-gutters` 右缘且 >= `.cm-content` 左缘。左侧轨道最小 24px 的列模板（正文居中合同）不变，故窄视口下 gutter 盒可溢出到正文列左缘，由选区层按 gutter 实测右缘裁剪（`src/selection-paint.ts` 的 `clampToGutter`）。属性测试：`tests/visual/scenes/selection-gutter-overlap-dec17.spec.ts`。
+
 ## 条款的输入分布（属性测试口径）
 
 条款不引用具体案例，测试 fixture 必须扫这些维度：
