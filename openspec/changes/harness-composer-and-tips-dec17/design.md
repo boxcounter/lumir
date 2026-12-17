@@ -43,6 +43,10 @@ keypress-to-paint 路径加轮询 / scroll 监听。
 - 控制行从左到右：模型选择器 → 权限 / 模式选择器 → 上下文标签 → ctx 读数 → 弹性间隔 → 展开钮 → 停止钮（仅运行中）
   → 发送钮。上下文标签是其中唯一的可收缩项：单行、`min-width:0`、`text-overflow:ellipsis`、`white-space:nowrap`；
   `title` 仍保留完整路径（`applyChip` 现有行为）；它不得把模型 / 模式 / ctx / 发送控件挤出或遮住。
+- **窄宽度降级（Alex 2026-12-17）**：`syncChipFit`（ResizeObserver 观察底栏与其子项 + `applyChip` 刷新时调用，不进 keypress 路径）
+  先按完整文本量自然宽度，大于「底栏剩余宽度」则降为只显示文件名（`textContent` = 路径末段；`title` / `aria-label` = 完整路径 + 行范围）。
+  受保护（D1235）与无文件（D333）两态不降级、不隐藏；`.lumir-hp-chip` 带 `min-width:56px`，文件名放不下时仍保留该宽度并省略。
+  本 change 曾短暂采用「宽度不足整枚隐藏」，已被此规则取代。
 - 移除 `.lumir-hp-chip` 原来的整行宽 / 上外边距 / 下方 `sp-2` 留白语义（那些是它独占一行时的几何）。
 
 ### 2.4 兼容性判断
@@ -144,7 +148,8 @@ Harness 空态的可访问性同构：`role=region` 由可见 `h2` 命名、列�
 4. **展开 / 收回**（C）：点击展开钮 → `height = 0.80H ±1px`、`aria-expanded=true`、可读名「收起输入框」；内容超过 80% 时 `scrollHeight > clientHeight`；点同一钮 → height ≤ 0.40H + 1px（自适应）、`aria-expanded=false`、可读名「展开输入框」。键盘聚焦按钮 + Enter / Space 同样可切换。英文界面读 Expand composer / Collapse composer（D1350/D1351 重取）。
 5. **不丢状态**（C）：切换前后 `composer.textContent`（或草稿模型值）逐字符相同，引用 / 图片卡片数量相同，保存的选区与撤销历史不变（在同一 JS 会话内比较）；发送成功后回常规态，发送被拒 / 草稿仍在时仍为展开态。
 6. **上下文标签同排**（C）：`.lumir-hp-chip.closest('.lumir-hp-ctl')` 非空；它不再是 `composerBox` 的前序兄弟 / `composerArea` 的直接行；与 `.lumir-hp-model`、模式 chip 的垂直中心差 ≤1px；`composerArea` 中不存在一个只包住它的独立行。
-7. **底栏不溢出**（C）：1200×800 默认 1:1 pane 下 `.lumir-hp-ctl` 的 `scrollWidth <= clientWidth`；模型 / 模式 / 标签 / ctx / 展开 / 发送各可见按钮的矩形互不相交，且都在 `composerBox` 内；标签 `white-space: nowrap`、`text-overflow: ellipsis` 且 `title` 为完整路径。
+7. **底栏不溢出**（C）：1200×800 默认 1:1 pane 下 `.lumir-hp-ctl` 的 `scrollWidth <= clientWidth`；模型 / 模式 / 标签 / ctx / 展开 / 发送各可见按钮的矩形互不相交，且都在 `composerBox` 内；标签 `white-space: nowrap`、`text-overflow: ellipsis` 且 `title` 含完整路径（降级态含行范围的完整文本）。
+    **降级判据**（C）：视口 900 / 1000 / 1060 / 1100 / 1150 / 1200 / 1600 下标签始终在场且有文字；降级态文本等于文件名、无「上下文」/「视口」/「·」，`title` 与 `aria-label` 含文件名与「视口」；至少一档降级、一档完整；受保护与无文件态在 700 宽下 `display` 非 none；ctx / 展开 / 发送矩形互不相交（控制行溢出只记读数不判红）。
 8. **标签三态不回归**（W）：切文件后标签文本出现新路径与视口行范围；无文件 D333；受保护 D1235 且仍可见于底栏（`上下文注入与可见性`、`deny 路径对 agent 不可见` 的场景改准）。
 
 ### 7.2 工具折叠行与轮次块
