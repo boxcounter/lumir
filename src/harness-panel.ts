@@ -101,7 +101,7 @@ import {
 import type { ComposerContent, ComposerContentInput, PlacedAttachment, PlacedAttachmentInput } from "./harness-composer";
 import { createComposerImeCoordinator } from "./harness-composer-ime";
 import { currentLanguage, errorText, formatDate, formatRelative, onRelabel, t, tPlural } from "./copy";
-import { glyphForCommand } from "./key-glyphs";
+import { createWorkspaceTips } from "./workspace-tips";
 import { byteSizeText } from "./byte-size";
 import type { CopyKey, Language } from "./copy";
 import type { ToastTone } from "./toast-stack";
@@ -4836,38 +4836,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
 
   const emptyHint = document.createElement("div");
   emptyHint.className = "lumir-hp-empty";
-  // 空 transcript 的紧凑 tips（change refine-pane-tips-session-focus-dec06）：不复用大卡片 /
-  // 营销式空态，只保留两条能立刻上手的动作。文案在 applyLabels 里按当前语言重取。
-  const emptyTips = document.createElement("ul");
-  emptyTips.className = "lumir-hp-empty-tips";
-  const emptyHarnessTip = document.createElement("li");
-  emptyHarnessTip.className = "lumir-hp-empty-tip";
-  const emptyHarnessKey = document.createElement("kbd");
-  emptyHarnessKey.className = "lumir-hp-empty-key";
-  const emptyHarnessLabel = document.createElement("span");
-  emptyHarnessLabel.className = "lumir-hp-empty-tip-label";
-  const emptyHarnessDesc = document.createElement("span");
-  emptyHarnessDesc.className = "lumir-hp-empty-tip-desc";
-  emptyHarnessTip.append(emptyHarnessKey, emptyHarnessLabel, emptyHarnessDesc);
-  const emptyQuoteTip = document.createElement("li");
-  emptyQuoteTip.className = "lumir-hp-empty-tip";
-  const emptyQuoteGesture = document.createElement("span");
-  emptyQuoteGesture.className = "lumir-hp-empty-gesture";
-  const emptyQuoteLabel = document.createElement("span");
-  emptyQuoteLabel.className = "lumir-hp-empty-tip-label";
-  emptyQuoteTip.append(emptyQuoteGesture, emptyQuoteLabel);
-  // 第三条（change add-harness-session-picker-key-dec15）：⌘⇧H 会话浮层，结构同 harness 那条。
-  const emptySessionTip = document.createElement("li");
-  emptySessionTip.className = "lumir-hp-empty-tip";
-  const emptySessionKey = document.createElement("kbd");
-  emptySessionKey.className = "lumir-hp-empty-key";
-  const emptySessionLabel = document.createElement("span");
-  emptySessionLabel.className = "lumir-hp-empty-tip-label";
-  const emptySessionDesc = document.createElement("span");
-  emptySessionDesc.className = "lumir-hp-empty-tip-desc";
-  emptySessionTip.append(emptySessionKey, emptySessionLabel, emptySessionDesc);
-  emptyTips.append(emptyHarnessTip, emptySessionTip, emptyQuoteTip);
-  emptyHint.append(emptyTips);
+  // 空 transcript 的 tips（change harness-composer-and-tips-dec17）：与 content pane 共用
+  // createWorkspaceTips 的结构 / 样式，只放 Harness 面板与 Harness 会话两条；内容在 applyEmptyTips
+  // 里按当前语言整块重建。
 
   // 上下文 chip（M370 移位：横线之下、composer 之上——进 composerArea 内、composerBox
   // 上方；横线是 composerArea 的 border-top。发送前可核对的读数与它的消费场景同区）。
@@ -7100,14 +7071,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
 
   // ── 长驻文案施加（onRelabel 的重跑路径：全部从已存状态重取，不重放旧字符串）──
   function applyEmptyTips(): void {
-    emptyHarnessKey.textContent = glyphForCommand("harness.toggle", true);
-    emptyHarnessLabel.textContent = t("D1040");
-    emptyHarnessDesc.textContent = t("D1114");
-    emptySessionKey.textContent = glyphForCommand("harness.sessions", true);
-    emptySessionLabel.textContent = t("D1308");
-    emptySessionDesc.textContent = t("D1309");
-    emptyQuoteGesture.textContent = `${t("D1046")} →`;
-    emptyQuoteLabel.textContent = t("D1043");
+    emptyHint.replaceChildren(createWorkspaceTips("lumir-hp-empty", "harness"));
   }
 
   function applyLabels(): void {

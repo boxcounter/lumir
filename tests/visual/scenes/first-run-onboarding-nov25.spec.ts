@@ -55,7 +55,7 @@ for (const theme of THEMES) {
     await stubTauri(page, { ...EMPTY_VAULT, config: { language: "en", theme } });
     await page.goto("/");
     await expect(page.locator(".pane-empty-workspace .workspace-tips-title")).toHaveText("Tips");
-    await expect(page.locator(".pane-empty-workspace .workspace-tips-item")).toHaveCount(5);
+    await expect(page.locator(".pane-empty-workspace .workspace-tips-item")).toHaveCount(6);
     await expect(page.locator(".pane-empty-workspace button")).toHaveCount(0);
     await expect(page.locator("#startup")).toHaveCount(0);
     await expectScreenshot(page, `old-user-empty-${theme}.png`);

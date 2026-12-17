@@ -2879,8 +2879,6 @@ const COPY_TABLE = {
   D1038: { zh: "大纲", en: "Outline" },
   D1040: { zh: "Harness 面板", en: "Harness pane" },
   D1042: { zh: "知识链接", en: "Knowledge links" },
-  D1043: { zh: "摘录到对话", en: "Quote to chat" },
-  D1046: { zh: "选中文本", en: "Select text" },
   // 保存全部（change add-acceptance-installed-app-pause）：D1048 是命令标签（键位面板 / 菜单
   // 对应的人类标签），D1049 是屏障全绿后的正向完成信号（必须是一条**正**观测——验收通道
   // 据此判「保存链路真的跑完」，不得以「没有错误提示」代替），D1050 是任一步失败时的终态提示。
@@ -3521,6 +3519,10 @@ const COPY_TABLE = {
   D1347: { zh: "Agent 单独设置", en: "Set Agent width separately" },
   D1348: { zh: "Agent 阅读栏宽", en: "Agent reading width" },
   D1349: { zh: "{width} px", en: "{width} px" },
+  D1350: { zh: "展开输入框", en: "Expand composer" },
+  D1351: { zh: "收起输入框", en: "Collapse composer" },
+  D1352: { zh: "文件树", en: "File tree" },
+  D1353: { zh: "收起或展开左侧文件树。", en: "Collapse or expand the file tree." },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

@@ -221,7 +221,7 @@ pageTest("首启空工作区：tips + 默认 harness，空工作区标题与动�
   const tips = page.locator(".workspace-tips:not(.pane-empty-workspace)");
   await expect(tips).toBeVisible();
   await expect(tips).toContainText("Tips");
-  await expect(tips.locator(".workspace-tips-item")).toHaveCount(5);
+  await expect(tips.locator(".workspace-tips-item")).toHaveCount(6);
   await expect(tips).toContainText("Knowledge links");
   await expect(tips).toContainText("Quick open");
   await expect(tips).toContainText("Open a note in the vault by path.");
@@ -306,7 +306,7 @@ pageTest("老用户空 vault：共享 tips 无按钮；vault 右键新建默认 
   const surface = page.locator(".editor-pane").first().locator(".pane-empty-workspace");
   await expect(surface).toBeVisible();
   await expect(surface.locator(".workspace-tips-title")).toHaveText("Tips");
-  await expect(surface.locator(".workspace-tips-item")).toHaveCount(5);
+  await expect(surface.locator(".workspace-tips-item")).toHaveCount(6);
   await expect(surface.locator("button")).toHaveCount(0);
   await expect(page.locator(".editor-notice")).toBeHidden();
 

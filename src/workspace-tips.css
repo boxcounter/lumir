@@ -157,3 +157,15 @@ kbd.workspace-tips-token {
     padding-block: var(--sp-3);
   }
 }
+
+/* Harness 空态内嵌变体（change harness-composer-and-tips-dec17）：同一份列表样式，只把「铺满 pane 的覆盖层」
+   外壳换成「空态容器内的普通块」。条目 / 编号 / 说明 / token 的数值全部沿用上面的规则。 */
+.workspace-tips-embedded {
+  position: static;
+  inset: auto;
+  z-index: auto;
+  inline-size: 100%;
+  padding: 0;
+  background: transparent;
+  text-align: start;
+}
