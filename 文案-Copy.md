@@ -1032,7 +1032,7 @@
 | D1094 | 共享空态 tips · 知识链接说明 | 作者 | 在编辑器里连接相关笔记，让上下文彼此可达。 | Connect related notes without leaving the editor. | 同 change：只描述既有 wikilink 能力，不暗示未实现的知识图谱。 |
 | D1096 | 设置 · 阅读节标题 | 作者 | 阅读 | Reading | change add-settings-modeline-content-width-nov28：设置首节，只有阅读栏宽。 |
 | D1097 | 设置 / modeline · 内容区域宽度 label | 作者 | 内容区域宽度 | Content area width | 原生 range 的可见 / 隐藏 label；读屏名与可见文字同源。 |
-| D1098 | 设置 · 栏宽共享与容量说明 | 作者 | 所有 Markdown 与所有 pane 共用同一栏宽。窗口不足时只收缩实际列宽，不改配置。 | All Markdown documents and panes share one width. Limited space only narrows the visible column; it does not change the config. | 说明配置意图与 pane 实际容量的区别，容量钳制不回写。 |
+| D1098 | 设置 · 栏宽共享与容量说明 | 作者 | 所有 Markdown 与所有 pane 共用同一栏宽；Agent 默认跟随，也可单独设置。窗口不足时只收缩实际列宽，不改配置。 | All Markdown documents and panes share one width; Agent follows it unless set separately. Limited space only narrows the visible column; it does not change the config. | 说明配置意图与 pane 实际容量的区别，容量钳制不回写。 |
 | D1099 | modeline · 栏宽预览与提交说明 | 作者 | 拖动时实时预览；松手保存一次。文档内容不变。 | Drag to preview live; release to save once. Document content stays unchanged. | 浮层的常驻说明，经 `aria-describedby` 关联 range。 |
 | D1100 | modeline · 栏宽入口读屏名 | 作者 | 栏宽：调整阅读内容区域宽度 | Width: adjust the reading content area width | 包含可见文字「栏宽」，窄窗图标仍保留完整名称。 |
 | D1101 | 栏宽像素读数 | 作者 | {width} px | {width} px | 设置与 modeline 两个 output 共用；只读当前意图，不显示容量钳制值。 |

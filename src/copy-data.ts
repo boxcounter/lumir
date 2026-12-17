@@ -3027,8 +3027,8 @@ const COPY_TABLE = {
   D1096: { zh: "阅读", en: "Reading" },
   D1097: { zh: "内容区域宽度", en: "Content area width" },
   D1098: {
-    zh: "所有 Markdown 与所有 pane 共用同一栏宽。窗口不足时只收缩实际列宽，不改配置。",
-    en: "All Markdown documents and panes share one width. Limited space only narrows the visible column; it does not change the config.",
+    zh: "所有 Markdown 与所有 pane 共用同一栏宽；Agent 默认跟随，也可单独设置。窗口不足时只收缩实际列宽，不改配置。",
+    en: "All Markdown documents and panes share one width; Agent follows it unless set separately. Limited space only narrows the visible column; it does not change the config.",
   },
   D1099: {
     zh: "拖动时实时预览；松手保存一次。文档内容不变。",
