@@ -95,14 +95,14 @@ test("⌘⇧H：pane 未开先开并展开会话浮层、焦点进清单；再�
   await expect(page.locator(".cm-content").first()).not.toContainText("H");
 });
 
-test("⌘⇧H：composer 持焦时展开浮层，composer 不插入字符；空态 tips 三条", async ({ page }) => {
+test("⌘⇧H：composer 持焦时展开浮层，composer 不插入字符；空态 tips 两条", async ({ page }) => {
   await open(page);
   await page.locator(".lumir-hp-toggle").click();
   const empty = page.locator(".lumir-hp-empty");
-  await expect(empty.locator(".lumir-hp-empty-tip")).toHaveCount(3);
-  await expect(empty.locator(".lumir-hp-empty-key")).toHaveText(["⇧ ⌘ A", "⇧ ⌘ H"]);
-  await expect(empty.locator(".lumir-hp-empty-tip-label").nth(1)).toHaveText("Harness 会话");
-  await expect(empty.locator(".lumir-hp-empty-tip-desc").nth(1)).toHaveText("选择并切换。");
+  await expect(empty.locator(".workspace-tips-item")).toHaveCount(2);
+  await expect(empty.locator(".workspace-tips-token")).toHaveText(["⇧ ⌘ A", "⇧ ⌘ H"]);
+  await expect(empty.locator(".workspace-tips-label").nth(1)).toHaveText("Harness 会话");
+  await expect(empty.locator(".workspace-tips-description").nth(1)).toHaveText("选择并切换。");
   const composer = page.locator(".lumir-hp-composer .cm-content");
   await composer.click();
   await page.keyboard.type("草稿");

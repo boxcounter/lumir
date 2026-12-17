@@ -12,6 +12,7 @@ import { applyKeyOverrides, BLOCK_SCROLL_CLASS, COMPOSER_TEXT_COMMAND_IDS, cover
 import type { CommandId, CommandRunner, CommandRuntime, EditorCommandId, KeyBinding, KeyOverrides } from "./keys";
 import { selectAllOf } from "./overlay-select";
 import { DEFAULT_SPLIT_RATIO, clampSplitRatio, createDividerDrag, createPaneLayout } from "./pane-layout";
+import "./workspace-tips.css";
 import { createWorkspaceTips } from "./workspace-tips";
 import { createFirstRunClaim } from "./first-run-claim";
 import type { DividerDrag, PaneId, PaneKind } from "./pane-layout";

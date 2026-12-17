@@ -458,7 +458,7 @@ test("零标签时 ⌘W 无操作：空工作区不是标签（reviewer r1 P2-1 
   await expect(page.locator(".tabstrip")).toBeHidden();
   const surface = page.locator(".pane-empty-workspace");
   await expect(surface).toBeVisible();
-  await expect(surface.locator(".workspace-tips-title")).toHaveText("开始使用");
+  await expect(surface.locator(".workspace-tips-title")).toHaveText("使用小贴士");
 
   // 被覆盖编辑器整体 inert：即使显式尝试程序聚焦也到不了正文，键入仍不落字。
   await expect(page.locator(".cm-editor")).toHaveJSProperty("inert", true);

@@ -1605,12 +1605,18 @@ test("短视口收缩态连续 ↓/↑ 各 11 拍：已完整可见的步 scroll
 });
 
 // ── 机械复核 R2：max-height 百分比等非 px 计算值不得被 parseFloat 当作 px ─────────
-// 90% 的包含块是 composer 区（约 141px）⇒ CSS 上限约 127px，上方可用约 100px。
+// 95% 的包含块是 composer 区（约 111px，上下文标签进底栏后）⇒ CSS 上限约 105px，上方可用约 100px。
 // 旧实现读 parseFloat("90%") = 90，把本可用的 100px 压成 90px；C3 之外的尺寸真源也被误读。
 test("候选 max-height 为百分比时按实测高度收缩，不得把百分数当 px", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 264 });
   await setup(page, null, false, undefined, syntheticSkills(12));
-  await page.addStyleTag({ content: ".lumir-hp-skill-menu { max-height: 90%; }" });
+  // change harness-composer-and-tips-dec17：上下文标签进底栏后 composer 区矮了一行（约 141 → 111px），
+  // 90% 的 CSS 上限不再高于上方可用空间；改 95% 保持「CSS 上限 > 可用空间 > 误读值」的前提。
+  // 三档实测读数（1000×264，同一次改动前后）：
+  //   改动前（composer 区约 141px）90%：percentCap 126.9、aboveSpace 100、收缩后 inline 100px；
+  //   改动后 90%（composer 区约 111px）：percentCap 99.9、aboveSpace 100、menuHeight 99、inline ""（收缩分支不触发 ⇒ 本用例红）；
+  //   改动后 95%：percentCap 105.45、aboveSpace 100、menuHeight 100、inline 100px（本用例绿）。
+  await page.addStyleTag({ content: ".lumir-hp-skill-menu { max-height: 95%; }" });
   // 打开前（尚无 inline 收缩值）computed 必须是非 px 的百分比：这条用例判的就是它的解析。
   expect(await page.evaluate(() => getComputedStyle(document.querySelector(".lumir-hp-skill-menu")!).maxHeight),
     "前提失败：CSS 声明的 max-height 必须是非 px 的百分比").toMatch(/^\d+(\.\d+)?%$/);
@@ -1637,13 +1643,14 @@ test("候选 max-height 为百分比时按实测高度收缩，不得把百分�
       panelTop: panel.top,
       panelBottom: panel.bottom,
       ctlTop: ctl.top,
-      percentCap: parent.getBoundingClientRect().height * 0.9,
+      percentCap: parent.getBoundingClientRect().height * 0.95, // 与上面注入的 CSS 百分比同值
       aboveSpace: caret.top - 4 - (Math.max(panel.top, 0) + 8),
       belowSpace: Math.min(Math.min(panel.bottom, window.innerHeight) - 8, ctl.top - 4) - (caret.bottom + 4),
       overflow: root.scrollHeight > root.clientHeight,
     };
   });
   const detail = JSON.stringify(geometry);
+
   // 打开后 inline 收缩值覆盖 computed——这里判的是「收缩到多少」，不是 computed 的字符串形态。
   expect(geometry.inlineMaxHeight, `收缩分支必须写入 inline 上限：${detail}`).toMatch(/^\d+(\.\d+)?px$/);
   expect(geometry.overflow, `长列表必须真实溢出：${detail}`).toBe(true);

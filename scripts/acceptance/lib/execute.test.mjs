@@ -2937,7 +2937,7 @@ test("settleEditorless：正文抖动 ⇒ 超时落 note 并返回末次读取�
       nodeLine:
         i % 2
           ? '- [5] AXStaticText = "打开一个目录作为 vault"'
-          : '- [5] AXStaticText = "开始使用"',
+          : '- [5] AXStaticText = "使用小贴士"',
     }),
   );
   const notes = [];

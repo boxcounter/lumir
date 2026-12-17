@@ -284,7 +284,7 @@ test("接线：新会话重置、恢复以完整快照为地板，切 vault 只�
 test("接线：警示块独立类 + role=status，健康时 hidden、无关闭按钮（不复用引用状态行）", () => {
   const start = PANEL_SOURCE.indexOf("const persistenceNote = document.createElement");
   const end = PANEL_SOURCE.indexOf(
-    "composerArea.append(chip, quoteNote, persistenceNote, composerBox);",
+    "composerArea.append(quoteNote, persistenceNote, composerBox);",
   );
   assert.ok(start > 0 && end > start, "找不到 persistenceNote 的创建段");
   const declaration = PANEL_SOURCE.slice(start, end);

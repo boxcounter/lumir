@@ -611,7 +611,7 @@ test("空 vault 右键新建：打开成功后焦点同样落正文首行", asyn
   await installRecorder(page);
   await page.goto("/");
 
-  await expect(page.locator(".pane-empty-workspace .workspace-tips-title")).toHaveText("开始使用");
+  await expect(page.locator(".pane-empty-workspace .workspace-tips-title")).toHaveText("使用小贴士");
   await expect(page.locator(".pane-empty-workspace button")).toHaveCount(0);
   await page.locator(".ft-vault").click({ button: "right" });
   await page.locator(".ft-menu .ft-menu-item", { hasText: "新建文件…" }).click();

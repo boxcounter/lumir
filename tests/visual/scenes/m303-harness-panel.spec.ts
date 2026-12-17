@@ -141,15 +141,18 @@ test("Harness 面板：pane 口径展开态结构 + 标题栏元素级基线", a
   // 面板区块：空态提示、chip（视口口径）、composer、发送钮。
   const empty = page.locator(".lumir-hp-empty");
   await expect(empty).toContainText("Harness 面板");
-  await expect(empty).toContainText("摘录到对话");
-  // change add-harness-session-picker-key-dec15：三条 tips，键位字形各自从绑定表派生。
-  await expect(empty.locator(".lumir-hp-empty-key")).toHaveText(["⇧ ⌘ A", "⇧ ⌘ H"]);
-  await expect(empty.locator(".lumir-hp-empty-tip-desc").first()).toHaveText("展开或收起。");
-  await expect(empty.locator(".lumir-hp-empty-gesture")).toHaveText("选中文本 →");
+  // change harness-composer-and-tips-dec17：与 content pane 同式的「使用小贴士」两条，键位字形各自从绑定表派生。
+  await expect(empty.locator(".workspace-tips-title")).toHaveText("使用小贴士");
+  await expect(empty.locator(".workspace-tips-item")).toHaveCount(2);
+  await expect(empty.locator(".workspace-tips-token")).toHaveText(["⇧ ⌘ A", "⇧ ⌘ H"]);
+  await expect(empty.locator(".workspace-tips-description").first()).toHaveText("展开或收起。");
+  await expect(empty).not.toContainText("摘录到对话");
+  await expect(empty).not.toContainText("选中文本");
   await expect(empty).not.toContainText("与当前文档对话");
   await expect(page.locator(".lumir-hp-chip")).toContainText("上下文：harness-note.md · 视口");
-  // M370 移位：chip 在 composer 区内部、composerBox 上方（横线之下、composer 之上）。
-  await expect(page.locator(".lumir-hp-composer-area > .lumir-hp-chip")).toHaveCount(1);
+  // change harness-composer-and-tips-dec17：chip 在 composer 底栏（.lumir-hp-ctl）里，不再是 composerBox 上方独立一行。
+  await expect(page.locator(".lumir-hp-ctl > .lumir-hp-chip")).toHaveCount(1);
+  await expect(page.locator(".lumir-hp-composer-area > .lumir-hp-chip")).toHaveCount(0);
   await expect(page.locator(".lumir-hp-composer .cm-content")).toBeFocused();
   // M351 图标化：钮面是 SVG glyph，文案落 title/aria-label（D329）。change
   // add-harness-steer-message-dec06 起发送钮**恒为** ↑（MUST NOT 再切 ■ 态）；■ 与脉冲环移到

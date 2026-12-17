@@ -39,6 +39,7 @@ const FEATURES = {
     ["wikilink", "Knowledge links", "Connect related notes without leaving the editor.", "[["],
     ["split-pane", "Split pane", "Split the current editor into two panes.", "⌥ S"],
     ["close-pane", "Close pane", "Close the current pane and keep the others open.", "⌥ W"],
+    ["toggle-sidebar", "File tree", "Collapse or expand the file tree.", "⌘ B"],
   ],
   zh: [
     ["outline", "大纲", "按标题浏览并跳转到当前文档的章节。", "⇧ ⌘ O"],
@@ -46,6 +47,7 @@ const FEATURES = {
     ["wikilink", "知识链接", "在编辑器里连接相关笔记，让上下文彼此可达。", "[["],
     ["split-pane", "拆分窗格", "把当前编辑区拆成两个窗格。", "⌥ S"],
     ["close-pane", "关闭窗格", "关闭当前窗格，其他窗格保持打开。", "⌥ W"],
+    ["toggle-sidebar", "文件树", "收起或展开左侧文件树。", "⌘ B"],
   ],
 } as const;
 
@@ -101,14 +103,14 @@ async function expectEditorIsolated(pane: Locator): Promise<void> {
 }
 
 async function expectWorkspaceTips(surface: Locator, language: "en" | "zh" = "en"): Promise<void> {
-  const regionName = language === "en" ? "Get started" : "开始使用";
+  const regionName = language === "en" ? "Tips" : "使用小贴士";
   await expect(surface).toBeVisible();
   await expect(surface).toHaveAttribute("role", "region");
   await expect(surface).toHaveAttribute("tabindex", "-1");
   await expect(surface).toHaveAccessibleName(regionName);
-  await expect(surface.locator("h2")).toHaveText(language === "en" ? "Get started" : "开始使用");
+  await expect(surface.locator("h2")).toHaveText(language === "en" ? "Tips" : "使用小贴士");
   const items = surface.locator(".workspace-tips-item");
-  await expect(items).toHaveCount(5);
+  await expect(items).toHaveCount(6);
   const identities = await items.evaluateAll((rows) =>
     rows.map((row) => (row as HTMLElement).dataset.tip ?? null),
   );
@@ -128,7 +130,7 @@ async function expectWorkspaceTips(surface: Locator, language: "en" | "zh" = "en
   const semantics = await surface.ariaSnapshot();
   expect(semantics).toContain(`region "${regionName}"`);
   expect(semantics).toContain("list");
-  expect(semantics.match(/listitem/g) ?? []).toHaveLength(5);
+  expect(semantics.match(/listitem/g) ?? []).toHaveLength(6);
 }
 
 async function expectNoHorizontalOverflow(surface: Locator): Promise<void> {
@@ -146,7 +148,7 @@ async function expectNoHorizontalOverflow(surface: Locator): Promise<void> {
     };
   });
   expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
-  expect(geometry.rows).toHaveLength(5);
+  expect(geometry.rows).toHaveLength(6);
   for (const row of geometry.rows) {
     expect(row.left).toBeGreaterThanOrEqual(geometry.root.left - 1);
     expect(row.right).toBeLessThanOrEqual(geometry.root.right + 1);
@@ -260,7 +262,7 @@ for (const mode of ["vault", "split"] as const) {
 test("首启与普通空态共用同一内容和语义；双 pane 各自隔离正文", async ({ page }) => {
   await stubTauri(page, FIRST_RUN_VAULT);
   await page.goto("/");
-  const rootSurface = page.locator(".editor-pane").first().locator(".workspace-tips:not(.pane-empty-workspace)");
+  const rootSurface = page.locator(".editor-pane").first().locator(".workspace-tips:not(.pane-empty-workspace):not(.workspace-tips-embedded)");
   await expectWorkspaceTips(rootSurface);
   await expect(rootSurface).toBeFocused();
   await expect(page.locator(".lumir-harness")).toBeVisible();
@@ -273,7 +275,7 @@ test("首启与普通空态共用同一内容和语义；双 pane 各自隔离�
   await expect(page.locator(".editor-pane")).toHaveCount(2);
   const left = page.locator(".editor-pane").nth(0);
   const right = page.locator(".editor-pane").nth(1);
-  const leftTips = left.locator(".workspace-tips:not(.pane-empty-workspace)");
+  const leftTips = left.locator(".workspace-tips:not(.pane-empty-workspace):not(.workspace-tips-embedded)");
   const rightTips = right.locator(".pane-empty-workspace");
   await expectWorkspaceTips(leftTips);
   await expectWorkspaceTips(rightTips);
@@ -296,7 +298,7 @@ test("首启与普通空态共用同一内容和语义；双 pane 各自隔离�
 
 for (const theme of ["light", "dark", "eink"] as const) {
   for (const language of ["en", "zh"] as const) {
-    test(`空态内容矩阵（${theme} / ${language}）：五条完整、窄窗无横向溢出`, async ({ page }) => {
+    test(`空态内容矩阵（${theme} / ${language}）：六条完整、窄窗无横向溢出`, async ({ page }) => {
       await page.setViewportSize({ width: 640, height: 720 });
       await stubTauri(page, { ...EMPTY_VAULT, config: { language, theme } });
       await page.goto("/");

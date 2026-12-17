@@ -123,7 +123,7 @@ export async function settle(cu, pid, { timeoutMs = 30_000, now = Date.now, slee
  *
  * 四种合法终态（M164 补第三种；change add-first-run-onboarding-nov25 补第四种）：
  *   1. 已装载 vault 且有文件行 + 编辑器可读（严格门的默认形态）；
- *   2. 已装载 vault 但一个标签都没恢复 → 共享空工作区（「开始使用 / Get started」+ 四条
+ *   2. 已装载 vault 但一个标签都没恢复 → 共享空工作区（「使用小贴士 / Tips」+ 四条
  *      Lumir 特有 tips）盖住正文，inert 编辑器从 AX 消失。这是**启动常态**，判据是
  *      「树头部入口在 + 共享 region 标题在」，两者都是正观测；
  *   3. 未打开 vault 的空态（D5/D6）——只有 `requireVault: false` 才认（见下）；
@@ -151,7 +151,7 @@ const LANG_PATTERNS = {
   header: /点击查看全部 vault|click to see all vaults/,
   emptyHint: /打开一个目录作为 vault|Open a folder as a vault/,
   openVault: /打开 vault|Open vault/,
-  emptyWorkspace: /开始使用|Get started/,
+  emptyWorkspace: /使用小贴士|Tips/,
   // 首启模式（change add-first-run-onboarding-nov25）的唯一主操作（D1034）；只有
   // `requireVault: false` 才认（见 waitAppReady 的终态表）。
   firstRun: /^(添加 vault|Add vault)$/,

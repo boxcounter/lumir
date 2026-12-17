@@ -13,8 +13,8 @@ steps:
     expect:
       - label: 分隔条出现（分栏成立）
         ax: { has: "分隔条" }
-      - label: 右 pane 是空工作区——共享 tips 的 h2「开始使用」在场（空 pane 的右下角因此是纯底色，负向取样的前提）
-        node: { role: AXHeading, name: "^开始使用$", present: true }
+      - label: 右 pane 是空工作区——共享 tips 的 h2「使用小贴士」在场（空 pane 的右下角因此是纯底色，负向取样的前提）
+        node: { role: AXHeading, name: "^使用小贴士$", present: true }
 
   - name: 点左 pane 的编辑器建立焦点（clickEditor 取 AX 里第一个 AXTextArea = 左 pane）
     do: clickEditor
@@ -81,7 +81,7 @@ Alex 2026-10-10 原话：「提示信息，比如（Saved!），改为在 pane �
 - **右 pane 空态判据（2026-12-08 改）**：空 pane 的引导语已随 change
   `make-no-tab-empty-workspace-nov28` 换成共享 `workspace-tips`（living spec
   [`openspec/specs/pane-layout`](../../../openspec/specs/pane-layout/spec.md) 的「无标签文档 pane
-  的空工作区」条）：旧水印「它就会在这里打开」已不存在。断言改判 tips 的 h2 **`开始使用`**
+  的空工作区」条）：旧水印「它就会在这里打开」已不存在。断言改判 tips 的 h2 **`使用小贴士`**
   （`src/copy-data.ts` D1035，region 的命名标题，不是任何一条可能改写的提示句）在场；
   用 `node` 而非 `ax.has`，避免子串在界面上别处出现时失去区分度。
 - **`pixel` 判位置与「画出来了」（两步合一的相对判据）**：

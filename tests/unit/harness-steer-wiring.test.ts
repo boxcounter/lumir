@@ -132,10 +132,10 @@ test("反向：把 send() 的相位早退放回去，本层必须判红", () => 
 // ── §2.2 独立停止钮 ──────────────────────────────────────────────────────────
 
 test("停止钮：独立、插在发送钮左侧、idle 零像素占位、stopping 禁用；发送钮恒 ↑ 且无脉冲", () => {
-  // 控制行子项顺序（design §5）：modelWrap → permWrap → ctxWrap → ctlSpacer → 停止钮 → 发送钮。
+  // 控制行子项顺序（change harness-composer-and-tips-dec17）：modelWrap → permWrap → chip → ctxWrap → ctlSpacer → 展开钮 → 停止钮 → 发送钮。
   assert.match(
     PANEL_SOURCE,
-    /ctl\.append\(modelWrap, permWrap, ctxWrap, ctlSpacer, stopButton, sendButton\);/,
+    /ctl\.append\(modelWrap, permWrap, chip, ctxWrap, ctlSpacer, expandButton, stopButton, sendButton\);/,
     "停止钮必须在发送钮左侧（与发送钮之间沿用行内 gap）",
   );
   // 发送钮：glyph 恒 ↑，MUST NOT 再切 ■ 态、MUST NOT 加 is-busy 脉冲、MUST NOT 禁用。
@@ -256,8 +256,8 @@ test("steer_consumed：转普通用户气泡；steer_queued 绑定 steer_id；�
 
 test("steer_interrupted：复用「已停止」的 meta 行位与样式，只换文案（D1131 / 已按你的消息转向）", () => {
   assert.match(
-    stripComments(APPEND_SNAPSHOT),
-    /record\.status === "steer_interrupted"\) attachSteerInterruptedMark\(el\)/,
+    stripComments(functionBodyOf(PANEL_SOURCE, "finishRestoredRun")),
+    /status === "steer_interrupted"\) attachSteerInterruptedMark\(el\)/,
     "快照路径消费面板 status = steer_interrupted",
   );
   const mark = functionBodyOf(PANEL_SOURCE, "attachSteerInterruptedMark");

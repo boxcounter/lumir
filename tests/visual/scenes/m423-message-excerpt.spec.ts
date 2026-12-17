@@ -520,7 +520,9 @@ test("跳回高亮：点卡片 → 来源消息瞬态着色（~1.4s 退场）", 
   await page.locator(".lumir-hp-composer .cm-content .lumir-hp-cwidget > .lumir-hp-qcard").click();
   await expect(flash).toHaveCount(1);
   // 高亮的是来源 assistant 消息（含摘录原文），不是别的消息。
-  await expect(flash.locator(".lumir-hp-body")).toContainText("先读结论");
+  // change harness-composer-and-tips-dec17：STATE 里相邻两条 assistant 记录现在是同一个 Agent 块（一轮一块），
+  // 高亮的是整块；摘录原文在块内第一个正文段。
+  await expect(flash.locator(".lumir-hp-body").first()).toContainText("先读结论");
 
   // 瞬态纪律：~1.4s 无条件退场（零常驻装饰）。
   await expect(flash).toHaveCount(0, { timeout: 3_000 });
@@ -812,15 +814,17 @@ test("片段跳回：at 为 null → 只提示不支持，不滚动、不高亮�
     ...STATE,
     messages: [
       { role: "assistant", text: longParagraphs(60).join("\n\n"), ts: TS_ASSISTANT },
+      // 两条 assistant 之间必须隔一条用户消息，才是两个 Agent 块（相邻记录会合并成一轮一块）。
+      { role: "user", text: "追问", ts: TS_USER },
       { role: "assistant", text: "旧消息：NO-TS-TARGET 内容。", reasoning: undefined },
     ],
   };
   await openPanel(page, state);
 
-  const card = await quoteFromMessage(page, 1, "NO-TS-TARGET");
+  const card = await quoteFromMessage(page, 2, "NO-TS-TARGET");
   // 先把 transcript 滚回顶部：来源消息（长会话末尾）不在视口里。若 lost 路径错误地滚动，
   // 它会把消息带进视口——这比「scrollTop 数值不变」更有区分度（toast 布局可能引起几像素锚定）。
-  const reading = await jumpAndMeasure(page, 1, card, 0);
+  const reading = await jumpAndMeasure(page, 2, card, 0);
 
   expect(reading.toast).toContain("这条摘录来自没有时间戳的旧消息，暂不支持跳回来源消息");
   expect(reading.scrollTop, "at null 的 lost 路径 MUST NOT 把来源消息滚进视口").toBeLessThan(100);
@@ -833,13 +837,14 @@ test("片段跳回：同 role 同秒双消息（消息歧义）→ 失锚提示�
     ...STATE,
     messages: [
       { role: "assistant", text: longParagraphs(40).join("\n\n"), ts: TS_ASSISTANT },
+      { role: "user", text: "追问", ts: TS_USER },
       { role: "assistant", text: "第二消息：AMBIG-TWO 内容。", ts: TS_ASSISTANT },
     ],
   };
   await openPanel(page, state);
 
-  const card = await quoteFromMessage(page, 1, "AMBIG-TWO");
-  const reading = await jumpAndMeasure(page, 1, card, 0);
+  const card = await quoteFromMessage(page, 2, "AMBIG-TWO");
+  const reading = await jumpAndMeasure(page, 2, card, 0);
 
   expect(reading.toast).toContain("该摘录已失锚：原文已不在对话中");
   expect(reading.scrollTop, "消息歧义 MUST NOT 把候选消息滚进视口").toBeLessThan(100);

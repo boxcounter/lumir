@@ -125,7 +125,7 @@ export const CONTROLS: readonly Control[] = [
   ...controls("harness 面板的会话 / 模型 / 权限 / 发送 / 停止等 chrome 按钮与浮层条目", [
     ".lumir-hp-session", ".lumir-hp-seg-new", ".lumir-hp-sesspop-item", ".lumir-hp-sesspop-del", ".lumir-hp-sesspop-confirm-yes", ".lumir-hp-sesspop-confirm-no", ".lumir-hp-attn",
     ".lumir-hp-jumpbottom", ".lumir-hp-model", ".lumir-hp-selpop-item", ".lumir-hp-perm", ".lumir-hp-permpop-item",
-    ".lumir-hp-send", ".lumir-hp-stop", ".lumir-hp-retry-btn", ".lumir-hp-approval-actions button",
+    ".lumir-hp-send", ".lumir-hp-stop", ".lumir-hp-expand", ".lumir-hp-retry-btn", ".lumir-hp-approval-actions button",
     ".lumir-tp-head", ".lumir-tp-row", ".lumir-tp-mini",
   ]),
   ...controls("harness transcript 里的折叠头 / 复制钮 / 撤回钮（消息 chrome，不是消息内容）", [

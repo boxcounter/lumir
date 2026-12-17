@@ -507,8 +507,11 @@ for (const viewport of VIEWPORTS) {
       expect(composerBox!.x + composerBox!.width).toBeLessThanOrEqual(composerCardBox!.x + composerCardBox!.width + 1);
       const chipBox = await page.locator(".lumir-hp-chip").boundingBox();
       expect(chipBox).not.toBeNull();
-      expect(Math.abs(chipBox!.x - bodyBox!.x), "上下文 chip 与阅读栏同栏").toBeLessThanOrEqual(1);
-      expect(Math.abs(chipBox!.x + chipBox!.width - (bodyBox!.x + bodyBox!.width))).toBeLessThanOrEqual(1);
+      // chip 已进底栏（change harness-composer-and-tips-dec17）：它必须落在 composer 卡内，而不是阅读栏上方一行。
+      expect(chipBox!.x, "上下文 chip 在 composer 卡内").toBeGreaterThanOrEqual(composerCardBox!.x - 1);
+      expect(chipBox!.x + chipBox!.width, "上下文 chip 在 composer 卡内").toBeLessThanOrEqual(
+        composerCardBox!.x + composerCardBox!.width + 1,
+      );
       // 控制行不横溢：发送钮 / 模型 chip / ctx 读数都在 composer 卡内。
       const ctlOverflow = await page.locator(".lumir-hp-ctl").evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(ctlOverflow, "composer 控制行不得横向溢出").toBeLessThanOrEqual(0);

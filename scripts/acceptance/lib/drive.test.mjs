@@ -286,9 +286,9 @@ test("waitAppReady：严格门既有形态（入口 + .md 行 + AXTextArea）仍
   assert.ok(ax.textarea, "严格门仍以 AXTextArea 为编辑器判据");
 });
 
-// 共享空工作区（Alex 2026-11-28 重设计）：region 标题是当前 A 的「开始使用 / Get started」，
+// 共享空工作区（Alex 2026-11-28 重设计）：region 标题是当前 A 的「使用小贴士 / Tips」，
 // inert 正文退出 AX 树。正例证明新形态能放行；旧标题与缺树头都必须超时，避免负向断言恒真。
-for (const [language, title] of [["zh", "开始使用"], ["en", "Get started"]]) {
+for (const [language, title] of [["zh", "使用小贴士"], ["en", "Tips"]]) {
   test(`waitAppReady：严格门认共享空工作区（${language}），无需 AXTextArea`, async () => {
     const clock = fakeClock();
     const cu = fakeCu([
@@ -328,7 +328,7 @@ test("waitAppReady：旧空态标题不得放行（无共享 region、无编辑�
 
 test("waitAppReady：只有共享标题但缺树头仍不就绪", async () => {
   const clock = fakeClock();
-  const cu = fakeCu([axText({ editor: false, nodeLine: '- [7] AXGroup (Get started) @300,200 400×300 (focused)' })]);
+  const cu = fakeCu([axText({ editor: false, nodeLine: '- [7] AXGroup (Tips) @300,200 400×300 (focused)' })]);
   await assert.rejects(
     waitAppReady(cu, 0, { now: clock.now, sleepFn: clock.sleepFn, timeoutMs: 3000 }),
     (e) => e instanceof InfraError && /未就绪/.test(e.message),

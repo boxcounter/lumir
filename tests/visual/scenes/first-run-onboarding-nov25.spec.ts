@@ -45,7 +45,7 @@ for (const theme of THEMES) {
   test(`首启 tips（${theme}）：tips + 默认 harness`, async ({ page }) => {
     await stubTauri(page, { ...FIRST_RUN_VAULT, config: { language: "en", theme } });
     await page.goto("/");
-    await expect(page.locator(".workspace-tips:not(.pane-empty-workspace)")).toBeVisible();
+    await expect(page.locator(".workspace-tips:not(.pane-empty-workspace):not(.workspace-tips-embedded)")).toBeVisible();
     await expect(page.locator(".lumir-harness")).toBeVisible();
     await expect(page.locator("#startup")).toHaveCount(0);
     await expectScreenshot(page, `tips-${theme}.png`);
@@ -54,8 +54,8 @@ for (const theme of THEMES) {
   test(`老用户空 vault（${theme}）：同一组共享 tips，无按钮`, async ({ page }) => {
     await stubTauri(page, { ...EMPTY_VAULT, config: { language: "en", theme } });
     await page.goto("/");
-    await expect(page.locator(".pane-empty-workspace .workspace-tips-title")).toHaveText("Get started");
-    await expect(page.locator(".pane-empty-workspace .workspace-tips-item")).toHaveCount(5);
+    await expect(page.locator(".pane-empty-workspace .workspace-tips-title")).toHaveText("Tips");
+    await expect(page.locator(".pane-empty-workspace .workspace-tips-item")).toHaveCount(6);
     await expect(page.locator(".pane-empty-workspace button")).toHaveCount(0);
     await expect(page.locator("#startup")).toHaveCount(0);
     await expectScreenshot(page, `old-user-empty-${theme}.png`);
