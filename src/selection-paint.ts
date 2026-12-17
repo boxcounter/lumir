@@ -97,12 +97,15 @@ export function linearSegments(state: EditorState, range: { from: number; to: nu
  * 窄视口下 gutter 盒溢出到正文列左缘；CM 对跨行选区的中间行 / 末行从内容元素左缘起画，
  * 于是选区盖住行号。这里按 gutter 实测右缘裁掉矩形左侧的越界部分，不动列模板。
  */
-function clampToGutter(view: EditorView, m: RectangleMarker): RectangleMarker {
+function gutterRightInLayer(view: EditorView): number | null {
   const gutters = view.scrollDOM.querySelector(".cm-gutters");
-  if (!gutters) return m;
+  if (!gutters) return null;
   const base = view.scrollDOM.getBoundingClientRect().left - view.scrollDOM.scrollLeft;
-  const minLeft = gutters.getBoundingClientRect().right - base;
-  if (m.left >= minLeft) return m;
+  return gutters.getBoundingClientRect().right - base;
+}
+
+function clampToGutter(m: RectangleMarker, minLeft: number | null): RectangleMarker {
+  if (minLeft === null || m.left >= minLeft) return m;
   const cut = minLeft - m.left;
   const width = m.width === null ? null : Math.max(0, m.width - cut);
   return new RectangleMarker("cm-selectionBackground", minLeft, m.top, width, m.height);
@@ -115,9 +118,10 @@ export const shapeSelectionLayer: Extension = layer({
     const paint = selectionPaint(view.state);
     const markers: RectangleMarker[] = [];
     const { from, to } = view.viewport;
+    const minLeft = gutterRightInLayer(view);
     for (const r of paint.linear) {
       for (const s of linearSegments(view.state, r, from, to)) {
-        for (const m of RectangleMarker.forRange(view, "cm-selectionBackground", EditorSelection.range(s.from, s.to))) markers.push(clampToGutter(view, m));
+        for (const m of RectangleMarker.forRange(view, "cm-selectionBackground", EditorSelection.range(s.from, s.to))) markers.push(clampToGutter(m, minLeft));
       }
     }
     return markers;
