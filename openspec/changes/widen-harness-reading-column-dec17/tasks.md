@@ -28,10 +28,10 @@
 - [x] 4.1 单测：跟随 / 单独 / 越界 / 取消勾选写 null；两入口同步
 - [x] 4.2 视觉场景：回改依赖 720 与左对齐的既有断言（harness-typography-nov23、m347、m351、m628、m703 等，逐个 grep 核对）；
       新增居中 / 不伸出 / 用户右缘 / composer 对齐的结构断言（三宽度 × 三主题）
-- [ ] 4.3 整页基线重截：截图先送 Alex 过目再 `--update`（人肉裁决点）
+- [x] 4.3 整页基线重截：截图先送 Alex 过目再 `--update`（人肉裁决点）——Alex 2026-12-17 批准，6 个 spec `--update-all` 104 passed，提交 1ede8099
 - [x] 4.4 新增 / 更新验收场景：真机 WKWebView 下解绑、调宽、重启持久化、恢复跟随（场景 `946-harness-content-width-dec17`）
 - [x] 4.5 AI 入口：重新生成 `lumir` skill 正文（`scripts/gen-lumir-skill.mjs`），写明 `ui.harness_content_width` 的跟随语义
-- [ ] 4.6 `scripts/gate.sh all` 全绿
+- [ ] 4.6 `scripts/gate.sh all` 全绿——未全绿：`GATE RESULT: 25/26 PASS（SKIP 0，沿用 0）` 退出码 1，唯一 FAIL `perf-thresholds`（resident-memory max 267.44MB > 250MB）。同机 A/B：本 change 前的 3e7da710 实测 267.6 / 275.3MB，本 change 267.2–268.3MB，归类「环境 INVALID / 既有问题」，非本 change 引入；待 Alex 裁决阈值处理
 
 ## 5. 验证
 
