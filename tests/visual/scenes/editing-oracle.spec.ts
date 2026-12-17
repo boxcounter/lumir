@@ -1113,16 +1113,30 @@ test("正文 IME 大文档：解析未完成时组合结束走有界恢复并最
   // settleStep 的真实工作切片，而不是把 compositionend 入口时间冒充解析成本。
   await page.addInitScript(() => {
     const real = window.setTimeout;
-    (window as unknown as { __timerSamples: { delay: number; ms: number; settle: boolean }[] }).__timerSamples = [];
+    (window as unknown as { __timerSamples: unknown[] }).__timerSamples = [];
+    // __settle：当前是否处在 settle 回调内；__dispatchMs：该回调内 view.dispatch 的累计耗时与次数
+    //（探针在 view 上包一层 dispatch 后写入，见下方 probe）。
+    const state = window as unknown as { __settle: boolean; __dispatchMs: number; __dispatchCount: number };
+    state.__settle = false;
+    state.__dispatchMs = 0;
+    state.__dispatchCount = 0;
     window.setTimeout = ((callback: TimerHandler, delay?: number, ...args: unknown[]) => real(() => {
+      const source = typeof callback === "function" ? callback.toString() : String(callback);
+      const settle = /settleStep|beginSettle/.test(source);
+      state.__settle = settle;
+      state.__dispatchMs = 0;
+      state.__dispatchCount = 0;
       const start = performance.now();
       try { if (typeof callback === "function") callback(...args as []); }
       finally {
-        const source = typeof callback === "function" ? callback.toString() : String(callback);
-        (window as unknown as { __timerSamples: { delay: number; ms: number; settle: boolean }[] }).__timerSamples.push({
+        const ms = performance.now() - start;
+        state.__settle = false;
+        (window as unknown as { __timerSamples: unknown[] }).__timerSamples.push({
           delay: delay ?? 0,
-          ms: performance.now() - start,
-          settle: /settleStep|beginSettle/.test(source),
+          ms,
+          settle,
+          dispatchMs: state.__dispatchMs,
+          dispatchCount: state.__dispatchCount,
         });
       }
     }, delay)) as typeof window.setTimeout;
@@ -1136,6 +1150,17 @@ test("正文 IME 大文档：解析未完成时组合结束走有界恢复并最
   await setBodyCaret(page, 3);
   const probe = await page.locator(".cm-content").evaluate((el, length) => {
     const view = (el as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
+    // 记录 settle 回调内的 view.dispatch（publishSettled 的一次性全量 update）耗时与次数，
+    // 把「分片解析工作」和「发布最终树的整次视图更新」拆开度量。
+    const state = window as unknown as { __settle: boolean; __dispatchMs: number; __dispatchCount: number };
+    const rawDispatch = view.dispatch.bind(view);
+    view.dispatch = (...dispatchArgs: unknown[]) => {
+      const t0 = performance.now();
+      try { return rawDispatch(...dispatchArgs); }
+      finally {
+        if (state.__settle) { state.__dispatchMs += performance.now() - t0; state.__dispatchCount += 1; }
+      }
+    };
     const body = "\n" + "para\n\n".repeat(200000) + "- ";
     view.dispatch({ changes: { from: length, insert: body }, selection: { anchor: length + body.length } });
     el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
@@ -1173,21 +1198,33 @@ test("正文 IME 大文档：解析未完成时组合结束走有界恢复并最
   const rows = await settledRenderSnapshot(page);
   expect(rows.every((row) => row.markerCount <= 1)).toBe(true);
   expect(rows.at(-1)?.markerText).toBe("–");
-  const timerSamples = await page.evaluate(() => (window as unknown as { __timerSamples: { delay: number; ms: number; settle: boolean }[] }).__timerSamples);
+  type TimerSample = { delay: number; ms: number; settle: boolean; dispatchMs: number; dispatchCount: number };
+  const timerSamples = await page.evaluate(() => (window as unknown as { __timerSamples: TimerSample[] }).__timerSamples);
   const settleSamples = timerSamples.filter((sample) => sample.settle);
   const settleSlices = settleSamples.map((sample) => sample.ms);
   const settleSliceMaxMs = settleSlices.length ? Math.max(...settleSlices) : -1;
+  // 解析分片工作 = 回调墙钟 − 回调内 view.dispatch。dispatch 是 publishSettled 发布最终树的
+  // 一次性整次视图更新，成本随文档与树变化而定（本 fixture 实测空载 ~50ms，其中 lp 插件 11–15ms，
+  // 其余在 CM 核心 / 其他 state field），不属于「分片」，不能与 stepMs 级预算同台比较。
+  const settleWorkSlices = settleSamples.map((sample) => sample.ms - sample.dispatchMs);
+  const settleWorkMaxMs = settleWorkSlices.length ? Math.max(...settleWorkSlices) : -1;
+  const settleDispatchCount = settleSamples.reduce((sum, sample) => sum + sample.dispatchCount, 0);
   // 实际 settleStep 回调切片有界；不是把入口时间冒充解析成本。
   expect(settleSamples.length, `必须采到 settleStep 回调：${JSON.stringify(timerSamples.slice(0, 20))}`).toBeGreaterThan(0);
-  // 单回调墙钟上限只归本地 gate visual：CI 共享 runner 上同一用例两次实测为
-  // 161.5 / 118.9ms（run 44999540181），而终态与解析恢复均正确。CI 仍保留
-  // settle 样本在场、入口有界、最终 marker 与无重入等判据，并记录完整耗时附件
-  //（失败时随 visual-diff 上传）；本地性能预算不放宽，与 lists.spec 的 CI 性能分流先例同口径。
+  // 确定性判据（CI 也执行，不依赖机器负载）：整条 settle 链只允许一次 view.dispatch（publishSettled
+  // 的最终发布）。分片期间若每拍都 dispatch，每拍都会付一次整次视图更新，不再是有界分片。
+  expect(settleDispatchCount, `settle 链内 view.dispatch 次数：${JSON.stringify(settleSamples.slice(0, 20))}`).toBeLessThanOrEqual(1);
+  // 单回调墙钟只归本地 gate visual：CI 共享 runner 上同一用例两次实测为 161.5 / 118.9ms
+  //（run 44999540181），终态与解析恢复均正确。CI 保留 settle 样本在场、入口有界、最终 marker、
+  // 无重入与 dispatch 次数，并记录完整耗时附件（失败时随 visual-diff 上传）。
   if (!process.env.CI) {
-    // 1MB 结构化 fixture：parse-only 分片实测 8.9ms；state/context 不同步时的**一次性**
-    // forceParsing(0) 空事务同步实测 40.9ms（只在必要时发生，不是每片成本），故上界取 60ms。
-    expect(settleSlices.some((ms) => ms < 30), "parse-only 分片应低于 30ms").toBe(true);
-    expect(settleSliceMaxMs, JSON.stringify(settleSamples.slice(0, 20))).toBeLessThan(60);
+    // 判据是「分片解析工作」（回调墙钟扣掉回调内 dispatch），不再是含发布 dispatch 的整回调墙钟：
+    // 旧断言 settleSliceMaxMs < 60 把一次性发布（空载 48–53ms 双峰，约 1/4 的运行出现）与 60ms 上限
+    // 之间只留 ~10ms 余量，负载一抬就 74ms 红，而 60 是实测经验值、openspec 无此合同。
+    // 解析分片的设计预算是 stepMs=5ms 工作量（实测 5–7ms）；上界 30ms 约 4–5 倍余量，真正的无界
+    // 回归（forceParsing 整篇 / 大块同步解析，实测 80ms+）仍会越界。
+    expect(settleWorkSlices.some((ms) => ms < 15), "parse-only 分片应低于 15ms").toBe(true);
+    expect(settleWorkMaxMs, JSON.stringify(settleSamples.slice(0, 20))).toBeLessThan(30);
   }
   await info.attach("ime-large-doc-settle", {
     body: JSON.stringify({
@@ -1196,6 +1233,8 @@ test("正文 IME 大文档：解析未完成时组合结束走有界恢复并最
       entryMs: probe.entryMs,
       markerMs,
       settleSliceMaxMs,
+      settleWorkMaxMs,
+      settleDispatchCount,
       settleSlices: settleSlices.slice(0, 20),
       renderedLines: probe.renderedLines,
     }),
