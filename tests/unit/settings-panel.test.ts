@@ -1022,6 +1022,9 @@ test("结构：Harness 栏宽在设置「阅读」节与 modeline 浮层各有�
   const draftBody = settingsSource.slice(settingsSource.indexOf("export function createDraft"), settingsSource.indexOf("export function defaultSelection"));
   assert.doesNotMatch(draftBody, /harness_content_width/);
   assert.doesNotMatch(draftBody, /harnessWidth|HARNESS_WIDTH/);
+  // 保存中 / 文件无效时与编辑器 range 同一锁定口径（m734「保存中禁用全部编辑控件」）。
+  assert.match(settingsSource, /harnessToggle\.disabled = locked\(\);/);
+  assert.match(settingsSource, /harnessRange\.disabled = locked\(\);/);
 });
 
 test("draftIsDirty：配置里本来就有显式开关 → 打开即干净（基线比较，不把既有显式值当 dirty）", () => {

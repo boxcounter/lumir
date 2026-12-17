@@ -2087,6 +2087,9 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     // 读取失败也允许关——那时草稿还没有内容，没有什么可丢弃的。
     cancelButton.disabled = mode === "saving";
     widthRange.disabled = locked();
+    // Harness 栏宽入口与编辑器 range 同一锁定口径（保存中 / 读取失败时禁用全部编辑控件）。
+    harnessToggle.disabled = locked();
+    harnessRange.disabled = locked();
     if (snapshot === null) {
       const failed = lastError !== null;
       statusLine.textContent = failed ? t(C.statusLoadFailed) : t(C.statusLoading);
