@@ -1,11 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry } from "./provider-config";
-// Guards: openspec:harness/Harness 输入框自适应高度与展开
-// Guards: openspec:harness/Harness 上下文标签进输入框底栏
+// Guards: openspec:harness/对话面板
+// Guards: openspec:harness/上下文注入与可见性
 // Guards: openspec:harness/工具调用呈现
-// Guards: openspec:harness/Harness 空态 tips 与 content pane 同式
-// Guards: openspec:pane-layout/Tips 列表新增文件树快捷键条目
+// Guards: openspec:harness/一轮回复的单一 Agent 消息块与时间顺序
+// Guards: openspec:harness/Harness composer、空态与运行提示排版
+// Guards: openspec:harness/Harness 空态 tips 与显式新建会话焦点
+// Guards: openspec:pane-layout/无标签文档 pane 的空工作区
 
 // change harness-composer-and-tips-dec17：输入框 40% 自适应 + 80% 展开、上下文标签进底栏、工具折叠行与
 // Thinking 同式、一轮一个 Agent 块（live 与快照恢复同构）、Harness 空态与 content pane 同式的 tips。
