@@ -502,7 +502,7 @@ test("底栏最窄：受保护态（D1235）与无文件态仍可见（单行省
 
 // ── 会话运行中恢复快照后接续 live 事件：同一轮的块数 ───────────────────────────────
 
-test("运行中恢复快照后接续 live 事件：流式期间两块、终态对账后一块（既有行为，finding）", async ({ page }) => {
+test("运行中恢复快照后接续 live 事件：流式期间与终态都是一块，在途块无操作行 / 复制钮", async ({ page }) => {
   await openPanel(
     page,
     [
@@ -511,16 +511,24 @@ test("运行中恢复快照后接续 live 事件：流式期间两块、终态�
     ],
     true,
   );
-  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
+  const blocks = page.locator(".lumir-hp-msg-assistant");
+  await expect(blocks).toHaveCount(1);
+  // 在途块不得提前出现操作行 / 复制钮（操作行出现即该轮结束信号）。
+  await expect(blocks.locator(".lumir-hp-msg-actions")).toHaveCount(0);
+  await expect(blocks.locator(".lumir-hp-copy")).toHaveCount(0);
   await fire(page, { type: "text_chunk", text: "live 接续的后半段。" });
   await page.waitForTimeout(500);
   await expect(page.locator(".lumir-hp-transcript")).toContainText("live 接续的后半段。");
-  // FINDING（旧实现同样如此，本 change 不修）：运行中恢复的快照把已有半轮收口成一块，接续的 live 分片另开一块——
-  // 流式期间同一轮显示两个 Agent 块；终态事件后面板按留存快照对账重建，回到一块。下面钉的是这两个现状读数，
-  // 哪天恢复路径能接续在途块，这里改成 1 / 1。
-  expect(await page.locator(".lumir-hp-msg-assistant").count(), "流式期间：快照块 + live 块").toBe(2);
+  expect(await blocks.count(), "流式期间：快照块与 live 分片同属一块").toBe(1);
+  await expect(blocks.first()).toContainText("快照里的前半段。");
+  await expect(blocks.first()).toContainText("live 接续的后半段。");
+  await expect(blocks.locator(".lumir-hp-msg-actions")).toHaveCount(0);
+  await expect(blocks.locator(".lumir-hp-copy")).toHaveCount(0);
   await fire(page, { type: "done" });
-  await expect(page.locator(".lumir-hp-msg-assistant"), "终态对账后：按留存快照重建为一块").toHaveCount(1);
+  await expect(blocks, "终态对账后仍是一块").toHaveCount(1);
+  await expect(blocks.locator(".lumir-hp-msg-actions")).toHaveCount(1);
+  await expect(blocks.locator(".lumir-hp-msg-actions .lumir-hp-when")).toHaveCount(1);
+  await expect(blocks.locator(".lumir-hp-copy")).toHaveCount(1);
 });
 
 // ── 1.7 tips ────────────────────────────────────────────────────────────────

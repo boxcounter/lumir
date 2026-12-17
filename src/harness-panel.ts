@@ -12654,7 +12654,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    *  一串面板记录（`{role, text, reasoning, name, summary, status, ts}`）按序重放——user →
    *  气泡、assistant → who 行 + 可选思考块 + 正文、tool → 工具行、compact → 压缩标记；
    *  尾部可能吊着未收尾的清单块，统一 collapseTools 收尾。 */
-  function renderSnapshotMessages(messages: readonly unknown[]): void {
+  function renderSnapshotMessages(messages: readonly unknown[], keepTailOpen = false): void {
     // 面板下标 → 该记录上屏出的**用户气泡**（评审 G1）：快照的 `withdraw_target_panel` 按面板下标
     // 指人，而 `appendUserMessage` 默认把 `lastUserMessageEl` 落到**最后一条** user 消息——批次 ≥2 条
     // 且这批 `steer_consumed` 事件没被当前视图观察到时（重载 / 中途接管 / 切 vault），钮会挂错宿主。
@@ -12663,7 +12663,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       if (typeof message !== "object" || message === null) continue;
       appendSnapshotMessage(message as Record<string, unknown>, index);
     }
-    finishRestoredRun(); // 尾部的连续 assistant / tool 段在此收口（含吊着未收尾的清单块）
+    // 尾部的连续 assistant / tool 段在此收口（含吊着未收尾的清单块）。例外：会话运行中恢复
+    // （进入快照 in_flight = true）时尾段就是在途块——不收口、不建操作行 / 复制钮，留作 live 事件的
+    // 接续落点（`ensureStreamingMessage` 见 `streamingEl` 在场即复用），同一轮流式期间与终态都是一块；
+    // 终态事件经 `finalizeStreamingMessage` 收口，操作行 / 复制源 / 时刻与非恢复路径一致
+    //（change harness-composer-and-tips-dec17「一轮回复的单一 Agent 消息块」）。
+    if (!keepTailOpen) finishRestoredRun();
     syncLatestRound();
   }
 
@@ -13014,7 +13019,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       clearTranscriptSurface();
     }
     const messages = Array.isArray(state.messages) ? state.messages : [];
-    renderSnapshotMessages(messages);
+    renderSnapshotMessages(messages, mode === "enter" && state.in_flight === true);
     // 待注入消息（change add-harness-steer-message-dec06）：快照新增的 `pending_steer`，
     // MUST NOT 并进 `messages`——它还没进会话，只是「下一轮开始前会送达」的可见态。
     renderPendingSteerSnapshot(state.pending_steer);
