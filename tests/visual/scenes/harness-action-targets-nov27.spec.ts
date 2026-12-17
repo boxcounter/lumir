@@ -194,6 +194,10 @@ test("动作命中区：小图标 / 可见底板 / 可访问名保持分层", as
   await expect
     .poll(() => copy.evaluate((el) => getComputedStyle(el, "::before").backgroundColor))
     .not.toBe("rgba(0, 0, 0, 0)");
+  await withdraw.hover();
+  await expect
+    .poll(() => withdraw.evaluate((el) => getComputedStyle(el, "::before").backgroundColor))
+    .not.toBe("rgba(0, 0, 0, 0)");
   await user.hover();
 
   const quote = quoteCard(page);

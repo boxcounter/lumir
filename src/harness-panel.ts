@@ -8915,19 +8915,17 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
 
   /** 消息时刻（at = ms；null = 无戳）的唯一落点：写在消息根 dataset 上。操作行要到终态才建、
    *  流式期间不渲染；消息摘录的 at 仍须在流式期可归属，因此时刻不等于 when 节点。when 节点
-   *  从这份数据生成，data-ts / data-when-form 也供 30s 刷新与既有选择器读回。 */
-  function stampMessageMoment(el: HTMLElement, at: number | null, form: WhenForm = "live"): void {
+   *  从这份数据生成，data-ts 也供 30s 刷新与既有选择器读回。 */
+  function stampMessageMoment(el: HTMLElement, at: number | null): void {
     if (at === null) {
       delete el.dataset.msgTs;
-      delete el.dataset.msgWhenForm;
       return;
     }
     el.dataset.msgTs = String(at);
-    el.dataset.msgWhenForm = form;
   }
 
   /** 操作行时间读数的文本：绝对时刻（见 [`messageClock`]），live / restored 同一形态；
-   *  dataset 里的读数形态只记来源，不再影响读数。 */
+   *  live / restored 两种来源不再区分（不记来源标记）。 */
   function whenLabelOf(at: number, now: number): string {
     return messageClock(at, now);
   }
@@ -8947,11 +8945,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       if (rawTs !== undefined) {
         const at = Number(rawTs);
         if (Number.isFinite(at)) {
-          const form: WhenForm = el.dataset.msgWhenForm === "restored" ? "restored" : "live";
           const when = document.createElement("span");
           when.className = "lumir-hp-when";
           when.dataset.ts = rawTs;
-          when.dataset.whenForm = form;
           when.textContent = whenLabelOf(at, Date.now());
           actions.append(when);
         }
@@ -9016,20 +9012,18 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    * 用户消息同构沉淀（add-harness-quote-cards spec「发送后同构沉淀」）：卡片与问题段落
    * 按交错顺序上下排布，卡片无 ×、可点击跳回（QC3 注册处理器后生效）。空段落不渲染
    * （序列化也不产出，视觉与数据同形）。source = 发送前原始输入（序列化文本）——
-   * 复制钮的源，非渲染后 HTML。at = 消息时间戳（缺 ts 传 null：不显示 when）；form = 读数
-   * 形态（M460：live = 本轮上屏打戳、restored = 快照 / 会话恢复重放）。
+   * 复制钮的源，非渲染后 HTML。at = 消息时间戳（缺 ts 传 null：不显示 when）。
    * M351：结构 = who 行 + body 体（气泡样式挂 body，design §3.1）。
    */
   function appendUserMessage(
     blocks: readonly ComposerBlock[],
     source: string,
     at: number | null,
-    form: WhenForm = "live",
   ): HTMLElement {
     collapseTools(); // 新用户消息 = 上一轮终态（幂等，无在途块时无操作）
     const el = document.createElement("div");
     el.className = "lumir-hp-msg lumir-hp-msg-user";
-    stampMessageMoment(el, at, form);
+    stampMessageMoment(el, at);
     el.append(createWhoLine("user"));
     const body = document.createElement("div");
     body.className = "lumir-hp-body";
@@ -9113,11 +9107,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     blocks: readonly ComposerBlock[],
     source: string,
     at: number | null,
-    form: WhenForm = "live",
   ): HTMLElement {
     const el = document.createElement("div");
     el.className = "lumir-hp-msg lumir-hp-msg-user is-pending-steer";
-    stampMessageMoment(el, at, form);
+    stampMessageMoment(el, at);
     el.append(createWhoLine("user"));
     const body = document.createElement("div");
     body.className = "lumir-hp-body";
@@ -9249,7 +9242,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         typeof pending.arrived_ts === "number" && pending.arrived_ts > 0
           ? pending.arrived_ts * 1000
           : null;
-      const el = appendPendingSteerBubble(blocks, text, at, "restored");
+      const el = appendPendingSteerBubble(blocks, text, at);
       el.dataset.steerRequestId = pending.request_id;
       pendingSteerByRequest.set(pending.request_id, el);
       bindPendingSteerId(el, pending.steer_id);
@@ -11084,7 +11077,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     streamingEl = document.createElement("div");
     streamingEl.className = "lumir-hp-msg lumir-hp-msg-assistant";
     // 流式期间不渲染操作行：只记时刻（终态 finalize 时建带 when 的操作行）；who 只剩角色。
-    stampMessageMoment(streamingEl, Date.now(), "live");
+    stampMessageMoment(streamingEl, Date.now());
     streamingEl.append(createWhoLine("assistant"));
     // 正文段与工具块按到达序懒建追加（who 行之后），见 textSegments 的注释。
     appendTranscriptNode(streamingEl);
@@ -12491,7 +12484,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         } else {
           const marker = document.createElement("div");
           marker.className = "lumir-hp-msg lumir-hp-msg-assistant";
-          stampMessageMoment(marker, Date.now(), "live");
+          stampMessageMoment(marker, Date.now());
           marker.append(createWhoLine("assistant"));
           ensureMessageActions(marker);
           attachStoppedMark(marker);
@@ -12600,7 +12593,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       const blocks = parseQuoteMessage(record.text);
       // 会话名按同口径从恢复的消息重算（首条用户消息的原始问题文本）。
       if (firstUserText === null) firstUserText = firstUserTextOf(blocks);
-      const el = appendUserMessage(blocks, record.text, messageTs(record), "restored"); // 复制源 = 留存原文；戳 = 后端 ts（无则不显示）
+      const el = appendUserMessage(blocks, record.text, messageTs(record)); // 复制源 = 留存原文；戳 = 后端 ts（无则不显示）
       if (panelIndex >= 0) snapshotUserEls.set(panelIndex, el);
     } else if (role === "notice" && typeof record.text === "string") {
       // 后台完成通知（change add-harness-subagents design §12.6.4 / §19.3）：留存里的面板行
@@ -12629,7 +12622,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       } else {
         const el = document.createElement("div");
         el.className = "lumir-hp-msg lumir-hp-msg-assistant";
-        stampMessageMoment(el, messageTs(record), "restored"); // 无 ts 的旧快照：不建 when（不伪造）
+        stampMessageMoment(el, messageTs(record)); // 无 ts 的旧快照：不建 when（不伪造）
         el.append(createWhoLine("assistant"));
         if (reasoning !== null) el.append(createRestoredThinking(reasoning));
         if (text !== null) {

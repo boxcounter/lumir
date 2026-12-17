@@ -207,9 +207,8 @@ test("会话恢复重放：who 行带留存 ts 的时间读数（同日窄相对
   await expect(older).toHaveCount(1);
   await expect(older).toHaveText(/^(\d{4}-)?\d{2}-\d{2} \d{2}:\d{2}$/);
   await expect(older).not.toHaveText(/昨天/);
-  // 形态标记落 dataset：30s 刷新与语言切换读它重算（不回落 live 档）。
-  await expect(userWhen).toHaveAttribute("data-when-form", "restored");
-  await expect(older).toHaveAttribute("data-when-form", "restored");
+  // 来源标记已切断（change harness-message-clock-dec17）：两种来源同一形态，不再落 data-when-form。
+  await expect(userWhen).not.toHaveAttribute("data-when-form");
 });
 
 test("会话恢复重放：wire 里的编辑器上下文节原样上屏（726 恢复判据的浏览器守卫）", async ({ page }) => {
