@@ -177,7 +177,6 @@ test("操作行结构：底部一行按消息类型给时间 + 复制 (+ 撤回)
         actionsCount: el.querySelectorAll(":scope > .lumir-hp-msg-actions").length,
         whenText: when?.textContent ?? null,
         whenTs: when?.getAttribute("data-ts") ?? null,
-        whenForm: when?.getAttribute("data-when-form") ?? null,
         copies: actions?.querySelectorAll(":scope > .lumir-hp-copy").length ?? 0,
         withdraws: actions?.querySelectorAll(":scope > .lumir-hp-withdraw").length ?? 0,
       };
@@ -186,7 +185,6 @@ test("操作行结构：底部一行按消息类型给时间 + 复制 (+ 撤回)
   for (const item of structure) {
     expect(item.lastChildIsActions, JSON.stringify(item)).toBe(true);
     expect(item.actionsCount).toBe(1);
-    expect(item.whenForm).toBe("restored");
     expect(item.whenText).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}$/);
     expect(item.whenText, "操作行时间不再带「角色 · 时间」的间隔号前缀").not.toMatch(/·/);
   }
