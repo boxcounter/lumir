@@ -228,7 +228,7 @@ r10 = 文件卡、**浮层壳**（popover / modal：`.ovl-pop` :685、`.kbpanel`
 | `--layout-titlebar-h` | 42px | |
 | `--layout-modeline-h` | 25px | |
 | `--layout-doc-measure` | 760px | 正文 max-width（框宽），居中；**默认值**（content-width-drag 节点 1 裁决 D1，2026-09-26 Alex 修订为 760），可被 `ui.content_width` 配置覆盖（合法区间 [760, 1200]） |
-| `--layout-review-measure` | 720px | 审阅视图 max-width；随 agent 特性启用 |
+| `--layout-harness-measure` | 760px | Harness 阅读栏宽上限（静态默认）；运行期由 `src/content-width.ts` 按 `ui.harness_content_width` / 跟随编辑器栏宽写入 |
 | `--layout-tab-h` | 29px | tab 高，max-width 230px |
 | `--layout-tb-btn` | 30×28px | 标题栏按钮（侧栏内变体 26×24） |
 | `--layout-tree-row-h` | 25px | 树行高 |
