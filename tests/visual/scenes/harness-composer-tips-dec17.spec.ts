@@ -349,6 +349,7 @@ test("工具折叠行与 Thinking 折叠行同式；工具块无上下分隔线�
       const ccs = chev ? getComputedStyle(chev) : null;
       return {
         left: el.getBoundingClientRect().left,
+        chevLeft: chev?.getBoundingClientRect().left ?? -1,
         height: cs.height,
         fontSize: cs.fontSize,
         color: cs.color,
@@ -361,6 +362,7 @@ test("工具折叠行与 Thinking 折叠行同式；工具块无上下分隔线�
   const a = await read(".lumir-hp-think-head");
   const b = await read(".lumir-hp-tool-summary");
   expect(Math.abs(a.left - b.left), "左缘一致").toBeLessThanOrEqual(1);
+  expect(Math.abs(a.chevLeft - b.chevLeft), "chevron 左缘一致（摘要无额外左 padding）").toBeLessThanOrEqual(1);
   expect(a.height).toBe("22px");
   expect(b.height).toBe("22px");
   expect(b.fontSize).toBe(a.fontSize);
