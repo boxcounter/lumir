@@ -63,7 +63,21 @@ export async function expectScreenshot(
   if (isPage) {
     await waitForChromeReady(target as Page);
   }
+  await pinMessageClocks(page);
   await expect(target).toHaveScreenshot(name, comparisonOptions(options));
+}
+
+/** 消息操作行的时间读数是绝对时刻（change harness-message-clock-dec17），随运行日期变；截图前把
+ *  读数与它的 data-ts 一起钉到固定时刻 2026-12-17 09:09（本地时区），30s 刷新按 data-ts 重算后
+ *  仍得同一串。读数形态本身由结构断言与单测守，像素只守版式。 */
+async function pinMessageClocks(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const at = new Date(2026, 11, 17, 9, 9).getTime();
+    for (const el of document.querySelectorAll<HTMLElement>(".lumir-hp-msg-actions > .lumir-hp-when")) {
+      el.dataset.ts = String(at);
+      el.textContent = "12-17 09:09";
+    }
+  });
 }
 
 /** 启动态专用的像素断言（本模块的**唯一**例外）：启动面在场时截图，因而不等撤下门。

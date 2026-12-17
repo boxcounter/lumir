@@ -2155,6 +2155,16 @@ export function whenTextOf(
   return `· ${body}`;
 }
 
+/** 消息底部操作行的时间读数（change harness-message-clock-dec17，Alex 2026-12-17 裁决）：
+ *  绝对时刻 `MM-DD HH:mm`（24 小时制、本地时区）；与 now 不同年时前缀年份
+ *  `YYYY-MM-DD HH:mm`。数字格式与语言无关，live / restored 两种来源同一形态。 */
+export function messageClock(at: number, now: number): string {
+  const d = new Date(at);
+  const p2 = (n: number): string => String(n).padStart(2, "0");
+  const md = `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  return d.getFullYear() === new Date(now).getFullYear() ? md : `${d.getFullYear()}-${md}`;
+}
+
 /** 会话浮层取数结果（M442，`harness_list_sessions` 往返的三种终态）。 */
 export type SessListOutcome =
   | { kind: "entries"; count: number; hasUsage?: boolean } // 取数成功，清单有 count 条
@@ -8916,10 +8926,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     el.dataset.msgWhenForm = form;
   }
 
-  /** 操作行时间读数的文本：沿用 whenTextOf 的 live / restored 两档与 formatter，但不带
-   *  「角色 · 时间」同行的 `· ` 分隔号（操作行里时间独立成节点）。 */
-  function whenLabelOf(at: number, now: number, form: WhenForm = "live"): string {
-    return whenTextOf(at, now, form).replace(/^· /, "");
+  /** 操作行时间读数的文本：绝对时刻（见 [`messageClock`]），live / restored 同一形态；
+   *  dataset 里的读数形态只记来源，不再影响读数。 */
+  function whenLabelOf(at: number, now: number): string {
+    return messageClock(at, now);
   }
 
   function messageActionsOf(el: HTMLElement): HTMLElement | null {
@@ -8942,7 +8952,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           when.className = "lumir-hp-when";
           when.dataset.ts = rawTs;
           when.dataset.whenForm = form;
-          when.textContent = whenLabelOf(at, Date.now(), form);
+          when.textContent = whenLabelOf(at, Date.now());
           actions.append(when);
         }
       }
@@ -8993,8 +9003,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
     for (const when of transcript.querySelectorAll<HTMLElement>(".lumir-hp-msg-actions > .lumir-hp-when")) {
       if (when.dataset.ts !== undefined) {
-        const form: WhenForm = when.dataset.whenForm === "restored" ? "restored" : "live";
-        when.textContent = whenLabelOf(Number(when.dataset.ts), now, form);
+        when.textContent = whenLabelOf(Number(when.dataset.ts), now);
       }
     }
     // 批准决策记录的相对时间戳同口径（M384）：30s 定时器驱动，与操作行的 when 一致重算。

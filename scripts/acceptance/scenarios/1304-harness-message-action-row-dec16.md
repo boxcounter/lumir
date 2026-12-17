@@ -57,8 +57,8 @@ steps:
         ax: { count: { pattern: "AXButton (复制消息)", exact: 2 } }
       - label: 撤回钮仍只有最后一条用户消息那一个
         ax: { count: { pattern: "AXButton (撤回这一轮)", exact: 1 } }
-      - label: 底部操作行的时间读数节点在（live 档 刚刚 / N秒钟前）
-        node: { role: AXStaticText, name: '^(刚刚|[0-9]+ ?秒钟?前|[0-9]+ ?分钟前|[0-9]+ ?小时前)$', present: true }
+      - label: 底部操作行的时间读数节点在（绝对时刻 MM-DD HH:mm，change harness-message-clock-dec17）
+        node: { role: AXStaticText, name: '^([0-9]{4}-)?[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(?![\s\S])', present: true }
       - shot: 02-终态操作行
 
   - name: 输入第二问
