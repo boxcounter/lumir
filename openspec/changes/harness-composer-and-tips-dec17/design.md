@@ -41,7 +41,7 @@ keypress-to-paint 路径加轮询 / scroll 监听。
   `applyChip()` / `refreshChip()` 的所有取值、状态与刷新时点：D332（路径 + 视口范围）、D373（带引用卡片时只亮路径）、
   D333（无文件）、D1235（受权限策略保护）。不改任何文案。
 - 控制行从左到右：模型选择器 → 权限 / 模式选择器 → 上下文标签 → ctx 读数 → 弹性间隔 → 展开钮 → 停止钮（仅运行中）
-  → 发送钮。上下文标签是其中唯一的可收缩项：单行、`min-width:0`、`text-overflow:ellipsis`、`white-space:nowrap`；
+  → 发送钮。上下文标签是其中唯一的可收缩项：单行、`min-width` 见下条「窄宽度降级」、`text-overflow:ellipsis`、`white-space:nowrap`；
   `title` 仍保留完整路径（`applyChip` 现有行为）；它不得把模型 / 模式 / ctx / 发送控件挤出或遮住。
 - **窄宽度降级（Alex 2026-12-17）**：`syncChipFit`（ResizeObserver 观察底栏与其子项 + `applyChip` 刷新时调用，不进 keypress 路径）
   先按完整文本量自然宽度，大于「底栏剩余宽度」则降为只显示文件名（`textContent` = 路径末段；`title` / `aria-label` = 完整路径 + 行范围）。
