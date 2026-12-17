@@ -53,6 +53,8 @@ async function stubHarness(page: Page, messages: PanelMessage[] = [], inFlight =
       }
       if (cmd === "harness_list_sessions") return JSON.stringify([]);
       if (cmd === "harness_state") {
+        // 用例可扣住快照回包（模拟「请求已发出、回包迟到」）。
+        if (w.__holdState) await w.__holdState;
         return JSON.stringify({
           messages: w.__panelMessages,
           in_flight: w.__flight,
@@ -601,6 +603,33 @@ test("运行中恢复后 live 工具 + 正文：一块，顺序 A → 工具块�
   await blocks.locator(".lumir-hp-copy").click();
   const copied = await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
   expect(copied).toEqual(["快照正文A。live 正文。"]);
+});
+
+test("运行中恢复：enter 快照回包迟到，期间终态事件先到 → 回包仍 in_flight=true 时在途块也按终态收口", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, any>;
+    w.__holdState = new Promise<void>((resolve) => {
+      w.__releaseState = resolve;
+    });
+  });
+  await openPanel(
+    page,
+    [
+      { role: "user", text: "续写测试", ts: 1765900000 },
+      { role: "assistant", text: "快照里的前半段。", ts: 1765900001 },
+    ],
+    true,
+  );
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __harnessEventHandlerIds: unknown[] }).__harnessEventHandlerIds.length)).toBeGreaterThan(0);
+  const blocks = page.locator(".lumir-hp-msg-assistant");
+  await expect(blocks).toHaveCount(0);
+  // 回包还没到时，该轮已结束、终态事件先到（phaseEpoch 推进，此刻没有流式块可收）。
+  await fire(page, { type: "done" });
+  // 迟到的回包仍是 in_flight=true（读的是终态前的状态）。
+  await page.evaluate(() => (window as unknown as { __releaseState: () => void }).__releaseState());
+  await expect(blocks).toHaveCount(1);
+  await expect(blocks.locator(".lumir-hp-msg-actions"), "按终态收口：有操作行").toHaveCount(1);
+  await expect(blocks.locator(".lumir-hp-copy")).toHaveCount(1);
 });
 
 // ── 1.7 tips ────────────────────────────────────────────────────────────────

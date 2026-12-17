@@ -13023,6 +13023,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
     const messages = Array.isArray(state.messages) ? state.messages : [];
     renderSnapshotMessages(messages, mode === "enter" && state.in_flight === true);
+    // 进入档「只丢相位」：回包迟到、期间终态事件已把相位收回 idle 时，回包的 in_flight=true 是过期读数，
+    // 上面按它留开的尾段必须按**当前相位**补一次收口。选这一种而不是 `epochAtRequest === phaseEpoch`
+    // 判据：epoch 被任何事件推进（含 turn_started 这类相位仍在途的事件）都会让后者误收口、让随后的
+    // live 分片另起第二块；相位本身才是「该轮是否结束」的权威。幂等。
+    closeOrphanedTail();
     // 待注入消息（change add-harness-steer-message-dec06）：快照新增的 `pending_steer`，
     // MUST NOT 并进 `messages`——它还没进会话，只是「下一轮开始前会送达」的可见态。
     renderPendingSteerSnapshot(state.pending_steer);
