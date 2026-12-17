@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
-// Guards: docs/specs/editor-caret.md#选区层几何合同（选区层不进入行号 gutter）
+// Guards: docs/specs/editor-caret.md#C8 — 选区层不进入行号 gutter
 
 // 不变量（docs/specs/editor-caret.md「选区层几何合同」）：行号开启时，对任意视口宽度 ×
 // 行号位数（1..3 位）× 选区（起点为空行 / 非空行、跨 1..N 行）× 主题，每个
