@@ -348,10 +348,6 @@ test("composer 控制行：合并选择器三维写回 / 形态合同 / ctx 读�
   // ── ctx% 读数（M370 双裸读数 + M373 hover 常驻 + M378 两行带当时实际值；M526：零态快照
   //    `has_usage: false` ⇒ 从未发过请求的会话读数区整体隐藏——「0% · 0%」虚报口径的判据）──
   const ctxRead = page.locator(".lumir-hp-ctx");
-  // change harness-composer-and-tips-dec17：上下文标签保留最小宽度（降级为文件名，不隐藏）后会把 ctx 读数推右约 22px，
-  // 窄板下默认锚的浮层左缘落回面板内（实测 unclamped 511.08 vs panel 488.5），本测复现条件消失；本测的几何对象是 ctx 浮层的
-  // 边界收编，与上下文标签无关，故隐去标签还原当时的读数位置。
-  await page.addStyleTag({ content: ".lumir-hp-chip { display: none; }" });
   const ctxWrap = page.locator(".lumir-hp-ctxwrap");
   const ctxPop = page.locator(".lumir-hp-ctxpop");
   await expect(ctxWrap).toBeHidden(); // 空会话不假读数：控制行不渲染「0% · 0%」
@@ -672,6 +668,10 @@ test("ctx hover 泡边界收编：窄面板下完整可见（三主题），不�
   await page.locator(".lumir-hp-toggle").click();
   const panel = page.locator(".lumir-harness");
   await expect(panel).toBeVisible();
+  // change harness-composer-and-tips-dec17：上下文标签保留最小宽度（降级为文件名，不隐藏）后会把 ctx 读数推右约 22px，
+  // 窄板下默认锚的浮层左缘落回面板内（实测 unclamped 511.08 vs panel 488.5），本测复现条件消失；本测的几何对象是 ctx 浮层的
+  // 边界收编，与上下文标签无关，故隐去标签还原当时的读数位置。
+  await page.addStyleTag({ content: ".lumir-hp-chip { display: none; }" });
   const ctxWrap = page.locator(".lumir-hp-ctxwrap");
   const ctxPop = page.locator(".lumir-hp-ctxpop");
 
