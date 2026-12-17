@@ -1465,7 +1465,8 @@
    （eink 规则⑥同形——本就描边、无底色，eink 只把描边提到结构档）；可收缩的单行省略，全文在 title。 ── */
 .lumir-hp-chip {
   flex: 0 1 auto;
-  min-width: 0;
+  /* 降级档的最小宽度：窄到连文件名都放不下时仍保留这点宽度并省略，不隐藏、不缩成空边框。 */
+  min-width: 56px;
   margin: 0;
   padding: var(--sp-1) var(--sp-3);
   border: 1px solid var(--border-soft);

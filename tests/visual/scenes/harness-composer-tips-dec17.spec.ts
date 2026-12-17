@@ -222,10 +222,10 @@ test("上下文标签：进底栏与模型 / 模式选择器同排；无溢出�
   await openPanel(page);
   const chip = page.locator(".lumir-hp-chip");
   await expect(chip).toContainText("harness-note.md");
-  await expect(chip).toContainText("视口");
+  // 宽度够时是完整「文件 · 行范围」，不够时降级为只显示文件名（见下方窄宽度用例）；title 都含完整路径。
   expect(await chip.evaluate((el) => el.closest(".lumir-hp-ctl") !== null)).toBe(true);
   expect(await page.locator(".lumir-hp-composer-area > .lumir-hp-chip").count(), "不再是 composerBox 上方独立一行").toBe(0);
-  await expect(chip).toHaveAttribute("title", "harness-note.md");
+  expect(await chip.getAttribute("title")).toContain("harness-note.md");
 
   const geo = await page.evaluate(() => {
     const centre = (sel: string) => {
@@ -261,7 +261,7 @@ test("上下文标签：进底栏与模型 / 模式选择器同排；无溢出�
   await page.locator('.ft-row[title="harness-two.md"]').click();
   await expect(chip).toContainText("harness-two.md");
   await expect(chip).not.toContainText("harness-note.md");
-  await expect(chip).toHaveAttribute("title", "harness-two.md");
+  expect(await chip.getAttribute("title")).toContain("harness-two.md");
 });
 
 // ── 1.5 / 1.6 工具折叠行与一轮一块 ──────────────────────────────────────────
@@ -399,24 +399,24 @@ test("工具折叠行与 Thinking 折叠行同式；工具块无上下分隔线�
   expect(await rotate(".lumir-hp-tool-summary")).toBe(await rotate(".lumir-hp-think-head"));
 });
 
-// ── 窄板：标签要么可读、要么不渲染，且不挤出 / 遮挡 ctx 读数与发送钮 ─────────────────────
+// ── 窄板：标签降级（完整 → 只显示文件名），始终在场，不挤压 / 遮挡 ctx 读数与发送钮 ──────────────
 
-test("底栏窄宽度：标签可读（≥96px 且有文字）或整枚不渲染；ctx 读数 / 展开 / 发送不被挤压、不重叠、不溢出", async ({ page }) => {
+const CHIP_WIDTHS = [900, 1000, 1060, 1100, 1150, 1200, 1600];
+
+test("底栏窄宽度：标签在每个宽度都在场且有文字；降级档只显示文件名（title / 读屏名保留完整文本）；ctx / 展开 / 发送不重叠", async ({ page }) => {
   await openPanel(page);
   await fire(page, { type: "auto_turn_started" });
   await fire(page, { type: "usage", ctx_pct: 6, cache_pct_session: 5, cache_pct_turn: 50, input_tokens: 7864, cached_tokens: 500, cached_tokens_session: 10300, context_window: 131072, has_usage: true });
   await expect(page.locator(".lumir-hp-ctxwrap")).toBeVisible();
   const seen: Record<string, string> = {};
-  // 900 以下 harness pane 本身窄到非标签件就放不下（标签已整枚隐藏仍溢出），属既有窄板行为，不在本用例范围。
-  for (const width of [900, 1000, 1060, 1100, 1150, 1200, 1600]) {
+  for (const width of CHIP_WIDTHS) {
     await page.setViewportSize({ width, height: 800 });
     await page.waitForTimeout(150); // ResizeObserver 落定
     const g = await page.evaluate(() => {
       const rect = (sel: string) => {
-        const el = document.querySelector(sel) as HTMLElement | null;
-        if (el === null || el.hidden || getComputedStyle(el).display === "none") return null;
+        const el = document.querySelector(sel) as HTMLElement;
         const r = el.getBoundingClientRect();
-        return { left: r.left, right: r.right, w: r.width };
+        return { left: r.left, right: r.right, w: r.width, shown: getComputedStyle(el).display !== "none" && !el.hidden };
       };
       const box = document.querySelector(".lumir-hp-composer-box")!.getBoundingClientRect();
       const ctl = document.querySelector(".lumir-hp-ctl") as HTMLElement;
@@ -426,30 +426,78 @@ test("底栏窄宽度：标签可读（≥96px 且有文字）或整枚不渲染
         overflow: ctl.scrollWidth - ctl.clientWidth,
         box: { left: box.left, right: box.right },
         chip: rect(".lumir-hp-chip"),
-        chipText: (chip.textContent ?? "").trim().length,
+        chipText: (chip.textContent ?? "").trim(),
+        chipTitle: chip.title,
+        chipAria: chip.getAttribute("aria-label"),
         ctx: rect(".lumir-hp-ctxwrap"),
         ctxNeeded: ctxRead.scrollWidth,
         send: rect(".lumir-hp-send"),
         expand: rect(".lumir-hp-expand"),
       };
     });
-    seen[String(width)] = g.chip === null ? "hidden" : `${Math.round(g.chip.w)}px`;
-    expect(g.overflow, `${width}：控制行无横向溢出`).toBeLessThanOrEqual(0);
-    if (g.chip !== null) {
-      expect(g.chip.w, `${width}：标签在场就必须可读（≥96px）`).toBeGreaterThanOrEqual(96 - 1);
-      expect(g.chipText).toBeGreaterThan(0);
+    expect(g.chip.shown, `${width}：标签始终在场（不 hidden）`).toBe(true);
+    expect(g.chipText.length, `${width}：标签有文字`).toBeGreaterThan(0);
+    const compact = g.chipText === "harness-note.md";
+    seen[String(width)] = `${compact ? "文件名" : "完整"} ${Math.round(g.chip.w)}px overflow=${g.overflow}`;
+    if (compact) {
+      expect(g.chipText, "降级档不含目录 / 行范围 / 前缀").not.toMatch(/上下文|视口|·/);
+      expect(g.chipTitle, "降级档 title 保留完整文本（含行范围）").toMatch(/harness-note\.md.*视口/);
+      expect(g.chipAria, "降级档读屏名保留完整文本").toMatch(/harness-note\.md.*视口/);
+    } else {
+      expect(g.chipText).toContain("harness-note.md");
+      expect(g.chipText).toContain("视口");
     }
-    const visible = [g.chip, g.ctx, g.expand, g.send].filter((x): x is { left: number; right: number; w: number } => x !== null).sort((a, b) => a.left - b.left);
+    // 溢出不判红（Alex 2026-12-17：标签保留最小宽度，溢出由其他件让位 / 既有窄板行为承担），只记读数。
+    const visible = [g.chip, g.ctx, g.expand, g.send].sort((x, y) => x.left - y.left);
     for (let i = 1; i < visible.length; i += 1) expect(visible[i].left, `${width}：相邻件不重叠`).toBeGreaterThanOrEqual(visible[i - 1].right - 1);
-    for (const item of visible) {
-      expect(item.left).toBeGreaterThanOrEqual(g.box.left - 1);
-      expect(item.right).toBeLessThanOrEqual(g.box.right + 1);
+    if (g.overflow <= 0) {
+      for (const item of visible) {
+        expect(item.left).toBeGreaterThanOrEqual(g.box.left - 1);
+        expect(item.right).toBeLessThanOrEqual(g.box.right + 1);
+      }
     }
-    expect(g.ctx!.w, `${width}：ctx 读数不被挤压到小于内容宽`).toBeGreaterThanOrEqual(g.ctxNeeded - 1);
+    expect(g.ctx.w, `${width}：ctx 读数不被挤压到小于内容宽`).toBeGreaterThanOrEqual(g.ctxNeeded - 1);
   }
   test.info().annotations.push({ type: "chip-by-viewport", description: JSON.stringify(seen) });
-  expect(Object.values(seen).includes("hidden"), "窄端必须真有隐藏分支（否则本用例空转）").toBe(true);
-  expect(Object.values(seen).some((v) => v !== "hidden"), "宽端标签在场").toBe(true);
+  const states = Object.values(seen).map((v) => v.split(" ")[0]);
+  expect(states.includes("文件名"), "窄端必须真有降级分支（否则本用例空转）").toBe(true);
+  expect(states.includes("完整"), "宽端是完整文本").toBe(true);
+});
+
+test("底栏最窄：受保护态（D1235）与无文件态仍可见（单行省略，不 hidden、不降级）", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await stubHarness(page);
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, any>;
+    const internals = w.__TAURI_INTERNALS__;
+    const orig = internals.invoke;
+    internals.invoke = async (cmd: string, args: any) => (cmd === "harness_path_denied" ? true : orig(cmd, args));
+  });
+  await page.goto("/");
+  await page.locator('.ft-row[title="harness-note.md"]').click();
+  await page.locator(".lumir-hp-toggle").click();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  await page.setViewportSize({ width: 700, height: 800 });
+  await page.waitForTimeout(200);
+  const chip = page.locator(".lumir-hp-chip");
+  // 受保护：chip 在输入框获焦时按后端判定刷新。
+  await page.locator(".cm-content").first().click();
+  await page.locator(".lumir-hp-composer .cm-content").click();
+  await expect(chip).toHaveClass(/is-protected/);
+  const probe = () => chip.evaluate((el) => ({ shown: getComputedStyle(el).display !== "none" && !(el as HTMLElement).hidden, w: el.getBoundingClientRect().width, text: el.textContent ?? "", ell: getComputedStyle(el).textOverflow }));
+  const protectedState = await probe();
+  expect(protectedState.shown, "受保护态最窄宽度可见").toBe(true);
+  expect(protectedState.w).toBeGreaterThanOrEqual(55);
+  expect(protectedState.text).toBe("当前文件受权限策略保护，未注入");
+  expect(protectedState.ell).toBe("ellipsis");
+  // 无文件态：关掉文件，标签显示 D333，同样不隐藏。
+  await page.locator(".cm-content").first().click();
+  await page.keyboard.press("Meta+w");
+  await page.locator(".lumir-hp-composer .cm-content").click();
+  await expect(chip).toHaveClass(/is-none/);
+  const none = await probe();
+  expect(none.shown, "无文件态最窄宽度可见").toBe(true);
+  expect(none.text.length).toBeGreaterThan(0);
 });
 
 // ── 会话运行中恢复快照后接续 live 事件：同一轮的块数 ───────────────────────────────

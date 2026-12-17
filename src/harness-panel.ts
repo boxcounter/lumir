@@ -5625,6 +5625,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    *  与 `lastChip.path` 相等时 chip 显示「未注入」。判定在后端（`harness_path_denied` 与发送闸共用
    *  `policy::rel_denied`），前端只缓存结果、不匹配路径。 */
   let chipDeniedPath: string | null = null;
+  /** 上下文标签的窄宽度降级态（只显示文件名）；由 syncChipFit 决定，renderChipText 消费。 */
+  let chipCompact = false;
   let chipDeniedSeq = 0;
   /** 当前逻辑会话的首条用户消息原文（会话名回落口径：截断约 20 字上屏；null = 未发消息，
    *  显示「新会话」）。自动压缩开新逻辑会话后归 null，按同口径重算（design §3）。 */
@@ -6906,11 +6908,25 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     applyComposerCap();
     syncExpandButton();
   }
-  // 上下文标签的可读性守卫（change harness-composer-and-tips-dec17 评审）：底栏可用宽度不足以显示一段可读
-  // 内容（< CHIP_MIN_READABLE）时整枚标签不渲染（hidden），而不是缩成一条空边框挤压 ctx 读数。
-  // 只在底栏 / 其子项尺寸变化时重算（ResizeObserver，布局事件），不进编辑器 keypress 路径。
-  const CHIP_MIN_READABLE = 96;
+  // 上下文标签的窄宽度降级（change harness-composer-and-tips-dec17，Alex 2026-12-17 裁决）：底栏放不下完整
+  // 「文件 · 行范围」时降为只显示文件名（不含目录 / 行范围；title 与读屏名仍是完整文本）；受保护（D1235）与
+  // 「无文件」（D333）两态任何宽度都可见（单行省略，不隐藏、不降级）；连文件名的最小可读宽度都放不下时，
+  // 标签保持 CSS 的最小宽度并省略，控制行溢出由其他件让位 / 既有窄板行为承担。
+  // 只在底栏 / 其子项尺寸变化与标签文案刷新时重算（ResizeObserver 与 applyChip，均为布局 / 刷新事件），
+  // 不进编辑器 keypress 路径。
   function syncChipFit(): void {
+    if (lastChip === null || lastChip === "none" || chipDeniedPath === lastChip.path) {
+      if (chipCompact) {
+        chipCompact = false;
+        renderChipText();
+      }
+      return;
+    }
+    // 先按完整文本量自然宽度（scrollWidth 不受 flex 收缩影响），再与「去掉标签后底栏剩余宽度」比。
+    if (chipCompact) {
+      chipCompact = false;
+      renderChipText();
+    }
     const style = getComputedStyle(ctl);
     const gap = parseFloat(style.columnGap) || 0;
     const inner = ctl.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
@@ -6923,8 +6939,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
     // 子项 = 其余 count 个 + 弹性间隔 + 标签，共 count + 1 个 gap（间隔收缩到 0 时 gap 仍在）。
     const free = inner - used - gap * (count + 1);
-    const fits = free >= CHIP_MIN_READABLE;
-    if (chip.hidden === fits) chip.hidden = !fits;
+    const chipStyle = getComputedStyle(chip);
+    const natural =
+      chip.scrollWidth + (parseFloat(chipStyle.borderLeftWidth) || 0) + (parseFloat(chipStyle.borderRightWidth) || 0);
+    if (natural > free) {
+      chipCompact = true;
+      renderChipText();
+    }
   }
   const chipFitObserver = new ResizeObserver(() => syncChipFit());
   chipFitObserver.observe(ctl);
@@ -7286,13 +7307,15 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     harnessPathDenied(path).then(settle, () => settle(false));
   }
 
-  function applyChip(): void {
+  /** 按当前读数 + 降级态写标签文本 / title / 读屏名（不量宽度）。 */
+  function renderChipText(): void {
     if (lastChip === null || lastChip === "none") {
       chip.textContent = t("D333");
       chip.classList.add("is-none");
       chip.classList.remove("is-protected");
       // 「无」态没有路径：清掉上一条文件的 hover 提示，否则会挂着一个已不存在的路径（M606）。
       chip.removeAttribute("title");
+      chip.removeAttribute("aria-label");
       return;
     }
     chip.classList.remove("is-none");
@@ -7301,6 +7324,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       chip.classList.add("is-protected");
       chip.textContent = t("D1235");
       chip.title = t("D1235");
+      chip.removeAttribute("aria-label");
       return;
     }
     chip.classList.remove("is-protected");
@@ -7309,16 +7333,36 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // collapseMiddleDirs（本文件只消费，不再算第二份）。
     chip.title = lastChip.path;
     const shownPath = collapseMiddleDirs(lastChip.path);
-    if (lastChip.viewport_range !== undefined) {
-      chip.textContent = t("D332", {
-        path: shownPath,
-        from: lastChip.viewport_range.from_line,
-        to: lastChip.viewport_range.to_line,
-      });
+    const fullText =
+      lastChip.viewport_range !== undefined
+        ? t("D332", {
+            path: shownPath,
+            from: lastChip.viewport_range.from_line,
+            to: lastChip.viewport_range.to_line,
+          })
+        : // 消息携带引用卡片：跳过视口注入，自动上下文只剩路径（卡片本身在 composer 内核对）。
+          t("D373", { path: shownPath });
+    if (chipCompact) {
+      // 降级态：可见面只留文件名；title 与读屏名保留完整文本（完整路径 + 行范围）。
+      chip.textContent = lastChip.path.split("/").pop() ?? lastChip.path;
+      chip.title =
+        lastChip.viewport_range !== undefined
+          ? t("D332", {
+              path: lastChip.path,
+              from: lastChip.viewport_range.from_line,
+              to: lastChip.viewport_range.to_line,
+            })
+          : t("D373", { path: lastChip.path });
+      chip.setAttribute("aria-label", chip.title);
     } else {
-      // 消息携带引用卡片：跳过视口注入，自动上下文只剩路径（卡片本身在 composer 内核对）。
-      chip.textContent = t("D373", { path: shownPath });
+      chip.textContent = fullText;
+      chip.removeAttribute("aria-label");
     }
+  }
+
+  function applyChip(): void {
+    renderChipText();
+    syncChipFit();
   }
 
   function composerHasCards(): boolean {
