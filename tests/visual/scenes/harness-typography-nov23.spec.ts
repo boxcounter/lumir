@@ -151,7 +151,9 @@ async function openPanel(
 async function openFixture(page: Page, theme: Theme, viewport: (typeof VIEWPORTS)[number]): Promise<void> {
   await page.setViewportSize({ width: viewport.width, height: viewport.height });
   await openPanel(page, theme);
-  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(2);
+  // 夹具是在途快照（in_flight + 待批准）：正文、工具与批准卡同属一轮，恢复后接续为同一个 Agent 块
+  // （fix-inflight-restore-single-block-dec17）；拆回两块时此处判红。
+  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
   await expect(page.locator(".lumir-hp-codeblock")).toContainText("LONG_CODE_01");
   await expect(page.locator(".lumir-hp-table")).toHaveCount(2);
   await expect(page.locator(".lumir-hp-approval")).toContainText("APPROVAL-PROBE-01");
@@ -348,10 +350,10 @@ for (const viewport of VIEWPORTS) {
       const who = page.locator(".lumir-hp-msg-assistant .lumir-hp-who").first();
       expect(await style(who)).toMatchObject({ fontSize: "10.5px", marginBottom: "4px" });
       const role = who.locator(".lumir-hp-role");
-      // 时间读数已移到底部操作行（change move-harness-message-actions-dec16）。
-      const when = page.locator(".lumir-hp-msg-assistant .lumir-hp-msg-actions .lumir-hp-when").first();
+      // 时间读数在底部操作行（change move-harness-message-actions-dec16）；在途块没有操作行（终态才建），
+      // 其排版由下方「终态块的时间读数」用例在同一夹具的终态形态上断言（同一组样式值，未削弱）。
       expect(await style(role)).toMatchObject({ color: text2, fontSize: "10.5px" });
-      expect(await style(when)).toMatchObject({ color: text3, fontSize: "10.5px" });
+      await expect(page.locator(".lumir-hp-msg-assistant .lumir-hp-msg-actions")).toHaveCount(0);
       await expectContrast(role, agentBg, 4.5);
 
       const firstParagraph = assistantBody.locator("p").first();
@@ -576,6 +578,15 @@ for (const kind of ["patch-sub", "delete-note"] as const) {
   });
 }
 
+for (const theme of ["light", "dark", "eink"] as const) {
+  test(`Harness 阅读排版：终态块的时间读数取 --text-3 / 10.5px（在途夹具的终态形态，${theme}）`, async ({ page }) => {
+    await openPanel(page, theme, { ...STATE, in_flight: false });
+    await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
+    const when = page.locator(".lumir-hp-msg-assistant .lumir-hp-msg-actions .lumir-hp-when").first();
+    expect(await style(when)).toMatchObject({ color: await token(page, "--text-3"), fontSize: "10.5px" });
+  });
+}
+
 test("Harness 阅读排版：共享非默认缩放只变字号与行高，⌘0 回基线", async ({ page }) => {
   await openFixture(page, "light", VIEWPORTS[2]);
   const columnWidth = async () =>
@@ -612,7 +623,7 @@ test("Harness 阅读排版：共享非默认缩放只变字号与行高，⌘0 �
 test("Harness 阅读排版：编辑器栏宽 1000 时阅读栏与 composer 同宽同位同步变宽", async ({ page }) => {
   await page.setViewportSize({ width: 2400, height: 1000 });
   await openPanel(page, "light", STATE, { content_width: 1000 });
-  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(2);
+  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
   const bodyBox = await page.locator(".lumir-hp-msg-assistant .lumir-hp-body").first().boundingBox();
   const transcriptBox = await page.locator(".lumir-hp-transcript").boundingBox();
   expect(bodyBox).not.toBeNull();

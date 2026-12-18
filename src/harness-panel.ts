@@ -5537,6 +5537,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         turnOpen = activity.of(stopVault).phase !== "idle";
         midTakeover = false;
         renderActivity();
+        closeOrphanedTail();
       }
       if (stopViewGeneration !== viewGeneration) return;
       appendError(t("D348", { message: errorMessage(e) }));
@@ -8936,6 +8937,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     historyStickyShown.delete(currentVault ?? "");
     hidePersistenceLine();
     fetchPersistenceSnapshot();
+    // 撤回得到的是 fork 会话 B（从留存文件重建、尚未起任何轮次）：不会是仍在运行的会话，
+    // 回执也没有 in_flight——不传 keepTailOpen，尾段照常收口。
     renderSnapshotMessages(Array.isArray(info.messages) ? info.messages : []);
     firstUserText = info.first_user_text ?? null;
     sessionTitle = info.title ?? null;
@@ -12654,7 +12657,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    *  一串面板记录（`{role, text, reasoning, name, summary, status, ts}`）按序重放——user →
    *  气泡、assistant → who 行 + 可选思考块 + 正文、tool → 工具行、compact → 压缩标记；
    *  尾部可能吊着未收尾的清单块，统一 collapseTools 收尾。 */
-  function renderSnapshotMessages(messages: readonly unknown[]): void {
+  function renderSnapshotMessages(messages: readonly unknown[], keepTailOpen = false): void {
     // 面板下标 → 该记录上屏出的**用户气泡**（评审 G1）：快照的 `withdraw_target_panel` 按面板下标
     // 指人，而 `appendUserMessage` 默认把 `lastUserMessageEl` 落到**最后一条** user 消息——批次 ≥2 条
     // 且这批 `steer_consumed` 事件没被当前视图观察到时（重载 / 中途接管 / 切 vault），钮会挂错宿主。
@@ -12663,7 +12666,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       if (typeof message !== "object" || message === null) continue;
       appendSnapshotMessage(message as Record<string, unknown>, index);
     }
-    finishRestoredRun(); // 尾部的连续 assistant / tool 段在此收口（含吊着未收尾的清单块）
+    // 尾部的连续 assistant / tool 段在此收口（含吊着未收尾的清单块）。例外：会话运行中恢复
+    // （进入快照 in_flight = true）时尾段就是在途块——不收口、不建操作行 / 复制钮，留作 live 事件的
+    // 接续落点（`ensureStreamingMessage` 见 `streamingEl` 在场即复用），同一轮流式期间与终态都是一块；
+    // 终态事件经 `finalizeStreamingMessage` 收口，操作行 / 复制源 / 时刻与非恢复路径一致
+    //（change harness-composer-and-tips-dec17「一轮回复的单一 Agent 消息块」）。
+    if (!keepTailOpen) finishRestoredRun();
     syncLatestRound();
   }
 
@@ -13014,7 +13022,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       clearTranscriptSurface();
     }
     const messages = Array.isArray(state.messages) ? state.messages : [];
-    renderSnapshotMessages(messages);
+    renderSnapshotMessages(messages, mode === "enter" && state.in_flight === true);
+    // 进入档「只丢相位」：回包迟到、期间终态事件已把相位收回 idle 时，回包的 in_flight=true 是过期读数，
+    // 上面按它留开的尾段必须按**当前相位**补一次收口。选这一种而不是 `epochAtRequest === phaseEpoch`
+    // 判据：epoch 被任何事件推进（含 turn_started 这类相位仍在途的事件）都会让后者误收口、让随后的
+    // live 分片另起第二块；相位本身才是「该轮是否结束」的权威。幂等。
+    closeOrphanedTail();
     // 待注入消息（change add-harness-steer-message-dec06）：快照新增的 `pending_steer`，
     // MUST NOT 并进 `messages`——它还没进会话，只是「下一轮开始前会送达」的可见态。
     renderPendingSteerSnapshot(state.pending_steer);
@@ -13185,6 +13198,19 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       epochAtRequest,
       epoch: phaseEpoch,
     });
+    closeOrphanedTail();
+  }
+
+  /**
+   * 运行中恢复留下的在途块（见 `renderSnapshotMessages` 的 keepTailOpen）依赖终态事件收口。
+   * 终态若在「快照读取」与「订阅生效」之间发出而没送达，相位只能由本地路径收回 idle——
+   * 进入快照 `in_flight=false`、停止被后端回「没有在途轮次」、发送回滚——此时在途块必须就地收口
+   * （建操作行 / 复制钮），否则永远悬着。选「就地收口」而不是补发 content 对账：对账会清面重放，
+   * 把同时上屏的错误行（如停止失败的 D348）一并抹掉；收口只补终态修饰、不动其他 DOM。
+   * 以相位为准：仍在途（快照被世代闸丢弃等）不收口；幂等（无在途块时什么都不做）。
+   */
+  function closeOrphanedTail(): void {
+    if (streamingEl !== null && currentActivity().phase === "idle") finishRestoredRun();
   }
 
   /** 清空渲染面与本地流式态（「新会话」与「切 vault」共用：两者都是「换了一个会话」）。
@@ -13645,6 +13671,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
             turnOpen = activity.of(sendVault).phase !== "idle";
             midTakeover = false;
             renderActivity();
+            closeOrphanedTail();
           }
         }
         adoptWindow = false;
@@ -14419,6 +14446,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         historyStickyShown.delete(currentVault ?? "");
         hidePersistenceLine();
         fetchPersistenceSnapshot();
+        // 恢复历史会话 = 从留存文件重建一个新会话（`SessionResumeInfo` 无 in_flight，忙时后端拒绝切换）：
+        // 不会是运行中的会话，不传 keepTailOpen，尾段照常收口。
         renderSnapshotMessages(Array.isArray(info.messages) ? info.messages : []);
         // 可撤回性随恢复回执落地（change withdraw-restored-user-message-nov27）：恢复流程不重取
         // `harness_state`，不回填这一项的话钮要等下一次内容快照才出现。只做可见性，判定仍在
