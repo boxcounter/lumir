@@ -578,12 +578,14 @@ for (const kind of ["patch-sub", "delete-note"] as const) {
   });
 }
 
-test("Harness 阅读排版：终态块的时间读数取 --text-3 / 10.5px（在途夹具的终态形态）", async ({ page }) => {
-  await openPanel(page, "light", { ...STATE, in_flight: false });
-  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
-  const when = page.locator(".lumir-hp-msg-assistant .lumir-hp-msg-actions .lumir-hp-when").first();
-  expect(await style(when)).toMatchObject({ color: await token(page, "--text-3"), fontSize: "10.5px" });
-});
+for (const theme of ["light", "dark", "eink"] as const) {
+  test(`Harness 阅读排版：终态块的时间读数取 --text-3 / 10.5px（在途夹具的终态形态，${theme}）`, async ({ page }) => {
+    await openPanel(page, theme, { ...STATE, in_flight: false });
+    await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
+    const when = page.locator(".lumir-hp-msg-assistant .lumir-hp-msg-actions .lumir-hp-when").first();
+    expect(await style(when)).toMatchObject({ color: await token(page, "--text-3"), fontSize: "10.5px" });
+  });
+}
 
 test("Harness 阅读排版：共享非默认缩放只变字号与行高，⌘0 回基线", async ({ page }) => {
   await openFixture(page, "light", VIEWPORTS[2]);
