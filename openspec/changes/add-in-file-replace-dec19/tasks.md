@@ -26,8 +26,8 @@
       两个 input（值不同才写 value，避免光标跳到末尾）；关闭 / 再开面板保留替换串，不写 config、不落盘。
 - [x] 2.4 替换动作的按钮在「查询为空 / 无匹配 / 会话不可编辑」时为禁用态（`disabled` + aria 状态可读）；
       替换字段、按钮、读屏名文案全走文案表（`src/copy-data.ts` + `文案-Copy.md` 中英双列，新增 D 编号按实现时续排）。
-- [ ] 2.5 样式只用现有 editorial token / 现有 bar 的度量，不新增颜色；eink 走既有 token。若像素 / 视觉基线变化，
-      〔未完成原因〕样式 / 视觉场景已做（`search-panel.spec.ts` 加两行断言、`in-file-replace-dec19.spec.ts` 新场景通过）；像素基线需 Alex 过目后 `--update`，本 worker 未执行。before/actual/diff 截图在 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-in-file-replace-dec19/`。
+- [x] 2.5 样式只用现有 editorial token / 现有 bar 的度量，不新增颜色；eink 走既有 token。若像素 / 视觉基线变化，
+      （已完成：Alex 2026-12-19 10:46 批准更新基线；`search-panel-hit` / `search-panel-nomatch` 两 png 已更新并随本提交；`scripts/visual/run.sh --stale-check scenes/search-panel.spec.ts` 通过；其它引用搜索面板的截图 spec 逐个核对后均不在搜索面板打开态截图。审阅材料 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-in-file-replace-dec19/`。）
       先给 Alex 过目（AGENTS.md「基线更新是人肉裁决点」）再按 `tests/visual/README.md` 更新基线；新增或调整视觉场景
       守「面板第二行布局 + 现有单行元素不破坏」。
 
