@@ -98,14 +98,19 @@ Alex 在 2026-12-19 提出并裁决的问题：光标停在一行只含空格 / 
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：提案阶段，尚未实现 | 〔实现后填 commit hash / merge hash〕 |
-| released | 否：提案阶段 | 〔实现后填版本号 + release index，或本批不打包原因〕 |
-| machine PASS | 否：提案阶段 | 〔实现后填 `GATE RESULT` 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否：提案阶段 | 〔实现后填场景 id + `.local/acceptance/.../status.txt`；无真机项写原因〕 |
-| archived | 否：待归档 | 〔归档提交 hash + `--archived` PASS 读数〕 |
+| implemented | 是 | 分支 tip `2f0f82fb`；合并 master `259aa275`（合并时验收场景由 1308 改号 1310，避让 master 的 in-file-replace 1308 系列） |
+| released | 否 | 本批不打包（Alex 2026-12-19：另开会话专门打包） |
+| machine PASS | 是（附归因） | master `259aa275`：`scripts/gate.sh quick` `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0；`scripts/gate.sh visual` `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0；分支 gate all `GATE RESULT: 23/26 PASS（SKIP 0，沿用 0）` 退出码 1——resident-memory 超阈为 master 既有（267.11MB），两条 flake 复跑绿（见 tasks 7.3）；CI docs-check / visual / perf 均 success（runs 50444705128 / 50444705081 / 50444705190）；日志副本 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/blank-line-whitespace-markers-dec19-evidence/` |
+| native PASS | 是（IME 人工项移交） | 1310（原 1308）PASS、120q / 120w / 263 / 266r / 946 PASS，status.txt 副本在 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/blank-line-whitespace-markers-dec19-evidence/acceptance/2026-12-19/`；992 环境 INVALID（需人工拼音）；WKWebView 原生 IME 复核移交 Alex（tasks 4.5） |
+| archived | 否：待归档 | 归档后填 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
-归档前五要件（实现完成后填写）：〔待填〕
+归档前五要件：
+1. 方案已批准：Alex 2026-12-19 节点 1（见本文件顶部）；视觉档位 `--text-3` 经 Alex「可以更新视觉基线。」批准；实现期无扩 scope（撤销措辞按既有行为改准，非行为变更）。
+2. 独立评审：强档 reviewer，绑定 tip `2f0f82fb`，第一轮 clean / hold（缺 7.2 / 7.3 证据），补证后复核改为 clean / merge；评审文件副本 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/blank-line-whitespace-markers-dec19-evidence/reviews/blank-line-whitespace-markers-dec19/reviewer-verdict.md`。
+3. tasks：除 4.5 外全部勾选；4.5 就地写明放弃理由（Alex 2026-12-19 裁决移交日常使用复核）。
+4. 门禁与真机：见上表；反向必红 13 + 1 条变异，`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/blank-line-whitespace-markers-dec19-evidence/missions/blank-line-whitespace-markers-dec19/mutations.md`。
+5. 规格对账：归档前在 master 跑 openspec-archive-check 门禁模式与 validate --all --strict（读数见归档后段）。
 
-归档后（实现完成后填写）：〔待归档〕
+归档后：〔待归档〕
