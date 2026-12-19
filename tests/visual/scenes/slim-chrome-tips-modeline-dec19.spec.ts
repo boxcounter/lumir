@@ -182,6 +182,20 @@ test("tips：Harness 空态仍是两条，context pane 四条不串到 Harness �
 test("modeline：无语言钮、meta 只显示总行数；右段顺序固定；520px 无溢出无遮挡", async ({ page }) => {
   await bootDoc(page);
   await expect(page.locator(".modeline-language")).toHaveCount(0);
+  // `.modeline-language` 相关 CSS 选择器不再存在（不只是 DOM 匹配不到）。
+  const legacyCss = await page.evaluate(() => {
+    const out: string[] = [];
+    const walk = (rules: CSSRuleList): void => {
+      for (const rule of Array.from(rules)) {
+        const any = rule as CSSStyleRule & { cssRules?: CSSRuleList };
+        if (any.selectorText !== undefined && any.selectorText.includes(".modeline-language")) out.push(any.selectorText);
+        if (any.cssRules !== undefined) walk(any.cssRules);
+      }
+    };
+    for (const sheet of Array.from(document.styleSheets)) walk(sheet.cssRules);
+    return out;
+  });
+  expect(legacyCss).toEqual([]);
   await expect(page.locator(".modeline-meta")).toHaveText("7 行");
   await expect(page.locator(".modeline-meta")).not.toContainText("Markdown");
   await expect(page.locator(".modeline-meta")).not.toContainText("UTF-8");
