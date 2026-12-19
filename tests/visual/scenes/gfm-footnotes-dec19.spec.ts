@@ -172,6 +172,16 @@ test("⌘⏎ 从引用跳到定义正文起点：目标行入视口；文档 / �
   expect((await editorState(page)).head).toBe(nth("合成出处乙"));
 });
 
+test("⌘⏎ 跳转后焦点仍在编辑器、可直接键入（落在定义正文起点）", async ({ page }) => {
+  await openFootnoteDoc(page);
+  await caretAt(page, nth("[^src-b]") + 3);
+  await page.keyboard.press("Meta+Enter");
+  await headAt(page, nth("合成出处乙"));
+  expect(await page.evaluate(() => document.activeElement?.closest(".cm-content") !== null)).toBe(true);
+  await page.keyboard.type("q");
+  await expect.poll(() => readDocument(page)).toContain("[^src-b]:   q合成出处乙");
+});
+
 test("普通点击引用跳到定义；普通点击单引用定义标签跳回该引用的 [ 之前，不弹菜单", async ({ page }) => {
   await openFootnoteDoc(page);
   const before = await sideEffects(page);

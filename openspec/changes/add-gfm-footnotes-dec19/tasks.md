@@ -32,6 +32,7 @@
 
 - [x] 4.1 新增验收场景（合成 vault、合成标签）：点击引用跳到定义、点击定义标签跳回、无定义引用无动作（scripts/acceptance/scenarios/12f-gfm-footnotes-dec19.md（键盘路径；真机由编排方跑））
 - [x] 4.2 `node scripts/acceptance/coverage.mjs` 与 `node scripts/acceptance/run.mjs --check` 通过（run.mjs --check：407 个场景静态校验通过）
+- [x] 4.3 真机首跑 12f FAIL 的归因：**oracle 缺陷**（非产品缺陷 / 非环境 INVALID / 非 harness 能力缺口）。`open` 点左栏文件行后焦点留在文件树，`focusWindow` 只拿前台不聚焦编辑器，三个探测字符都没进文档（连不跳转的那步也没进，排除跳转失焦）。场景改为先 `clickEditor` 点首行行尾空白聚焦编辑器、⌃A 走 cgevent 通道、探测字符单独成步。复跑 `12f` 与 `12-links` 2/2 PASS（.local/acceptance/2026-12-19/12f-gfm-footnotes-dec19/status.txt）。产品侧另补视觉断言「⌘⏎ 跳转后焦点仍在 .cm-content 且可键入」作防线
 
 ## 5. 视觉基线（须 Alex 过目）
 
