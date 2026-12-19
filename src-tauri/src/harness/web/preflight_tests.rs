@@ -69,6 +69,28 @@ impl WebTransport for SyntheticTransport {
     }
 }
 
+struct AnnounceHeadTransport {
+    inner: ReqwestWebTransport,
+    head_returned: Arc<AtomicBool>,
+}
+
+impl WebTransport for AnnounceHeadTransport {
+    fn send(
+        &self,
+        method: TransportMethod,
+        url: reqwest::Url,
+        addrs: &[SocketAddr],
+        timeout: Duration,
+        aborted: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<TransportResponse, PreflightError> {
+        let result = self.inner.send(method, url, addrs, timeout, aborted);
+        if method == TransportMethod::Head && result.is_ok() {
+            self.head_returned.store(true, Ordering::SeqCst);
+        }
+        result
+    }
+}
+
 fn tls_transport() -> ReqwestWebTransport {
     ReqwestWebTransport::with_test_mapping_and_roots(
         |addr| SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), addr.port()),
@@ -806,6 +828,40 @@ fn range_body_read_cancellation_closes_wait_without_another_request() {
     );
     assert_eq!(server.last_request().method, "GET");
     assert_eq!(server.request_count(), 2);
+}
+
+#[test]
+fn cancellation_after_head_prevents_range_get_from_reaching_server() {
+    let server = TestServer::start_with_get(
+        "/unknown",
+        TestResponse::unknown_with_body(Vec::new()),
+        TestResponse::html(),
+        false,
+    );
+    let resolver = ScriptedDns::public("target.test", server.port());
+    let head_returned = Arc::new(AtomicBool::new(false));
+    let transport = AnnounceHeadTransport {
+        inner: transport(),
+        head_returned: head_returned.clone(),
+    };
+    let main = thread::current().id();
+    // HEAD 结果交付前的取消检查仍看到未取消（取消恰在它之后发生）；
+    // GET 工作线程在连接前询问 worker_abort 时必须看到已取消。
+    let aborted = move || head_returned.load(Ordering::SeqCst) && thread::current().id() != main;
+    let error = check(
+        &format!("http://target.test:{}/unknown", server.port()),
+        &permissions(&[]),
+        resolver,
+        transport,
+        aborted,
+        PreflightLimits::default(),
+    )
+    .expect_err("HEAD 返回后取消不得再发出 Range GET");
+    assert_eq!(error.code, WebErrorCode::WebCancelled);
+    let records = server.records();
+    let records = records.lock().unwrap();
+    assert_eq!(records.len(), 1, "服务端只应收到 HEAD：{records:?}");
+    assert_eq!(records[0].method, "HEAD");
 }
 
 #[test]

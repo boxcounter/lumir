@@ -12,7 +12,7 @@ use crate::config::HarnessConfig;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -472,6 +472,42 @@ fn cancellation_during_headers_body_and_backoff_stops_without_new_attempt() {
     assert_eq!(envelope.code, Some(WebErrorCode::WebCancelled));
     assert_eq!(envelope.attempts, 1);
     assert_eq!(retry.records().len(), 1);
+}
+
+#[test]
+fn cancellation_after_the_loop_check_prevents_the_attempt_request_from_reaching_server() {
+    let server = TestServer::start(vec![TestResponse::json(
+        200,
+        serde_json::json!({"results": []}).to_string(),
+    )]);
+    let main = thread::current().id();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (worker_checked_tx, worker_checked_rx) = std::sync::mpsc::channel();
+    let worker_checked_tx = Mutex::new(worker_checked_tx);
+    let aborted_calls = calls.clone();
+    let envelope = provider(&server).execute(
+        search("cancel after loop check"),
+        Arc::new(move || {
+            let call = aborted_calls.fetch_add(1, Ordering::SeqCst);
+            if call == 0 {
+                return false;
+            }
+            if thread::current().id() != main {
+                let _ = worker_checked_tx.lock().unwrap().send(());
+            }
+            true
+        }),
+        Arc::new(RecordingBackoff::default()),
+    );
+    assert_eq!(envelope.code, Some(WebErrorCode::WebCancelled));
+    worker_checked_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("attempt 工作线程必须观察到取消");
+    assert_eq!(
+        server.records().len(),
+        0,
+        "循环顶部检查通过后取消，attempt 不得再向服务端发出请求"
+    );
 }
 
 #[test]
