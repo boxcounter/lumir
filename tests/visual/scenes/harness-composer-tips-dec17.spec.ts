@@ -394,17 +394,32 @@ test("工具折叠行与 Thinking 折叠行同式；工具块无上下分隔线�
     return [cs.borderTopWidth, cs.borderBottomWidth];
   });
   expect(borders).toEqual(["0px", "0px"]);
-  // 展开 / 收起旋转与 hover 提色一致。
+  // 展开 / 收起旋转与 hover 提色一致。颜色与旋转都走 --dur-ui（0.12s）过渡：
+  // 用 toHaveCSS 等到稳定值，不能 hover / click 后立刻读 getComputedStyle（负载高会读到过渡中间值）。
+  const hoverColor = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.color = "var(--text)";
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
   await summary.hover();
-  const hoverSummary = await summary.evaluate((el) => getComputedStyle(el).color);
+  await expect(summary, "工具摘要 hover 提色到 --text").toHaveCSS("color", hoverColor);
   await think.hover();
-  const hoverThink = await think.evaluate((el) => getComputedStyle(el).color);
-  expect(hoverSummary).toBe(hoverThink);
+  await expect(think, "Thinking 行 hover 提色到 --text").toHaveCSS("color", hoverColor);
   await summary.click();
-  const rotate = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el.querySelector("svg")!).transform);
   await think.click();
-  await page.waitForTimeout(400); // 等 --dur-ui 旋转过渡落定
-  expect(await rotate(".lumir-hp-tool-summary")).toBe(await rotate(".lumir-hp-think-head"));
+  const rotated = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.transform = "rotate(90deg)";
+    document.body.append(probe);
+    const transform = getComputedStyle(probe).transform;
+    probe.remove();
+    return transform;
+  });
+  await expect(summary.locator("svg"), "工具摘要展开：chevron 旋转 90°").toHaveCSS("transform", rotated);
+  await expect(think.locator("svg"), "Thinking 展开：chevron 旋转 90°").toHaveCSS("transform", rotated);
 });
 
 // ── 窄板：标签降级（完整 → 只显示文件名），始终在场，不挤压 / 遮挡 ctx 读数与发送钮 ──────────────
