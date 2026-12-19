@@ -119,6 +119,7 @@ test("I2 有 fm + path：数据齐全且与输入一一对应", () => {
   assert.equal(data.dir, "Work / Sub");
   assert.equal(data.lines, 5);
   assert.equal(data.mtimeMs, 1700000000000);
+  assert.equal(data.lang, "zh");
 });
 
 test("I2 path 未定义：不出数据（fm widget 不携带 title）", () => {
@@ -165,8 +166,9 @@ test("I3 mtime 未到达（pending）/取不到：mtimeMs 为 null", () => {
 // I4 FrontmatterWidget 的 title 携带与 eq 比对（数据级）
 // ---------------------------------------------------------------------------
 
-const TITLE_A = { title: "note", dir: "Work", lines: 3, mtimeMs: 1700000000000 };
-const TITLE_B = { title: "note", dir: "Work", lines: 4, mtimeMs: 1700000000000 };
+const TITLE_A = { title: "note", dir: "Work", lines: 3, mtimeMs: 1700000000000, lang: "zh" as const };
+const TITLE_B = { title: "note", dir: "Work", lines: 4, mtimeMs: 1700000000000, lang: "zh" as const };
+const TITLE_A_EN = { ...TITLE_A, lang: "en" as const };
 
 test("I4 title 进入 eq：null/null 相等，null/data 不等，数据逐位比对", () => {
   assert.ok(new FrontmatterWidget("x", null).eq(new FrontmatterWidget("x", null)));
@@ -174,6 +176,10 @@ test("I4 title 进入 eq：null/null 相等，null/data 不等，数据逐位比
   assert.ok(!new FrontmatterWidget("x", TITLE_A).eq(new FrontmatterWidget("x", null)));
   assert.ok(new FrontmatterWidget("x", TITLE_A).eq(new FrontmatterWidget("x", TITLE_A)));
   assert.ok(!new FrontmatterWidget("x", TITLE_A).eq(new FrontmatterWidget("x", TITLE_B)));
+  assert.ok(
+    !new FrontmatterWidget("x", TITLE_A).eq(new FrontmatterWidget("x", TITLE_A_EN)),
+    "同数据异界面语言不得相等（语言切换必须重建 doc-title DOM）",
+  );
 });
 
 test("I4 title 字段原样保留（toDOM 的数据源，DOM 断言在场景层）", () => {

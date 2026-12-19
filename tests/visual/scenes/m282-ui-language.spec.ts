@@ -109,6 +109,8 @@ test.describe("en 面：chrome 与预览装饰的英文列", () => {
     // 起点：装饰句是中文列
     await expect(page.locator(".cm-lp-embed-unsupported").first()).toContainText("附件未找到");
     await expect(page.locator(".ft-vault")).toHaveAttribute("aria-label", /点击查看全部 vault/);
+    // doc-title / doc-meta 块（预览装饰）起点是中文行数读数（D225）。
+    await expect(page.locator(".cm-lp-doc-meta")).toContainText(/\d+ 行/);
 
     // 走真实入口：命令 `view.language-cycle` 的键位（⌘⇧L）
     await page.locator(".cm-content").click();
@@ -122,6 +124,9 @@ test.describe("en 面：chrome 与预览装饰的英文列", () => {
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     // ③ 预览装饰（`editor.refreshPreview()` 的判据：widget 文本与 `data-degraded` 属性都要重建）
     await expect(page.locator(".cm-lp-embed-unsupported").first()).toContainText(COPY["D31"].en.split("{ref}")[0]);
+    // doc-title / doc-meta 同属预览装饰：行数 / 修改于文案须随语言切换重建（slim-chrome-tips-modeline-dec19 真机 55 现场）。
+    await expect(page.locator(".cm-lp-doc-meta")).toContainText(/\d+ lines/);
+    await expect(page.locator(".cm-lp-doc-meta")).not.toContainText("行");
 
     // ④ 写回配置（乐观施加 + 异步写回）：与主题同款的通道，桩记录的调用序列里应有一次
     //   `config_set_ui_value`（值由桩的通用键值写路由接收；具体键值对由真机场景 55 断言）。
