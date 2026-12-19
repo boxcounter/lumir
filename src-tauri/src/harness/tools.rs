@@ -268,7 +268,7 @@ pub fn definitions() -> Vec<serde_json::Value> {
         serde_json::json!({
             "type": "function",
             "name": "vault_read",
-            "description": "读取 vault 内文本文件。offset/limit 为 1 -based 行号窗口（可翻页读大文件）。",
+            "description": "读取 vault 内文本文件。offset/limit 为 1 -based 行号窗口（可翻页读大文件）。content 每行行首带「文件行号→」前缀（如 ` 9→`、`10→`），引用位置时直接取这个行号；该前缀不属于文件内容。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -310,7 +310,7 @@ pub fn definitions() -> Vec<serde_json::Value> {
         serde_json::json!({
             "type": "function",
             "name": "vault_patch",
-            "description": "对既有文档做局部替换：每个 old_string 必须恰好命中一次（0 次或多次都会报错，按报错重试）。工具集中不存在整文件写。",
+            "description": "对既有文档做局部替换：每个 old_string 必须恰好命中一次（0 次或多次都会报错，按报错重试）。old_string 不得包含 vault_read 输出的「行号→」前缀，它不属于文件内容。工具集中不存在整文件写。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1586,12 +1586,29 @@ fn vault_read(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
     }
     let window = input.limit.unwrap_or(READ_MAX_LINES).min(READ_MAX_LINES);
     let slice = &lines[start..lines.len().min(start + window)];
-    let mut text = slice.join("\n");
     let mut truncated = start + slice.len() < lines.len();
-    // 字符级二次截断（行截断之后仍可能超长）。
-    if text.chars().count() > READ_MAX_CHARS {
-        text = text.chars().take(READ_MAX_CHARS).collect();
-        truncated = true;
+    // 逐行行号前缀（change number-vault-read-lines-dec19）：「右对齐的 1-based 文件行号 + →」，
+    // 宽度取本窗口最大行号的位数；前缀只活在返回给模型的视图里，不落盘、不参与 vault_patch 匹配。
+    // 字符级截断以整行为单位，不把某一行的前缀切成半截。
+    let width = (start + slice.len()).max(1).to_string().len();
+    let mut text = String::new();
+    let mut used = 0usize;
+    for (i, line) in slice.iter().enumerate() {
+        let numbered = format!("{:>width$}\u{2192}{}", start + i + 1, line, width = width);
+        let cost = numbered.chars().count() + usize::from(i > 0);
+        if used + cost > READ_MAX_CHARS {
+            if i == 0 {
+                // 单行本身超长：保留前缀，截正文。
+                text = numbered.chars().take(READ_MAX_CHARS).collect();
+            }
+            truncated = true;
+            break;
+        }
+        if i > 0 {
+            text.push('\n');
+        }
+        text.push_str(&numbered);
+        used += cost;
     }
     if let Some(ledger) = &ctx.reads {
         ledger
@@ -3266,8 +3283,13 @@ mod tests {
         assert!(out.succeeded());
         let returned = out.value["content"].as_str().unwrap();
         let recorded = ledger.lock().unwrap().get("a.md").cloned().unwrap();
-        // 内容无截断（短文件）时，返回内容 + 结尾换行 = 文件字节；其 SHA-256 必须等于账本记录。
-        let expected = format!("{:x}", Sha256::digest(format!("{returned}\n").as_bytes()));
+        // 内容无截断（短文件）时，去掉逐行行号前缀后的返回内容 + 结尾换行 = 文件字节；其 SHA-256
+        // 必须等于账本记录（前缀只属于视图，change number-vault-read-lines-dec19）。
+        let body: String = returned
+            .split('\n')
+            .map(|line| line.split_once('\u{2192}').unwrap().1.to_string() + "\n")
+            .collect();
+        let expected = format!("{:x}", Sha256::digest(body.as_bytes()));
         assert_eq!(recorded, expected);
         std::fs::remove_dir_all(&root).ok();
     }
@@ -3299,7 +3321,7 @@ mod tests {
         let args = serde_json::json!({"path": "a.md", "offset": 3, "limit": 2});
         let out = vault_read(&args, &ctx);
         assert!(out.succeeded());
-        assert_eq!(out.value["content"], "line3\nline4");
+        assert_eq!(out.value["content"], "3\u{2192}line3\n4\u{2192}line4");
         assert_eq!(out.value["from_line"], 3);
         assert_eq!(out.value["to_line"], 4);
         // 窗口外还有内容 ⇒ 显式标 truncated（翻页语义）
@@ -3311,6 +3333,56 @@ mod tests {
         let out = vault_read(&serde_json::json!({"path": "a.md", "offset": 99}), &ctx);
         assert!(!out.succeeded());
         assert_eq!(out.value["code"], "read_out_of_range");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn vault_read_prefixes_file_line_numbers() {
+        let (root, policy) = fixture_vault("read-numbers");
+        // 12 行：第 3 行自带 →，第 10 行为空行。
+        let body: String = (1..=12)
+            .map(|i| match i {
+                3 => "a \u{2192} b\n".to_string(),
+                10 => "\n".to_string(),
+                _ => format!("l{i}\n"),
+            })
+            .collect();
+        std::fs::write(root.join("a.md"), body).unwrap();
+        let ctx = ctx(&root, &policy, &[]);
+        // 翻页 + 位数跨越：行号按文件位置计，9 补一个空格对齐到两位。
+        let out = vault_read(&serde_json::json!({"path": "a.md", "offset": 9}), &ctx);
+        assert_eq!(
+            out.value["content"],
+            " 9\u{2192}l9\n10\u{2192}\n11\u{2192}l11\n12\u{2192}l12"
+        );
+        assert_eq!(out.value["from_line"], 9);
+        // 内容自带 →：只有行首第一个是前缀；单页 ≤ 9 行时宽度为 1。
+        let out = vault_read(
+            &serde_json::json!({"path": "a.md", "offset": 2, "limit": 2}),
+            &ctx,
+        );
+        assert_eq!(out.value["content"], "2\u{2192}l2\n3\u{2192}a \u{2192} b");
+        // 前缀不落盘。
+        assert!(!std::fs::read_to_string(root.join("a.md"))
+            .unwrap()
+            .contains("1\u{2192}"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn vault_read_char_truncation_keeps_whole_prefixed_lines() {
+        let (root, policy) = fixture_vault("read-chars");
+        let long = "x".repeat(READ_MAX_CHARS / 2);
+        std::fs::write(root.join("a.md"), format!("{long}\n{long}\n{long}\n")).unwrap();
+        let ctx = ctx(&root, &policy, &[]);
+        let out = vault_read(&serde_json::json!({"path": "a.md"}), &ctx);
+        let content = out.value["content"].as_str().unwrap();
+        assert_eq!(out.value["truncated"], true);
+        assert!(content.chars().count() <= READ_MAX_CHARS);
+        // 每一行都以完整前缀开头，没有被切半的行。
+        for (i, line) in content.split('\n').enumerate() {
+            assert_eq!(line, format!("{}\u{2192}{long}", i + 1));
+        }
         std::fs::remove_dir_all(&root).ok();
     }
 
