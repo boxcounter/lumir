@@ -19,28 +19,28 @@ steps:
 
   - name: ⌘⏎ 从引用跳到定义，键入探测字符
     do: keys
-    keys: ["cmd+return", "Ω"]
+    keys: ["cmd+return", "q"]
     expect:
       - shot: 引用到定义
       - label: 探测字符落在定义正文起点
-        editor: { has: "[^src-a]: Ω合成出处" }
+        editor: { has: "[^src-a]: q合成出处" }
       - label: 跳转不是「打开」：没有 link_open 诊断事件
         file: { path: "env:logs/*.jsonl", not: '/"event":"link_open".*"category":"anchor"/' }
 
   - name: 撤销探测字符，行首（定义标签）按 ⌘⏎ 跳回唯一的引用，键入探测字符
     do: keys
-    keys: ["cmd+z", "ctrl+a", "cmd+return", "Ψ"]
+    keys: ["cmd+z", "ctrl+a", "cmd+return", "w"]
     expect:
       - shot: 定义到引用
       - label: 探测字符落在引用点的 [ 之前
-        editor: { has: "Ψ[^src-a] 开头的引用点" }
+        editor: { has: "w[^src-a] 开头的引用点" }
 
   - name: 撤销，下移两行到无定义引用点，⌘⏎ 无动作
     do: keys
-    keys: ["cmd+z", "ctrl+a", "ctrl+n", "ctrl+n", "cmd+return", "Σ"]
+    keys: ["cmd+z", "ctrl+a", "ctrl+n", "ctrl+n", "cmd+return", "k"]
     expect:
       - label: 光标没有移动（探测字符仍在无定义引用点之前）
-        editor: { has: "Σ[^missing] 没有定义的引用点" }
+        editor: { has: "k[^missing] 没有定义的引用点" }
 
   - name: 撤销后磁盘文件逐字节未变
     do: keys
