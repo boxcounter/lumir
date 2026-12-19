@@ -908,6 +908,9 @@ export const livePreviewTheme = EditorView.theme({
   ".cm-lp-link": { color: "var(--accent)", cursor: "pointer" },
   // 须排在 `.cm-lp-link` 之后（同优先级后者胜）：见上方 wikilink 一组的说明。
   ".cm-lp-link-inert": { cursor: "inherit" },
+  // GFM 脚注（change add-gfm-footnotes-dec19，Alex 2026-12-20 裁决 A）：可激活脚注只在 eink 下加下划线，写法同 eink 的
+  // wikilink 降级（规则⑨：黑白下颜色不承担信息）；light / dark 不变。无定义 / 无引用的脚注没有这个类，原文不带线。
+  [`:root[data-theme="eink"] & .cm-lp-footnote`]: { textDecoration: "underline", textUnderlineOffset: "3px" },
   ".cm-lp-link-mark": {
     color: "var(--accent)",
     fontSize: "0.8em",

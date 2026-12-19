@@ -123,6 +123,24 @@ test("渲染：有引用的定义标签带链接样式，无引用 / 重复的�
   expect(await readDocument(page)).toBe(DOC);
 });
 
+test("下划线：可激活脚注只在 eink 下有下划线，light / dark 没有；无定义的引用点在三主题都没有", async ({ page }) => {
+  await openFootnoteDoc(page);
+  await expect(mark(page, "[^src-b]")).toHaveCount(1);
+  const line = (loc: Locator) => loc.evaluate((el) => getComputedStyle(el).textDecorationLine);
+  const missingLine = () =>
+    page.locator(".cm-content").evaluate((el, from) => {
+      const view = (el as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
+      const { node } = view.domAtPos(from + 3);
+      const host = (node.nodeType === 3 ? node.parentElement : node) as Element;
+      return getComputedStyle(host).textDecorationLine;
+    }, nth("[^missing]"));
+  for (const theme of ["light", "dark", "eink"] as const) {
+    await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+    expect(await line(mark(page, "[^src-b]")), theme + " 可激活脚注").toBe(theme === "eink" ? "underline" : "none");
+    expect(await missingLine(), theme + " 无定义引用点").toBe("none");
+  }
+});
+
 test("显露：光标进入引用点撤下链接样式，离开后恢复", async ({ page }) => {
   await openFootnoteDoc(page);
   await expect(mark(page, "[^src-b]")).toHaveCount(1);
