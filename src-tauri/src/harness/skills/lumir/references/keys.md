@@ -9,6 +9,7 @@
 | `app.describe-bindings` | `Cmd-/` | 键位速查 |
 | `app.quick-open` | `Cmd-p` | 快速打开文件 |
 | `app.search-open` | `Cmd-f` | 文件内查找 |
+| `app.search-replace-open` | `Cmd-Alt-KeyF` | 查找并替换 |
 | `app.settings-open` | `Cmd-,` | 设置面板 |
 | `block.copy` | （无默认键位） | 复制整块 |
 | `code-block.toggle-fullscreen` | （无默认键位） | 代码块全屏 |

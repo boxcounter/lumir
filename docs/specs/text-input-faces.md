@@ -116,7 +116,8 @@ email / password / number），默认「不认识就不算输入面」。判据 
 | 大纲筛选框 | 原生 `input`（`src/toc.ts`） | 同上 | `selector-aria-ime-nov25.spec.ts`、验收 13 |
 | vault 筛选框 | 原生 `input`（`src/vault-switcher.ts`） | 同上 | `selector-aria-ime-nov25.spec.ts`、验收 17 |
 | 文件树内联编辑（重命名 / 新建） | 原生 `input`（`src/tree.ts`） | 同上 | `text-input-select-all-nov26`、验收 881 |
-| 文件内搜索 | 原生 `input`（`src/search.ts`） | 同上 | `text-input-select-all-nov26`、验收 881 |
+| 文件内搜索 · 查找输入框 | 原生 `input`（`src/search.ts`） | 同上 | `text-input-select-all-nov26`、验收 881 |
+| 文件内搜索 · 替换输入框 | 原生 `input`（`src/search.ts`，`.lumir-search-replace-input`） | 同上 | `text-input-select-all-nov26`、验收 881 |
 | 跳转到行 | 原生 `input`（`src/goto-line.ts`） | 同上 | `text-input-select-all-nov26`、验收 881 |
 | 键位面板查询框 | 原生 `input`（`src/bindings-panel.ts`） | 同上 | `text-input-select-all-nov26` |
 | 设置面板文本框 | 原生 `input`（`src/settings-panel.ts`） | 同上 | 静态清单 + 统一行为（无独立 ⌘A 用例） |

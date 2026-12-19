@@ -24,6 +24,8 @@ const ALLOW: Record<string, string> = {
   "input.card-insert": "harness composer 的卡片插入：composer 不是 md 编辑器、没有表格",
   "input.card-remove": "harness composer 的卡片移除：同上",
   "input.skill": "harness composer 的 Skill 插入：同上",
+  "input.replace": "文件内搜索「替换」（change add-in-file-replace-dec19）：用户显式触发的字面替换，只改匹配区间、不碰管道符；与矩形选区形状无关（R3 直接替换当前 / 下一处）",
+  "input.replace.all": "文件内搜索「全部替换」（change add-in-file-replace-dec19）：用户显式触发的整文档字面替换，单事务；只改匹配区间，范围与选区形状无关（R4）",
 };
 
 function walk(dir: string): string[] {

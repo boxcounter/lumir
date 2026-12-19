@@ -93,6 +93,8 @@ export const COMMAND_META: Record<CommandId, CommandMeta> = {
     aliases: ["keybindings", "keyboard shortcuts", "shortcuts", "bindings", "help keys"],
   },
   "app.search-open": { labelKey: "D634", aliases: ["search", "find", "find in file"] },
+  // change add-in-file-replace-dec19：⌥⌘F 的替换入口（同一个搜索面板，焦点去替换框）。
+  "app.search-replace-open": { labelKey: "D1361", aliases: ["replace", "replace in file", "find and replace"] },
   "app.quick-open": { labelKey: "D635", aliases: ["quick open", "open file", "goto file"] },
   "toc.toggle": { labelKey: "D636", aliases: ["outline", "toc", "table of contents"] },
   "vault.switcher": { labelKey: "D637", aliases: ["switch vault", "vaults"] },

@@ -95,10 +95,10 @@ const REGISTRY: readonly RegistryEntry[] = [
   },
   {
     file: "src/search.ts",
-    surface: "文件内搜索（⌘F）的查询框",
+    surface: "文件内搜索（⌘F / ⌥⌘F）的查找输入框与替换输入框（`.lumir-search-replace-input`）",
     selectAll: "原生 input → selectAllAt → 宿主 `.select()`",
     ime: "enter-admission",
-    imeNote: "Enter / ⇧Enter 导航经 imeEnterAdmission；组合期与确认拍不动作",
+    imeNote: "查找框 Enter / ⇧Enter 导航、替换框 Enter 替换 / ⇧Enter 导航经同一份 imeEnterAdmission；组合期与确认拍不动作",
   },
   {
     file: "src/goto-line.ts",
@@ -157,7 +157,7 @@ const LOCAL_CMD_A_ALLOWED: Readonly<Record<string, string>> = {
  */
 const SELECT_CALL_ALLOWED: Readonly<Record<string, string>> = {
   "src/main.ts": "统一分派 selectAllAt 的原生宿主分支（唯一的 ⌘A 实现）",
-  "src/search.ts": "打开搜索面板即聚焦并预选查询串（mount，与 ⌘A 无关）",
+  "src/search.ts": "打开搜索面板即聚焦并预选查询串（mount）/ ⌥⌘F 聚焦并预选替换框（与 ⌘A 无关）",
   "src/goto-line.ts": "打开行号条即预选当前行号（open，与 ⌘A 无关）",
   "src/settings-panel.ts": "「替换」按钮把焦点送回 API key 输入框并预选（点击动作，与 ⌘A 无关）",
 };

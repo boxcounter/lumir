@@ -435,6 +435,10 @@ export const NON_TAB_GLOBAL_COMMAND_IDS = [
   "app.describe-bindings",
   // M139：⌘F 打开文件内搜索（能力与 panel 在 src/search.ts，装配在 main.ts）
   "app.search-open",
+  // change add-in-file-replace-dec19：⌥⌘F 打开同一个搜索面板并把焦点与选区交给替换输入框
+  // （能力与 panel 在 src/search.ts，装配在 main.ts）。作用域 global 同 app.search-open：
+  // 焦点在文件树或已打开搜索面板里时也要能唤起；有默认绑定，MUST NOT 进 KEYLESS_COMMAND_IDS。
+  "app.search-replace-open",
   // M655：按路径快速打开文件（change quick-open-file-oct23 的 D1 裁决；能力与浮层在
   // src/quick-open.ts，装配在 main.ts）。作用域为 global 是理由决定的：输入面打开时焦点在
   // 浮层输入框里（不在 contentDOM 内），`editor` 作用域会让「再按一次 ⌘P 收起」失效
@@ -879,6 +883,10 @@ export const KEY_BINDINGS: readonly KeyBinding[] = [
   { key: "Cmd-]", command: "nav.forward", scope: "global", docKey: "D1128" },
   { key: "Cmd-/", command: "app.describe-bindings", scope: "global", docKey: "D303" },
   { key: "Cmd-f", command: "app.search-open", scope: "global", docKey: "D304" },
+  // change add-in-file-replace-dec19：⌥⌘F 打开搜索面板的替换入口（节点 1 裁决 R1）。token 必须
+  // 是 Cmd-Alt-KeyF——含 Alt 的组合按物理键 event.code 判定（macOS 的 Option 层会改写 event.key）。
+  // 三条独立来源的冲突核对与不取 M-% 的来由写在表条目 D1362 的正文里（表即文档，不另抄一份）。
+  { key: "Cmd-Alt-KeyF", command: "app.search-replace-open", scope: "global", docKey: "D1362" },
   // M655：⌘P 按路径快速打开（change quick-open-file-oct23 的 D1 裁决；三条独立来源的键位
   // 占用核对与 token 形态说明写在表条目 D583 的正文里——表即文档，本文件不另抄一份）。
   // 取 global——焦点在编辑器 / 文件树 / 搜索框 / 浮层 / harness composer 内都要能按。

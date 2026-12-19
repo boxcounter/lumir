@@ -263,6 +263,37 @@ test("文件内搜索：⌘A 只选查询框；正文与查询过滤不受影响
   });
 });
 
+test("文件内搜索替换框：⌘A 只选替换串，正文与查询串不受影响", async ({ page }) => {
+  await openDoc(page);
+  const before = await editorSelection(page);
+  await page.keyboard.press("Meta+f");
+  await page.locator(".lumir-search-input").fill("PLAN");
+  const replace = page.locator(".lumir-search-replace-input");
+  await replace.fill("REPLACE-ME");
+  await replace.focus();
+  await page.keyboard.press("End");
+  await installKeyLog(page);
+  await page.keyboard.press("Meta+a");
+  expect(await keyLog(page)).toEqual([{ prevented: true }]);
+  expect(await inputState(page, ".lumir-search-replace-input")).toEqual({
+    start: 0,
+    end: "REPLACE-ME".length,
+    value: "REPLACE-ME",
+  });
+  expect(await inputState(page, ".lumir-search-input")).toEqual({
+    start: "PLAN".length,
+    end: "PLAN".length,
+    value: "PLAN",
+  });
+  expect(await editorSelection(page), "⌘A 不得选中编辑器正文").toEqual(before);
+  await page.keyboard.type("OTHER");
+  expect(await inputState(page, ".lumir-search-replace-input")).toEqual({
+    start: 5,
+    end: 5,
+    value: "OTHER",
+  });
+});
+
 test("跳转到行：⌘A 全选行号，键入替换后 Enter 跳到该行", async ({ page }) => {
   await openDoc(page, "long.md", "第一行");
   await page.locator(".cm-content").click();
