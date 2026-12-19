@@ -41,7 +41,7 @@ steps:
         ax: { has: "验收回答：上下文已收到。" }
   - name: 拖选编辑器正文造选区（摘录手势的前置）
     do: drag
-    target: { x: 760, y: 170 }
+    target: { x: 304, y: 235 }
     dx: 120
     dy: 0
     selection: "/AXButton \\(摘录到对话\\)/"
