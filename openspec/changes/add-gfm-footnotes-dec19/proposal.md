@@ -1,0 +1,81 @@
+# Proposal: 识别 GFM 脚注，引用点与定义行之间可以互相跳转
+
+- Change ID: add-gfm-footnotes-dec19
+- 日期: 2026-12-19
+- 角色: Alex Lee（评审/裁决），AI agent（起草）
+
+## 已裁决输入（Alex 2026-12-19；本提案不重新设计）
+
+1. **做脚注支持，作为新功能立项**，不是「晚一点再做」。
+2. **主动作是跳到定义处**：点击引用点 `[^label]`，光标跳到文末对应的定义行。
+3. **只支持标准写法**：GitHub 的 `[^label]` 引用加 `[^label]: 定义` 写法；不纳入 Obsidian 的行内脚注 `^[...]` 等方言。
+4. **实现必须可替换**：按 lezer 的 `MarkdownConfig` 扩展机制写（与上游 `Table` / `Strikethrough` 同层），解析集中在一个模块，下游只经一个适配函数读脚注；将来上游提供官方脚注扩展时，切换只换解析扩展与适配函数，不重写下游。
+5. **解析器先升到 `@lezer/markdown` 1.8.3**：已单独提交合入 master（提交 `4aaa481d`），本 change 以 1.8.3 为基线。
+
+## Why
+
+Alex 在阅读一个 LLM 生成的 vault 时发现：脚注引用点显示成链接样式，点击却没有反应。该 vault 127 个 md 文件里有 71 个带脚注定义、共 444 处引用（2026-12-19 本机 `grep` 计数）——对这类文档，脚注是查看出处的主要途径，不是边缘语法。
+
+现状事实（已核对）：
+
+- `@lezer/markdown` 1.8.3 没有脚注支持：发行代码与 CHANGELOG 均无 footnote 字样。`[^label]` 因此被解析成没有 `(target)` 的 `Link` 节点（方括号文本 / 引用点），`[^label]: 正文` 被解析成链接定义行 `LinkReference`。
+- 引用点的链接样式来自语法高亮层：`src/editor.ts:2701` 把 `tags.link` / `tags.url` 一律染成强调色加下划线，而规格把引用点定为「保持原文、没有打开入口」（`openspec/specs/editor-live-preview/spec.md` 的「标准 Markdown 链接的形态分类与 live preview 渲染」与「方括号文本不构成链接」）。外观与能力不一致，违反 activatable-elements 的「可激活元素的外观如实」。
+- 脚注不在 CommonMark 与 GitHub 公布的 GFM 规范正文里（[Stack Overflow 说明](https://stackoverflow.com/revisions/78587837/1)）；事实标准是 GitHub 的实现，[micromark-extension-gfm-footnote](https://github.com/micromark/micromark-extension-gfm-footnote/blob/0a62fad40470f2447707020c52d38d1494199ee1/readme.md) 给出了它的完整语法：标签 `[^` + 1–999 个非空白码位 + `]`，定义是容器块（后续行缩进 4 个空格或 Tab 延续，允许空行与惰性续行），标签按规范化后相等匹配，重复定义取第一个。
+
+## What Changes
+
+### 1. 解析：新增 lezer 脚注扩展（实现面，无独立 requirement）
+
+- 新模块（建议 `src/preview/footnote-syntax.ts`）导出一个 `MarkdownConfig`：定义节点 `FootnoteReference`、`FootnoteDefinition`（块级容器）及其标签子节点；接进 `src/editor.ts` 的 `markdownConfig` 与 `src/preview/attachments.ts` 的摘录解析器（与 `GFM` 同一处装配，不另起第二套解析配置）。
+- 语法按 GitHub / micromark 的 BNF，不做简化版（例如不做「只认单行定义」）。
+- 新节点 MUST NOT 带 `tags.link`，语法高亮层因此不再给脚注上链接样式；脚注的链接样式只由装饰层按「是否有对应目标」给出。
+- 普通方括号文本、引用式链接引用点的高亮问题不在本 change（见 Non-goals）。
+
+### 2. 渲染（`editor-live-preview` ADDED「GFM 脚注的识别与渲染」）
+
+- 有对应定义的引用点：保留原文 `[^label]`（不隐藏方括号、不渲染成上标编号），整段带链接样式（`.cm-lp-link` 同色同下划线，零新 token），不加尾标。
+- 定义行的标签 `[^label]:`：有至少一处引用时带链接样式；正文按普通段落渲染。
+- 没有对应定义的引用点、没有引用的定义标签：保持原文，无链接样式，无入口（外观如实）。
+- 光标 / 选区触及时显露口径与既有链接相同（实际效果是撤下链接样式）。装饰不改文档。
+
+### 3. 激活（`keymap-commands` ADDED「链接跟随的脚注分支」、`activatable-elements` ADDED「脚注的激活与外观」）
+
+- 引用点：普通点击、`⌘`-点击、`⌘⏎` 都跳到对应定义（同一文档内，不开新标签）：光标落在定义正文起点，定义行滚到视口内。
+- 定义标签：同样三种手势跳回**第一处**引用（裁决点 D2）。
+- `⌥⏎` 不消费；`⌃`-点击、拖拽、`⇧` / `⌥`-点击不激活（与手势表一致）。
+- 文档内跳转不是「打开」：MUST NOT 落 `link_open` 事件、MUST NOT 写文档访问历史。
+- 注册表 `tests/unit/activatable-registry.ts` 为编辑器正文与 vault 外只读文档登记两类新元素；只读文档里脚注跳转同样可用（同一文档内，不需要解析基准）。
+
+## 待裁决点
+
+- **D1 引用点外观**（推荐 A）：A 保留原文 `[^label]` 加链接样式；B 渲染成上标编号 `¹`（像书籍排版，但要定编号规则、光标进入时的显露与 IME 交互，范围明显变大）。
+- **D2 定义标签能否跳回**（推荐 A）：A 能，跳回第一处引用（文档访问历史只记跨文档，没有文档内的返回手段，读完出处靠它回原位）；B 不能，只做单向跳转（定义标签保持原文）。
+- **D3 长文档的定义查找时机**（推荐 A，技术取舍，见 design §3）：A 定义索引取自语法树，视口外未解析的部分用既有的限时后台解析补齐（`src/preview/lists.ts` 已有同类机制），补齐前引用点暂按「无定义」显示原文；B 对全文做正则扫描建索引，没有延迟，但会把代码块里的伪定义也算进去，成为第二套判据。
+
+## Non-goals
+
+- Obsidian 行内脚注 `^[...]` 及其他方言。
+- 上标编号、脚注列表重排、悬停 / 弹出预览定义内容。
+- 写作辅助：脚注补全、自动编号、插入命令、未定义 / 未引用的诊断提示。
+- 跨文档脚注、harness 面板里的脚注渲染。
+- 普通方括号文本与引用式链接引用点被语法高亮染成链接色的问题（`src/editor.ts:2701`）：属另一条既有缺陷，本 change 只保证脚注节点不再受它影响；是否另立修复由 Alex 裁决。
+- 文档访问历史扩展到文档内位置。
+
+## Impact
+
+- 影响的 specs：`editor-live-preview`、`keymap-commands`、`activatable-elements`（均为 ADDED）。
+- 影响的代码 / 系统：新增解析扩展与适配函数；live preview 装饰层；`src/link-follow.ts` 的跟随分派；指针手势判据接新元素；可激活注册表登记；视觉场景与真机验收场景。不涉及 Rust、配置、持久化、bindings。
+- 文案：预计无新增文案键（无 toast：无定义的引用点没有入口）。
+- 关联约束：ADR 0003 §3 不改写源文件（装饰与跳转都不写文档）；ADR 0002 §6 性能合同（定义索引不进按键热路径，见 design §3）。
+
+## 节点 2：归档记录（实现完成后填写）
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 否 | 待实现 |
+| released | 否 | 待实现 |
+| machine PASS | 否 | 待实现 |
+| native PASS | 否 | 待实现 |
+| archived | 否 | 待归档 |
