@@ -7310,7 +7310,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
 
   /** 按当前读数 + 降级态写标签文本 / title / 读屏名（不量宽度）。
    *  change slim-chrome-tips-modeline-dec19：可见文本去「Context: 」/「上下文：」前缀；
-   *  hover（title）与读屏名（aria-label）改取功能说明（D1358–D1360，含完整路径），
+   *  hover（title）与读屏名（aria-label）改取功能说明（D1363–D1365，含完整路径），
    *  不再复用可见文本；无文件态不再清空 title / aria-label；受保护态保持 D1235 现状。 */
   function renderChipText(): void {
     if (lastChip === null || lastChip === "none") {
@@ -7318,7 +7318,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       chip.classList.add("is-none");
       chip.classList.remove("is-protected");
       // 「无」态没有路径：title / 读屏名取无文件态的功能说明（不再清空）。
-      const explanation = t("D1360");
+      const explanation = t("D1365");
       chip.title = explanation;
       chip.setAttribute("aria-label", explanation);
       return;
@@ -7338,12 +7338,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // collapseMiddleDirs（本文件只消费，不再算第二份）。
     const explanation =
       lastChip.viewport_range !== undefined
-        ? t("D1358", {
+        ? t("D1363", {
             path: lastChip.path,
             from: lastChip.viewport_range.from_line,
             to: lastChip.viewport_range.to_line,
           })
-        : t("D1359", { path: lastChip.path });
+        : t("D1364", { path: lastChip.path });
     chip.title = explanation;
     chip.setAttribute("aria-label", explanation);
     const shownPath = collapseMiddleDirs(lastChip.path);

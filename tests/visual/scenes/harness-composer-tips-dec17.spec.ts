@@ -507,8 +507,8 @@ test("底栏最窄：受保护态（D1235）与无文件态仍可见（单行省
   const none = await probe();
   expect(none.shown, "无文件态最窄宽度可见").toBe(true);
   expect(none.text).toBe("未打开文件");
-  await expect(chip).toHaveAttribute("title", COPY.D1360.zh);
-  await expect(chip).toHaveAttribute("aria-label", COPY.D1360.zh);
+  await expect(chip).toHaveAttribute("title", COPY.D1365.zh);
+  await expect(chip).toHaveAttribute("aria-label", COPY.D1365.zh);
 });
 
 // ── 会话运行中恢复快照后接续 live 事件：同一轮的块数 ───────────────────────────────

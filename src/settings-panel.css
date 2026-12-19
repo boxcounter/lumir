@@ -423,6 +423,15 @@
   min-width: 0;
 }
 
+/* Alex 2026-12-19 裁决：「界面语言」下拉框按内容宽度显示（不占满整行）。
+   .lumir-set-field 是 flex column，默认 align-items: stretch 会把 select 拉满；只把 select
+   自身对齐到起点，label / hint 仍占整行。 */
+.lumir-set-language > .lumir-set-select {
+  align-self: flex-start;
+  width: auto;
+  max-width: 100%;
+}
+
 .lumir-set-mono {
   font-family: var(--font-mono);
 }

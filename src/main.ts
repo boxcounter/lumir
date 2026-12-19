@@ -5030,12 +5030,19 @@ function syncDirtyIndicator(): void {
  *
  *  图片会话（M629，D5 裁决）走另一条分支：「图片 · 宽×高 · 文件大小」，读数取自该 pane 的
  *  查看面（宽度 / 高度 = `<img>` 的自然尺寸；文件大小由 data: URL 的字节数反推——不为此另开
- *  一次 IPC）。装载中 / 失败 / 查看面不在场时只有标签（D546），MUST NOT 用 0×0 冒充读数。 */
+ *  一次 IPC）。装载中 / 失败 / 查看面不在场时只有标签（D546），MUST NOT 用 0×0 冒充读数。
+ *  无打开文件（session.path 未定义）时整个 meta 段清空——不显示行数（Alex 2026-12-19 裁决）。 */
 function syncModelineMeta(): void {
   const session = editor.activeSession();
   if (!isDocSession(session)) {
     const text = imageModelineText(activeImageViewerInfo(session));
     if (shell.modelineMeta.textContent !== text) shell.modelineMeta.textContent = text;
+    return;
+  }
+  // 无打开文件（空工作区，session.path 未定义）时不显示行数（Alex 2026-12-19 裁决）：
+  // 编辑器兜底的 1 行空文档不是「已打开文件的读数」。清空后 modeline 左段仍是 D207「无当前文件」。
+  if (session.path === undefined) {
+    if (shell.modelineMeta.textContent !== "") shell.modelineMeta.textContent = "";
     return;
   }
   const lines = editor.view.state.doc.lines;

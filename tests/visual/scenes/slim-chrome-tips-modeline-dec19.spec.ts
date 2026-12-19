@@ -467,6 +467,23 @@ test("设置页界面语言：阅读节有 zh / en 两档；选择即生效、�
   expect(await select.locator("option").evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value))).toEqual(["zh", "en"]);
   await expect(select).toHaveValue("zh");
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
+  // Alex 2026-12-19：下拉框按内容宽度显示，不占满整行。
+  const selectGeom = await select.evaluate((el) => {
+    const field = el.closest(".lumir-set-language") as HTMLElement;
+    const pane = el.closest(".lumir-set-pane") as HTMLElement;
+    const sel = el.getBoundingClientRect();
+    const fr = field.getBoundingClientRect();
+    return {
+      width: sel.width,
+      paneWidth: pane.getBoundingClientRect().width,
+      leftGap: sel.left - fr.left,
+      rightGap: fr.right - sel.right,
+    };
+  });
+  expect(selectGeom.width, "下拉框不占满整行（< 容器宽一半）").toBeLessThan(selectGeom.paneWidth * 0.5);
+  expect(selectGeom.width, "下拉框仍有可点内容宽度").toBeGreaterThan(20);
+  expect(selectGeom.rightGap, "右侧留出明显空余").toBeGreaterThan(40);
+  expect(selectGeom.leftGap, "左缘与字段对齐").toBeLessThanOrEqual(1);
   // 初始面板（zh）标题 = 设置
   await expect(page.locator(".lumir-set-title")).toHaveText(COPY.D698.zh);
   expect(await uiWrites(page)).toEqual([]);
@@ -626,14 +643,14 @@ test("上下文标签正常态：可见文本无前缀；title / aria-label 为�
   expect(text).toMatch(/^notes\/a\.md · 视口 \d+–\d+ 行$/);
   expect(text).not.toContain("上下文：");
   const match = /^notes\/a\.md · 视口 (\d+)–(\d+) 行$/.exec(text);
-  const expected = fillTemplate(COPY.D1358.zh, { path: "notes/a.md", from: match![1], to: match![2] });
+  const expected = fillTemplate(COPY.D1363.zh, { path: "notes/a.md", from: match![1], to: match![2] });
   await expect(chip).toHaveAttribute("title", expected);
   await expect(chip).toHaveAttribute("aria-label", expected);
   expect(expected).not.toBe(text);
   expect(expected).toContain("只发送路径与行号，不发送文件内容；模型需要时会自行读取。");
   expect(expected).not.toContain("引用卡片");
-  // 英文文案与中文列同义（D1358 en 缺参自检）。
-  expect(fillTemplate(COPY.D1358.en, { path: "notes/a.md", from: 1, to: 3 })).toContain("Only the path and line numbers are sent, not the file content");
+  // 英文文案与中文列同义（D1363 en 缺参自检）。
+  expect(fillTemplate(COPY.D1363.en, { path: "notes/a.md", from: 1, to: 3 })).toContain("Only the path and line numbers are sent, not the file content");
 });
 
 test("上下文标签带摘录态：可见文本只有路径；hover / 读屏名含完整路径且不出现「引用卡片」", async ({ page }) => {
@@ -657,7 +674,7 @@ test("上下文标签带摘录态：可见文本只有路径；hover / 读屏名
   await expect(page.locator(".lumir-hp-composer .lumir-hp-qcard")).toHaveCount(1);
   await expect(chip).toHaveText("notes/a.md");
   expect(await chip.textContent()).not.toContain("上下文：");
-  const expected = fillTemplate(COPY.D1359.zh, { path: "notes/a.md" });
+  const expected = fillTemplate(COPY.D1364.zh, { path: "notes/a.md" });
   await expect(chip).toHaveAttribute("title", expected);
   await expect(chip).toHaveAttribute("aria-label", expected);
   expect(expected).not.toContain("引用卡片");
@@ -672,8 +689,8 @@ test("上下文标签无文件态：未打开文件 + 功能说明；不再清�
   await page.locator(".lumir-hp-composer .cm-content").click();
   await expect(chip).toHaveClass(/is-none/);
   await expect(chip).toHaveText("未打开文件");
-  await expect(chip).toHaveAttribute("title", COPY.D1360.zh);
-  await expect(chip).toHaveAttribute("aria-label", COPY.D1360.zh);
+  await expect(chip).toHaveAttribute("title", COPY.D1365.zh);
+  await expect(chip).toHaveAttribute("aria-label", COPY.D1365.zh);
 });
 
 test("上下文标签受保护态：D1235 原文不变（text + title，无 aria-label）；窄宽度仍降级为文件名且说明保留完整路径", async ({ page }) => {
@@ -710,6 +727,23 @@ async function leafDeniedOff(page: Page): Promise<void> {
   await expect(page.locator(".lumir-hp-chip")).not.toHaveClass(/is-protected/);
 }
 
+// ── B2. 无打开文件时 modeline 隐藏行数（Alex 2026-12-19 裁决） ──────────────
+
+test("modeline：空工作区启动时无当前文件，行数读数隐藏", async ({ page }) => {
+  await stubTauri(page, { ...EMPTY_VAULT, config: { language: "zh" } });
+  await page.goto("/");
+  await expect(page.locator(".pane-empty-workspace")).toBeVisible();
+  await expect(page.locator(".modeline-path")).toHaveText("无当前文件");
+  await expect(page.locator(".modeline-meta")).toHaveText("");
+});
+
+test("modeline：打开时有行数正观测；关掉最后一个标签后行数读数清空", async ({ page }) => {
+  await bootDoc(page);
+  await expect(page.locator(".modeline-meta")).toHaveText("7 行");
+  await page.locator(".tab-close").click();
+  await expect(page.locator(".pane-empty-workspace")).toBeVisible();
+  await expect(page.locator(".modeline-meta")).toHaveText("");
+});
 // ── E. view.language-cycle 命令保留 ─────────────────────────────────────────
 
 test("语言命令：⌘⇧L 仍切换；键位面板仍列该命令；[keys] 重绑后新键生效，设置页设置项仍可用", async ({ page }) => {
