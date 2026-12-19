@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义文件内搜索（v0）的落地口径：`⌘F` 经统一键位层的 `app.search-open` 打开编辑器顶部的搜索面板，提供查找、全匹配高亮、上一个/下一个、区分大小写与匹配计数；替换不在能力集内（v1 有意留白）。能力底座取 `@codemirror/search` 的官方扩展，面板 UI 按 editorial 语言重制（`src/search.ts` + `src/search-panel.css`）。本 capability 的制品为补记（实现 M139 先于规格落地，merge `647f519`），由 change `add-in-file-search` 归档并入（2026-09-17）。
+定义文件内搜索（v1）的落地口径：`⌘F` 经统一键位层的 `app.search-open` 打开编辑器顶部的搜索面板，提供查找、全匹配高亮、上一个/下一个、区分大小写与匹配计数；`⌥⌘F` 经 `app.search-replace-open` 把焦点送入同一面板的替换输入框，提供字面单次替换与全文档「全部替换」（与查找共用同一查询与大小写开关；不做正则、整词、仅选区 / 仅当前块）。能力底座取 `@codemirror/search` 的官方扩展，面板 UI 按 editorial 语言重制（`src/search.ts` + `src/search-panel.css`）。本 capability 的制品为补记（实现 M139 先于规格落地，merge `647f519`），由 change `add-in-file-search` 归档并入（2026-09-17）；替换能力由 change `add-in-file-replace-dec19` 归档并入（2026-12-19）。
 
 ## Requirements
 

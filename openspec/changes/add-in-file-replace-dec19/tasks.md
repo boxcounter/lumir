@@ -6,10 +6,10 @@
 
 - [x] 1.1 实现与 `specs/in-file-search/spec.md` 的增量逐条对齐：新增「替换入口与键位」「替换的执行语义」，
       改写「搜索能力集与匹配口径」（RENAMED → REMOVED → ADDED 换场景，**不**直接改 living spec）与「面板关闭与焦点归还」。
-- [ ] 1.2 实现期不改 `openspec/specs/in-file-search/spec.md`；**归档时**手写更新其 `## Purpose`：去掉
-      〔未完成原因〕归档期（节点 2）动作：实现期 MUST NOT 改 living spec；归档时手写更新 Purpose，再由包装器重生成 lumir skill。
+- [x] 1.2 实现期不改 `openspec/specs/in-file-search/spec.md`；**归档时**手写更新其 `## Purpose`：去掉
       「替换不在能力集内（v1 有意留白）」的旧句，改为 v1 已含字面替换 + 大小写开关 + ⌥⌘F 入口的口径（archive 不会自动改
       既有 capability 的 Purpose；旧句留在 living 会被下一轮误引，见 REVIEW.md「设定类现状断言只读了 requirement 的一句话」条）。
+      （已完成：归档期已手写更新 living Purpose 为 v1 查找 + 替换口径；`scripts/lumir-skill-capabilities.json` 的 `in-file-search` 摘要实现期已改为「文件内查找与替换（字面 + 大小写）。触发：⌘F 查找 / ⌥⌘F 替换」；包装器重生成 lumir skill 见归档后段。）
 - [x] 1.3 实现期任何语义变更先回改本 delta 与 proposal（节点 1 已批内容不得静默扩 scope）；场景 / requirement 换名
       继续遵循 `docs/process/openspec-workflow.md` 的 RENAMED 桥接口径，否则 `validate --all --strict` 会红。
 
@@ -113,9 +113,9 @@
       真机证据 PASS（记录 `GATE RESULT` 原文行 + 退出码 + `.local/acceptance/.../status.txt`）。
 - [x] 7.3 新增 / 修改的断言逐条做**反向必红**实测（同 5.3；两次读数进证据）；无断言变化写「无新增断言」。
       （已完成；证据同 5.3：`.local/missions/add-in-file-replace-dec19/reverse-red.md`。）
-- [ ] 7.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
-      〔未完成原因〕归档期（节点 2）由编排方在五要件齐后执行；实现批不做归档。
+- [x] 7.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
       `docs/process/openspec-workflow.md`「状态分列」）：implemented / released / machine PASS / native PASS /
       archived；失败项按「失败与 finding 归类」四类归因，不混算。归档时跑 `node scripts/openspec-archive.mjs
       <change-id>`，提交归档结果后再跑 `node scripts/openspec-archive-check.mjs --archived <change-id>` 取 PASS，
       并在 `docs/backlog.md` 归档跟踪队列落本 change 条目（归档时由包装器重新生成 `lumir` skill 并提交）。
+      （已完成：proposal.md 节点 2 五态表与归档前 / 归档后记录已填；归档期手写更新 living Purpose，见 1.2。）

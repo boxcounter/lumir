@@ -117,13 +117,17 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
-| released | 否 | 〔本批不打包 / 待定〕 |
-| machine PASS | 否 | 〔待实现后补：GATE RESULT 原文行 + 退出码；validate / docs-check / 单测 / 视觉〕 |
-| native PASS | 否 | 〔待实现后补：新增 / 更新验收场景的 status.txt 指针〕 |
-| archived | 否 | 〔待归档〕 |
+| implemented | 是 | `df9c7a60` → `aeec8d39` → `47c214c9` → `033e9cc0`（评审绑定 tip）；merge `5aab11f3` |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | mission tip `033e9cc0`：quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0；visual `GATE RESULT: 19/19 PASS（SKIP 0，沿用 1）` 退出码 0（`47c214c9` 实跑 19/19、沿用 0）。合并结果 `5aab11f3`：quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0。日志：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/add-in-file-replace-dec19/gate-quick-tip-033e9cc0.log`、`gate-visual-tip-033e9cc0.log`、`gate-visual-tip-47c214c9.log`。`validate --all --strict`：`Totals: 36 passed, 0 failed (36 items)`，退出码 0；archive-check 门禁模式 PASS（见「归档前」）。 |
+| native PASS | 是 | 1308 / 1308b / 1308c / 881 / 892 全部 `PASS`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-19/{1308-in-file-replace-entry-dec19,1308b-in-file-replace-semantics-dec19,1308c-in-file-replace-readonly-ime-dec19,881-text-input-select-all-nov26,892-input-face-ime-enter-dec02}/status.txt`（五份 status.txt 已 `ls` 确认存在） |
+| archived | 否：待归档 | |
 
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+### 归档前
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
-归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+- 节点 1：Alex 2026-12-19 批准（R1–R4 全部采纳推荐；批准范围为 proposal 与 `specs/in-file-search/spec.md` 的 delta）。
+- 独立评审：reviewer `replace-reviewer`，verdict clean / merge（无 P1/P2，P3 四条观察项）；绑定评审 tip `033e9cc0`；报告 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-in-file-replace-dec19/review.md`。
+- tasks：全部勾选（1.2 归档期 Purpose 已改、7.4 节点 2 记录已填）。
+- 门禁与真机证据：见上表 machine PASS / native PASS 与对应证据指针；status.txt 五份均为 PASS。
+- 规格对账（要件 5）：`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 6 份 delta，14 条 MODIFIED，对比 268 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`，退出码 0；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列条目 1 条。
+- 放行：机器 + 独立评审放行（本节要件）。
