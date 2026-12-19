@@ -123,7 +123,7 @@ steps:
       - label: 面板仍在、计数 0/0（无匹配）
         ax: { has: "0/0" }
       - label: 文档变 dirty（标签出现未保存标记）
-        ax: { has: "（未保存）" }
+        ax: { has: "replace-save.md（未保存）" }
   - name: 见证全部替换后的缓冲区（一次事务；文档已是 new 三处）
     do: editorWitness
     witness: { tag: "save-all-replaced", declaredRoute: "press_key" }
@@ -141,29 +141,29 @@ steps:
     expect:
       - label: 焦点在编辑器
         ax: { focused: "AXTextArea" }
-  - name: 一次 ⌘Z：全部替换整体回退、先前编辑 PRE 仍在、document 回到 clean
+  - name: 一次 ⌘Z：全部替换整体回退、先前编辑 PRE 仍在（PRE 不是保存基准，dirty 保持）
     do: key
     key: "cmd+z"
-  - name: 等撤销后的 doc 与 dirty 态收敛
+  - name: 等撤销后的 doc 收敛（PRE 仍在）
     do: waitFor
     waitFor:
       has: ["PRE old one"]
-      not: ["PRE new one", "（未保存）"]
+      not: ["PRE new one"]
     timeoutMs: 15000
     expect:
       - label: 文档回到替换前（old 三处逐字节恢复）
         editor: { has: "PRE old one" }
       - label: 之前那次普通编辑 PRE 仍在（未被连带撤销）
         editor: { has: "PRE " }
-      - label: 撤销回保存基准后 dirty 清除
-        ax: { not: "（未保存）" }
+      - label: 此时仍有 PRE 这次未保存编辑，dirty 应保持（回归的保存基准还未到）
+        ax: { has: "replace-save.md（未保存）" }
   - name: 见证撤销后文档与先前编辑都在（逐字节）
     do: editorWitness
     witness: { tag: "save-after-undo", declaredRoute: "press_key" }
     expect:
       - label: "撤销后的缓冲区 = PRE old one / old two / old three"
         file: { path: "env:acceptance/editor-witness/save-after-undo.jsonl", jsonl: { doc: "PRE old one\nold two\nold three\n" } }
-  - name: 一次 ⌘⇧Z：重做整体恢复同一批替换
+  - name: 一次 ⌘⇧Z：重做整体恢复同一批替换（不逐处重放）
     do: key
     key: "cmd+shift+z"
   - name: 等重做结果收敛
@@ -173,13 +173,46 @@ steps:
     timeoutMs: 15000
     expect:
       - label: 重做后重新 dirty
-        ax: { has: "（未保存）" }
+        ax: { has: "replace-save.md（未保存）" }
   - name: 见证重做后的文档
     do: editorWitness
     witness: { tag: "save-after-redo", declaredRoute: "press_key" }
     expect:
       - label: "重做后的缓冲区 = PRE new one / new two / new three"
         file: { path: "env:acceptance/editor-witness/save-after-redo.jsonl", jsonl: { doc: "PRE new one\nnew two\nnew three\n" } }
+  - name: 两次 ⌘Z：先撤销全部替换，再撤销 PRE 编辑，回到保存基准（dirty 清除）
+    do: keys
+    keys: ["cmd+z", "cmd+z"]
+  - name: 等 doc 回到保存基准且 dirty 清除
+    do: waitFor
+    waitFor:
+      has: ["old one"]
+      not: ["PRE old one", "replace-save.md（未保存）"]
+    timeoutMs: 15000
+    expect:
+      - label: 文档逐字节回到打开时的保存基准
+        editor: { has: "old one" }
+      - label: 先前编辑 PRE 已被第二次撤销（PRE old one 不在）
+        editor: { not: "PRE old one" }
+      - label: 撤销回保存基准后 dirty 清除
+        ax: { not: "replace-save.md（未保存）" }
+  - name: 见证撤销回基准后的文档
+    do: editorWitness
+    witness: { tag: "save-after-undo-baseline", declaredRoute: "press_key" }
+    expect:
+      - label: "缓冲区 = old one / old two / old three"
+        file: { path: "env:acceptance/editor-witness/save-after-undo-baseline.jsonl", jsonl: { doc: "old one\nold two\nold three\n" } }
+  - name: 两次 ⌘⇧Z：回到替换后的状态（PRE 编辑 + 全部替换）
+    do: keys
+    keys: ["cmd+shift+z", "cmd+shift+z"]
+  - name: 等回到替换后的状态
+    do: waitFor
+    waitFor:
+      has: ["PRE new one"]
+    timeoutMs: 15000
+    expect:
+      - label: 回到替换后状态后重新 dirty
+        ax: { has: "replace-save.md（未保存）" }
   - name: ⌘S 才经既有保存链路落盘
     do: key
     key: "cmd+s"
@@ -192,11 +225,11 @@ steps:
         file: { path: replace-save.md, exact: "PRE new one\nnew two\nnew three\n" }
   - name: 保存后 dirty 清除
     do: waitFor
-    waitFor: { not: ["（未保存）"] }
+    waitFor: { not: ["replace-save.md（未保存）"] }
     timeoutMs: 15000
     expect:
       - label: 保存后不再显示未保存
-        ax: { not: "（未保存）" }
+        ax: { not: "replace-save.md（未保存）" }
 
   # ── (f) 大小写开关共用 / 字面插入 / a → aa 不打转 ─────────────────────────
   - name: 打开大小写探针文档
@@ -206,23 +239,25 @@ steps:
   - name: ⌘F 打开面板并键入查询 note
     do: key
     key: "cmd+f"
-  - name: 查找框键入 note
+  - name: 查找框键入 note（同标签切文件后查询串沿用旧值，先全选替换）
     do: typeInNode
-    target: { role: AXTextField, name: "查找|note" }
+    target: { role: AXTextField, name: "查找|old|note" }
     text: "note"
+    replace: true
     expect:
       - label: 大小写关闭时 Note 与 note 都匹配（0/2）
         ax: { has: "0/2" }
   - name: 打开区分大小写开关
     do: click
-    target: { role: AXButton, name: "^区分大小写$" }
+    target: { role: AXCheckBox, name: "^区分大小写$" }
     expect:
       - label: 大小写开启后只剩 note 一处（0/1）
         ax: { has: "0/1" }
-  - name: 替换框键入 X
+  - name: 替换框键入 X（旧替换串 new 先全选替换）
     do: typeInNode
-    target: { role: AXTextField, name: "替换为|X" }
+    target: { role: AXTextField, name: "替换为|new|X" }
     text: "X"
+    replace: true
   - name: 全部替换：开着大小写只改 note，Note 原样保留
     do: click
     target: { role: AXButton, name: "^全部替换$" }
@@ -242,14 +277,16 @@ steps:
   - name: ⌘F 打开面板并输入查询 a / 替换串 $1$&
     do: key
     key: "cmd+f"
-  - name: 查找框键入 a
+  - name: 查找框键入 a（旧查询串 note 先全选替换）
     do: typeInNode
-    target: { role: AXTextField, name: "查找|a" }
+    target: { role: AXTextField, name: "查找|note|a" }
     text: "a"
-  - name: 替换框键入 $1$&
+    replace: true
+  - name: 替换框键入 $1$&（旧替换串 X 先全选替换）
     do: typeInNode
-    target: { role: AXTextField, name: '替换为|\$1\$&' }
+    target: { role: AXTextField, name: '替换为|X|\$1\$&' }
     text: "$1$&"
+    replace: true
   - name: 全部替换：$1$& 必须按字面插入
     do: click
     target: { role: AXButton, name: "^全部替换$" }
@@ -269,17 +306,19 @@ steps:
   - name: ⌘F 打开面板，查询 a、替换串 aa
     do: key
     key: "cmd+f"
-  - name: 查找框键入 a
+  - name: 查找框键入 a（同标签切文件后查询串沿用 a，全选替换为同一个值）
     do: typeInNode
     target: { role: AXTextField, name: "查找|a" }
     text: "a"
+    replace: true
   - name: 查找框 Enter 停到第一处 a（1/3）
     do: key
     key: enter
-  - name: 替换框键入 aa
+  - name: 替换框键入 aa（旧替换串 $1$& 先全选替换）
     do: typeInNode
-    target: { role: AXTextField, name: "替换为|aa" }
+    target: { role: AXTextField, name: '替换为|\$1\$&|aa' }
     text: "aa"
+    replace: true
   - name: 替换框 Enter 单次替换当前匹配
     do: key
     key: enter
@@ -309,4 +348,4 @@ steps:
   逐条单测在 tests/unit/search-replace.test.ts）。
 - 场景未覆盖 >1000 处全量替换（由单测 1200 处覆盖，真机 fixture 不做巨型文档）；高亮与计数的
   视觉层由视觉场景搜索面板与 1308 的 AX 计数覆盖。
-- `dirty` 的可见标记读 AX 的「（未保存）」；磁盘落盘以 file.exact + waitForFile 判。
+- `dirty` 的可见标记读 AX 的「（未保存）」——带文件名的 tab 文案 `replace-save.md（未保存）`（replace-probe.md 的 tab 在单次替换后故意仍 dirty，不用全局 `（未保存）` 以免串台）；磁盘落盘以 file.exact + waitForFile 判。

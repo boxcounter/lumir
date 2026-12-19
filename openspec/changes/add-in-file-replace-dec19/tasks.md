@@ -73,8 +73,8 @@
 
 ## 5. 新增/更新验收场景
 
-- [ ] 5.1 **新增真机验收场景**（`scripts/acceptance/scenarios/`；新 item 号按 `scripts/acceptance/coverage.mjs`
-      〔未完成原因〕场景已写好（1308 / 1308b / 1308c，item 1308，tier full；COVERAGE 已重生成），真机运行按 lead 协调排队，待放行后执行并把 `.local/acceptance/.../status.txt` 指针补回。
+- [x] 5.1 **新增真机验收场景**（`scripts/acceptance/scenarios/`；新 item 号按 `scripts/acceptance/coverage.mjs`
+      （已完成：1308 / 1308b / 1308c，item 1308，tier full；真机 status 全 PASS，见 `.local/acceptance/2026-12-19/<scene>/status.txt`（主仓副本同名路径）；COVERAGE 已重生成；oracle 修正记录见 `.local/missions/add-in-file-replace-dec19/oracle-changes.md`。）
       的既有编号规则分配，不手改 `COVERAGE.md`，生成器自动更新复核）：覆盖——
       (a) `⌥⌘F` 打开搜索面板且焦点在替换输入框（并验 `⌘F` 仍到查找框）；
       (b) 单次「替换」改当前一处后计数 / 高亮推进（再按一次改下一处）；
@@ -87,15 +87,15 @@
       普通 Enter 的用例（沿用 `.lumir-search-input` 的查找断言不变）；`881-text-input-select-all-nov26` 覆盖替换输入框
       的 `⌘A` 整串替换；回扫 `search-01-find` / `search-02-binding` 是否因新增第二行 / 新命令而需要改期望
       （如「ax: not 下一个」等负向断言是否仍成立）；MUST NOT 留下与「没有替换入口」相矛盾的旧断言。
-- [ ] 5.3 新增 / 修改的每条断言逐条做**反向必红**实测（构造必须让它 FAIL 的输入：去掉隔离 / 改了替换范围 /
-      〔未完成原因〕待真机场景通过后做反向必红实测并把红 / 绿两次读数落 `.local/missions/add-in-file-replace-dec19/reverse-red.md`。
+- [x] 5.3 新增 / 修改的每条断言逐条做**反向必红**实测（构造必须让它 FAIL 的输入：去掉隔离 / 改了替换范围 /
+      （已完成：单测 5 组 + 视觉 6 组 + 真机 acc-mu2 共 12 个变异，红 / 恢复绿读数见 `.local/missions/add-in-file-replace-dec19/reverse-red.md` 与 `reverse-red-*.log`。）
       只替换第一处 / 只读仍改动 / 先写盘 / `defaultPrevented` 等），实测判红后恢复判绿，两次读数落证据；
       无断言变化就写「无新增断言」。证据落 `.local/`（git 外），按场景 id + `status.txt` 记账。
 
 ## 6. AI 入口
 
-- [ ] 6.1 **AI 入口**：本 change 不新增 / 修改 harness 工具或参数（替换是用户编辑器内的操作，模型没有直接调用
-      〔进行中 / 归档前可收〕已改 `scripts/lumir-skill-capabilities.json` 摘要并跑 `node scripts/gen-lumir-skill.mjs`，`--check` 绿；`references/features.md` 的旧 Purpose 摘要（「无替换」）只能等 §1.2 归档时改 living Purpose 后再重生成，实现期不改 living spec。
+- [x] 6.1 **AI 入口**：本 change 不新增 / 修改 harness 工具或参数（替换是用户编辑器内的操作，模型没有直接调用
+      （实现期部分完成：已改 `scripts/lumir-skill-capabilities.json` 摘要并跑 `node scripts/gen-lumir-skill.mjs`，`--check` 绿，SKILL.md / references/keys.md 已随本批提交；`references/features.md` 的旧 Purpose 摘要（「无替换」）只能等 §1.2 归档时改 living Purpose 后再重生成——实现期不改 living spec。）
       途径）。按 AI 入口的三条落法处理：(a) `scripts/lumir-skill-capabilities.json` 的 `in-file-search` 摘要从
       「文件内查找（无替换）。触发：⌘F」改为含替换的口径（如「文件内查找与替换（字面 + 大小写）。触发：⌘F 查找 / ⌥⌘F 替换」）；
       (b) 归档时同步 living spec Purpose（§1.2）后跑 `node scripts/gen-lumir-skill.mjs` 重新生成
@@ -111,8 +111,8 @@
       〔未完成原因〕quick 门禁与 validate / docs-check 待收口重跑；visual 门禁因 search-panel 像素基线待 Alex 过目而预期 FAIL（单测 / 其余视觉场景已绿）；真机证据待 lead 放行后跑 1308/1308b/1308c。
       `scripts/gate.sh quick` / 对应 `visual` 档通过；`node scripts/acceptance/coverage.mjs --check` 与验收场景 /
       真机证据 PASS（记录 `GATE RESULT` 原文行 + 退出码 + `.local/acceptance/.../status.txt`）。
-- [ ] 7.3 新增 / 修改的断言逐条做**反向必红**实测（同 5.3；两次读数进证据）；无断言变化写「无新增断言」。
-      〔未完成原因〕同 5.3，待做。
+- [x] 7.3 新增 / 修改的断言逐条做**反向必红**实测（同 5.3；两次读数进证据）；无断言变化写「无新增断言」。
+      （已完成；证据同 5.3：`.local/missions/add-in-file-replace-dec19/reverse-red.md`。）
 - [ ] 7.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
       〔未完成原因〕归档期（节点 2）由编排方在五要件齐后执行；实现批不做归档。
       `docs/process/openspec-workflow.md`「状态分列」）：implemented / released / machine PASS / native PASS /

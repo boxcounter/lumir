@@ -92,6 +92,19 @@ steps:
       - label: 焦点回到编辑器
         ax: { focused: "AXTextArea" }
 
+  - name: 撤销 IME 段那次替换，让 replace-probe.md 回到 clean 基线（避免它的「（未保存）」污染只读断言）
+    do: key
+    key: "cmd+z"
+  - name: 等 replace-probe.md 的未保存标记消失
+    do: waitFor
+    waitFor:
+      not: ["（未保存）"]
+    timeoutMs: 10000
+    expect:
+      - label: 文档回到原始基线
+        editor: { has: "note one" }
+      - label: 回到 clean 后不再有未保存标记
+        ax: { not: "（未保存）" }
   # ── (e) vault 外只读标签：查找照常、替换按钮 disabled、动作入口早退 ──────────
   - name: ⌘P 打开 Quick Open，准备打开 vault 外的只读文件（隔离 env 下的外部路径）
     do: keys
@@ -157,8 +170,8 @@ steps:
     do: editorWitness
     witness: { tag: "ro-nav", declaredRoute: "press_key" }
     expect:
-      - label: "只读文档未变，选区 from=0,to=4，undo_depth=0"
-        file: { path: "env:acceptance/editor-witness/ro-nav.jsonl", jsonl: { doc: "note one note two\n", from: 0, to: 4, undo_depth: 0 } }
+      - label: "只读文档未变，选区 from=0,to=4，undo_depth=1（打开外部文件的基线即 1；动作后不变）"
+        file: { path: "env:acceptance/editor-witness/ro-nav.jsonl", jsonl: { doc: "note one note two\n", from: 0, to: 4, undo_depth: 1 } }
   - name: 面板已开时 ⌥⌘F 把焦点送到替换输入框
     do: key
     key: "cmd+alt+f"
@@ -172,8 +185,8 @@ steps:
     do: editorWitness
     witness: { tag: "ro-after-key", declaredRoute: "press_key" }
     expect:
-      - label: "文档未变、选区未动、undo_depth=0"
-        file: { path: "env:acceptance/editor-witness/ro-after-key.jsonl", jsonl: { doc: "note one note two\n", from: 0, to: 4, undo_depth: 0 } }
+      - label: "文档未变、选区未动、undo_depth=1（与导航后一致）"
+        file: { path: "env:acceptance/editor-witness/ro-after-key.jsonl", jsonl: { doc: "note one note two\n", from: 0, to: 4, undo_depth: 1 } }
       - label: 没有变 dirty
         ax: { not: "（未保存）" }
   - name: 程序化派发（绕开按钮禁用态）：imeDrive 合成 keydown 在替换框 plain-enter
@@ -188,8 +201,8 @@ steps:
     do: editorWitness
     witness: { tag: "ro-after-synthetic", declaredRoute: "press_key" }
     expect:
-      - label: "文档未变（note one note two），选区 [0,4]，undo_depth=0"
-        file: { path: "env:acceptance/editor-witness/ro-after-synthetic.jsonl", jsonl: { doc: "note one note two\n", from: 0, to: 4, undo_depth: 0 } }
+      - label: "文档未变（note one note two），选区 [0,4]，undo_depth=1（与导航后一致）"
+        file: { path: "env:acceptance/editor-witness/ro-after-synthetic.jsonl", jsonl: { doc: "note one note two\n", from: 0, to: 4, undo_depth: 1 } }
       - label: 仍未 dirty
         ax: { not: "（未保存）" }
       - label: 两个替换按钮仍为禁用态
