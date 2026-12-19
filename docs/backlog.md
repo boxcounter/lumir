@@ -18,6 +18,7 @@
 - `#fix` **click / drag 坐标语义不同**（M490，low）→ 下一动作：README「已知边界」加坐标空间表（哪个动作收截图像素 / 窗口局部点、换算系数）并给 `target: {x,y}` 两种语义改名（`point` / `shotPixel`）；统一换算需先全量统计 `click {x,y}` 用法。
 - `#fix` **living spec 与实现矛盾无机器防线**（M418，low）→ 下一动作：提议 `docs-check` 增加「现状断言」检查（先例：harness ctx ⓘ 已是 hover 浮层）。
 - `#fix` **decision 回填次序启发式**（M413，low）→ 下一动作：恢复路径改用面板记录的 `decision`（或按 call_id 配对），删 `src-tauri/src/harness.rs` 的 `restored_panel_messages` 里「同工具第 N 次」消费 approval sidecar 的启发式。
+- `#fix` **单测计时预算在高负载下偶发红**（Alex 2026-12-19 裁：暂不动）：`scripts/gate.sh quick` 的 unit-tests 里「大库与 1MB 文档：万文件过滤保持在 100ms 内、当前行触发保持在 16ms 内」与「1MB 文档语法树解析预算」两条，在多 worktree 并行、负载 11 以上时 2026-12-19 共红 4 次（如实测 145.9ms），重跑即绿 → 下一动作：先出方案供 Alex 选（负载感知放宽预算 / 移到 perf 档），因涉及性能合同怎么守，不直接改。
 - `#fix` **审批档位 / 沙箱级别闭集合前后端两份手抄**（原 M414 权限档位表，low）→ 下一动作：单一来源（Rust 生成或前端共享类型）；现值 `src/harness-panel.ts` 的 `TIERS` / `SANDBOX_LEVELS` 与 Rust 校验各一份。
 - `#fix` **极端矮窗会话浮层越界**（M397，low）→ 下一动作：收紧 `placeSessPop` 纵向夹取（≲392px 时高度也要夹，现在只夹 top）。
 - `#fix` **m303 `toBeVisible()` 对祖先裁切无区分度**（M397，low）→ 下一动作：补 overflow 祖先裁切断言（`geom.painted` 已有通道）。
