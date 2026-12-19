@@ -3,6 +3,7 @@ import { appendFile, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { validateImeCommand } from "./scripts/acceptance/driver/ime-cases.mjs";
 import { createScrollProbeServer } from "./scripts/acceptance/lib/scroll-probe-server.mjs";
+import { relayLayoutCommand } from "./scripts/acceptance/lib/layout-command-relay";
 
 // 验收实例的 watch 忽略面（M359）。
 //
@@ -424,21 +425,13 @@ function acceptanceLayoutProbe() {
         if (req.method === "POST" && pathname === "/command") {
           void readJson(req).then(
             (payload) => {
-              const body = payload as { id?: unknown; line?: unknown; indent?: unknown; reveal?: unknown } | null;
+              const body = payload as { id?: unknown; line?: unknown; indent?: unknown; container?: unknown; reveal?: unknown; wsMarks?: unknown } | null;
               if (!body || typeof body.id !== "string" || !Number.isInteger(body.line) || (body.line as number) < 1) {
                 return json(res, 400, { error: "命令需要 id 与正整数 line" });
               }
-              // 可选 indent（change show-list-leading-whitespace-dec12）：形状由 runner 的 validateLayoutCommand 与
-              // driver 两处判，这里只原样转交对象。
-              command = {
-                id: body.id,
-                line: body.line,
-                ...(body.indent && typeof body.indent === "object" ? { indent: body.indent } : {}),
-                // 容器链行的列带读数（change show-quote-leading-whitespace-dec13）：与 indent 同一转发口径。
-                ...(body.container && typeof body.container === "object" ? { container: body.container } : {}),
-                // 按压期间布局不动的读数（change native-drag-reveal-scenario-dec14）：同一转发口径。
-                ...(body.reveal && typeof body.reveal === "object" ? { reveal: body.reveal } : {}),
-              };
+              // 命令形状白名单的唯一实现（含 wsMarks:true）在 layout-command-relay.ts：tests/unit
+              // 直接测它。runner 的 validateLayoutCommand 与 driver 各自再判形状 / 必填。
+              command = relayLayoutCommand(body);
               return json(res, 202, { accepted: true });
             },
             (error) => json(res, 400, { error: String(error?.message ?? error) }),
