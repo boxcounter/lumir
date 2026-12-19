@@ -57,7 +57,7 @@ eligible(state):
 
 - **文档 / 历史**：装饰不写入 `EditorState.doc`，不产生事务，不改 dirty / 撤销栈 / 剪贴板 / 保存字节。文档 ↔ 磁盘逐字节不变。
 - **复制**：CM 从 `EditorState` 取出选区文本；选中 3 空格行按 ⌘C 得到 3 个 U+0020，不含 `·` / `→`。
-- **删除**：不改 `deleteCharBackward` / `absorbGraphemeBackspace` / `markupBackspace`；每个 Backspace 仍删一个空白字素（空格或 Tab），一个事务一条 history 步。标记数随源码空白数同步减一。
+- **删除**：不改 `deleteCharBackward` / `absorbGraphemeBackspace` / `markupBackspace`；每个 Backspace 仍删一个空白字素（空格或 Tab），一次按键仍是一个删除事务；CM history 对 500ms 内相邻删除并组（既有行为，本 change 不改撤销分组——非目标）：连按 3 次后一次 ⌘Z 恢复原 3 空格，单独一次 Backspace 是一步撤销。标记数随源码空白数同步减一。
 - **几何平衡**：标记覆盖层不占布局：行高、软折行屏行数、列宽、`caret` / 选区几何与无标记时逐值相同（≤0.1px）；仍是正常行高（空行渲染不变量）。不用 `display:inline-block` 增宽等手段；绝对定位 / 伪元素覆盖在 WKWebView 实测后定稿（布局影响归零是验收前提）。
 - **不改变结构可见性**：不改语法树、不触发别的装饰重建；本装饰是仅光标行的纯呈现层，不是 Markdown 结构、不改变「Markdown 结构的显示与按键共用语法树判定」里的结构集合；也不是显露（reveal）装饰，不需要 reveal-gate 快照。
 
