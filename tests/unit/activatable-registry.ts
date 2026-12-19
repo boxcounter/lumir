@@ -45,6 +45,8 @@ export const OUTCOMES = [
   "直接打开",
   "查看",
   "跳回",
+  "文档内跳转",
+  "弹出引用列表",
   "文件树定位",
   "提示",
   "进入编辑",
@@ -200,7 +202,7 @@ export const FACES: Record<FaceId, FaceInfo> = {
 /** 元素类别（决定 ADR 0010 手势表对它的期望值，见 expectedOutcomes）：note = 应用内笔记（wikilink / 相对路径 md）、
  *  anchor = 纯锚点、out = ↗︎ 类（外链 / vault 内资产）、image = 图片与附件引用、path-file / path-dir = harness 路径链接、
  *  excerpt = 摘录回指卡片、inert = 没有解析基准的链接（点了不会动作，只留类别标识）。 */
-export type Category = "note" | "anchor" | "out" | "image" | "path-file" | "path-dir" | "excerpt" | "inert";
+export type Category = "note" | "anchor" | "out" | "image" | "path-file" | "path-dir" | "excerpt" | "footnote" | "inert";
 
 export interface ElementEntry {
   kind: "element";
@@ -246,6 +248,7 @@ const T = {
   codeFs: "tests/visual/scenes/m277-code-block-fullscreen.spec.ts",
   census: "tests/visual/scenes/activatable-census.spec.ts",
   editorImage: "tests/visual/scenes/editor-image-click-dec12.spec.ts",
+  footnote: "tests/visual/scenes/gfm-footnotes-dec19.spec.ts",
 } as const;
 
 const HAND: HoverDecl = { plain: "pointer", cmd: "pointer", ctrl: "非手形" };
@@ -314,6 +317,21 @@ const SNAPSHOT_ANCHOR: Record<Gesture, Outcome> = {
   cmdEnter: "提示",
   enter: "提示",
 };
+
+/** 脚注（change add-gfm-footnotes-dec19，activatable-elements「脚注的激活与外观」）：→ 类文档内跟随。引用点与单引用定义标签三种手势都跳转；
+ *  多引用定义标签普通点击弹引用列表、⌘ 系直达第一处。编辑面的 Enter 是换行、⌥⏎ 不消费。 */
+const FOOTNOTE_JUMP: Record<Gesture, Outcome> = { ...INERT, click: "文档内跳转", cmdClick: "文档内跳转", cmdEnter: "文档内跳转" };
+const FOOTNOTE_LIST: Record<Gesture, Outcome> = { ...FOOTNOTE_JUMP, click: "弹出引用列表" };
+
+/** 两个编辑面各登记三类脚注元素。定义标签的两条在前、按整段原文精确匹配；引用点按前缀匹配（任何 `[^src-…]` 引用点）。 */
+function footnoteEntries(face: "editor-body" | "readonly-doc"): ElementEntry[] {
+  const common = { kind: "element" as const, face, category: "footnote" as const, selector: ".cm-lp-footnote", cursorRules: [".cm-lp-link"], hover: HAND, tests: [T.footnote, T.census] };
+  return [
+    { ...common, element: "脚注定义标签（多处引用）", probeText: "[^src-a]:", probeExact: true, gestures: FOOTNOTE_LIST, note: "普通点击弹引用列表（复用链接菜单浮层），⌘-点击 / ⌘⏎ 直达第一处；从某处引用跳来时列表初始焦点在出发项" },
+    { ...common, element: "脚注定义标签（一处引用）", probeText: "[^src-b]:", probeExact: true, gestures: FOOTNOTE_JUMP, note: "三种手势都直接跳回唯一的引用" },
+    { ...common, element: "脚注引用点", probeText: "[^src-", gestures: FOOTNOTE_JUMP, note: "三种手势都跳到定义正文起点；无定义的引用点没有链接样式、不登记（外观如实）" },
+  ];
+}
 
 export const REGISTRY: readonly RegistryEntry[] = [
   // ── 编辑器正文 ────────────────────────────────────────────────────────────
@@ -408,7 +426,9 @@ export const REGISTRY: readonly RegistryEntry[] = [
     tests: ["tests/visual/scenes/linked-image-arrow-dec13.spec.ts", T.census],
     note: "外层链接优先（change add-image-reveal-and-cmd-enter-dec12）：单击弹链接菜单、⌘-点击 / ⌘⏎ 直接打开、⌥⏎ 弹菜单，从不放大；指针取链接手形（change fix-linked-image-arrow-wrap-dec13，ADR 0010 第 1 条外观如实）——外层链接可激活的任何图片都如此（链接全部内容是一张图时尾标另画在图片右下角外侧）",
   },
+  ...footnoteEntries("editor-body"),
   // ── vault 外只读文档 ──────────────────────────────────────────────────────
+  ...footnoteEntries("readonly-doc"),
   {
     kind: "element",
     face: "readonly-doc",
@@ -724,6 +744,11 @@ export function expectedOutcomes(entry: ElementEntry): Record<Gesture, readonly 
     case "excerpt":
       click = ["跳回"];
       direct = ["跳回"];
+      break;
+    case "footnote":
+      // 文档内跟随（activatable-elements「脚注的激活与外观」）：多引用的定义标签普通点击弹引用列表，其余直接跳转。
+      click = ["文档内跳转", "弹出引用列表"];
+      direct = ["文档内跳转"];
       break;
     case "inert":
       break;

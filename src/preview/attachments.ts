@@ -26,6 +26,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { WidgetType } from "@codemirror/view";
 import { GFM, parser as markdownParser } from "@lezer/markdown";
+import { footnoteSyntax } from "./footnote-syntax";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { errorMessage } from "../ipc";
@@ -383,8 +384,8 @@ const excerptImageCountCache = new Map<string, number>();
 const EXCERPT_COUNT_CACHE_MAX = 64;
 
 /** 摘录计数用的解析器：与编辑器同一份 @lezer/markdown 配置（GFM，`src/editor.ts` 的
- *  `markdown({ extensions: [GFM] })` 同款）——不是第二套 Markdown 判据。 */
-const excerptParser = markdownParser.configure([GFM]);
+ *  `markdown({ extensions: [GFM, footnoteSyntax] })` 同款）——不是第二套 Markdown 判据。 */
+const excerptParser = markdownParser.configure([GFM, footnoteSyntax]);
 
 /** pos 是否落在名为 name 的语法节点内（只读语法树，零 DOM）。 */
 function insideNodeNamed(tree: ReturnType<typeof markdownParser.parse>, pos: number, name: string): boolean {

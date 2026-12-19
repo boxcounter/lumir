@@ -3543,6 +3543,10 @@ const COPY_TABLE = {
     zh: "切换后立即生效，并写回配置文件。",
     en: "Takes effect immediately and is saved to the config file.",
   },
+  // D1370–D1371（change add-gfm-footnotes-dec19，Alex 2026-12-19 节点 1 批准）：脚注引用列表（复用链接菜单浮层）
+  // 的读屏名与每项行号。片段是文档正文（数据），不是文案。
+  D1370: { zh: "脚注引用", en: "Footnote references" },
+  D1371: { zh: "第 {line} 行", en: "Line {line}" },
 
 } satisfies Record<string, CopyEntry>;
 

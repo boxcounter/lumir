@@ -33,7 +33,18 @@ export interface LinkMenuRect {
   bottom: number;
 }
 
+/** 引用列表（change add-gfm-footnotes-dec19，activatable-elements「脚注的激活与外观」）：同一个浮层、同一套
+ *  放置 / 焦点 / 键盘 / 切换语义 / 焦点归还，只是项换成「行号 + 片段」，没有目标行与打开 / 复制 / 编辑项。 */
+export interface LinkMenuList {
+  /** 每项一处引用（文档序）：label = 引用处片段，hint = 行号；执行即跳到该引用。 */
+  items: ReadonlyArray<{ label: string; hint: string; run(): void }>;
+  /** 初始焦点项（出发项或 0）。 */
+  initial: number;
+}
+
 export interface LinkMenuRequest {
+  /** 有值 = 引用列表；此时 target / openKind / open / edit 不参与渲染。 */
+  list?: LinkMenuList;
   /** 菜单对应的链接身份（同一份文档内的同一条链接 = 同一个 key）：菜单开着时再普通点击**同一个**链接 =
    *  关闭菜单（切换语义，lead 裁定 2026-12-12），点**另一个**链接 = 在新链接处弹菜单。 */
   key?: string;
@@ -75,6 +86,8 @@ export interface LinkMenuHandle {
 /** 层栈 id 与菜单类名（视觉场景与登记表按它们取）。 */
 export const LINK_MENU_LAYER_ID = "link-menu";
 export const LINK_MENU_CLASS = "lumir-link-menu";
+/** 引用列表形态的附加类名（视觉场景与普查据它区分「弹出引用列表」与「弹出链接菜单」）。 */
+export const LINK_MENU_LIST_CLASS = "lumir-link-menu-refs";
 
 /** 菜单与锚点的间距、面内边距（px）。 */
 const ANCHOR_GAP = 6;
@@ -182,21 +195,28 @@ class LinkMenu implements LinkMenuHandle {
     const menu = document.createElement("div");
     menu.className = LINK_MENU_CLASS;
     menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", t("D1173"));
+    const list = request.list;
+    menu.setAttribute("aria-label", list !== undefined ? t("D1370") : t("D1173"));
     // 容器可聚焦（不进 Tab 序）：在目标行里按下选文字时焦点留在菜单内，键盘仍然有效。
     menu.tabIndex = -1;
-    const targetEl = document.createElement("div");
-    targetEl.className = "lumir-link-menu-target";
-    targetEl.id = "lumir-link-menu-target";
-    targetEl.textContent = request.target;
-    menu.setAttribute("aria-describedby", targetEl.id);
-    menu.append(targetEl);
+    if (list !== undefined) menu.classList.add(LINK_MENU_LIST_CLASS);
+    if (list === undefined) {
+      const targetEl = document.createElement("div");
+      targetEl.className = "lumir-link-menu-target";
+      targetEl.id = "lumir-link-menu-target";
+      targetEl.textContent = request.target;
+      menu.setAttribute("aria-describedby", targetEl.id);
+      menu.append(targetEl);
+    }
 
-    const rows: Array<{ label: string; hint?: string; run(): void }> = [
-      { label: openLabel(request.openKind), hint: t("D1182"), run: () => this.execute(request.open) },
-      { label: t("D1177"), run: () => this.execute(() => this.deps.copyText(request.target)) },
-    ];
-    if (request.edit !== undefined) {
+    const rows: Array<{ label: string; hint?: string; run(): void }> =
+      list !== undefined
+        ? list.items.map((item) => ({ label: item.label, hint: item.hint, run: () => this.execute(item.run) }))
+        : [
+            { label: openLabel(request.openKind), hint: t("D1182"), run: () => this.execute(request.open) },
+            { label: t("D1177"), run: () => this.execute(() => this.deps.copyText(request.target)) },
+          ];
+    if (list === undefined && request.edit !== undefined) {
       const edit = request.edit;
       rows.push({ label: t("D1178"), run: () => this.execute(edit) });
     }
@@ -258,7 +278,7 @@ class LinkMenu implements LinkMenuHandle {
     );
     menu.style.left = pos.left + "px";
     menu.style.top = pos.top + "px";
-    this.setCursor(0, true);
+    this.setCursor(list !== undefined ? Math.min(Math.max(list.initial, 0), Math.max(rows.length - 1, 0)) : 0, true);
   }
 
   close(restore = true): void {

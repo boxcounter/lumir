@@ -28,6 +28,8 @@ import { HighlightStyle, syntaxHighlighting, syntaxTree, ensureSyntaxTree } from
 import type { Language } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { GFM } from "@lezer/markdown";
+// GFM 脚注（change add-gfm-footnotes-dec19）：与 GFM 装配在同一份解析配置里；节点不带 tags.link。
+import { footnoteSyntax } from "./preview/footnote-syntax";
 import type { EditorMode } from "./bindings/EditorMode";
 import { isDocSession } from "./session-kind";
 import { isImeKeydown } from "./ime-keys";
@@ -2381,7 +2383,7 @@ export interface EditorCreateOptions {
   quoteImage?: ImageQuoteHandler | null;
 }
 
-export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md", markdownConfig: Parameters<typeof markdown>[0] = { base: markdownLanguage, extensions: [GFM] }, options: EditorCreateOptions = {}): EditorHandle {
+export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md", markdownConfig: Parameters<typeof markdown>[0] = { base: markdownLanguage, extensions: [GFM, footnoteSyntax] }, options: EditorCreateOptions = {}): EditorHandle {
   // 五个 Compartment（mode / 折行 / gutter / 基础层 / wikilink 候选）是**模块级共享**的，理由见其声明处（M317 4.1）。
   // 前台会话「可编辑性」的**投影**：changeFilter 的闭包在 state 创建时就绑好了，只能读实例
   // 变量，所以真源放在会话上（EditorSession.editable），这里只是把它投给创建期闭包。

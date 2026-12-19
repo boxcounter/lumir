@@ -382,6 +382,10 @@ export interface World {
   sel: string;
   /** 提示文案（toast 文字）。 */
   toastText: string;
+  /** 链接菜单是不是引用列表形态（change add-gfm-footnotes-dec19）。 */
+  refs: boolean;
+  /** 主选区 head 所在行号（1 基；没有编辑器时 0）：判「文档内跳转」——选区离开了被点元素所在的行。 */
+  selLine: number;
 }
 
 export async function worldOf(page: Page): Promise<World> {
@@ -389,6 +393,12 @@ export async function worldOf(page: Page): Promise<World> {
     tabs: document.querySelectorAll(".tab").length,
     active: (document.querySelector(".tab.is-active .tab-name") as HTMLElement | null)?.innerText.trim() ?? "",
     menu: document.querySelector(".lumir-link-menu") !== null,
+    refs: document.querySelector(".lumir-link-menu.lumir-link-menu-refs") !== null,
+    selLine: (() => {
+      const el = document.querySelector(".cm-content") as unknown as { cmTile?: { root: { view: any } } } | null;
+      const view = el?.cmTile?.root.view;
+      return view === undefined ? 0 : view.state.doc.lineAt(view.state.selection.main.head).number;
+    })(),
     // 遮罩 DOM 惰性建立、关闭后只是 hidden：判「打开着」必须看 hidden（编辑器图片双击会先放大、再收起，留下一个 hidden 的遮罩节点）。
     lightbox: document.querySelector(".lumir-lightbox-overlay:not([hidden])") !== null,
     overlays: [".lumir-table-fs-overlay", ".lumir-codeblock-fs-overlay"].filter((s) => {
@@ -415,9 +425,19 @@ export async function worldOf(page: Page): Promise<World> {
   };
 }
 
+/** 元素所在的编辑器行号（1 基；不在编辑器里时 0）：classify 判「文档内跳转」的参照。 */
+export async function lineOfElement(target: Locator): Promise<number> {
+  return target.evaluate((el) => {
+    const host = document.querySelector(".cm-content") as unknown as { cmTile?: { root: { view: any } } } | null;
+    const view = host?.cmTile?.root.view;
+    if (view === undefined || !view.contentDOM.contains(el)) return 0;
+    return view.state.doc.lineAt(view.posAtDOM(el)).number;
+  });
+}
+
 /** 读数差异 → 观测到的结果（词表同 Outcome；「已开切到否则新标签」由声明侧放宽匹配）。 */
-export function classify(before: World, after: World): Outcome {
-  if (after.menu && !before.menu) return "弹出链接菜单";
+export function classify(before: World, after: World, targetLine?: number): Outcome {
+  if (after.menu && !before.menu) return after.refs ? "弹出引用列表" : "弹出链接菜单";
   if (after.lightbox && !before.lightbox) return "查看";
   if (after.tabs > before.tabs) return "新标签";
   if (after.urls > before.urls || after.paths > before.paths) return "直接打开";
@@ -425,6 +445,8 @@ export function classify(before: World, after: World): Outcome {
   if (after.tree !== before.tree) return "文件树定位";
   if (after.toasts > before.toasts) return "提示";
   if (after.highlights !== before.highlights || after.flashes > before.flashes) return "跳回";
+  // 文档内跳转（脚注）：选区落到被激活元素所在行之外。放光标 / 拖选只改同一行的选区，仍归「进入编辑」。
+  if (after.sel !== before.sel && targetLine !== undefined && targetLine > 0 && after.selLine !== targetLine) return "文档内跳转";
   if (after.sel !== before.sel) return "进入编辑";
   return "不激活";
 }

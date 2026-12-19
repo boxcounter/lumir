@@ -9,8 +9,9 @@
 //   - 装配侧只注入三样它才知道的事实：编辑器句柄（活读前台会话 + 重建装饰）、打开文档的落点
 //     （main 的 openFile：含模式裁决、保存链路登记与标签意图）、人话提示出口。
 
-import type { EditorSelection } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { Transaction } from "@codemirror/state";
+import type { EditorSelection, Text } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { logEvent } from "./diagnostics";
 import { errorText, t } from "./copy";
 import type { ToastTone } from "./toast-stack";
@@ -30,6 +31,8 @@ import { pointerClickOutcome } from "./pointer-gesture";
 import { focusPreservingReadingPosition } from "./scroll-position-view";
 import type { LinkMenuHandle, LinkMenuRect, LinkOpenKind } from "./link-menu";
 import { findWikilinkSpans } from "./preview/wikilinks";
+import { completeFootnoteIndex, footnoteRefSnippet, footnoteSiteAt, footnoteTargets } from "./preview/footnotes";
+import type { FootnoteSite } from "./preview/footnotes";
 import type { WikilinkResolver } from "./preview/livePreview";
 import { openKind } from "./tree";
 import type { OpenKind } from "./tree";
@@ -283,13 +286,107 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     | { kind: "external"; url: string; menu: MenuSource }
     | { kind: "note"; target: string }
     | { kind: "asset"; target: string; menu: MenuSource }
-    | { kind: "anchor" };
+    | { kind: "anchor" }
+    | FootnoteTarget;
+
+  /** 脚注（change add-gfm-footnotes-dec19，keymap-commands「链接跟随的脚注分支」）：判定只经适配模块（./preview/footnotes），
+   *  这里不认节点名、不另写识别。`targets` 是跳转去处——引用点 = 它的定义，定义标签 = 全部匹配引用（文档序）；为空即无操作。
+   *  文档内跳转不需要解析基准，vault 外只读文档同样可用。 */
+  interface FootnoteTarget {
+    kind: "footnote";
+    view: EditorView;
+    site: FootnoteSite;
+    targets: readonly FootnoteSite[];
+  }
+
+  function footnoteTargetAt(pos: number, view: EditorView): FootnoteTarget | null {
+    const site = footnoteSiteAt(view.state, pos);
+    if (site === null) return null;
+    // 只有落在脚注上才补齐全文索引（一次性用户动作，长文档视口外的定义也能命中）。
+    const targets = footnoteTargets(completeFootnoteIndex(view.state), site);
+    return targets.length === 0 ? null : { kind: "footnote", view, site, targets };
+  }
+
+  /** 多引用定义标签的普通点击（与只读面焦点所在时的 Enter）弹引用列表；其余手势与引用点直达。 */
+  function footnoteListsRefs(target: LinkTarget): target is FootnoteTarget {
+    return target.kind === "footnote" && target.site.kind === "def" && target.targets.length >= 2;
+  }
+
+  /** 最近一次「引用 → 定义」跳转的出发位置（只在内存；文档改动、换会话、选区离开落点即失效）。 */
+  let lastFootnoteJump: { view: EditorView; doc: Text; session: object; def: number; landing: number; origin: number } | null = null;
+
+  /** 一次只改选区的事务：不改文档、不进撤销栈、不写文档访问历史、不落 link_open（跳转不是「打开」）。 */
+  function jumpFootnote(view: EditorView, from: FootnoteSite, dest: FootnoteSite): void {
+    const at = Math.min(dest.landing, view.state.doc.length);
+    view.dispatch({
+      selection: { anchor: at },
+      effects: EditorView.scrollIntoView(at, { y: "center" }),
+      annotations: Transaction.addToHistory.of(false),
+      userEvent: "select.footnote",
+    });
+    lastFootnoteJump =
+      from.kind === "ref"
+        ? { view, doc: view.state.doc, session: editor.activeSession(), def: dest.from, landing: at, origin: from.from }
+        : null;
+  }
+
+  /** 引用列表的初始焦点：刚从某处引用跳到这条定义（同一视图、文档未改、未换标签、按下前选区仍在落点）时是出发项，否则第一项。 */
+  function footnoteListInitial(view: EditorView, target: FootnoteTarget, before: EditorSelection): number {
+    const last = lastFootnoteJump;
+    if (last === null || last.view !== view || last.doc !== view.state.doc || last.session !== editor.activeSession()) return 0;
+    if (last.def !== target.site.from || !before.main.empty || before.main.head !== last.landing) return 0;
+    const i = target.targets.findIndex((ref) => ref.from === last.origin);
+    return i < 0 ? 0 : i;
+  }
+
+  function openFootnoteList(view: EditorView, target: FootnoteTarget, before: EditorSelection): void {
+    const doc = view.state.doc;
+    const box = view.coordsAtPos(target.site.from, 1);
+    const host = view.dom.getBoundingClientRect();
+    const anchor = box === null ? { left: host.left, top: host.top, bottom: host.top } : { left: box.left, top: box.top, bottom: box.bottom };
+    const win = view.dom.ownerDocument.defaultView;
+    deps.linkMenu.open({
+      key: menuKeyOf(view, target),
+      list: {
+        items: target.targets.map((ref) => ({
+          label: footnoteRefSnippet(doc, ref),
+          hint: t("D1371", { line: String(doc.lineAt(ref.from).number) }),
+          // 菜单开着期间文档被改动：位置已过期，MUST NOT 跳（与链接菜单「同一个」判据同一份文档身份）。
+          run: () => {
+            if (view.state.doc === doc) jumpFootnote(view, target.site, ref);
+          },
+        })),
+        initial: footnoteListInitial(view, target, before),
+      },
+      target: "",
+      openKind: "browser",
+      anchor,
+      currentAnchor: () => {
+        const now = view.coordsAtPos(target.site.from, 1);
+        return now === null ? null : { left: now.left, top: now.top, bottom: now.bottom };
+      },
+      bounds: () => {
+        const r = view.scrollDOM.getBoundingClientRect();
+        return {
+          left: Math.max(r.left, 0),
+          top: Math.max(r.top, 0),
+          right: Math.min(r.right, win?.innerWidth ?? r.right),
+          bottom: Math.min(r.bottom, win?.innerHeight ?? r.bottom),
+        };
+      },
+      open: () => {},
+      restoreFocus: () => focusPreservingReadingPosition(view),
+    });
+  }
 
   function linkTargetAt(pos: number, view: EditorView = editor.view): LinkTarget | null {
     const raw = wikilinkAt(pos, view);
     if (raw !== null) {
       return resolveBase() === undefined ? null : { kind: "wikilink", raw };
     }
+    // 脚注先于标准链接判（脚注扩展已先于标准链接认领 `[^label]`，两者区间不重叠；顺序只为读起来与解析一致）。
+    const footnote = footnoteTargetAt(pos, view);
+    if (footnote !== null) return footnote;
     const link = standardLinkAt(view.state, pos);
     if (link === null) {
       // 第三段查询（M272）：字面 URL（裸 URL / 链接定义行的 URL / 角括号自动链接）。
@@ -366,6 +463,10 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
       case "anchor":
         logEvent("link_open", { category: "anchor", outcome: "unsupported" });
         toast(t("D82"));
+        break;
+      case "footnote":
+        // 直达：引用点 → 定义；定义标签 → 第一处引用（多引用时的普通点击在 bindClick 里改走引用列表）。
+        jumpFootnote(target.view, target.site, target.targets[0]);
         break;
     }
   }
@@ -505,8 +606,9 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
    *  （change fix-link-menu-identity-and-registry-gaps-dec12）。只用「类别 + 区间」时，两个 pane 里同区间的链接、或菜单开着
    *  期间文档被改动（外部重载 / agent 写入 / 程序化改动）后落在原区间上的另一条链接，都被判成「同一个」，再点只关菜单不弹新菜单。
    *  文档是不可变值：任何改动都换新的 `state.doc`，选区 / 滚动等非文档状态变化不换，所以「菜单开着、文档没动、再点同一条」仍是同一个。 */
-  function menuKeyOf(view: EditorView, target: MenuLinkTarget): string {
-    return [identityOf(view), identityOf(view.state.doc), target.kind, target.menu.labelFrom, target.menu.labelTo].join(":");
+  function menuKeyOf(view: EditorView, target: MenuLinkTarget | FootnoteTarget): string {
+    const [from, to] = target.kind === "footnote" ? [target.site.from, target.site.to] : [target.menu.labelFrom, target.menu.labelTo];
+    return [identityOf(view), identityOf(view.state.doc), target.kind, from, to].join(":");
   }
 
   function openKindOf(target: MenuLinkTarget): LinkOpenKind {
@@ -535,7 +637,8 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     if (target === null) return false;
     // ⌥⏎ 只对 ↗︎ 类（外链 / vault 内资产）弹链接菜单，其余类别不消费：先于「应用内跳转先收遮罩」判，遮罩保持原样。
     if (gesture === "alt" && menuTargetOf(target) === null) return false;
-    const internal = target.kind === "wikilink" || target.kind === "note";
+    // 脚注是文档内跳转，落点在遮罩下面的编辑器里：同样先收遮罩，再直达（快照里没有引用列表的锚点）。
+    const internal = target.kind === "wikilink" || target.kind === "note" || target.kind === "footnote";
     if (internal) request.closeOverlay();
     if (gesture === "direct") {
       followLink(target, "new");
@@ -656,8 +759,10 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
           y: e.clientY,
           session,
           path: session.path,
-          action: menuTargetOf(target) !== null ? "menu" : "follow",
-          toggleClose: ((m) => m !== null && menuKeyAtDown !== null && menuKeyAtDown === menuKeyOf(view, m))(menuTargetOf(target)),
+          action: menuTargetOf(target) !== null || footnoteListsRefs(target) ? "menu" : "follow",
+          toggleClose: ((m) => m !== null && menuKeyAtDown !== null && menuKeyAtDown === menuKeyOf(view, m))(
+            menuTargetOf(target) ?? (footnoteListsRefs(target) ? target : null),
+          ),
           selection: view.state.selection,
         };
       },
@@ -689,7 +794,8 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
         suppressClickUntil = performance.now() + 400;
         // 分派取 pointerClickOutcome 的结果（"menu" 由按下时的类别带进来），不在这里重判一次类别。
         const menuTarget = outcome === "menu" ? menuTargetOf(start.target) : null;
-        if (outcome === "follow" && start.target.kind !== "anchor") {
+        const listTarget = outcome === "menu" && footnoteListsRefs(start.target) ? start.target : null;
+        if (outcome === "follow" && start.target.kind !== "anchor" && start.target.kind !== "footnote") {
           // 应用内笔记：导航（换文档），选区随文档换掉，不需要恢复。
           e.stopPropagation();
           followLink(start.target, "current");
@@ -710,14 +816,22 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
           // 原生 DOM 选区并留在那里；之后编辑器下一次拿到焦点（菜单关闭交还焦点 / 再点一次链接 / 点别处），
           // 真机同款 UA 的 WebKit 会为揭示这个陈旧的原生选区把视口拽回旧光标处（Alex 真机缺陷；webkit-realua 实测
           // scrollTop 1396 → 0）。失焦期间 CM 不写 DOM 选区，陈旧选区就不存在。菜单随后接管焦点。
-          if (menuTarget !== null && view.hasFocus) view.contentDOM.blur();
+          if (start.target.kind === "footnote" && listTarget === null) {
+            // 脚注直达：选区直接换成落点（不先恢复按下前的选区——那只会多一次选区事务）。
+            followLink(start.target, "current");
+            return;
+          }
+          const popup = menuTarget !== null || listTarget !== null;
+          if (popup && view.hasFocus) view.contentDOM.blur();
           if (start.selection.ranges.every((r) => r.to <= docLength) && !start.selection.eq(view.state.selection)) {
             view.dispatch({ selection: start.selection });
           }
-          if (menuTarget !== null && start.toggleClose) {
+          if (popup && start.toggleClose) {
             // 菜单开着时再点同一个链接 = 关闭（菜单已在按下时被动关闭）：不再弹开，免得关了又开的闪动；
             // 编辑器此刻失焦，交还焦点走 focusPreservingReadingPosition（陈旧选区不存在，不会跳段）。
             focusPreservingReadingPosition(view);
+          } else if (listTarget !== null) {
+            openFootnoteList(view, listTarget, start.selection);
           } else if (menuTarget !== null) {
             openLinkMenuFor(view, menuTarget, view.posAtCoords({ x: start.x, y: start.y }) ?? undefined);
           } else {

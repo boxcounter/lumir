@@ -30,7 +30,7 @@ import {
   type Outcome,
   type RegistryEntry,
 } from "../../unit/activatable-registry";
-import { CURSOR_JS, DRIVERS, classify, hoverOf, satisfies, worldOf } from "./activatable-support";
+import { CURSOR_JS, DRIVERS, classify, hoverOf, lineOfElement, satisfies, worldOf } from "./activatable-support";
 // Guards: openspec:activatable-elements/可激活面的声明注册表与普查门禁
 // Guards: openspec:activatable-elements/可激活元素的外观如实
 // Guards: openspec:activatable-elements/主动作与手势表
@@ -263,6 +263,7 @@ let lastToast = "";
 /** 在 target 上做一次手势并读结果；有副作用时重新进入面，让下一个手势从干净的现场开始。 */
 async function perform(page: Page, target: Locator, gesture: Gesture, mode: "caret" | "focus", opts: { reenter(): Promise<void> }, position?: { x: number; y: number }): Promise<Outcome | "skipped"> {
   const before = await worldOf(page);
+  const targetLine = await lineOfElement(target);
   switch (gesture) {
     case "click":
       await target.click({ position });
@@ -317,7 +318,7 @@ async function perform(page: Page, target: Locator, gesture: Gesture, mode: "car
   }
   await page.waitForTimeout(250);
   const after = await worldOf(page);
-  const observed = classify(before, after);
+  const observed = classify(before, after, targetLine);
   lastToast = after.toastText;
   // 编辑面的光标 / 拖选会把链接显露成源码（装饰被替换），下一个手势找不到元素：编辑面每个手势后都重新进入。
   if (mode === "caret" || JSON.stringify(before) !== JSON.stringify(after)) await opts.reenter();

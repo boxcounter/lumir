@@ -37,6 +37,7 @@ import { findWikilinkSpans } from "./wikilinks";
 import { createLinkMarkElement } from "./link-mark";
 import { classifyLinkTarget, imageRevealAnchorOfNode, literalLinkOfNode, soleImageOfLink, standardImageTarget, standardLinkParts } from "./links";
 import { collectInlineMath, mathBlockSet } from "./math";
+import { footnoteIndexOf, footnoteIndexPlugin, footnoteIndexReady, footnoteMatched, footnotesIn } from "./footnotes";
 import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
 import { calloutMarkerDecorations, detectCallout } from "./callout";
@@ -981,6 +982,7 @@ export function livePreview(ctx: PreviewContext) {
       // keys.ts 的 KEY_BINDINGS（when 限定事件目标在本容器内），实现见 widgetCommands。
       // 在这里留一份就是第二条键位旁路——本 change 的整个动因。
     }),
+    footnoteIndexPlugin,
     ViewPlugin.fromClass(
       class {
         decorations: DecorationSet;
@@ -993,7 +995,8 @@ export function livePreview(ctx: PreviewContext) {
           const forced = u.transactions.some((tr) =>
             // pointerPressFrame：按压窗口的开 / 关本身不改变选区，但它决定显露判定用
             // 哪个选区（M259）——不开这条触发条件，解冻那一刻的装饰不会重建。
-            tr.effects.some((e) => e.is(previewRefresh) || e.is(pointerPressFrame)),
+            // footnoteIndexReady：长文档的脚注定义索引在后台补齐（change add-gfm-footnotes-dec19，D3 = A）。
+            tr.effects.some((e) => e.is(previewRefresh) || e.is(pointerPressFrame) || e.is(footnoteIndexReady)),
           );
           if (
             forced ||
@@ -1204,6 +1207,7 @@ function buildDecorations(view: EditorView, ctx: PreviewContext): DecorationSet 
     collectTableDecorations(view, tables, vr.from, vr.to, decos);
     collectSyntaxDecorations(view, vr.from, vr.to, fm, ctx, decos, tables, blocks);
     collectWikilinks(view, vr.from, vr.to, fm, ctx, decos);
+    collectFootnotes(view, vr.from, vr.to, fm, tables, decos);
     // 跨 slot 边界的词法配对 span（`| $a | b$ |`）跳过：pipe 被 replace 隐藏，
     // 横跨它的 replace 装饰会吞并相邻 cell（M113 r1 review P2-1）；降级表保留
     // 原始 Markdown，cell 内也不渲染。完全落在单个 slot 内的 span 正常渲染。
@@ -1231,6 +1235,36 @@ function buildDecorations(view: EditorView, ctx: PreviewContext): DecorationSet 
     // 删 marker」三连缺陷里的空行全部不可见；段距变大是裁决接受的代价。
   }
   return Decoration.set(decos, true);
+}
+
+/**
+ * GFM 脚注的链接样式（change add-gfm-footnotes-dec19，editor-live-preview「GFM 脚注的识别与渲染」）。
+ *
+ * 只读适配模块（./footnotes）给出的区间与匹配结果，本文件不认节点名。有对应定义的引用点 `[^label]` 与有匹配
+ * 引用的定义标签 `[^label]:` 整段落既有 `.cm-lp-link`（原文逐字可见，不隐藏任何字符、不加尾标）；无定义 / 无引用的
+ * 保持原文。选区触及即撤下（与标准链接同一条 touchesSource 判据）；frontmatter 与降级表格内一律原文。
+ * 长文档视口外未解析时索引不完整，引用点暂按「无定义」显示（外观如实），后台补齐后经 footnoteIndexReady 重建。
+ */
+function collectFootnotes(
+  view: EditorView,
+  vrFrom: number,
+  vrTo: number,
+  fm: FrontmatterBlock | null,
+  tables: readonly TableModel[],
+  decos: Range<Decoration>[],
+): void {
+  const { state } = view;
+  const sites = footnotesIn(syntaxTree(state), state.doc, vrFrom, vrTo);
+  if (sites.length === 0) return;
+  const index = footnoteIndexOf(view);
+  const blockCtx = { frontmatter: fm, tables };
+  for (const site of sites) {
+    if (site.to <= vrFrom || site.from >= vrTo) continue;
+    if (!footnoteMatched(index, site)) continue;
+    if (prunedByBlockContext(blockCtx, site.from, site.to)) continue;
+    if (touchesSource(state, site.from, site.to)) continue;
+    decos.push(Decoration.mark({ class: "cm-lp-link cm-lp-footnote" }).range(site.from, site.to));
+  }
 }
 
 // 节点完全落在 frontmatter 内才跳过（防止相交判断误剪根节点导致整棵树不遍历）。
