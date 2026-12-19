@@ -162,7 +162,7 @@ pinned tabs，并提供 Keep pinned tabs on the left 选项
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | mission tip `7c71ddd2`：quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0；visual `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0。合并结果 `cc9c656d`：quick 首次 `GATE RESULT: 16/17 PASS（SKIP 0，沿用 0）` 退出码 1（红在 unit-tests 的「万文件过滤 100ms」性能预算，当时负载 11 以上，归为环境 INVALID）；重跑 `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0。`validate --all --strict`：`Totals: 36 passed, 0 failed (36 items)`，退出码 0；archive-check 门禁模式 PASS（见「归档前」）。 |
 | native PASS | 是 | 1318-pinned-tabs-dec19 `PASS`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-19-add-pinned-tabs/1318-pinned-tabs-dec19/status.txt`；50-tab-context-menu `PASS`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-19-add-pinned-tabs/50-tab-context-menu/status.txt`；修复后复验 1318 `PASS`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-19-add-pinned-tabs-fix/1318-pinned-tabs-dec19/status.txt`（三份 status.txt 已 `ls` 确认存在） |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `86b6d473`；`--archived` PASS（10 条 MODIFIED，对比 206 段；人工恢复 0 段，声明认领 0 段）；见「归档后」 |
 
 ### 归档前
 
@@ -173,3 +173,11 @@ pinned tabs，并提供 Keep pinned tabs on the left 选项
 - `--pause-installed`：暂停了 pid 1329（`/Applications/Lumir.app`，起于 07:47），Save All 后正常 ⌘Q，未恢复。
 - 规格对账（要件 5）：`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 13 份 delta，25 条 MODIFIED，对比 447 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`，退出码 0；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列条目 1 条。
 - 放行：机器 + 独立评审放行（本节要件）。
+
+### 归档后
+
+- 归档提交 `86b6d473`（`86b6d473656276a536d70de2017639b0ceeeb5ea`），提交内容：归档目录 `openspec/changes/archive/2026-12-19-add-pinned-tabs-dec19/`、并入的 living spec `openspec/specs/multi-tabs/spec.md`、`openspec/specs/pane-layout/spec.md`、`openspec/specs/keymap-commands/spec.md`、`openspec/specs/vault-workspace/spec.md`、`src-tauri/src/harness/skills/lumir/`（`openspec-archive: lumir skill 无变化`，无 diff）、移除 backlog 归档跟踪条目。
+- 包装器输出：`keymap-commands: update` / `multi-tabs: update` / `pane-layout: update` / `vault-workspace: update`；`+ 2 added` / `~ 10 modified` / `Totals: + 2, ~ 10, - 0, → 0`；`Change 'add-pinned-tabs-dec19' archived as '2026-12-19-add-pinned-tabs-dec19'.`；`openspec-links: PASS（校验 786 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 归档后修链 0 处（扫过 7 篇 Markdown / 0 条相对链接）。
+- lumir skill 读数：`openspec-archive: lumir skill 无变化`。
+- `--archived` 读数：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-19-add-pinned-tabs-dec19：10 条 MODIFIED，对比 206 段；人工恢复 0 段，声明认领 0 段）`，退出码 0（2026-12-19 15:12:42）。
