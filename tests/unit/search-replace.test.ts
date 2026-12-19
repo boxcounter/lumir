@@ -6,6 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import type { TransactionSpec } from "@codemirror/state";
 import { history, isolateHistory, redo, undo, undoDepth } from "@codemirror/commands";
@@ -21,6 +22,7 @@ import {
 } from "../../src/keys.ts";
 import { COMMAND_META } from "../../src/command-meta.ts";
 import { trustedLoad } from "../../src/editor-annotations.ts";
+import { allowSessionChange } from "../../src/change-filter.ts";
 
 function query(search: string, replace = "", caseSensitive = false): SearchQuery {
   return new SearchQuery({ search, replace, caseSensitive });
@@ -151,12 +153,11 @@ test("只读 / 空查询 / 无匹配：算定返回 null（入口早退，不产
   assert.equal(planReplaceAll(plain, query("zzz", "X")), null);
 });
 
-test("只读第二层防线：把替换 spec 直接 dispatch 到不可编辑会话，既有 changeFilter 拒收文档改动", () => {
-  // 复刻 src/editor.ts 的 sessionState 基础层 changeFilter（逐字同形）：
-  //   EditorState.changeFilter.of((tr) => (tr.docChanged && !currentEditable && !tr.annotation(trustedLoad) ? false : true))
+test("只读第二层防线：把替换 spec 直接 dispatch 到不可编辑会话，changeFilter（共用判据）拒收文档改动", () => {
+  // 判据本体在 src/change-filter.ts：editor.ts 的 changeFilter 与这里引用同一份实现
+  // （allowSessionChange），不再各自复刻表达式——产品代码改坏共用判据、或在调用处改成恒放行 /
+  // 内联旧表达式，本用例都会变红（见下一个实现守卫）。
   // currentEditable 是实例级投影；不可编辑会话（editor.ts 按会话 editable=false 同步）读它是 false。
-  // 单测层不能 import editor.ts（参数属性语法）；按 tests/unit/pane-state-migration.test.ts 的既有先例
-  // 复刻该表达式，并在这里钉住行为：过滤拒收改文档事务、放行 trustedLoad。
   let currentEditable = false;
   const nonEditable = EditorState.create({
     doc: "note note",
@@ -164,9 +165,7 @@ test("只读第二层防线：把替换 spec 直接 dispatch 到不可编辑会�
     extensions: [
       history(),
       EditorState.readOnly.of(true),
-      EditorState.changeFilter.of((tr) =>
-        tr.docChanged && !currentEditable && !tr.annotation(trustedLoad) ? false : true,
-      ),
+      EditorState.changeFilter.of((tr) => allowSessionChange(tr, currentEditable)),
     ],
   });
   // 从可编辑状态算定与正常替换相同形状的 spec（绕过 planReplace 入口的 state.readOnly 早退）：
@@ -194,11 +193,27 @@ test("只读第二层防线：把替换 spec 直接 dispatch 到不可编辑会�
   assert.equal(allowed.docChanged, true);
   assert.equal(allowed.state.doc.toString(), "X note", "投影为可编辑时同一 spec 生效");
 
-  // 另一条既有豁免同形：trustedLoad 装载事务在只读投影下仍放行（editor.ts 3003 的 ！tr.annotation(trustedLoad) 分支）。
+  // 另一条既有豁免同形：trustedLoad 装载事务在只读投影下仍放行（共用判据的 annotation 分支）。
   currentEditable = false;
   const trusted = nonEditable.update({ changes: { from: 0, insert: "Z" }, annotations: trustedLoad.of(true) });
   assert.equal(trusted.docChanged, true);
   assert.equal(trusted.state.doc.toString(), "Znote note");
+});
+
+test("实现守卫：editor.ts 的 changeFilter 引用共用判据，不得内联复刻或恒放行", () => {
+  const source = readFileSync(new URL("../../src/editor.ts", import.meta.url), "utf8");
+  const at = source.indexOf("EditorState.changeFilter.of(");
+  assert.ok(at >= 0, "editor.ts 应安装 EditorState.changeFilter");
+  const callSite = source.slice(at, at + 200);
+  assert.match(
+    callSite,
+    /\ballowSessionChange\(tr,\s*currentEditable\)/,
+    "changeFilter 必须调用共用判据 allowSessionChange(tr, currentEditable)",
+  );
+  assert.ok(
+    !/tr\.docChanged\s*&&\s*!currentEditable\s*&&\s*!tr\.annotation\(trustedLoad\)/.test(source),
+    "editor.ts 不得再内联复刻 changeFilter 判据表达式（回到两处真源）",
+  );
 });
 
 test("替换事务带 isolateHistory full；连续两次单次替换是两个独立撤销步", () => {

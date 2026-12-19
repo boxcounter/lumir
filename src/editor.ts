@@ -46,6 +46,7 @@ import type { GotoLinePromptPort } from "./goto-line";
 import type { GutterCopyPort } from "./gutter-copy";
 import { detectFrontmatter, firstBodyLineStart, frontmatterBlockField, normalizeFrontmatterCaret } from "./preview/frontmatter";
 import { appRewrite, trustedLoad } from "./editor-annotations";
+import { allowSessionChange } from "./change-filter";
 import { mathSpansInWindow } from "./preview/math-lex";
 import type { MathSpan } from "./preview/math-lex";
 import { isMermaidFence } from "./preview/block-nodes";
@@ -3001,10 +3002,11 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       pendingUrlTitleField,
       // 兜底防线：editability 已按会话 editable 在视图层拒收输入，changeFilter 再挡住任何
       // 绕过 DOM 输入路径的程序化 dispatch（trustedLoad 标记的装载事务除外）——两处同判据。
+      // 判据本体在 `src/change-filter.ts`（DOM-free 叶子模块），单测直接引用同一份实现，不再复刻表达式。
       // 闭包读的是实例级 currentEditable——切标签时必须同步（syncProjection），否则
       // 前台是可编辑会话而投影还停在只读，输入会被错判吞掉（REVIEW.md 「断言等价于子串」条：只翻
       // 视图层会得到「contenteditable 在场但按键被吞」的假可编辑编辑器）。
-      EditorState.changeFilter.of((tr) => (tr.docChanged && !currentEditable && !tr.annotation(trustedLoad) ? false : true)),
+      EditorState.changeFilter.of((tr) => allowSessionChange(tr, currentEditable)),
       EditorView.updateListener.of((update) => {
         collectAppendedExtensions(update);
         // 前台会话的 state 回写（M149）：装配层与保存链路都按会话读文档全文与选区，
