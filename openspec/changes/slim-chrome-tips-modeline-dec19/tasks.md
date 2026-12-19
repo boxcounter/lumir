@@ -90,7 +90,7 @@
 - [x] 9.4 `scripts/gate.sh quick` 绿（照抄 `GATE RESULT` 原文行与退出码；不可用「X/Y PASS」复述）
   - 记录：最终 `scripts/gate.sh quick`（LUMIR_VISUAL_PORT=4300，merge latest origin/master 后重跑）：`GATE RESULT: 15/17 PASS（SKIP 0，沿用 0）`，退出码 1。唯一 FAIL 是环境签名、与本 change 无关：cargo-test（1618 passed / 67 failed；`无法建立命令沙箱（sandbox_apply: Operation not permitted）` / `Finder got an error: A privilege violation occurred (-10004)`）与 perf-fixture-tests（`AssertionError [ERR_ASSERTION]: 测量必须真的 spawn 过 app（launch 日志缺失）`）；其余 15 项（含 unit-tests、docs-check、openspec-validate、acceptance-suite）PASS。lead 会在自己会话复跑。
 - [ ] 9.5 `scripts/gate.sh visual` 绿；基线按 §7 经 Alex 过目后更新
-  - 记录：merge latest origin/master + 基线更新后最终 `scripts/gate.sh visual`（LUMIR_VISUAL_SKIP_BUILD=1，LUMIR_VISUAL_PORT=4300）：`GATE PASS visual-regression 1622s`（parallel 2305 passed）、`GATE RESULT: 17/19 PASS（SKIP 0，沿用 0）`，退出码 1；仅剩 cargo-test / perf-fixture-tests 两条环境 FAIL。基线已按 7.3 更新。整体字面未全绿（env），本项保留未勾待 lead 环境复跑。
+  - 记录：P2-1 还原 10 张环境漂移基线后（e077ece8）重跑 `scripts/gate.sh visual`（LUMIR_VISUAL_SKIP_BUILD=1，LUMIR_VISUAL_PORT=4300）：`GATE PASS visual-regression 1446s`（parallel 2305 passed / 10.0m，serial 1143 passed / 14.1m，汇总 exit 0）、`GATE RESULT: 17/19 PASS（SKIP 0，沿用 0）`，退出码 1；仅剩 cargo-test（1618 passed / 67 failed；`无法建立命令沙箱（sandbox_apply: Operation not permitted）` / Finder `A privilege violation occurred (-10004)`）与 perf-fixture-tests（`AssertionError [ERR_ASSERTION]: 测量必须真的 spawn 过 app（launch 日志缺失）`）两条环境 FAIL。最终保留 39 张（10 spec）已按 7.3/7.4 对齐，还原的 10 张常规容差复跑 69 passed、exit 0。整体字面未全绿（env），9.5 保留未勾待 lead 环境复跑。
 - [x] 9.6 新增 / 修改断言逐条反向必红读数落 `.local/`（见 1.9）
   - 记录：已落 `.local/missions/slim-chrome-tips-modeline-dec19/mutations.md`（26 条有效变异 + 2 条无效尝试；m01b、m02–m09、m10b、m11–m26；红/恢复绿两次读数 + 日志副本）。
 - [ ] 9.7 真机验收场景 PASS 证据落 `.local/acceptance/...`
