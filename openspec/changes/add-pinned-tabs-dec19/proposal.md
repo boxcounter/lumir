@@ -75,7 +75,8 @@ pinned tabs，并提供 Keep pinned tabs on the left 选项
    - 当前前台是 pin 标签时，**单击文件树**不再就地替换它：新开一个未 pin 标签并激活，pin 标签
      原地保留；**普通点击文档内链接**同一规则。与 dirty / 图片会话例外同时命中时都是新开标签；
      目标文件已打开时仍走既有「同文件不产生第二个标签」规则。
-   - 「另存为新文件 / 恢复崩溃备份」是显式动作，仍在当前标签就地替换并保留该标签的 pin 状态。
+   - 「另存为新文件 / 恢复崩溃备份」是显式动作，仍在当前标签就地替换并保留该标签的 pin 状态；
+     Back / Forward 同为只操作当前标签的显式动作，pin 标签上也就地导航并保留 pin（P7）。
    - Close / Close Other Tabs / Close Tabs to the Right / Close All Tabs 四条中，**后三条批量
      路径跳过 pin**（本 pane 全部 pin 时三条均为空动作）；Close（及 ⌘W / ×）显式关闭照常
      关闭 pin 标签。dirty 的 pin 标签显式关闭仍走既有三出口确认，保存未闭环仍不关闭。
@@ -83,8 +84,8 @@ pinned tabs，并提供 Keep pinned tabs on the left 选项
    - ⌘1–⌘9、⌃⇥ / ⌃⇧⇥ 与 ⌘} / ⌘{ / ⌘⇧, / ⌘⇧. 的序号与循环次序按**当前显示顺序**（pin 组在前）。
 4. **跨 pane 移动与并 pane**（`pane-layout`「会话所有权——移动标签，非复制」）：pin 状态跟随
    标签迁移；移到目标 pane 的 pin 追加在其 pin 组末尾；`pane.close` / `harness.toggle` 合并时
-   幸存 pane 的 pin 顺序在前、被并 pane 的 pin 顺序保持相对顺序追加在后；未 pin 标签仍按
-   幸存 pane 在前、并入在后的既有顺序；pin 不改变「移动 / 收起不丢标签、不确认」的语义。
+   左 pane（root）的 pin 顺序在前、并进来的 pin 顺序保持相对顺序追加在后；未 pin 标签仍按
+   左 pane（root）在前、并入的在后的既有顺序（2026-12-19 评审后 Alex 裁决采纳，见 P4 补记）；pin 不改变「移动 / 收起不丢标签、不确认」的语义。
 5. **持久化与生命周期**（`vault-workspace`「按 vault 持久化标签列表」「装载后恢复标签列表」
    「按 vault 持久化 pane 布局」）：
    - 同一份 `<config>/vault-sessions/<vault-id>.json` 的 `panes[]` 增加 `pinned` 有序数组
@@ -138,9 +139,15 @@ pinned tabs，并提供 Keep pinned tabs on the left 选项
 - **P3（对 pin 标签执行另存为 / 恢复崩溃备份）——采纳推荐：** 仍按既有语义就地替换并保留 pin。
 - **P4（跨 pane 移动 / 并 pane 的 pin 顺序）——采纳推荐：** pin 状态随标签走，到目标 pane 追加在 pin
   组末尾；并 pane 时幸存 pane 的 pin 在前、被并 pane 保持相对顺序追加在后。
+  **补记（Alex，2026-12-19，实现评审 P2-1）**：「幸存 pane」改为「左 pane（root）」——实现里合并后的标签
+  一律落在 root 的标签条，未 pin 标签本来就是「root 在前、并入的在后」，pin 组与它同向；与被收起的是
+  哪一个 pane 无关。代码不动，两份 delta 正文改准。
 - **P5（新命令默认键位）——采纳推荐：** `tab.toggle-pin` 默认不绑键（进 `KEYLESS_COMMAND_IDS`）。
 - **P6（unpin 后回到哪里）——采纳推荐：** 回到未 pin 组按打开顺序的位置。Alex 理由：数据模型只
   维护 pin 列表，unpin 即移出，最简单。
+- **P7（pin 标签上的 Back / Forward，实现评审 P2-2，Alex 2026-12-19 13:38 裁决）——保持现状：**
+  就地导航并保留 pin，和浏览器的 pin 标签一样（pin 锚的是标签位置，不锁文档）。作为「pin 标签不被
+  替换」的显式例外写进 multi-tabs delta 并补一条 scenario。
 
 以上裁决均已写进 `specs/` 的 delta 与 `design.md`；无遗留未决事项。
 

@@ -168,8 +168,9 @@ pin / unpin 改变显示顺序后立即生效；命令 id 与键位绑定不变�
 - **移动**（在另一 pane 打开已开文件）：pin 状态随标签走。源 pane 的 pin 顺序移除它；目标 pane
   若它是 pinned，则**追加到目标 pane pin 顺序末尾**（成为最后 pin）；若未 pin，按既有到达顺序
   落在未 pin 组末尾。不新开标签、不重建 `EditorState`、不动撤销史 / 选区 / 滚动。
-- **并 pane**（`pane.close` / `harness.toggle` 的并 pane）：幸存 pane 的 pinned 顺序在前，
-  被并 pane 的 pinned 顺序保持相对次序追加在后；未 pin 标签仍按既有「幸存在前、并入在后」。
+- **并 pane**（`pane.close` / `harness.toggle` 的并 pane）：左 pane（root）的 pinned 顺序在前，
+  并进来的 pinned 顺序保持相对次序追加在后；未 pin 标签仍按既有「root 在前、并入的在后」
+  （2026-12-19 Alex 裁决采纳评审 P2-1：与被收起的是哪个 pane 无关）。
   不丢 pin、不弹关标签确认。
 - **拖拽**：本版不新增；没有拖拽可改变 pin 顺序。若未来做拖拽排序，这是新的变更，需另审。
 
@@ -250,7 +251,9 @@ pin / unpin 改变显示顺序后立即生效；命令 id 与键位绑定不变�
   对前台是它的情形为空动作。
 - **P2** 采纳推荐：普通点击文档内链接也不替换 pin 标签，与单击文件树同一例外。
 - **P3** 采纳推荐：对 pin 标签执行另存为 / 恢复崩溃备份仍就地替换并保留 pin。
-- **P4** 采纳推荐：跨 pane 移动追加到目标 pin 组末尾；并 pane 时幸存 pane 在前、被并 pane 保持
+- **P7**（2026-12-19，实现评审 P2-2）：pin 标签上的 Back / Forward 就地导航并保留 pin，同「另存为」
+  属显式动作例外。
+- **P4**（并 pane 部分已于 2026-12-19 改为「左 pane（root）在前」）采纳推荐：跨 pane 移动追加到目标 pin 组末尾；并 pane 时幸存 pane 在前、被并 pane 保持
   相对顺序追加在后。
 - **P5** 采纳推荐：`tab.toggle-pin` 默认不绑键（`KEYLESS_COMMAND_IDS`）。
 - **P6** 采纳推荐：unpin 后回到未 pin 组按打开顺序的位置。Alex 理由：数据模型只维护 pin 列表，

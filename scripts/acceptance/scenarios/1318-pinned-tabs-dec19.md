@@ -82,6 +82,12 @@ steps:
       - label: 三个标签都还在（pin 被跳过；tabs-a 本身是目标）
         ax: { count: { pattern: "关闭 ", exact: 3 } }
 
+  - name: 单击文件树之前先确认前台确实是 pin 标签（前提不隐式）
+    do: settle
+    expect:
+      - label: 前台是 pin 的 tabs-long（⌘1 之后、Close Other Tabs 不改前台）
+        ax: { has: "/AXRadioButton \\(tabs-long\\.md[^\\n]*已固定[^\\n]*Value: true/" }
+
   - name: 前台是 pin 标签时单击文件树——新开标签，pin 标签不被替换
     do: click
     target: { role: AXButton, name: "^block-copy\\.md$" }
