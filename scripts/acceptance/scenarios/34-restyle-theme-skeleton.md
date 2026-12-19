@@ -41,9 +41,9 @@ steps:
       - label: 当前文件路径在 modeline（旧 masthead 的落点 2；当前真机 AX 把左右两段报成**两个独立**节点，故按解析后的节点判，不再判合并形态）
         node: { role: AXStaticText, name: '^keys\.md$', present: true }
       - label: 左右两段同属 modeline——路径节点与右段节点是同一父节点下的相邻同级（dump 里缩进相同且紧邻）
-        ax: { has: '/^([ \t]*)- \[\d+\] AXStaticText = "keys\.md"[^\n]*\n\1- \[\d+\] AXStaticText = "Markdown · \d+ 行 · UTF-8"/' }
-      - label: modeline 右段的「语法 · 行数 · 编码」在场（本 change 新增的展示位）
-        ax: { has: "/Markdown · \\d+ 行 · UTF-8/" }
+        ax: { has: '/^([ \t]*)- \[\d+\] AXStaticText = "keys\.md"[^\n]*\n\1- \[\d+\] AXStaticText = "\d+ 行"/' }
+      - label: modeline 右段的「总行数」在场（语法 / 编码已删；图片读数保留）
+        ax: { has: "/\\d+ 行/" }
       - shot: eink-骨架与信息落位
 
   - name: masthead 不在场（判据取旧 masthead 的**独有 AX 指纹**，不是「某段文字在不在」）
@@ -56,7 +56,7 @@ steps:
       - label: 正观测：路径节点在场（与上面那条「vault 名 + 路径」的旧合并形态互斥）
         node: { role: AXStaticText, name: '^keys\.md$', present: true }
       - label: 正观测：路径节点与 modeline 右段是同一父节点下的相邻同级（合并回一行时这条与上一条会同时响）
-        ax: { has: '/^([ \t]*)- \[\d+\] AXStaticText = "keys\.md"[^\n]*\n\1- \[\d+\] AXStaticText = "Markdown · \d+ 行 · UTF-8"/' }
+        ax: { has: '/^([ \t]*)- \[\d+\] AXStaticText = "keys\.md"[^\n]*\n\1- \[\d+\] AXStaticText = "\d+ 行"/' }
       - shot: masthead-不在场
 
   - name: 整轮前后验收 vault 文件哈希不变（ADR 0003 §3）
@@ -110,10 +110,10 @@ steps:
 ```text
 - [236] AXGroup
   - [237] AXStaticText = "keys.md"
-  - [238] AXStaticText = "Markdown · 12 行 · UTF-8"
+  - [238] AXStaticText = "12 行"
 ```
 
-（M213 在 2026-09 实测到的是**合并**形态 `AXStaticText = "keys.md Markdown · 12 行 · UTF-8"`；
+（M213 在 2026-09 实测到的是**合并**形态 `AXStaticText = "keys.md 12 行"`；
 今天在任何驱动下都不再成立——2026-12-06 与 2026-11-28 的 KimiCU dump 同样不合并。）判据因此拆成两条：
 路径节点按**解析后的节点**判（`node: { role: AXStaticText, name: '^keys\.md$' }`——编辑器内部文本
 不算 UI 节点，见 `lib/ax.mjs` 的 `hasEditorAncestor`），「左右两段同属 modeline」按**相邻同级**判：
@@ -129,7 +129,7 @@ dump 里缩进相同且紧邻的两行即同一父节点下的相邻同级（缩
 ## 已知边界
 
 - eink 的**可见**确认依赖截图（见上）；本场景不声称「机器判出主题是 eink」。
-- 「modeline 右段在场」的判据是文本形态正则（`Markdown · N 行 · UTF-8`）：行数取 `doc.lines`，
+- 「modeline 右段在场」的判据是文本形态正则（`N 行`）：行数取 `doc.lines`，
   fixture 改动会让 N 变而断言照绿——它守的是**派生接线**，不是某个具体数字。
 - 「左右两段同属 modeline」用的是**行级结构判据**（缩进相同 + 紧邻），不是解析后的 `nextSiblingNode`：
   套件里唯一实现「相邻同级」的断言是 `metaLine`，而它的 `role` 逐字比较要求该文本在整棵树里只出现在

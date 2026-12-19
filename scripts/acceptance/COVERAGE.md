@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：400
-- 验收项（不同 item 编号）：334
-- 分档：core 39 / full 344 / bundle 5 / evidence 12（full 批 = 全部 400 个，含其余各档）
+- 场景：401
+- 验收项（不同 item 编号）：335
+- 分档：core 39 / full 345 / bundle 5 / evidence 12（full 批 = 全部 401 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -86,7 +86,7 @@
 | 52 | `52-dir-rename-expand` | 目录经树内右键重命名后仍可展开（子孙条目与展开态随目录搬到新路径，改回原名亦然） | full |
 | 53 | `53-bold-click-selection`<br>`53b-drag-through-constructs-dec14` | 点击粗体不产生幻影选区（M259）——指针按压期间的落点判定不跨布局<br>拖选经过行内公式 / 块级公式 / mermaid / 分隔线——按压中途布局不动，抬起后才显露源码（M259） | core<br>full |
 | 54 | `54-bare-url-cmd-click` | 裸 URL / 链接定义行 / 角括号自动链接的装饰与 ⌘⏎ 打开（M272） | full |
-| 55 | `55-ui-language-switch` | 界面语言运行期切换：⌘⇧L 切到 en、chrome 文案上屏英文、写回 config.json、重启后首帧即配置语言 | full |
+| 55 | `55-ui-language-switch` | 界面语言运行期切换：⌘⇧L 切到 en、chrome 文案上屏英文、写回 config.json、设置页界面语言设置项同源切换、重启后首帧即配置语言 | full |
 | 56 | `56-goto-line` | 跳转到行命令的真机链路——⌥G 打开输入条（预填当前行号 + `共 M 行`）、行号列随输入条临时出现并在收起后隐藏（`line_numbers = off` 默认档）、Enter 落到目标行（落点由 modeline 指示段与预填值双证）、越界静默钳到末行、取消不动光标与文档、[keys] 重绑通道 | full |
 | 59 | `59-enter-auto-indent` | Enter 换行自动缩进的真机链路——code 模式继承语法缩进、无缩进规则的语言沿用当前行、md 围栏内沿用当前行且不续列表标记、md 列表续行不变、auto_indent=false 回退 | full |
 | 60 | `60-vault-switch-restore` | vault 切换的写盘段反馈与「标签栏当帧齐、正文按需装载」 | full |
@@ -351,4 +351,5 @@
 | 1304 | `1304-harness-message-action-row-dec16` | 消息操作行在消息底部：终态才出现时间 + 复制（+ 最后一条用户消息的撤回），流式中无该轮操作行 | full |
 | 1305 | `1305-harness-composer-expand-chip-dec17` | Harness 输入框展开 / 收起钮与底栏上下文标签：钮名随态翻转、草稿保持、标签随底栏在位 | full |
 | 1306 | `1306-harness-round-single-block-dec17` | 一轮回复只有一个 Agent 块：正文 → 工具 → 正文按发生序，且只有一组操作行 | full |
-| 1307 | `1307-workspace-tips-file-tree-dec17` | 使用小贴士：content pane 六条含文件树 ⌘ B；Harness 空态同式两条，无摘录到对话 | full |
+| 1307 | `1307-workspace-tips-file-tree-dec17` | 使用小贴士：content pane 四条（含文件树 ⌘ B 与查看快捷键 ⌘ /）；Harness 空态同式两条，无摘录到对话 | full |
+| 1308 | `1308-slim-chrome-tips-modeline-dec19` | 精简 chrome：tips 四条含查看快捷键 / modeline 只留总行数与图片读数 / 设置页界面语言 / 上下文标签去前缀与功能说明 | full |

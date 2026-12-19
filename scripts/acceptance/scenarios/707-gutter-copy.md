@@ -147,8 +147,8 @@ steps:
     expect:
       - label: 外部文件已打开（modeline 路径段是绝对路径；显示层把 / 换成「 / 」）
         ax: { has: "etc / hosts" }
-      - label: 外部会话带「vault 外 · 只读」读法
-        ax: { has: "vault 外 · 只读" }
+      - label: 外部会话不再带「vault 外 · 只读」后缀（标签锁形图标 + 可访问名承担）
+        ax: { not: "vault 外 · 只读" }
       - label: 外部文件正文精确来自 /etc/hosts
         editor: { has: "localhost" }
       - shot: external-起点
@@ -161,8 +161,8 @@ steps:
         clipboard: { exact: "/etc/hosts:1" }
       - label: 成功提示逐字回显
         ax: { has: "已复制 /etc/hosts:1" }
-      - label: 外部会话仍只读
-        ax: { has: "vault 外 · 只读" }
+      - label: 外部会话仍只读（modeline 不再带只读后缀）
+        ax: { not: "vault 外 · 只读" }
       - shot: external-首行复制后
       - label: 没有弹 WKWebView 原生菜单（否则后续 ⌘P / 键入会被菜单吃掉）
         ax: { not: "/AXMenuItem \\((?:Look Up|Translate)[^)]*\\)/" }
