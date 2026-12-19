@@ -425,10 +425,12 @@ fn scenario_vault_list_reports_name_availability_and_tab_count() {
         vec![
             vault_session::PaneSession {
                 tabs: vec!["a.md".into(), "b.md".into(), "../escape.md".into()],
+                pinned: Vec::new(),
                 active: Some("a.md".into()),
             },
             vault_session::PaneSession {
                 tabs: vec!["c.md".into()],
+                pinned: Vec::new(),
                 active: None,
             },
         ],
@@ -591,6 +593,7 @@ fn scenario_session_commands_round_trip_and_reject_out_of_bounds_entries() {
                 "../escape.md".into(),
                 "sub/b.md".into(),
             ],
+            pinned: Vec::new(),
             active: Some("../escape.md".into()),
         }],
         0.5,
@@ -654,10 +657,12 @@ fn scenario_vault_list_tab_count_sums_panes_and_reads_legacy_v1() {
         vec![
             vault_session::PaneSession {
                 tabs: vec!["a.md".into(), "b.md".into()],
+                pinned: Vec::new(),
                 active: Some("a.md".into()),
             },
             vault_session::PaneSession {
                 tabs: vec!["c.md".into()],
+                pinned: Vec::new(),
                 active: None,
             },
         ],
@@ -698,6 +703,7 @@ fn scenario_session_put_degrades_write_failure_to_warning() {
         "v1".into(),
         vec![vault_session::PaneSession {
             tabs: vec!["a.md".into()],
+            pinned: Vec::new(),
             active: None,
         }],
         0.5,

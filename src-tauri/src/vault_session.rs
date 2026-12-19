@@ -619,7 +619,11 @@ mod tests {
         let dir = TempDir::new();
         // tabs 是打开顺序，pinned 是 pin 顺序（c 先于 b），互不重排
         let written = session(
-            vec![pane_pinned(&["a.md", "b.md", "c.md"], &["c.md", "b.md"], Some("a.md"))],
+            vec![pane_pinned(
+                &["a.md", "b.md", "c.md"],
+                &["c.md", "b.md"],
+                Some("a.md"),
+            )],
             0.5,
         );
         save_to(dir.path(), "p", &written).expect("write");
@@ -663,7 +667,11 @@ mod tests {
         );
         // 写入入口同一校验：被丢弃的 tabs 条目连带出局的 pinned 项也不写盘
         let swept = sanitize(session(
-            vec![pane_pinned(&["a.md", "/abs.md"], &["/abs.md", "a.md"], None)],
+            vec![pane_pinned(
+                &["a.md", "/abs.md"],
+                &["/abs.md", "a.md"],
+                None,
+            )],
             0.5,
         ));
         assert_eq!(swept.panes[0].pinned, vec!["a.md"]);
