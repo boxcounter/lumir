@@ -772,11 +772,21 @@ fn range_body_read_cancellation_closes_wait_without_another_request() {
     let resolver = ScriptedDns::public("target.test", server.port());
     let aborted = Arc::new(AtomicBool::new(false));
     let flag = aborted.clone();
+    // 取消事件锚定在服务端已收到 Range GET 之后，而非固定墙钟延迟：
+    // 固定 50ms 在高负载下可能先于 GET 触发，使最后一次请求仍是 HEAD。
+    let records = server.records();
+    let cancelled_at = Arc::new(Mutex::new(None::<Instant>));
+    let stamp = cancelled_at.clone();
     let cancel = thread::spawn(move || {
-        thread::park_timeout(Duration::from_millis(50));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline
+            && !records.lock().unwrap().iter().any(|r| r.method == "GET")
+        {
+            thread::park_timeout(Duration::from_millis(1));
+        }
+        *stamp.lock().unwrap() = Some(Instant::now());
         flag.store(true, Ordering::SeqCst);
     });
-    let started = Instant::now();
     let error = check(
         &format!("http://target.test:{}/body", server.port()),
         &permissions(&[]),
@@ -786,11 +796,16 @@ fn range_body_read_cancellation_closes_wait_without_another_request() {
         PreflightLimits::default(),
     )
     .expect_err("Range body 读取必须可取消");
+    let returned = Instant::now();
+    cancel.join().unwrap();
     assert_eq!(error.code, WebErrorCode::WebCancelled);
-    assert!(started.elapsed() < Duration::from_millis(400));
+    let cancelled_at = cancelled_at.lock().unwrap().expect("cancel thread ran");
+    assert!(
+        returned.duration_since(cancelled_at) < Duration::from_millis(400),
+        "取消后必须在 body_delay(500ms) 之前返回"
+    );
     assert_eq!(server.last_request().method, "GET");
     assert_eq!(server.request_count(), 2);
-    cancel.join().unwrap();
 }
 
 #[test]
@@ -1192,6 +1207,10 @@ impl TestServer {
 
     fn port(&self) -> u16 {
         self.port
+    }
+
+    fn records(&self) -> Arc<Mutex<Vec<RequestRecord>>> {
+        self.records.clone()
     }
 
     fn request_count(&self) -> usize {
