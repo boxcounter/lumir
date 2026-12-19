@@ -13,7 +13,7 @@
 
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { StateEffect } from "@codemirror/state";
-import type { EditorState, Text } from "@codemirror/state";
+import type { ChangeDesc, EditorState, Text } from "@codemirror/state";
 import { ViewPlugin } from "@codemirror/view";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import { scanFrontmatter } from "./frontmatter";
@@ -109,7 +109,11 @@ export interface FootnoteIndex {
   readonly refs: ReadonlyMap<string, readonly FootnoteSite[]>;
 }
 
+/** 全树重建次数（单测注入口：断言按键路径上不发生全树遍历）。 */
+export const footnoteIndexStats = { fullBuilds: 0 };
+
 export function buildFootnoteIndex(tree: Tree, doc: Text, complete = tree.length >= doc.length): FootnoteIndex {
+  footnoteIndexStats.fullBuilds++;
   const defs = new Map<string, FootnoteSite>();
   const refs = new Map<string, FootnoteSite[]>();
   for (const site of footnotesIn(tree, doc, 0, Math.min(tree.length, doc.length))) {
@@ -172,6 +176,41 @@ function advanceToEnd(state: EditorState, budgetMs: number): FootnoteIndex | nul
   return index;
 }
 
+/**
+ * 文档改动时的索引（按键路径，review r1 P1）：MUST NOT 全树遍历。旧索引的站点经 `changes` 映射到新文档，
+ * 被改动范围触及的站点直接丢弃（标签可能已被改写，宁可暂按「无定义」显示，也不让它指向错误位置）；结果标为
+ * 不完整，完整重建只在后台预算步里做。点击 / ⌘⏎ 仍以补齐后的完整树为准（completeFootnoteIndex）。
+ * 代价 O(站点数)，与文档长度无关。
+ */
+export function mapFootnoteIndex(prev: FootnoteIndex, changes: ChangeDesc, doc: Text): FootnoteIndex {
+  const touched: Array<[number, number]> = [];
+  changes.iterChangedRanges((fromA, toA) => touched.push([fromA, toA]));
+  const hit = (site: FootnoteSite): boolean => touched.some(([a, b]) => a <= site.to && b >= site.from);
+  const move = (site: FootnoteSite): FootnoteSite | null => {
+    if (hit(site)) return null;
+    const from = changes.mapPos(site.from, 1);
+    const to = changes.mapPos(site.to, -1);
+    const landing = changes.mapPos(site.landing, 1);
+    return { ...site, from, to, landing };
+  };
+  const defs = new Map<string, FootnoteSite>();
+  for (const [key, site] of prev.defs) {
+    const next = move(site);
+    if (next !== null) defs.set(key, next);
+  }
+  const refs = new Map<string, FootnoteSite[]>();
+  for (const [key, list] of prev.refs) {
+    const next = list.map(move).filter((x): x is FootnoteSite => x !== null);
+    if (next.length > 0) refs.set(key, next);
+  }
+  return { doc, complete: false, defs, refs };
+}
+
+/** 插件 update 在 docChanged 时的索引（单测直接调用；与插件同一份实现）。 */
+export function indexAfterEdit(prev: FootnoteIndex, changes: ChangeDesc, state: EditorState): FootnoteIndex {
+  return completeIndexes.get(state.doc) ?? mapFootnoteIndex(prev, changes, state.doc);
+}
+
 class FootnoteIndexer {
   index: FootnoteIndex;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -185,9 +224,14 @@ class FootnoteIndexer {
   }
 
   update(u: ViewUpdate): void {
-    if (!u.docChanged && syntaxTree(u.state) === syntaxTree(u.startState) && this.index.doc === u.state.doc) return;
-    this.index = indexFromState(u.state);
-    this.schedule(u.docChanged ? RESTART_DELAY_MS : 0);
+    if (u.docChanged) {
+      // 按键路径：只映射，不遍历全树（完整重建推迟到后台预算步）。
+      this.index = indexAfterEdit(this.index, u.changes, u.state);
+      this.schedule(RESTART_DELAY_MS);
+      return;
+    }
+    // 解析树推进（CodeMirror 的后台解析）：不在 update 里重建，交给后台步。
+    if (syntaxTree(u.state) !== syntaxTree(u.startState) && !this.index.complete) this.schedule(0);
   }
 
   destroy(): void {

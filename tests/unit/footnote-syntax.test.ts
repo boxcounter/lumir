@@ -18,6 +18,8 @@ import {
   footnoteSiteAt,
   footnoteTargets,
   footnotesIn,
+  footnoteIndexStats,
+  indexAfterEdit,
   normalizeFootnoteLabel,
 } from "../../src/preview/footnotes.ts";
 import { completeTree } from "./syntax-tree.ts";
@@ -183,4 +185,23 @@ test("引用列表片段：引用点完整保留，两侧按显示宽度截断�
   const ref = footnoteSiteAt(state, doc.indexOf("[^src-a]"))!;
   const snippet = footnoteRefSnippet(state.doc, ref, 8, 8);
   assert.equal(snippet, "…长的前文[^src-a]很长很长…");
+});
+
+test("按键路径不做全树遍历：docChanged 后的索引只经映射得到，未触及的站点位置随改动平移、被改动触及的站点丢弃", () => {
+  const doc = "甲[^src-a]乙[^src-b]\n\n[^src-a]: 出处甲\n\n[^src-b]: 出处乙\n";
+  const { state, index } = indexOf(doc);
+  // 在开头插入两个字符，并改写第二处引用的标签。
+  const tr = state.update({ changes: [{ from: 0, insert: "前缀" }, { from: doc.indexOf("src-b"), to: doc.indexOf("src-b") + 5, insert: "src-c" }] });
+  const before = footnoteIndexStats.fullBuilds;
+  const next = indexAfterEdit(index, tr.changes, tr.state);
+  assert.equal(footnoteIndexStats.fullBuilds, before, "按键路径发生了全树重建");
+  assert.equal(next.complete, false);
+  assert.equal(next.doc, tr.state.doc);
+  const text = tr.state.doc.toString();
+  const refA = next.refs.get("SRC-A")!;
+  assert.equal(text.slice(refA[0].from, refA[0].to), "[^src-a]");
+  assert.equal(text.slice(next.defs.get("SRC-A")!.landing, next.defs.get("SRC-A")!.landing + 3), "出处甲");
+  // 被改写的引用不再在索引里（不会指向错误位置）；未触及的定义仍在、位置平移。
+  assert.equal(next.refs.get("SRC-B"), undefined);
+  assert.equal(text.slice(next.defs.get("SRC-B")!.from, next.defs.get("SRC-B")!.to), "[^src-b]:");
 });
