@@ -36,7 +36,7 @@
 
 ## 5. 视觉基线（须 Alex 过目）
 
-- [x] 5.1 三主题截图交 Alex 过目后再 `--update` 新 spec 基线；既有基线回扫（Alex 2026-12-20 原话「截图通过。」；下划线原话「用这个方案。」= eink 下可激活脚注加下划线，已实现并有视觉断言与反向必红（visual-mut-eink-underline.log），render-eink / reflist-eink 已重截。新 spec 只有结构 / 计算属性断言、无像素基线，无需 `--update`；既有基线由 gate visual 全量回扫全绿）
+- [x] 5.1 三主题截图交 Alex 过目后再 `--update` 新 spec 基线；既有基线回扫（Alex 2026-12-20 原话「截图通过。」；下划线原话「用这个方案。」= eink 下可激活脚注加下划线，已实现并有视觉断言与反向必红（visual-mut-eink-underline.log），render-eink / reflist-eink 已重截。新 spec 只有结构 / 计算属性断言、无像素基线，无需 `--update`；既有基线由 gate visual 全量回扫全绿。Alex 2026-12-20 另授权原话「如果刚才看到的截图要更新基线，我授权你直接更新，不需要再等我」：核对后无基线需要更新——含脚注语法的 fixture 只有普查用的 tests/visual/fixtures/activatable-census/editor.md 与 readonly.md，引用它们的 activatable-census / fix-activatable-deviations 两个 spec 都没有像素截图，故未执行任何 `--update`，更新的 png 为空）
 
 ## 6. AI 入口
 
