@@ -158,7 +158,7 @@ test("上下文 chip：当前文件受策略保护时显示「未注入」，否
   await openPanel(page);
   const chip = page.locator(".lumir-hp-chip");
   // 未保护：路径 + 视口行范围（既有口径不变）。
-  await expect(chip).toContainText("上下文：harness-note.md · 视口");
+  await expect(chip).toContainText("harness-note.md · 视口");
   await expect(chip).not.toHaveClass(/is-protected/);
   // 后端判该文件受保护后（chip 由后端判定驱动）：整段文案换成「未注入」，路径与行号都不显示。
   await page.evaluate(() => {
@@ -180,6 +180,6 @@ test("上下文 chip：当前文件受策略保护时显示「未注入」，否
   });
   await page.locator(".cm-content").first().click();
   await page.locator(".lumir-hp-composer-area .cm-content").first().click();
-  await expect(chip).toContainText("上下文：harness-note.md · 视口");
+  await expect(chip).toContainText("harness-note.md · 视口");
   await expect(chip).not.toHaveClass(/is-protected/);
 });

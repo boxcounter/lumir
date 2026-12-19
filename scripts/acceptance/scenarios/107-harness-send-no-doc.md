@@ -32,7 +32,7 @@ steps:
       - label: 面板在位（发送钮）
         ax: { has: "/AXButton \\(发送\\)/" }
       - label: 上下文 chip 落在「无（未打开文件）」态（D333）——发送的前置条件就是无上下文
-        ax: { has: "上下文：无（未打开文件）" }
+        ax: { has: "未打开文件" }
 
   - name: 点 composer 建立输入焦点
     do: clickInNode
@@ -72,7 +72,7 @@ steps:
 ## 本场景在验什么
 
 早期 backlog「不打开任何文件时 harness 发送直接失败：`context_json` 传了 null」条（原文见 git 历史；tower 复现期实测）：
-vault 里一个文件都没打开时——面板上下文行显示「上下文：无（未打开文件）」，UI 明示这是**合法状态**
+vault 里一个文件都没打开时——面板上下文行显示「未打开文件」，UI 明示这是**合法状态**
 ——发消息立刻报红 `发送失败：invalid args 'context_json' for command 'harness_send': invalid type:
 null, expected a string`。前端在无上下文时给 `harness_send` 传了 null，而后端参数是 string。
 
@@ -86,7 +86,7 @@ null, expected a string`。前端在无上下文时给 `harness_send` 传了 nul
   一个标签都没恢复，启动落在统一空工作区的「使用小贴士」态（`waitAppReady` 认这一
   形态，见套件 README 的「严格门」表）。这一状态在步骤里由空工作区标题正观测 + 步骤③的 D333
   chip 两条可区分断言共同锁定。
-- **chip D333**（`上下文：无（未打开文件）`）证明面板此刻确实是「无上下文」——修复的触发条件。
+- **chip D333**（`未打开文件`）证明面板此刻确实是「无上下文」——修复的触发条件。
 - **判据落在后果面**：`验收回答：上下文已收到。` 只在真正发出请求、mock 回包后出现；修复前发送被
   参数反序列化拒掉，这一步的 `waitFor` 必超时（区分度自证）。`not: "/发送失败/"`（D347 前缀）是对
   该 bug 症状的直读，与上面的正观测互为对偶。

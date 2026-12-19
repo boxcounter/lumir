@@ -480,9 +480,9 @@ const COPY_TABLE = {
   D206: { zh: "当前有未保存修改", en: "There are unsaved changes" },
   D207: { zh: "无当前文件", en: "No file open" },
   D208: {
-    zh: "{language} · {lines} 行 · UTF-8",
-    en: "{language} · {lines} lines · UTF-8",
-    enOne: "{language} · {lines} line · UTF-8",
+    zh: "{lines} 行",
+    en: "{lines} lines",
+    enOne: "{lines} line",
   },
   D209: { zh: "切换文件", en: "switch files" },
   D210: { zh: "空单元格", en: "Empty cell" },
@@ -643,12 +643,8 @@ const COPY_TABLE = {
   D316: { zh: "⌘{ 循环切到上一个标签（首端回卷到最后一个；少于 2 个标签时无操作——cycleTab 既有行为），与 ⌃⇧⇥ 同指 tab.prev，零新命令（M242）。方向映射取 macOS 惯例（WebKit 快捷键文档的 Show previous tab = ⇧⌘{）：⌘{ 物理是 ⇧⌘[（US 布局上 { 必须按 Shift）。token 归一成 `Cmd-{`：表内只写 Shift 后的字符（`{` ∈ SHIFT_IMPLIED_KEYS）；WKWebView 对 ⌘⇧[ 给的 `event.key` 是未 Shift 的字符（`key=\"[\"` + shiftKey），与 `key=\"{\"` 经 `SHIFTED_SYMBOLS` 归一到同一 token，表内只留一条绑定、不双写（真机探针与来源见 change fix-tab-cycle-shift-symbols-nov27）。取 global——切标签是窗口级动作。冲突已核（零冲突，三条独立来源）：① 表内无 `⌘{` / `⌘}`（本文件即真源），⌃⇧⇥ 归一后是不同 token；② 原生菜单 accelerator 集合（tauri 的 Menu::default() 逐项来自 muda predefined，清单见文件头 M149 段）不含 ⇧⌘[ / ⇧⌘]；③ macOS 不预置这对键（窗口循环键是 ⌘`）", en: "⌘{ cycles to the previous tab (wrapping from the start to the last; no-op with fewer than 2 tabs — cycleTab's existing behaviour), pointing at the same tab.prev as ⌃⇧⇥, so no new command (M242). The direction mapping follows the macOS convention (WebKit's shortcut docs list Show previous tab = ⇧⌘{): ⌘{ is physically ⇧⌘[ (on a US layout { needs Shift). The token normalizes to `Cmd-{`: the table writes only the shifted character (`{` ∈ SHIFT_IMPLIED_KEYS); WKWebView reports ⌘⇧[ with the unshifted character (`key=\"{\"` vs `key=\"[\"` + shiftKey), and `SHIFTED_SYMBOLS` folds both into the same token — one binding, no duplicate (probe evidence in change fix-tab-cycle-shift-symbols-nov27). Scope is global — switching tabs is a window-level action. Conflicts checked (none, three independent sources): (1) no `⌘{` / `⌘}` in the table (this file is the source of truth) and ⌃⇧⇥ normalizes to a different token; (2) the native menu accelerator set (tauri's Menu::default() takes each item from muda's predefined, list in the M149 section of the file header) has neither ⇧⌘[ nor ⇧⌘]; (3) macOS presets neither key (the window cycle key is ⌘`)" },
 
   // -------------------------------------------------------------------------
-  // 语言切换入口（D317–D318）
+  // 语言切换入口（D318）
   // -------------------------------------------------------------------------
-  D317: {
-    zh: "语言：{lang}（点击切换）",
-    en: "Language: {lang} (click to switch)",
-  },
   D318: {
     zh: "界面语言在 en / zh 之间切换（M282，change ui-language-i18n 的 D1/D3 裁决）：切换即写回配置 `[ui] language`（写失败降级为 toast，运行期语言不回滚），并重写全部长驻 chrome 与预览装饰。取 global——焦点在左栏 / 搜索框 / 浮层里时同样要能切。冲突已核（零冲突，三条独立来源）：① 表内——本文件即真源，⌘⇧ 系现有 Cmd-Shift-z（重做）/ Cmd-Shift-o（toc.toggle）/ Cmd-Shift-T（主题循环）三条，⌘⇧L 不在其中；② 原生菜单 accelerator 集合（tauri 的 `Menu::default()` 逐项来自 muda 的 `items/predefined.rs`，清单见文件头 M149 段）不含 ⌘⇧L；③ macOS 系统级不占用 ⌘⇧L。可经 [keys] 重绑 / 解绑",
     en: "Switches the UI language between en and zh (M282, D1/D3 rulings of the ui-language-i18n change): switching writes back the `[ui] language` config (a failed write degrades to a toast and the runtime language does not roll back) and rewrites every long-lived chrome label and preview decoration. Scope is global — it must also work with focus in the left column, the search box or a popover. Conflicts checked (none, three independent sources): (1) the table's ⌘⇧ bindings are ⇧⌘Z (redo) / ⇧⌘O (toc.toggle) / ⌘⇧T (theme cycle) and ⌘⇧L is not among them; (2) the native menu accelerator set (tauri's Menu::default() takes each item from muda's predefined, list in the M149 section of the file header) has no ⌘⇧L; (3) macOS reserves no ⌘⇧L. Can be rebound / unbound via [keys]",
@@ -704,14 +700,14 @@ const COPY_TABLE = {
     en: "New session",
   },
   D332: {
-    zh: "上下文：{path} · 视口 {from}–{to} 行",
-    en: "Context: {path} · viewport lines {from}–{to}",
+    zh: "{path} · 视口 {from}–{to} 行",
+    en: "{path} · viewport lines {from}–{to}",
   },
   D333: {
-    zh: "上下文：无（未打开文件）",
-    en: "Context: none (no file open)",
+    zh: "未打开文件",
+    en: "No file open",
   },
-  // ctx 读数（composer 控制行，M347）：读数不是措辞（与 D317 的语言档同口径），两列同形。
+  // ctx 读数（composer 控制行，M347）：读数不是措辞，两列同形。
   // M347 改形（编号沿用）：读数随用量条迁入 composer 控制行（模型 chip 之后、发送钮之前），
   // 收缩为 ctx% 单读数；cache% 在头部栏（M346/HP1）退场后已无消费点，模板同列移除。
   // M370 改形（编号沿用，Alex 2026-10-07 原话「ctx: XX% 改为 XX% • YY%」）：双裸读数
@@ -844,8 +840,8 @@ const COPY_TABLE = {
     en: "This quote is no longer anchored: the text is gone from the document",
   },
   D373: {
-    zh: "上下文：{path}",
-    en: "Context: {path}",
+    zh: "{path}",
+    en: "{path}",
   },
   D374: {
     zh: "跳回原文位置",
@@ -867,7 +863,7 @@ const COPY_TABLE = {
   // 消费点全部在 src/harness-panel.ts；D98（当前）复用为 provider 浮层的当前项标记。
   // -------------------------------------------------------------------------
   // 模型 chip 悬停提示 / 读屏名：可见文本是 provider 名本身（配置值即读数、不译文，
-  // 同 D122 / D317 / D334 口径）；控制行空间紧（原型实测约 346px），chip 一律 ellipsis。
+  // 同 D122 / D334 口径）；控制行空间紧（原型实测约 346px），chip 一律 ellipsis。
   D376: {
     zh: "模型：{model}（点击切换）",
     en: "Model: {model} (click to switch)",
@@ -1679,7 +1675,6 @@ const COPY_TABLE = {
     en: "{count} matches, showing the first {limit}",
     enOne: "{count} match, showing the first {limit}",
   },
-  D577: { zh: "vault 外 · 只读", en: "Outside vault · read-only" },
   D579: {
     zh: "{name}（vault 外只读）",
     en: "{name} (read-only, outside the vault)",
@@ -2878,7 +2873,6 @@ const COPY_TABLE = {
   D1035: { zh: "使用小贴士", en: "Tips" },
   D1038: { zh: "大纲", en: "Outline" },
   D1040: { zh: "Harness 面板", en: "Harness pane" },
-  D1042: { zh: "知识链接", en: "Knowledge links" },
   // 保存全部（change add-acceptance-installed-app-pause）：D1048 是命令标签（键位面板 / 菜单
   // 对应的人类标签），D1049 是屏障全绿后的正向完成信号（必须是一条**正**观测——验收通道
   // 据此判「保存链路真的跑完」，不得以「没有错误提示」代替），D1050 是任一步失败时的终态提示。
@@ -3011,15 +3005,11 @@ const COPY_TABLE = {
     en: "Withdraw this message, the reply and tool records it triggered; the original text returns to the composer",
   },
   // D1090–D1091 的空态标题 / Open note 按钮已删除，编号不复用。
-  // D1092 / D1094：共享空态 tips 的大纲 / 知识链接说明。D1093 的摘录说明与 D1095 的
-  // Harness 说明已随本次 workspace tips / Harness 空态重设计删除，编号不复用。
+  // D1092：共享空态 tips 的大纲说明。D1093 的摘录说明、D1094 的知识链接说明与 D1095 的
+  // Harness 说明已删除（D1094 随 slim-chrome-tips-modeline-dec19 切断），编号不复用。
   D1092: {
     zh: "按标题浏览并跳转到当前文档的章节。",
     en: "Jump between headings in the current document.",
-  },
-  D1094: {
-    zh: "在编辑器里连接相关笔记，让上下文彼此可达。",
-    en: "Connect related notes without leaving the editor.",
   },
   // 设置 + modeline 的阅读栏宽入口（change add-settings-modeline-content-width-nov28）。
   D1096: { zh: "阅读", en: "Reading" },
@@ -3051,22 +3041,12 @@ const COPY_TABLE = {
     zh: "已定位到来源消息，但未能精确定位摘录片段",
     en: "Located the source message, but could not pinpoint the quoted fragment",
   },
-  // change refine-pane-tips-session-focus-dec06：共享空态 tips 的 Quick Open / Split Pane /
-  // Close Pane 三条（labels + descriptions），以及 Harness 空态的新 tips。
+  // D1108 / D1111：共享空态 tips 的 Quick Open（label + description）；D1109 / D1110 / D1112 /
+  // D1113（Split Pane / Close Pane）随 slim-chrome-tips-modeline-dec19 切断，编号不复用。
   D1108: { zh: "快速打开", en: "Quick open" },
-  D1109: { zh: "拆分窗格", en: "Split pane" },
-  D1110: { zh: "关闭窗格", en: "Close pane" },
   D1111: {
     zh: "按路径快速打开 vault 内的笔记。",
     en: "Open a note in the vault by path.",
-  },
-  D1112: {
-    zh: "把当前编辑区拆成两个窗格。",
-    en: "Split the current editor into two panes.",
-  },
-  D1113: {
-    zh: "关闭当前窗格，其他窗格保持打开。",
-    en: "Close the current pane and keep the others open.",
   },
   D1114: {
     zh: "展开或收起。",
@@ -3536,6 +3516,34 @@ const COPY_TABLE = {
   D1360: { zh: "替换为", en: "Replace with" },
   D1361: { zh: "查找并替换", en: "Find and replace" },
   D1362: { zh: "文件内搜索的替换入口（change add-in-file-replace-dec19）：取 macOS 编辑器的 Find and Replace 惯例 ⌥⌘F（键位 token Cmd-Alt-KeyF；含 Alt 的组合按物理键 code 判定）。不取 Emacs 的 M-% / C-M-%：它们在 macOS 上落在 Option 字符层、与特殊字符输入冲突，且表内 Alt-KeyF 已归 editor.extend-word-forward（不同 token，不互相抢占）。冲突核对三条独立来源：① 表内无 Cmd-Alt-KeyF 占用（Alt-KeyF 是不同 token）；② 原生菜单 accelerator 集合（Muda 预置 + 自建菜单项）无 ⌥⌘F；③ macOS 系统预置无 ⌥⌘F。取 global——焦点在文件树或已打开搜索面板内时也要能唤起；面板已打开时只把焦点与选区移回替换输入框、不重建面板。⌘F 的 app.search-open 不变。", en: "In-file search replace entry (change add-in-file-replace-dec19): takes the macOS editor Find and Replace convention ⌥⌘F (key token Cmd-Alt-KeyF; Alt combinations are matched on the physical code key). Does not take Emacs M-% / C-M-%: on macOS they land in the Option character layer and conflict with special-character input, and Alt-KeyF is already editor.extend-word-forward in the table (a different token, so no conflict). Three independent collision checks: (1) no Cmd-Alt-KeyF in the table (Alt-KeyF is a different token); (2) the native menu accelerator set (Muda predefined + app-built items) has no ⌥⌘F; (3) macOS presets no ⌥⌘F. Scope is global — it must also fire with focus in the file tree or inside an open search panel; when the panel is already open it only moves focus and selection back to the replace input without rebuilding the panel. ⌘F / app.search-open is unchanged." },
+  D1363: {
+    zh: "发送时告诉模型你在看哪里：{path} 第 {from}–{to} 行。只发送路径与行号，不发送文件内容；模型需要时会自行读取。",
+    en: "Tells the model where you are looking when you send: {path}, lines {from}–{to}. Only the path and line numbers are sent, not the file content; the model reads the file itself when it needs to.",
+  },
+  D1364: {
+    zh: "发送时告诉模型当前文件：{path}。只发送路径；你摘录的内容会随消息一起发送。",
+    en: "Tells the model the current file when you send: {path}. Only the path is sent automatically; the text you quoted is sent along with your message.",
+  },
+  D1365: {
+    zh: "打开文件后，发送时会告诉模型你正在看的文件和位置。",
+    en: "Once you open a file, sending will tell the model which file you are looking at and where.",
+  },
+  // D1366–D1369（change slim-chrome-tips-modeline-dec19，Alex 2026-12-19 节点 1 批准）：
+  // tips 第 4 条「查看快捷键」（标题 / 说明）、设置页界面语言设置项（标签 / 说明）。
+  // 原分配 D1354–D1357；合并 master 时 add-pinned-tabs-dec19 已占 D1354–D1357，
+  // 按 REVIEW.md「改号」让本分支新增一侧顺延到 D1366–D1369。D1363–D1365 的上下文标签
+  // 三条 hover / 读屏名在上一次合并已由 D1358–D1360 顺延而来。
+  D1366: { zh: "查看快捷键", en: "View shortcuts" },
+  D1367: {
+    zh: "打开键位速查，查看全部快捷键。",
+    en: "Open the keyboard shortcuts reference to see every shortcut.",
+  },
+  D1368: { zh: "界面语言", en: "Interface language" },
+  D1369: {
+    zh: "切换后立即生效，并写回配置文件。",
+    en: "Takes effect immediately and is saved to the config file.",
+  },
+
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

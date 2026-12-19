@@ -548,7 +548,7 @@ async function openSettings(page: Page, snapshot: Json): Promise<void> {
     };
   }, snapshot);
   await page.goto("/");
-  await page.locator(".modeline-language").waitFor({ state: "visible" });
+  await page.locator("html[lang]").waitFor({ state: "attached" });
   await page.keyboard.press("Meta+Comma");
   await expect(page.locator(".lumir-set-panel")).toBeVisible();
   await expect(page.locator(".lumir-set-status")).not.toHaveText("正在读取配置文件…");
@@ -567,7 +567,7 @@ test("设置 origin：三种 IME 序列都不新增、草稿不脏、输入串�
   for (const sequence of SEQUENCES) {
     // 缺陷实现会在上一拍把 origin 加进草稿并清空输入框；reload 让每条序列独立判。
     await page.reload();
-    await page.locator(".modeline-language").waitFor({ state: "visible" });
+    await page.locator("html[lang]").waitFor({ state: "attached" });
     await page.keyboard.press("Meta+Comma");
     await expect(page.locator("[data-web-origin-input]")).toBeVisible();
     const input = page.locator("[data-web-origin-input]");

@@ -21,7 +21,7 @@
   "settings": "设置面板：provider、自动化开关、命名目标。触发：设置面板 / settings_update",
   "toc-outline": "当前文件大纲与标题链，跳转只改选区。触发：toc.toggle",
   "typography": "字体 / 字号配置（editor.font_size 12–32）与运行期字号步进。触发：⌘= / ⌘− / ⌘0",
-  "ui-language": "界面语言 zh / en（ui.language，默认 en）。触发：⌘⇧L 或 modeline 指示钮",
+  "ui-language": "界面语言 zh / en（ui.language，默认 en）。触发：⌘⇧L 或设置面板",
   "url-paste": "粘贴 http(s) URL 自动取标题升级为 [标题](url)，取不到保留原 URL。触发：md 里粘贴 URL",
   "vault-workspace": "打开 / 记忆 / 切换多个 vault，标签与阅读位置按 vault 恢复。触发：vault 切换器",
   "wikilink-navigation": "[[链接]] 三态显示与跳转，未创建可一键创建。触发：激活链接",

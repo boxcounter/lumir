@@ -27,7 +27,8 @@ import { detectFrontmatter } from "./frontmatter";
 import type { FrontmatterBlock } from "./frontmatter";
 import { docDirFromPath, docTitleFromPath, formatDocDate } from "./doc-meta";
 import type { PreviewContext } from "./livePreview";
-import { formatNumber, t, tPlural } from "../copy";
+import { currentLanguage, formatNumber, t, tPlural } from "../copy";
+import type { Language } from "../copy";
 
 /** doc-title 的落点（判定唯一来源；合同 I1）。 */
 export type DocTitlePlacement = "none" | "after-frontmatter" | "document-top";
@@ -51,6 +52,10 @@ export interface DocTitleData {
   readonly dir: string;
   readonly lines: number;
   readonly mtimeMs: number | null;
+  /** 渲染时所处的界面语言：meta 的 t()/tPlural 文案随语言切换重取，
+   *  sameDocTitleData 必须把它纳入比较，否则 previewRefresh 看不到变化、旧语言 DOM 留存
+   *  （ui-language「运行期语言切换与单一施加点」：预览装饰须经 refreshPreview 重建）。 */
+  readonly lang: Language;
 }
 
 function docTitleData(state: EditorState, ctx: PreviewContext, path: string): DocTitleData {
@@ -59,13 +64,20 @@ function docTitleData(state: EditorState, ctx: PreviewContext, path: string): Do
     dir: docDirFromPath(path),
     lines: state.doc.lines,
     mtimeMs: ctx.fileMtime(path) ?? null,
+    lang: currentLanguage(),
   };
 }
 
 /** 数据四元组逐位比较（含 null 口径）；docTitleTop 的 DOM 同步与 FrontmatterWidget.eq 共用。 */
 export function sameDocTitleData(a: DocTitleData | null, b: DocTitleData | null): boolean {
   if (a === null || b === null) return a === b;
-  return a.title === b.title && a.dir === b.dir && a.lines === b.lines && a.mtimeMs === b.mtimeMs;
+  return (
+    a.title === b.title &&
+    a.dir === b.dir &&
+    a.lines === b.lines &&
+    a.mtimeMs === b.mtimeMs &&
+    a.lang === b.lang
+  );
 }
 
 /**

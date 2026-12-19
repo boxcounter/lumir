@@ -99,7 +99,7 @@ function controls(reason: string, selectors: readonly string[]): Control[] {
 
 export const CONTROLS: readonly Control[] = [
   ...controls("标签栏与标题栏的按钮", [".tab", ".tab-open", ".tab-close", ".titlebar-action"]),
-  ...controls("状态栏（modeline）的设置入口", [".modeline-section", ".modeline-content-width", ".modeline-theme", ".modeline-language", ".modeline-line-numbers"]),
+  ...controls("状态栏（modeline）的设置入口", [".modeline-section", ".modeline-content-width", ".modeline-theme", ".modeline-line-numbers"]),
   ...controls("文件树 / vault 切换 / 标签与树的右键菜单 / 确认钮", [
     ".ft-vault", ".ft-row", ".ft-open-btn", ".ft-menu-item", ".tab-menu-item", ".ft-confirm-cancel", ".ft-confirm-ok",
     ".vault-row", ".vault-row-del", ".vault-row-confirm-yes", ".vault-row-confirm-no", ".vault-add",

@@ -64,16 +64,14 @@ test.describe("en 面：chrome 与预览装饰的英文列", () => {
     // 树空态不在场，但入口的提示就是 chrome 的英文面判据；反向：中文提示不得残留
     await expect(page.locator(".ft-vault")).not.toHaveAttribute("aria-label", /点击查看全部 vault/);
 
-    // modeline 右段：`{language} · {lines} 行 · UTF-8` 的英文列
-    await expect(page.locator(".modeline-meta")).toContainText("lines · UTF-8");
-    await expect(page.locator(".modeline-meta")).not.toContainText("行 ·");
+    // modeline 右段：只含总行数的英文列（语法 / 编码已删，slim-chrome-tips-modeline-dec19）
+    await expect(page.locator(".modeline-meta")).toHaveText(/\d+ lines$/);
+    await expect(page.locator(".modeline-meta")).not.toContainText("行");
+    await expect(page.locator(".modeline-meta")).not.toContainText("UTF-8");
 
-    // 语言钮：可见文本是语言档本身（读数不译文），提示取英文列
-    await expect(page.locator(".modeline-language")).toHaveText("en");
-    await expect(page.locator(".modeline-language")).toHaveAttribute(
-      "aria-label",
-      COPY["D317"].en.replace("{lang}", "en"),
-    );
+    // 语言指示钮已删除；运行期语言真源是 <html lang>（读数不译文）。
+    await expect(page.locator(".modeline-language")).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
     // 主题钮的提示也是英文列（同族长驻 chrome）
     await expect(page.locator(".modeline-theme")).toHaveAttribute(
       "aria-label",
@@ -91,11 +89,10 @@ test.describe("en 面：chrome 与预览装饰的英文列", () => {
       "aria-label",
       COPY["D96"].zh.replace("{name}", "vault"),
     );
-    await expect(page.locator(".modeline-meta")).toContainText("行 · UTF-8");
-    await expect(page.locator(".modeline-language")).toHaveAttribute(
-      "aria-label",
-      COPY["D317"].zh.replace("{lang}", "zh"),
-    );
+    await expect(page.locator(".modeline-meta")).toHaveText(/\d+ 行$/);
+    await expect(page.locator(".modeline-meta")).not.toContainText("UTF-8");
+    await expect(page.locator(".modeline-language")).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
   });
 
   test("预览装饰随切换重建：已渲染的「附件未找到」widget 换成英文列", async ({ page }) => {
@@ -112,6 +109,8 @@ test.describe("en 面：chrome 与预览装饰的英文列", () => {
     // 起点：装饰句是中文列
     await expect(page.locator(".cm-lp-embed-unsupported").first()).toContainText("附件未找到");
     await expect(page.locator(".ft-vault")).toHaveAttribute("aria-label", /点击查看全部 vault/);
+    // doc-title / doc-meta 块（预览装饰）起点是中文行数读数（D225）。
+    await expect(page.locator(".cm-lp-doc-meta")).toContainText(/\d+ 行/);
 
     // 走真实入口：命令 `view.language-cycle` 的键位（⌘⇧L）
     await page.locator(".cm-content").click();
@@ -121,10 +120,13 @@ test.describe("en 面：chrome 与预览装饰的英文列", () => {
     await expect(page.locator(".ft-vault")).toHaveAttribute("aria-label", /click to see all vaults/);
     await expect(page.locator(".ft-vault")).not.toHaveAttribute("aria-label", /点击查看全部 vault/);
     // ② modeline 两段（`syncDirtyIndicator` / `syncModelineMeta` 是「文档变化时才写」的派生文本）
-    await expect(page.locator(".modeline-meta")).toContainText("lines · UTF-8");
-    await expect(page.locator(".modeline-language")).toHaveText("en");
+    await expect(page.locator(".modeline-meta")).toHaveText(/\d+ lines$/);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
     // ③ 预览装饰（`editor.refreshPreview()` 的判据：widget 文本与 `data-degraded` 属性都要重建）
     await expect(page.locator(".cm-lp-embed-unsupported").first()).toContainText(COPY["D31"].en.split("{ref}")[0]);
+    // doc-title / doc-meta 同属预览装饰：行数 / 修改于文案须随语言切换重建（slim-chrome-tips-modeline-dec19 真机 55 现场）。
+    await expect(page.locator(".cm-lp-doc-meta")).toContainText(/\d+ lines/);
+    await expect(page.locator(".cm-lp-doc-meta")).not.toContainText("行");
 
     // ④ 写回配置（乐观施加 + 异步写回）：与主题同款的通道，桩记录的调用序列里应有一次
     //   `config_set_ui_value`（值由桩的通用键值写路由接收；具体键值对由真机场景 55 断言）。
@@ -138,10 +140,10 @@ test.describe("en 面：chrome 与预览装饰的英文列", () => {
     await openWithAttachmentLanguage(page, "zh");
     await page.locator(".cm-content").click();
     await page.keyboard.press("Meta+Shift+L");
-    await expect(page.locator(".modeline-language")).toHaveText("en");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await page.locator(".cm-content").click();
     await page.keyboard.press("Meta+Shift+L");
-    await expect(page.locator(".modeline-language")).toHaveText("zh");
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
     await expect(page.locator(".ft-vault")).toHaveAttribute("aria-label", /点击查看全部 vault/);
     await expect(page.locator(".cm-lp-embed-unsupported").first()).toContainText("附件未找到");
   });
@@ -174,7 +176,7 @@ test.describe("en 面：chrome 与预览装饰的英文列", () => {
     // 反向：同一 DOM 元素上切到 en 后取英文列（证明那不是「zh 恰好等于初始值」的巧合）
     await page.locator(".cm-content").click();
     await page.keyboard.press("Meta+Shift+L");
-    await expect(page.locator(".modeline-language")).toHaveText("en");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.locator(".tabstrip")).toHaveAttribute("aria-label", COPY["D88"].en);
   });
 
@@ -211,7 +213,7 @@ test("harness toggle / 面板的名字跟着语言走：en「Harness pane」、z
 
   // 运行期切到 zh：**开着的面板**即时重绘（onRelabel 的判据）；收起后钮的两处可读身份同为 zh 档。
   await page.keyboard.press("Meta+Shift+L");
-  await expect(page.locator(".modeline-language")).toHaveText("zh");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
   await expect(panel).toHaveAttribute("aria-label", "Harness 面板");
   await page.keyboard.press("Meta+Shift+A");
   await expect(toggle).toHaveAttribute("aria-label", "Harness 面板");

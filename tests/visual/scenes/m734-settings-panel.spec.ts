@@ -272,7 +272,7 @@ async function openSettings(page: Page, options: SettingsStubOptions): Promise<v
   await stubTauri(page, language === undefined ? VAULT : { ...VAULT, config: { language } });
   await stubSettings(page, stub);
   await page.goto("/");
-  await page.locator(".modeline-language").waitFor({ state: "visible" });
+  await page.locator("html[lang]").waitFor({ state: "attached" });
   await page.keyboard.press("Meta+Comma");
   await expect(page.locator(".lumir-set-panel")).toBeVisible();
   await expect(page.locator(".lumir-set-section-title")).toHaveCount(3);
@@ -999,7 +999,7 @@ test("设置面板：settings_get 失败显示真实错误（横幅 + 状态行�
     getError: { code: "config_parse_failed", message: "配置文件（合成路径）无法解析" },
   });
   await page.goto("/");
-  await page.locator(".modeline-language").waitFor({ state: "visible" });
+  await page.locator("html[lang]").waitFor({ state: "attached" });
   await page.keyboard.press("Meta+Comma");
   await expect(page.locator(".lumir-set-panel")).toBeVisible();
   await expect(page.locator('[data-banner="load-error"]')).toContainText("设置面读取失败");

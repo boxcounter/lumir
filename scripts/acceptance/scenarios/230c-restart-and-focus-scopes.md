@@ -79,8 +79,8 @@ steps:
   - name: restart 前的只读标签就位（负向断言的正向前置）
     do: settle
     expect:
-      - label: modeline 右段出现只读段（vault 外 · 只读）
-        ax: { has: "vault 外 · 只读" }
+      - label: modeline 右段不再带「vault 外 · 只读」后缀（由标签锁形图标 + 读屏名承担）
+        ax: { not: "vault 外 · 只读" }
       - label: 标签页的读屏名带「vault 外只读」（可见侧是文件名前的锁形图标，M660 #7）
         ax: { has: '/AXRadioButton \(hosts（vault 外只读）\)/' }
       - shot: 07b-restart-前的只读标签
@@ -91,7 +91,7 @@ steps:
     do: settle
     expect:
       - label: 只读标记不在任何标签上（外部标签没有被恢复）
-        ax: { not: "vault 外 · 只读" }
+        ax: { not: "（vault 外只读）" }
       - label: vault 内标签照常恢复（对照：不是「什么都没恢复」的假绿）
         ax: { has: "/AXRadioButton \\(v1:2.md\\)/" }
       - shot: 07-重启后

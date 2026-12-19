@@ -1,9 +1,9 @@
 // 设置面板（change add-model-automation-settings-oct24 tasks §5；capability `settings`）。
 //
-// 单页三节，没有 TAB / 侧边导航：**阅读**（栏宽原生 range，即时预览、松手提交）、
-// **模型接入**（provider 列表 + 选中项的编辑表单，可增删改）与**自动化**（四个全局开关 +
-// 会话命名 / 图片命名各自内联的目标选择与一行生效说明，另有独立的网页访问网络授权区）。
-// 栏宽是唯一即时提交例外，不进入下方 Draft / patch / 页级还原。
+// 单页三节，没有 TAB / 侧边导航：**阅读**（栏宽原生 range，即时预览、松手提交；界面语言
+// select，选择即切换并写回）、**模型接入**（provider 列表 + 选中项的编辑表单，可增删改）与
+// **自动化**（四个全局开关 + 会话命名 / 图片命名各自内联的目标选择与一行生效说明，另有独立的
+// 网页访问网络授权区）。栏宽与界面语言是即时提交例外，不进入下方 Draft / patch / 页级还原。
 //
 // 分层（与本仓既有面板同一条纪律）：
 //   - **纯模型层**（本文件上半部，零 DOM）：草稿 `Draft`、脏判定、patch 构造、命名目标预览、
@@ -285,6 +285,8 @@ const C = {
   contentWidthLabel: "D1097",
   contentWidthHint: "D1098",
   contentWidthNote: "D1104",
+  languageLabel: "D1368",
+  languageHint: "D1369",
 } satisfies Record<string, CopyKey>;
 
 // ---------------------------------------------------------------------------
@@ -1791,6 +1793,9 @@ export interface SettingsPanelDeps {
   onClosed?(): void;
   /** 与 modeline 共用的栏宽控件注册口；不复制当前宽度。 */
   contentWidth: ContentWidthControls;
+  /** 界面语言端口：current 读运行期真源 `<html lang>`；set 走装配层的共享 setLanguage
+   *  （唯一施加点 + 同一 config_set_ui_value 写回）。面板不另存语言状态，不自己写 lang / 配置。 */
+  language: { current(): Language; set(next: Language): void };
 }
 
 export interface SettingsPanelHandle {
@@ -1911,7 +1916,35 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   harnessEnds.setAttribute("aria-hidden", "true");
   harnessEnds.append(element("span", undefined, String(HARNESS_WIDTH_MIN)), element("span", undefined, String(HARNESS_WIDTH_MAX)));
   harnessDetails.append(harnessLabel, harnessRow, harnessEnds);
-  readingPane.append(widthLabel, widthHint, widthRow, widthEnds, harnessToggleLabel, harnessDetails);
+  // 界面语言（change slim-chrome-tips-modeline-dec19）：阅读节末尾的原生 select，选项文本用
+  // 语言自称（endonym）不随界面语言译文。选择即经 deps.language.set 走共享 setLanguage
+  // （applyLanguage 唯一施加点 + config_set_ui_value 写回），不进 Draft / 脏判定 / 关闭确认 /
+  // settings_apply；保存中随 locked() 禁用。
+  const languageField = element("div", "lumir-set-field lumir-set-language");
+  const languageLabel = element("label", "lumir-set-label");
+  languageLabel.htmlFor = "lumir-settings-language";
+  const languageSelect = element("select", "lumir-set-select");
+  languageSelect.id = "lumir-settings-language";
+  languageSelect.name = "language";
+  const languageHint = element("p", "lumir-set-hint");
+  languageHint.id = "lumir-settings-language-hint";
+  languageSelect.setAttribute("aria-describedby", languageHint.id);
+  const zhOption = option("中文", "zh", false); // i18n-exempt: data（语言自称 endonym，不随界面语言译文）
+  const enOption = option("English", "en", false);
+  languageSelect.append(zhOption, enOption);
+  languageField.append(languageLabel, languageSelect, languageHint);
+  // 注意：这个 field 在 close 时从 DOM 摘下、open 时挂回（见 open()/close()）——Chromium 中
+  // 隐藏子树里的原生 <select> 会让「从 DOM 末尾的浮层按 Tab 离开」落到 body（relatedTarget
+  // 为 null），popup-nav-matrix 的 tab-menu / tree-menu 焦点离开即关闭因此判红（2026-12-19 实证）。
+  // 惰性挂载保持面板关闭时的 Tab 序与改动前一致；面板打开时背景已 inert，不存在该路径。
+  readingPane.append(
+    widthLabel,
+    widthHint,
+    widthRow,
+    widthEnds,
+    harnessToggleLabel,
+    harnessDetails,
+  );
   readingSection.append(readingHead, readingPane);
 
   const modelSection = element("section", "lumir-set-section");
@@ -2032,6 +2065,10 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     harnessToggleText.textContent = HARNESS_WIDTH_TOGGLE_LABEL();
     harnessLabel.textContent = HARNESS_WIDTH_LABEL();
     deps.contentWidth.sync();
+    languageLabel.textContent = t(C.languageLabel);
+    languageHint.textContent = t(C.languageHint);
+    languageSelect.value = deps.language.current();
+    languageSelect.setAttribute("aria-label", t(C.languageLabel));
     modelTitle.textContent = t(C.sectionModel);
     modelNote.textContent = t(C.modelNote);
     automationTitle.textContent = t(C.sectionAutomation);
@@ -2090,6 +2127,8 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     // Harness 栏宽入口与编辑器 range 同一锁定口径（保存中 / 读取失败时禁用全部编辑控件）。
     harnessToggle.disabled = locked();
     harnessRange.disabled = locked();
+    // 界面语言设置项同口径：保存请求进行中与其它编辑控件一起禁用。
+    languageSelect.disabled = locked();
     if (snapshot === null) {
       const failed = lastError !== null;
       statusLine.textContent = failed ? t(C.statusLoadFailed) : t(C.statusLoading);
@@ -3892,6 +3931,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     if (!overlay.hidden) return;
     if (document.activeElement instanceof HTMLElement) returnFocus = document.activeElement;
     overlay.hidden = false;
+    readingPane.append(languageField);
     deps.inertRoot.inert = true;
     registerEscapeLayer("settings-panel", requestClose);
     mode = "loading";
@@ -3945,6 +3985,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   function close(): void {
     if (overlay.hidden) return;
     overlay.hidden = true;
+    languageField.remove();
     discardPending = false;
     deps.inertRoot.inert = false;
     unregisterEscapeLayer("settings-panel");
@@ -3982,6 +4023,13 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     close();
   });
   addButton.addEventListener("click", () => openAdd());
+  // 界面语言：选择即生效（共享 setLanguage → applyLanguage → runRelabels → 本面板 relabel），
+  // 不改草稿；运行期不回滚写回失败由共享路径的 D319 toast 承担。
+  languageSelect.addEventListener("change", () => {
+    const next: Language = languageSelect.value === "zh" ? "zh" : "en";
+    if (next === deps.language.current()) return;
+    deps.language.set(next);
+  });
 
   overlay.addEventListener("mousedown", (event) => {
     if (event.target === overlay) requestClose();

@@ -119,7 +119,7 @@ steps:
   标题栏的 `ti-name / ti-sep / ti-version` 三段——宽窗 dump 里是同一父节点下的**相邻两个**
   `AXStaticText`（`- [5] AXStaticText = "Lumir"` 与 `- [6] AXStaticText = "0.22.0"`；分隔符「·」标了
   `aria-hidden` 不出现）。modeline 侧同理：窄窗 dump 里路径、右段、版本号是三个相邻节点
-  （`"identity.md"` / `"Markdown · 8 行 · UTF-8"` / `"· 0.22.0"`），版本号**不**并进右段。
+  （`"identity.md"` / `"8 行"` / `"· 0.22.0"`），版本号**不**并进右段。
   因此「版本号在标题栏还是 modeline」靠三条互补判据定位：宽窗 = 产品名与版本号**相邻同级**
   （行级结构判据：dump 里缩进相同且紧邻的两行）+ modeline 尾**没有**版本号节点（`node … present: false`）；
   窄窗 = 存在文本恰为 `· $appVersion` 的 `AXStaticText` 节点（`node … present: true`）+ 标题栏那对

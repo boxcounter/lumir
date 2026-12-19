@@ -54,8 +54,8 @@ steps:
   - name: 外部精确文件直接打开能力未删除
     do: settle
     expect:
-      - label: 外部文件经既有只读链打开
-        ax: { has: "vault 外 · 只读" }
+      - label: 外部文件经既有只读链打开（modeline 不再带「vault 外 · 只读」后缀；标签锁形图标承担）
+        ax: { not: "vault 外 · 只读" }
       - label: 文档内容来自第二合成 vault 根文件
         editor: { has: "QO-874-ROOT" }
       - label: 标签读屏名带只读标记
@@ -177,8 +177,8 @@ steps:
   - name: 外部文件只读现场
     do: settle
     expect:
-      - label: 外部文件经既有只读链打开
-        ax: { has: "vault 外 · 只读" }
+      - label: 外部文件经既有只读链打开（modeline 不再带「vault 外 · 只读」后缀；标签锁形图标承担）
+        ax: { not: "vault 外 · 只读" }
       - label: 文档内容来自第二合成 vault
         editor: { has: "QO-874-CHILD-READONLY" }
       - label: 标签读屏名带只读标记

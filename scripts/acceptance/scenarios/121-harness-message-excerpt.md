@@ -61,7 +61,7 @@ steps:
       - label: 卡片带 × 移除钮（composer 形态，读屏名 D371）
         ax: { has: "/AXButton \\(移除摘录\\)/" }
       - label: chip 走「仅路径」形态（携带卡片 ⇒ 跳过视口注入，D373）
-        ax: { has: "上下文：harness-note.md" }
+        ax: { has: "harness-note.md" }
       - shot: 03-卡片入composer
 
   - name: 点 × 移除钮（卡片按整体作用移除；移除后 chip 回到视口形态）
@@ -71,7 +71,7 @@ steps:
       - label: 卡片被整体移除（出处行从 composer 消失）
         ax: { not: "对话 · Agent" }
       - label: chip 回到「视口」形态（卡片没了 ⇒ 视口注入恢复）
-        ax: { has: "/上下文：harness-note\\.md · 视口 \\d+–\\d+ 行/" }
+        ax: { has: "/harness-note\\.md · 视口 \\d+–\\d+ 行/" }
 
   - name: 重新摘一次（确认移除不破坏手势），再写问题并发送
     do: drag

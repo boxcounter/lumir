@@ -4,7 +4,7 @@
 
 应用 SHALL 提供一个模态设置面板，经命令 `app.settings-open` 打开。面板 SHALL 是打开后覆盖在既有内容之上、关闭即消失的浮层类弹出物，适用 `docs/specs/overlay-visibility.md` 的 O1–O5：打开即完整可见、完整落在视口内、不被祖先裁切、不先开后收。
 
-面板 SHALL 只包含三节，顺序固定：**阅读**、**模型接入**与**自动化**。阅读节 SHALL 含“内容区域宽度”原生 range、当前像素读数与说明（它读取并提交同一个 `ui.content_width`，与 modeline 入口交叉一致），`content-width` 的「Harness 栏宽的入口与持久化」规定的 Harness 栏宽控件，以及与本面板既有设置项同族的「界面语言」设置项（`zh` / `en` 两档，即时生效并写回 `ui.language`，入口口径见 `ui-language` 的「语言切换入口与指示钮」）。模型接入 SHALL 含 provider 列表（可添加 / 选择 / 删除）与选中项的编辑表单；表单含基础区（API Key、模型清单与 Base URL）与默认折叠的高级区（预设与 Wire 方言），危险区提供删除该 provider。自动化 SHALL 含四个自动 LLM 开关、两个命名调用各自内联的目标选择与一行生效说明，另含独立的「网页访问」网络授权区。其余配置项（主题、字号、折行、各 vault 的权限策略（档位、沙箱级别、`deny`、`grants`、命令规则、审查指引）、vault 忽略规则、键位、cron、日志等级、`editor.*`）MUST NOT 在本面板渲染、MUST NOT 在本面板写回。唯一的口径例外是本条前述的界面语言设置项与「网页访问」区展示与管理 `web_access.origin_deny`；其它权限策略仍不得在本面板渲染或写回。
+面板 SHALL 只包含三节，顺序固定：**阅读**、**模型接入**与**自动化**。阅读节 SHALL 含“内容区域宽度”原生 range、当前像素读数与说明（它读取并提交同一个 `ui.content_width`，与 modeline 入口交叉一致），`content-width` 的「Harness 栏宽的入口与持久化」规定的 Harness 栏宽控件，以及与本面板既有设置项同族的「界面语言」设置项（`zh` / `en` 两档，即时生效并写回 `ui.language`，入口口径见 `ui-language` 的「语言切换入口与指示钮」；该设置项的下拉框 SHALL 按内容宽度显示、MUST NOT 占满整行，Alex 2026-12-19 裁决）。模型接入 SHALL 含 provider 列表（可添加 / 选择 / 删除）与选中项的编辑表单；表单含基础区（API Key、模型清单与 Base URL）与默认折叠的高级区（预设与 Wire 方言），危险区提供删除该 provider。自动化 SHALL 含四个自动 LLM 开关、两个命名调用各自内联的目标选择与一行生效说明，另含独立的「网页访问」网络授权区。其余配置项（主题、字号、折行、各 vault 的权限策略（档位、沙箱级别、`deny`、`grants`、命令规则、审查指引）、vault 忽略规则、键位、cron、日志等级、`editor.*`）MUST NOT 在本面板渲染、MUST NOT 在本面板写回。唯一的口径例外是本条前述的界面语言设置项与「网页访问」区展示与管理 `web_access.origin_deny`；其它权限策略仍不得在本面板渲染或写回。
 
 面板 SHALL 是**单页三节**：三节自上而下排布，MUST NOT 引入 TAB、分段导航或侧边栏；MUST NOT 渲染编辑器 / 权限设置页，也 MUST NOT 为未做的设置留空壳入口。
 
@@ -79,7 +79,7 @@ provider 集合 SHALL 是动态集合：用户可以添加任意数量的合法 
 - **WHEN** 打开设置面板，在阅读节的界面语言设置项里选择另一档语言
 - **THEN** 界面语言立即切换并写回 `config.json` 的 `[ui] language`（经通用键值通道，不新增专用写命令）；
   面板没有未保存的修改，关闭不要求放弃确认，重开与重载保留新语言；`settings_apply` 的 patch 不含 `ui.language`；
-  保存请求进行中该设置项与其他编辑控件一起禁用
+  保存请求进行中该设置项与其他编辑控件一起禁用；下拉框按内容宽度显示（不占满整行）
 
 #### Scenario: 设置页内切换语言即时重取
 

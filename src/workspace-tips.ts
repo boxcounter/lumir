@@ -10,7 +10,7 @@ import { glyphForCommand } from "./key-glyphs";
 import type { CommandId } from "./keys";
 
 interface TipFeature {
-  id: "outline" | "quick-open" | "wikilink" | "split-pane" | "close-pane" | "toggle-sidebar" | "harness-panel" | "harness-sessions";
+  id: "outline" | "quick-open" | "toggle-sidebar" | "describe-bindings" | "harness-panel" | "harness-sessions";
   title: CopyKey;
   description: CopyKey;
   token:
@@ -19,9 +19,10 @@ interface TipFeature {
     | { kind: "gesture"; token: CopyKey };
 }
 
-// 2026-12-06 重排（change refine-pane-tips-session-focus-dec06）：保留 outline / wikilink
-// 的既有槽位，quote 槽换 Quick Open、Harness 槽换 Split Pane，Close Pane 接在 Split 之后。
-// 键位字形从默认绑定表派生，不硬编码。
+// 四条固定顺序（change slim-chrome-tips-modeline-dec19，Alex 2026-12-19 节点 1 批准）：
+// Outline → Quick open → File tree → View shortcuts。旧三条 wikilink / split-pane / close-pane
+// 已按「变更默认直接切断」删除；第 4 条绑定 Lumir 自有命令 app.describe-bindings（默认键是
+// 允许项，非系统通用快捷键）。键位字形再从默认绑定表派生，不硬编码。
 const FEATURES: readonly TipFeature[] = [
   {
     id: "outline",
@@ -35,30 +36,20 @@ const FEATURES: readonly TipFeature[] = [
     description: "D1111",
     token: { kind: "key", command: "app.quick-open" },
   },
-  {
-    id: "wikilink",
-    title: "D1042",
-    description: "D1094",
-    token: { kind: "token", text: "[[" },
-  },
-  {
-    id: "split-pane",
-    title: "D1109",
-    description: "D1112",
-    token: { kind: "key", command: "pane.split" },
-  },
-  {
-    id: "close-pane",
-    title: "D1110",
-    description: "D1113",
-    token: { kind: "key", command: "pane.close" },
-  },
-  // 2026-12-17（change harness-composer-and-tips-dec17）：第 06 条，文件树开合；字形仍从默认绑定表派生。
+  // 2026-12-17（change harness-composer-and-tips-dec17）：文件树开合；字形仍从默认绑定表派生。
   {
     id: "toggle-sidebar",
     title: "D1352",
     description: "D1353",
     token: { kind: "key", command: "view.toggle-sidebar" },
+  },
+  // 2026-12-19（change slim-chrome-tips-modeline-dec19）：第 4 条「查看快捷键」；
+  // app.describe-bindings 是 Lumir 自有命令，字形由默认绑定表派生。
+  {
+    id: "describe-bindings",
+    title: "D1366",
+    description: "D1367",
+    token: { kind: "key", command: "app.describe-bindings" },
   },
 ];
 

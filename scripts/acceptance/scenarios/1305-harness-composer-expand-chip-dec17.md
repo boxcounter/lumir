@@ -7,7 +7,7 @@ open: harness-note.md
 marker: "HNL-ALPHA"
 # change harness-composer-and-tips-dec17 的真机半边（(a) 段）。真实 WKWebView 的 AX 能观测的面：
 # 展开钮是带读屏名的原生按钮（收起态「展开输入框」，展开态「收起输入框」，同钮两态）；点击切换前后
-# 输入框里的草稿原样在场；上下文标签（「上下文：<文件> · 视口…」）仍可读（它现在挂在底栏里，与模型 /
+# 输入框里的草稿原样在场；上下文标签（「<文件> · 视口…」）仍可读（它现在挂在底栏里，与模型 /
 # 模式选择器同排——「同一中心线、无溢出」这类几何归 chromium / webkit-realua 的
 # tests/visual/scenes/harness-composer-tips-dec17.spec.ts；40% / 80% 高度读数同在该 spec，本场景不读 AX 高度）。
 config:
@@ -24,7 +24,7 @@ steps:
       - label: 展开钮在底栏，收起态读屏名「展开输入框」
         ax: { has: "/AXButton \\(展开输入框\\)/" }
       - label: 上下文标签仍在（路径 + 视口）
-        ax: { has: "上下文：harness-note.md" }
+        ax: { has: "harness-note.md" }
       - shot: 01-起始态
 
   - name: 输入草稿

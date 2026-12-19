@@ -31,8 +31,9 @@ test("modeline 条带：路径、meta 与各指示控件逐字钉住 + 元素级
   // 左段：路径 + 大纲指示段（光标落在首个标题上 → 指示段 = 该标题）
   await expect(page.locator(".modeline-path")).toHaveText("doc.md");
   await expect(page.locator(".modeline-section")).toHaveText("Alpha");
-  // 右段：语法 · 行数 · 编码 + 栏宽入口 + 行号指示钮 + 主题 / 语言指示钮。
-  await expect(page.locator(".modeline-meta")).toHaveText("Markdown · 7 行 · UTF-8");
+  // 右段：总行数 + 栏宽入口 + 行号指示钮 + 主题指示钮（语法 / 编码 / 语言钮已删）。
+  await expect(page.locator(".modeline-meta")).toHaveText("7 行");
+  await expect(page.locator(".modeline-language")).toHaveCount(0);
   await expect(page.locator(".modeline-content-width")).toBeVisible();
   await expect(page.locator(".modeline-content-width")).toHaveText("↔栏宽");
   await expect(page.locator(".modeline-content-width")).toHaveAttribute("aria-label", "栏宽：调整阅读内容区域宽度");

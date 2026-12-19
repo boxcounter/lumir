@@ -3962,38 +3962,35 @@ shell.modelineTheme.addEventListener("click", cycleTheme);
 // chrome 的模块在挂载时把串写死了，不重写就不会变（design §5.2 的不变量）。
 // ---------------------------------------------------------------------------
 
-/** 施加语言：写 `<html lang>`（`zh-Hans` / `en`，BCP-47）+ 刷新 modeline 指示钮 + 按注册顺序
- *  跑长驻 chrome 的重绘 + 让编辑器重建预览装饰（widget 的文本在 `toDOM()` 里生成，表格降级
- *  归因句还经 `data-degraded` 属性被 CSS `attr()` 取用——**属性不重建就不会变**）。
+/** 施加语言：写 `<html lang>`（`zh-Hans` / `en`，BCP-47）+ 按注册顺序跑长驻 chrome 的
+ *  重绘 + 让编辑器重建预览装饰（widget 的文本在 `toDOM()` 里生成，表格降级归因句还经
+ *  `data-degraded` 属性被 CSS `attr()` 取用——**属性不重建就不会变**）。
  *
  *  `lang` 取 Rust 侧 `UiLanguage` 闭集合，前端不判非法值（合法性已由 Rust validate 保证，
- *  再判一次就是同一条语义的第二处真源）。 */
+ *  再判一次就是同一条语义的第二处真源）。modeline 的语言指示钮已随
+ *  slim-chrome-tips-modeline-dec19 删除；本函数是唯一施加点。 */
 function applyLanguage(lang: Language): void {
   document.documentElement.lang = languageTag(lang);
-  shell.modelineLanguage.textContent = lang;
-  const label = t("D317", { lang });
-  shell.modelineLanguage.title = label;
-  shell.modelineLanguage.setAttribute("aria-label", label);
-  shell.modelineLanguage.hidden = false;
   runRelabels();
   editor.refreshPreview();
 }
 
-/** 循环切换到另一档（命令 `view.language-cycle` 与 modeline 语言钮的**同一条实现路径**，
+/** 设置语言为指定档（命令 `view.language-cycle` 与设置页界面语言设置项的**同一条实现路径**，
  *  design §5.3：不调命令分发器，两处直接调它）。顺序是有意的：先施加（`<html lang>` 与全部
  *  长驻 chrome / 预览装饰都是新语言），再写回配置——写回失败只影响持久化，运行期语言**不回滚**
  *（与主题写回同款降级口径）。 */
-function cycleLanguage(): void {
-  const next = nextLanguage(currentLanguage(document.documentElement));
-  applyLanguage(next);
-  configSetUiValue("language", next).catch((e: unknown) => {
+function setLanguage(lang: Language): void {
+  applyLanguage(lang);
+  configSetUiValue("language", lang).catch((e: unknown) => {
     errorToast(t("D319", { reason: errorMessage(e) }));
     logEvent("config_warning", { source: "language", message: errorMessage(e) });
   });
 }
 
-// modeline 语言钮的点击 = 同一条实现路径（click 事件本身不需要被消费，语义全在 cycleLanguage 里）。
-shell.modelineLanguage.addEventListener("click", cycleLanguage);
+/** 循环切换到另一档（命令 `view.language-cycle`）：只负责选下一档，施加与写回走 `setLanguage`。 */
+function cycleLanguage(): void {
+  setLanguage(nextLanguage(currentLanguage(document.documentElement)));
+}
 
 // ---------------------------------------------------------------------------
 // 行号全局开关（change global-line-numbers-toggle-nov23）：md 与只读 code 共用一个开关。
@@ -4677,8 +4674,9 @@ const commands: CommandRuntime = {
   // 默认键位 ⌘⇧T 在 keys.ts 的 KEY_BINDINGS 里（冲突核实与 token 形态见那一条的 doc）。
   "view.theme-cycle": () => cycleTheme(),
   // 界面语言循环切换（M282，change ui-language-i18n 的 D1/D2/D3 裁决）：en ↔ zh 循环，命令实现
-  // 就是上面的 cycleLanguage（与 modeline 语言钮共用同一条路径，见那段注释）。默认键位 ⌘⇧L 在
-  // keys.ts 的 KEY_BINDINGS 里（三条冲突来源的复核与 token 形态见那一条的 docKey 指向的表条目）。
+  // 就是上面的 cycleLanguage（与设置页界面语言设置项共用 setLanguage 这一条路径，见那段注释）。
+  // 默认键位 ⌘⇧L 在 keys.ts 的 KEY_BINDINGS 里（三条冲突来源的复核与 token 形态见那一条的
+  // docKey 指向的表条目）。
   "view.language-cycle": () => cycleLanguage(),
   // 行号全局开关（change global-line-numbers-toggle-nov23）：md 与只读 code 共用同一个二元
   // 开关，命令实现就是上面的 toggleLineNumbers（与 modeline 行号钮共用同一条路径）。
@@ -4912,6 +4910,12 @@ const settingsPanel = createSettingsPanel({
   inertRoot: app,
   restoreFocus: () => focusActiveDocPaneEntry(),
   contentWidth: contentWidthControls,
+  // 设置页界面语言设置项的端口：当前语言从运行期唯一真源 `<html lang>` 读，写入走共享的
+  // `setLanguage`（同一施加点 + 同一 config_set_ui_value 写回；面板不另存语言状态、不自己写）。
+  language: {
+    current: () => currentLanguage(document.documentElement),
+    set: (next) => setLanguage(next),
+  },
   // design §8：面板关闭时发一次既有 configGet 重取（provider / configured 可能已变），
   // 不引入全局配置状态层。
   onClosed: () => {
@@ -5040,24 +5044,21 @@ function syncDirtyIndicator(): void {
     session.dirty && path !== undefined ? t("D90", { name: display }) : display;
 }
 
-/** modeline 右段（`语法 · 行数 · UTF-8`）——design §4-2 的实现期结论，口径「**只读派生、
- *  零新状态**」：
+/** modeline 右段总行数 / 图片读数——design §4-2 的实现期结论，口径「**只读派生、
+ *  零新状态**」；change slim-chrome-tips-modeline-dec19 起只保留总行数与图片读数（语法与编码、
+ *  vault 外只读后缀已删，D208 原地改写为只含行数）：
  *
  *  - 行数取 `view.state.doc.lines`。它是 CM 的 Text rope 上**构造期算好的缓存字段**
  *    （`TextNode` 在构造时累加子节点的 lines、`TextLeaf` 恒为 1，见 @codemirror/state 的
  *    Text 实现），读它是 O(1)，**不引入全文档遍历**——ADR 0002 §6 对键入路径的约束因此
  *    不被这条新展示位破坏。
- *  - 语法名从分类注册表取（`codeLanguageOfPath`，与文件树 / 大纲同一份注册表，不另立映射表）：
- *    md 模式不是注册表条目，固定写 "Markdown"；code 模式无语言线索（php / 未知扩展 /
- *    无扩展）时报 "Plain text"。
- *  - 编码恒为 "UTF-8"：读取链路的契约就是 Rust `String`（fs_read_snapshot 的
- *    `content: String`），前端拿不到也造不出别的编码——它不是「检测结果」，是契约事实。
  *
  *  只在**值真的变化**时写 DOM（每次键入都会走这条路径，条件写避免无谓的布局失效）。
  *
  *  图片会话（M629，D5 裁决）走另一条分支：「图片 · 宽×高 · 文件大小」，读数取自该 pane 的
  *  查看面（宽度 / 高度 = `<img>` 的自然尺寸；文件大小由 data: URL 的字节数反推——不为此另开
- *  一次 IPC）。装载中 / 失败 / 查看面不在场时只有标签（D546），MUST NOT 用 0×0 冒充读数。 */
+ *  一次 IPC）。装载中 / 失败 / 查看面不在场时只有标签（D546），MUST NOT 用 0×0 冒充读数。
+ *  无打开文件（session.path 未定义）时整个 meta 段清空——不显示行数（Alex 2026-12-19 裁决）。 */
 function syncModelineMeta(): void {
   const session = editor.activeSession();
   if (!isDocSession(session)) {
@@ -5065,14 +5066,14 @@ function syncModelineMeta(): void {
     if (shell.modelineMeta.textContent !== text) shell.modelineMeta.textContent = text;
     return;
   }
+  // 无打开文件（空工作区，session.path 未定义）时不显示行数（Alex 2026-12-19 裁决）：
+  // 编辑器兜底的 1 行空文档不是「已打开文件的读数」。清空后 modeline 左段仍是 D207「无当前文件」。
+  if (session.path === undefined) {
+    if (shell.modelineMeta.textContent !== "") shell.modelineMeta.textContent = "";
+    return;
+  }
   const lines = editor.view.state.doc.lines;
-  const language = session.mode === "md"
-    ? "Markdown"
-    : codeLanguageOfPath(session.path ?? "") ?? "Plain text";
-  const meta = tPlural("D208", lines, { language, lines: formatNumber(lines) });
-  // vault 外只读会话追加一段「vault 外 · 只读」（M655；Alex 2026-10-23 追加裁决的辅助面——
-  // 主标记在标签页标题上）。纯文本，不新增色值 / 字号 / 图标 token。
-  const text = session.external === true ? `${meta} · ${t("D577")}` : meta;
+  const text = tPlural("D208", lines, { lines: formatNumber(lines) });
   if (shell.modelineMeta.textContent !== text) shell.modelineMeta.textContent = text;
 }
 
@@ -5088,9 +5089,9 @@ function activeImageViewerInfo(session: EditorSession): ImageInfo | null {
   return viewer.info();
 }
 
-// 语言切换后重写 modeline 的两段长驻文本（左段的路径 / 未保存标记、右段的「语法 · 行数 ·
-// 编码」）：它们是「文档变化时才写」的派生文本，不随语言自动更新，因此必须有一条能在运行期
-// 重跑它们的路径（design §5.2 的不变量）。同步主题 / 字号等重绘也走这里，避免各自为例外接线。
+// 语言切换后重写 modeline 的两段长驻文本（左段的路径 / 未保存标记、右段的总行数 / 图片读数）：
+// 它们是「文档变化时才写」的派生文本，不随语言自动更新，因此必须有一条能在运行期重跑它们的
+// 路径（design §5.2 的不变量）。同步主题 / 字号等重绘也走这里，避免各自为例外接线。
 onRelabel(() => {
   syncDirtyIndicator();
   syncModelineMeta();

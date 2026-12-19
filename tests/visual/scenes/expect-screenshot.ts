@@ -53,12 +53,12 @@ export async function expectScreenshot(
   // 10s 安全阀，删掉撤下信号即红——M645 反向验证实测两条转红）。
   await waitForStartupDismissed(page);
   // chrome 就绪门（M311）：只对整页截图生效——整页把标签栏 / modeline 一起拍进去，而
-  // applyLanguage（写 <html lang> + 跑 runRelabels + modeline 语言 chip 去 hidden）在启动
-  // 装配里异步落地；抢在它之前拍下的就是「首帧 chrome 态」，此后每次运行都靠容差吞这段
-  // 漂移（M297 实测 840–990px，贴着 0.001 容差线 960px，docs/backlog.md 有登记）。
-  // `.modeline-language` 初始 hidden（src/shell.ts），由 applyLanguage 唯一去 hidden
-  //（src/main.ts）——它可见即 applyLanguage 与 runRelabels 已落地，是「chrome 就绪」的
-  // 可观测信号。MUST NOT 换成固定 sleep：判据必须是界面信号，不是时长。
+  // applyLanguage（写 <html lang> + 跑 runRelabels + refreshPreview）在启动装配里异步落地；
+  // 抢在它之前拍下的就是「首帧 chrome 态」，此后每次运行都靠容差吞这段漂移（M297 实测
+  // 840–990px，贴着 0.001 容差线 960px，docs/backlog.md 有登记）。
+  // slim-chrome-tips-modeline-dec19 删了 modeline 语言指示钮（旧的就绪信号）：index.html
+  // 不写 lang，`<html lang>` 由 applyLanguage 唯一写入——它出现即 applyLanguage 已落地。
+  // MUST NOT 换成固定 sleep：判据必须是界面信号，不是时长。
   // 元素级截图（Locator）不含 chrome，不过这道门。
   if (isPage) {
     await waitForChromeReady(target as Page);
@@ -104,11 +104,14 @@ function skipPixel(name: string): void {
   console.log(`[pixel-skip] ${name}`);
 }
 
-/** 等 applyLanguage 落地（语言 chip 可见）——整页截图的前置门，见 expectScreenshot 注释。 */
+/** 等 applyLanguage 落地（`<html lang>` 已写入；index.html 不带 lang）——整页截图的前置门，
+ *  见 expectScreenshot 注释。 */
 async function waitForChromeReady(page: Page): Promise<void> {
-  await expect(page.locator(".modeline-language"), "chrome 就绪（applyLanguage 已落地）").toBeVisible({
-    timeout: 15_000,
-  });
+  await expect(page.locator("html"), "chrome 就绪（applyLanguage 已落地）").toHaveAttribute(
+    "lang",
+    /^(en|zh-Hans)$/,
+    { timeout: 15_000 },
+  );
 }
 
 /** 等启动面撤下（`#startup` 不在 DOM 里）——见 expectScreenshot 的撤下门注释。

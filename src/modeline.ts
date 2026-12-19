@@ -69,9 +69,9 @@ export function identityView(meta: AppMeta | null, flags: { narrow: boolean }): 
     name: meta.name,
     version: meta.version,
     // 前导空格要真实生效靠 .modeline-version 的 white-space: pre（flex 项的起始空白会被
-    // 折叠）；退让句自带前导「 · 」与 meta 段（「语法 · 行数 · 编码」尾部）的分隔节奏逐字
-    // 同形——缺它会读成「UTF-8 · 1.2.3」没有分隔（Alex dogfood 2026-10-05，M330）。展示位
-    // 互斥：只在退让态携带文本，宽窗下为空串（消费侧据此清空 textContent，不留残字）。
+    // 折叠）；退让句自带前导「 · 」与 meta 段（总行数尾部）的分隔节奏逐字同形——缺它会读成
+    // 「7 行1.2.3」没有分隔（Alex dogfood 2026-10-05，M330）。展示位互斥：只在退让态携带
+    // 文本，宽窗下为空串（消费侧据此清空 textContent，不留残字）。
     modelineText: narrow ? ` ${IDENTITY_SEP} ${meta.version}` : "",
   };
 }

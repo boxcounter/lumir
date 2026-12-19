@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry } from "./provider-config";
+import { COPY } from "../../../src/copy-data";
 // Guards: openspec:harness/对话面板
 // Guards: openspec:harness/上下文注入与可见性
 // Guards: openspec:harness/工具调用呈现
@@ -449,8 +450,8 @@ test("底栏窄宽度：标签在每个宽度都在场且有文字；降级档�
     seen[String(width)] = `${compact ? "文件名" : "完整"} ${Math.round(g.chip.w)}px overflow=${g.overflow}`;
     if (compact) {
       expect(g.chipText, "降级档不含目录 / 行范围 / 前缀").not.toMatch(/上下文|视口|·/);
-      expect(g.chipTitle, "降级档 title 保留完整文本（含行范围）").toMatch(/harness-note\.md.*视口/);
-      expect(g.chipAria, "降级档读屏名保留完整文本").toMatch(/harness-note\.md.*视口/);
+      expect(g.chipTitle, "降级档 title 是含完整路径与行范围的功能说明").toMatch(/harness-note\.md 第 \d+–\d+ 行/);
+      expect(g.chipAria, "降级档读屏名是同一份功能说明").toMatch(/harness-note\.md 第 \d+–\d+ 行/);
     } else {
       expect(g.chipText).toContain("harness-note.md");
       expect(g.chipText).toContain("视口");
@@ -505,7 +506,9 @@ test("底栏最窄：受保护态（D1235）与无文件态仍可见（单行省
   await expect(chip).toHaveClass(/is-none/);
   const none = await probe();
   expect(none.shown, "无文件态最窄宽度可见").toBe(true);
-  expect(none.text.length).toBeGreaterThan(0);
+  expect(none.text).toBe("未打开文件");
+  await expect(chip).toHaveAttribute("title", COPY.D1365.zh);
+  await expect(chip).toHaveAttribute("aria-label", COPY.D1365.zh);
 });
 
 // ── 会话运行中恢复快照后接续 live 事件：同一轮的块数 ───────────────────────────────
@@ -668,19 +671,23 @@ test("Harness 空态：「使用小贴士」+ 两条 tips，与 content pane 同
       };
     });
   const harness = await style(".lumir-hp-empty");
-  await expect(page.locator(".pane-empty-workspace .workspace-tips-item")).toHaveCount(6);
+  await expect(page.locator(".pane-empty-workspace .workspace-tips-item")).toHaveCount(4);
   const content = await style(".pane-empty-workspace");
   expect(harness, "两处计算样式逐项一致").toEqual(content);
 });
 
-test("content pane：六条，末位文件树，右侧 ⌘ B；切语言逐项重取", async ({ page }) => {
+test("content pane：四条，末位查看快捷键 ⌘ /，第 3 条文件树 ⌘ B", async ({ page }) => {
   await stubTauri(page, { ...VAULT, entries: [], files: {}, config: { language: "zh" } });
   await stubHarness(page);
   await page.goto("/");
   const items = page.locator(".pane-empty-workspace .workspace-tips-item");
-  await expect(items).toHaveCount(6);
-  await expect(items.last().locator(".workspace-tips-label")).toHaveText("文件树");
-  await expect(items.last().locator(".workspace-tips-description")).toHaveText("收起或展开左侧文件树。");
-  await expect(items.last().locator(".workspace-tips-token")).toHaveText("⌘ B");
-  await expect(items.last().locator(".workspace-tips-index")).toHaveText("06");
+  await expect(items).toHaveCount(4);
+  await expect(items.nth(2).locator(".workspace-tips-label")).toHaveText("文件树");
+  await expect(items.nth(2).locator(".workspace-tips-description")).toHaveText("收起或展开左侧文件树。");
+  await expect(items.nth(2).locator(".workspace-tips-token")).toHaveText("⌘ B");
+  await expect(items.nth(2).locator(".workspace-tips-index")).toHaveText("03");
+  await expect(items.last().locator(".workspace-tips-label")).toHaveText("查看快捷键");
+  await expect(items.last().locator(".workspace-tips-description")).toHaveText("打开键位速查，查看全部快捷键。");
+  await expect(items.last().locator(".workspace-tips-token")).toHaveText("⌘ /");
+  await expect(items.last().locator(".workspace-tips-index")).toHaveText("04");
 });

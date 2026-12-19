@@ -57,7 +57,7 @@ steps:
       - label: composer 内的卡片带出处行（文档名 · 最近一级标题）
         ax: { has: "harness-quote.md · 摘录卡片验收" }
       - label: chip 走「仅路径」形态（消息携带卡片时跳过视口注入）
-        ax: { has: "上下文：harness-quote.md" }
+        ax: { has: "harness-quote.md" }
       - label: 卡片带 × 移除钮（composer 形态；读屏名 D371）
         ax: { has: "/AXButton \\(移除摘录\\)/" }
       - shot: 02-卡片入composer
@@ -92,7 +92,7 @@ steps:
       - label: 卡片被整体移除（出处行从 composer 消失）
         ax: { not: "harness-quote.md · 摘录卡片验收" }
       - label: 移除后 chip 回到「视口」形态（卡片没了 ⇒ 视口注入恢复，装配层读数）
-        ax: { has: "/上下文：harness-quote\\.md · 视口 \\d+–\\d+ 行/" }
+        ax: { has: "/harness-quote\\.md · 视口 \\d+–\\d+ 行/" }
       - label: 编辑器原文未变（× 没有进入父卡编辑 / 跳转副作用）
         editor: { unchangedSince: quote-before-remove }
       - shot: 03-中心移除后
@@ -147,5 +147,5 @@ DOM 侧另加一道防线在 `tests/visual/scenes/m345-quote-card.spec.ts`（结
   开着」的空转。
 - 卡片是否真进了 composer：以**出处行**「文档名 · 标题」为判据。该串只由卡片渲染产出，
   编辑器正文里没有它。
-- chip 走 D373「仅路径」形态（`上下文：harness-quote.md`，不带「视口」）——它是「消息携带
+- chip 走 D373「仅路径」形态（`harness-quote.md`，不带「视口」）——它是「消息携带
   卡片 ⇒ 跳过视口注入」在装配层的可读读数。
