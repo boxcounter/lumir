@@ -126,6 +126,7 @@ export const COMMAND_META: Record<CommandId, CommandMeta> = {
 
   // ── 标签 ─────────────────────────────────────────────────────────────────
   "tab.close": { labelKey: "D652", aliases: ["close tab"] },
+  "tab.toggle-pin": { labelKey: "D1356", aliases: ["pin tab", "unpin tab", "pin"] },
   "tab.next": { labelKey: "D653", aliases: ["next tab"] },
   "tab.prev": { labelKey: "D654", aliases: ["previous tab"] },
   "tab.goto-1": { labelKey: "D655", labelParams: { n: 1 }, aliases: ["goto tab"] },

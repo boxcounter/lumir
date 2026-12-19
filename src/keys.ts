@@ -409,7 +409,13 @@ export const TAB_GOTO_IDS = [
 /** 标签命令 id（M149）：关闭 / 循环切换 / 序号直达。单独导出是因为键位面板把它们单列
  *  一组——「全局」组的成员必须排除它们，否则同一命令会被两个分组各渲染一行
  *（面板行数因此翻倍，「每条命令一行」的口径被破坏，m133 的既有场景正是按行数断言的）。 */
-export const TAB_COMMAND_IDS = ["tab.close", "tab.next", "tab.prev", ...TAB_GOTO_IDS] as const;
+export const TAB_COMMAND_IDS = [
+  "tab.close",
+  "tab.toggle-pin",
+  "tab.next",
+  "tab.prev",
+  ...TAB_GOTO_IDS,
+] as const;
 
 /** 非标签的全局命令 id（键位面板「全局」组的成员；实现落在装配层 main.ts）。 */
 export const NON_TAB_GLOBAL_COMMAND_IDS = [
@@ -571,6 +577,9 @@ export function scopeOfCommand(command: CommandId): KeyScope {
  * ②才是真的在跑。需要 `CommandId` 的消费者（键位面板）自行做包含判定。
  */
 export const KEYLESS_COMMAND_IDS: readonly string[] = [
+  // change add-pinned-tabs-dec19（节点 1 P5）：切换前台标签的 pin 状态——菜单是主入口，新命令先不占默认
+  // 键位，用户按需经 [keys] 绑定。若将来给默认键，须补三条独立来源的零冲突核对。
+  "tab.toggle-pin",
   // M180：折行开关——本版不为折行占用任何物理键位（Emacs 的规范键 C-x x t 是多段 chord，
   // 而本版键位层不支持多段 chord），用户按需经 [keys] 绑定。
   "view.toggle-line-wrap",

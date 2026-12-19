@@ -628,6 +628,15 @@ body {
 .tab.is-dirty.is-readonly {
   min-width: calc(69px + 2.5em);
 }
+/* pin 标签（change add-pinned-tabs-dec19）：同宽、同字号、同 max-width，只多一枚 pin 图标
+   （10 + gap 5 = 15px）——clean+pin 58px、dirty+pin 69px。vault 外只读标签不能 pin，没有 lock+pin
+   组合。声明排在上面三条之后：同特异度后声明者胜。 */
+.tab.is-pinned:not(.is-dirty) {
+  min-width: calc(58px + 2.5em);
+}
+.tab.is-pinned.is-dirty {
+  min-width: calc(69px + 2.5em);
+}
 :root[data-theme="eink"] .tab.is-active {
   border-width: 1.4px;
 }
@@ -694,6 +703,17 @@ body {
   color: var(--text-2);
 }
 .tab-readonly svg {
+  display: block;
+}
+/* pin 图标（change add-pinned-tabs-dec19）：与只读锁同一工艺与同一色（--text-2），排在文件名之前、
+   flex 不伸缩；字形在 src/tabs.ts 的 PIN_SVG。图标只表达状态，可访问名由 aria-label 的 D1357 后缀承担。 */
+.tab-pin {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-2);
+}
+.tab-pin svg {
   display: block;
 }
 .tab-close {
@@ -3554,6 +3574,12 @@ body {
    因此下面这条不给 .tab-menu-item 加对。 */
 .ft-menu-item.is-danger {
   color: var(--danger);
+}
+/* 禁用项（可见不隐藏；change add-pinned-tabs-dec19：vault 外只读标签的 Pin Tab）：灰字、默认指针；
+   键盘游标与指针都不落在它上面（popup-nav 的 enabled）。 */
+.ft-menu-item.is-disabled {
+  color: var(--text-3);
+  cursor: default;
 }
 .ft-menu-sep {
   margin: var(--sp-2) 0;

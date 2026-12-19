@@ -43,6 +43,12 @@ import { bindFocusLeave, bindPopupNav, pointerRowIndex } from "./popup-nav";
 import type { CommandRunner } from "./keys";
 import { NAVIGATION_HIGHLIGHT_MS } from "./navigation-highlight";
 import { baseName } from "./tree";
+import { canPin, displayOrder, isPinned, togglePin } from "./tab-order";
+
+/** pin 图标（change add-pinned-tabs-dec19）：与上面的只读锁同一细线工艺（10×10、currentColor、
+ *  1.3px 描边、圆头圆角）；图形只表达状态，可访问名由 aria-label 的已固定后缀承担，图标 aria-hidden。 */
+const PIN_SVG =
+  '<svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M4.2 1.6h3.6M5 1.6v3.1L3.4 6.6h5.2L7 4.7V1.6M6 6.6v3.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 import { onRelabel, t } from "./copy";
 
 /** vault 外只读标签的锁形图标（M660 #7，Alex 2026-10-24：「TAB 上显示 read-only，但区分度不够，
@@ -87,10 +93,15 @@ export const TAB_MENU_CLOSE_RIGHT = (): string => t("D151");
  *  标签**（右键那一条也在内；另一个 pane 的标签不受影响——每个 pane 一个本模块实例，
  *  `editor.sessions()` 就是该 pane 的会话表）。 */
 export const TAB_MENU_CLOSE_ALL = (): string => t("D946");
+/** Pin / Unpin 项（change add-pinned-tabs-dec19）：同一口径，**上屏列锁定 en**。按右键目标的当前
+ *  状态二选一；vault 外只读标签恒为 Pin Tab 且禁用（不隐藏）。 */
+export const TAB_MENU_PIN = (): string => t("D1354");
+export const TAB_MENU_UNPIN = (): string => t("D1355");
 
 export type TabMenuAction =
   | "reveal-in-tree"
   | "switch-vault-and-reveal"
+  | "toggle-pin"
   | "close"
   | "close-others"
   | "close-right"
@@ -99,6 +110,8 @@ export type TabMenuAction =
 export interface TabMenuItem {
   action: TabMenuAction;
   label: string;
+  /** 禁用（可见不隐藏）：键盘游标跳过、不可执行（vault 外只读标签的 Pin Tab）。 */
+  disabled?: boolean;
 }
 
 /** 项集（菜单渲染、单测、验收断言三处同源，与文件树菜单的 `menuItemsFor` 同一纪律）。
@@ -120,8 +133,12 @@ export function tabMenuItems(session: EditorSession): TabMenuItem[] {
     session.external === true
       ? { action: "switch-vault-and-reveal", label: TAB_MENU_SWITCH_VAULT_REVEAL() }
       : { action: "reveal-in-tree", label: TAB_MENU_REVEAL() };
+  const pin: TabMenuItem = isPinned(session)
+    ? { action: "toggle-pin", label: TAB_MENU_UNPIN() }
+    : { action: "toggle-pin", label: TAB_MENU_PIN(), ...(canPin(session) ? {} : { disabled: true }) };
   return [
     reveal,
+    pin,
     { action: "close", label: TAB_MENU_CLOSE() },
     { action: "close-others", label: TAB_MENU_CLOSE_OTHERS() },
     { action: "close-right", label: TAB_MENU_CLOSE_RIGHT() },
@@ -133,7 +150,8 @@ export function tabMenuItems(session: EditorSession): TabMenuItem[] {
  *  层的「有没有标签」共用这一份口径——无路径的空工作区占位会话不是标签，
  *  所以一律经这里过滤。 */
 export function visibleTabsOf(sessions: readonly EditorSession[]): EditorSession[] {
-  return sessions.filter((session) => session.path !== undefined);
+  // 显示顺序（pinned 组按 pin 顺序在前 + 未 pin 组按打开顺序在后）的唯一派生点在 tab-order.ts。
+  return displayOrder(sessions);
 }
 
 /** 「关闭其他标签」的目标：除目标之外的全部可见标签。
@@ -143,7 +161,7 @@ export function closeOtherTargets(
   sessions: readonly EditorSession[],
   target: EditorSession,
 ): EditorSession[] {
-  return visibleTabsOf(sessions).filter((session) => session !== target);
+  return visibleTabsOf(sessions).filter((session) => session !== target && !isPinned(session));
 }
 
 /** 「关闭右侧标签」的目标：标签栏里排在目标**严格右侧**的全部可见标签（与浏览器同口径，
@@ -155,7 +173,7 @@ export function closeRightTargets(
 ): EditorSession[] {
   const tabs = visibleTabsOf(sessions);
   const index = tabs.indexOf(target);
-  return index < 0 ? [] : tabs.slice(index + 1);
+  return index < 0 ? [] : tabs.slice(index + 1).filter((session) => !isPinned(session));
 }
 
 /** 「关闭全部标签」的目标：**本 pane 标签条上的全部可见标签**（含右键那一条），按打开顺序。
@@ -166,7 +184,7 @@ export function closeRightTargets(
  *  没有路径的空工作区占位会话不是标签，与 `visibleTabsOf` 的其他消费者同一口径：
  *  它们 MUST NOT 进入目标集（没有「关闭」这个语义，见 closeTab 的占位会话守卫）。 */
 export function closeAllTargets(sessions: readonly EditorSession[]): EditorSession[] {
-  return visibleTabsOf(sessions);
+  return visibleTabsOf(sessions).filter((session) => !isPinned(session));
 }
 
 /** 顺序关闭一批标签：**逐个等前一个落地再动下一个**。
@@ -279,7 +297,9 @@ export interface TabsHandle {
   closeTab(session: EditorSession): Promise<void>;
   /** 按意图挑落点会话（只决定「落到哪个标签」，内容装载在 openFile 里做）：`"new"` = 新开
    *  一个标签（有可以落地的空会话就复用它），`"current"` = 就地替换前台会话。 */
-  targetSessionFor(intent: "new" | "current"): EditorSession;
+  targetSessionFor(intent: "new" | "current", options?: { replacePinned?: boolean }): EditorSession;
+  /** 切换某标签的 pin 状态（`tab.toggle-pin` 命令与右键菜单共用的实现）；不可 pin 的标签为空动作。 */
+  togglePin(session: EditorSession): void;
   /** 循环切换（⌃⇥ / ⌃⇧⇥）：首尾回卷。 */
   cycleTab(delta: number): void;
   /** ⌘1–9 的九条命令实现（用 TAB_GOTO_IDS 生成，序号与命令 id 出自同一次遍历）。 */
@@ -438,7 +458,7 @@ export function createTabs(deps: TabsDeps): TabsHandle {
     // 双 pane 收拢后本实例的标签槽已从 DOM 摘除（onRelabel 的注册表不可退订，copy.ts
     // 不在本 mission 改动面）——对不在场的槽重绘既无意义也可能碰到已销毁的 view。
     if (!mount.isConnected) return;
-    const sessions = editor.sessions().filter((session) => session.path !== undefined);
+    const sessions = visibleTabs();
     // 被闪烁的会话已经不在了（关闭 / 迁走）：立即清计时器与记账，别让它在别的标签上复活。
     if (flashed !== null && !sessions.includes(flashed)) clearFlash();
     tabEls.clear();
@@ -458,6 +478,7 @@ export function createTabs(deps: TabsDeps): TabsHandle {
         // 两者当前互斥（外部会话恒不 dirty），CSS 仍为未来组合留了 69px 基数的规则。
         tab.classList.toggle("is-dirty", session.dirty);
         tab.classList.toggle("is-readonly", session.external === true);
+        tab.classList.toggle("is-pinned", isPinned(session));
         // 闪烁态按会话对象重新施加：`renderTabs` 是全量重建，不能只靠上一次挂上的 class。
         if (session === flashed) tab.classList.add("is-flash");
         tabEls.set(session, tab);
@@ -509,8 +530,10 @@ export function createTabs(deps: TabsDeps): TabsHandle {
         const backupFailed = session.path !== undefined && deps.isBackupFailed(session.path);
         // 后缀前留一个空格：中文全角括号本身有视觉间隔，英文 `(backup failed)` 需要分隔。
         const backupSuffix = backupFailed ? ` ${t("D960")}` : "";
-        const baseLabel =
+        const stateLabel =
           session.external === true ? t("D579", { name }) : session.dirty ? t("D90", { name }) : name;
+        // 已固定后缀（D1357）：pin 只进读屏名（图标 aria-hidden），可见文字不加后缀。
+        const baseLabel = isPinned(session) ? `${stateLabel} ${t("D1357")}` : stateLabel;
         open.setAttribute("aria-label", `${baseLabel}${backupSuffix}`);
         // 悬停提示给完整路径（同名文件分散在不同目录时要能分辨，文案 D91）。vault 外只读会话的
         // path 就是**绝对路径**：这条 tooltip 因此天然满足「hover 显示完整绝对路径」。
@@ -541,6 +564,14 @@ export function createTabs(deps: TabsDeps): TabsHandle {
         label.className = "tab-name";
         label.textContent = name;
         open.append(dot);
+        // pin 图标排在文件名之前（只读锁之前；两者互斥——vault 外只读标签不能 pin）。
+        if (isPinned(session)) {
+          const pin = document.createElement("span");
+          pin.className = "tab-pin";
+          pin.setAttribute("aria-hidden", "true");
+          pin.innerHTML = PIN_SVG;
+          open.append(pin);
+        }
         if (lock !== null) open.append(lock);
         open.append(label);
 
@@ -738,6 +769,11 @@ export function createTabs(deps: TabsDeps): TabsHandle {
       }
       return;
     }
+    if (action === "toggle-pin") {
+      // 右键不改前台、不激活 pane：只改 pin 状态并重绘（syncActiveDocument 一并触发会话落盘）。
+      if (togglePin(session)) syncActiveDocument();
+      return;
+    }
     if (action === "close") {
       void closeTab(session);
       return;
@@ -799,9 +835,17 @@ export function createTabs(deps: TabsDeps): TabsHandle {
    *  它就是「还没有打开任何文件」这个状态本身，因此就地复用它——否则每次单击都会在会话
    *  列表里留下一份看不见的空会话。占位会话结构性只读、恒 clean（change
    *  make-no-tab-empty-workspace-nov28），没有需要保护的草稿，复用无条件成立。 */
-  function targetSessionFor(intent: "new" | "current"): EditorSession {
+  function targetSessionFor(
+    intent: "new" | "current",
+    options: { replacePinned?: boolean } = {},
+  ): EditorSession {
     if (intent === "current") {
       const active = editor.activeSession();
+      // pin 标签不被普通打开动作（单击文件树 / 点击文档内链接）就地替换：退回新开一个标签。
+      // 「另存为新文件 / 恢复崩溃备份」是显式动作，经 replacePinned 仍就地替换并保留 pin。
+      if (isPinned(active) && options.replacePinned !== true) {
+        return editor.sessions().find((session) => session.path === undefined) ?? editor.createSession();
+      }
       // 图片会话不能改判成文本会话（`reloadSession` 对非 doc 会话是空操作）：就地替换
       // 只会留下一个图片前台 + 空正文的假象。当前标签是图片会话时退回「新开一个」——
       // 与 `openImage` 恒新开（文本不能改判成图片）是同一条边界的另一侧。
@@ -856,6 +900,9 @@ export function createTabs(deps: TabsDeps): TabsHandle {
     activateTab,
     closeTab,
     targetSessionFor,
+    togglePin(session) {
+      if (togglePin(session)) syncActiveDocument();
+    },
     cycleTab,
     gotoCommands,
     flash,
@@ -917,6 +964,7 @@ class TabContextMenu implements TabContextMenuHandle {
   private readonly menu: HTMLDivElement;
   private items: HTMLButtonElement[] = [];
   private actions: TabMenuAction[] = [];
+  private disabled: boolean[] = [];
   private activeIndex = -1;
   private target: EditorSession | undefined;
   private open_ = false;
@@ -942,6 +990,8 @@ class TabContextMenu implements TabContextMenuHandle {
       cursor: () => this.activeIndex,
       setCursor: (index) => this.setActive(index),
       accept: (index) => this.activate(index),
+      // 禁用项（vault 外只读标签的 Pin Tab）：游标跳过，指针也不接管。
+      enabled: (index) => this.disabled[index] !== true,
       // 指针真实移动接管游标（change popup-nav-pointer-cursor-dec16）。
       pointerTarget: (target) => pointerRowIndex(target, this.items, ".ft-menu-item"),
     });
@@ -1005,6 +1055,7 @@ class TabContextMenu implements TabContextMenuHandle {
   private render(): void {
     this.items = [];
     this.actions = [];
+    this.disabled = [];
     const children: HTMLElement[] = [];
     const target = this.target;
     // `open()` 先写 target 再 render；这里的守卫只防「将来有别的调用点提前 render」。
@@ -1017,9 +1068,15 @@ class TabContextMenu implements TabContextMenuHandle {
       el.id = `${TAB_ITEM_ID_PREFIX}${index}`;
       el.tabIndex = -1;
       el.textContent = item.label;
+      if (item.disabled === true) {
+        el.disabled = true;
+        el.setAttribute("aria-disabled", "true");
+        el.classList.add("is-disabled");
+      }
       el.addEventListener("click", () => this.activate(index));
       this.items.push(el);
       this.actions.push(item.action);
+      this.disabled.push(item.disabled === true);
       children.push(el);
     });
     this.menu.replaceChildren(...children);
@@ -1060,6 +1117,7 @@ class TabContextMenu implements TabContextMenuHandle {
     const action = this.actions[index];
     const target = this.target;
     if (action === undefined || target === undefined) return;
+    if (this.disabled[index] === true) return; // 禁用项不可执行（菜单保持打开）
     // 先收起再发请求：动作会弹确认浮条 / 重绘标签栏，菜单必须已经不在场。close 会把 target
     // 清掉，所以先把请求值取出来。
     //

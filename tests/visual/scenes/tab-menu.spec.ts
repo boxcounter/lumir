@@ -98,7 +98,7 @@ function einkRuleTexts(page: Page): Promise<string[]> {
   });
 }
 
-test("右键标签：五项菜单在场、不改上下文、Esc 收起并归还焦点（元素级基线）", async ({ page }) => {
+test("右键标签：六项菜单在场、不改上下文、Esc 收起并归还焦点（元素级基线）", async ({ page }) => {
   await stubTauri(page, VAULT);
   await page.goto("/");
   await openTabs(page, ["alpha.md", "beta.md", "gamma.md"]);
@@ -111,6 +111,7 @@ test("右键标签：五项菜单在场、不改上下文、Esc 收起并归还�
   await expect(menu).toHaveAttribute("aria-label", "标签操作");
   expect(await page.locator(".tab-menu .ft-menu-item").allTextContents()).toEqual([
     "Reveal in File Tree",
+    "Pin Tab",
     "Close",
     "Close Other Tabs",
     "Close Tabs to the Right",
@@ -130,7 +131,9 @@ test("右键标签：五项菜单在场、不改上下文、Esc 收起并归还�
 
   await expectScreenshot(menu, "tab-menu.png");
 
-  // 键盘游标走到第四项（Close Tabs to the Right）：选中底色与首项不同（元素基线各留一张）
+  // 键盘游标走到第五项（Close Tabs to the Right；add-pinned-tabs-dec19 起第二项是 Pin Tab）：
+  // 选中底色与首项不同（元素基线各留一张）
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
@@ -553,7 +556,10 @@ test("vault 外只读标签：右键不改上下文、首项是切换并定位�
   const labels = await page.locator(".tab-menu .ft-menu-item").allTextContents();
   expect(labels[0]).toBe(SWITCH_REVEAL_LABEL);
   expect(labels).not.toContain("Reveal in File Tree");
+  // pin 项：可见不隐藏，但禁用（节点 1 P1）；点它不关菜单、不产生 pin 图标
+  await expect(menuItem(page, "Pin Tab")).toBeDisabled();
   expect(labels.slice(1)).toEqual([
+    "Pin Tab",
     "Close",
     "Close Other Tabs",
     "Close Tabs to the Right",
@@ -1140,4 +1146,107 @@ test("Close All Tabs：双 pane 停手——焦点落在右键 pane 的编辑器
   await expect(strips.nth(1).locator(".tab")).toHaveCount(0, { timeout: 10000 });
   await expect(strips.nth(0).locator(".tab-name")).toHaveText(["alpha.md", "beta.md"]);
   await expectEmptyWorkspaceActive(page, 1);
+});
+
+// ---------------------------------------------------------------------------
+// pin 标签（change add-pinned-tabs-dec19）
+// ---------------------------------------------------------------------------
+
+/** 经右键菜单 pin / unpin 某个标签。 */
+async function togglePinViaMenu(page: Page, name: string, label: "Pin Tab" | "Unpin Tab"): Promise<void> {
+  await openTabMenu(page, name);
+  await menuItem(page, label).click();
+  await expect(page.locator(".tab-menu")).toBeHidden();
+}
+
+test("pin：右键 Pin Tab 后该标签固定在最左、带 pin 图标、不改前台；Unpin 回到打开顺序位置", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await page.goto("/");
+  await openTabs(page, ["alpha.md", "beta.md", "gamma.md"]);
+  await togglePinViaMenu(page, "gamma.md", "Pin Tab");
+  await expect(page.locator(".tab-name")).toHaveText(["gamma.md", "alpha.md", "beta.md"]);
+  await expect(page.locator(".tab.is-pinned")).toHaveCount(1);
+  await expect(page.locator(".tab.is-pinned .tab-pin svg")).toHaveCount(1);
+  await expect(page.locator(".tab-pin")).toHaveAttribute("aria-hidden", "true");
+  await expect(page.locator(".tab.is-pinned .tab-open")).toHaveAttribute("aria-label", "gamma.md （已固定）");
+  // 菜单文案随状态切换
+  await openTabMenu(page, "gamma.md");
+  await expect(menuItem(page, "Unpin Tab")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await togglePinViaMenu(page, "gamma.md", "Unpin Tab");
+  await expect(page.locator(".tab-name")).toHaveText(["alpha.md", "beta.md", "gamma.md"]);
+  await expect(page.locator(".tab-pin")).toHaveCount(0);
+});
+
+test("pin：标签宽度规则与普通标签一致（同高、同 max-width、只多图标，仍显示完整文件名）", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await page.goto("/");
+  await openTabs(page, ["alpha.md", "beta.md"]);
+  await togglePinViaMenu(page, "beta.md", "Pin Tab");
+  const geo = await page.evaluate(() => {
+    const read = (el: Element) => {
+      const cs = getComputedStyle(el);
+      return { height: el.getBoundingClientRect().height, maxWidth: cs.maxWidth, fontSize: cs.fontSize, minWidth: cs.minWidth };
+    };
+    const tabs = [...document.querySelectorAll(".tab")];
+    return tabs.map(read);
+  });
+  // 显示顺序：beta（pin）在前
+  expect(geo[0].height).toBe(geo[1].height);
+  expect(geo[0].maxWidth).toBe(geo[1].maxWidth);
+  expect(geo[0].fontSize).toBe(geo[1].fontSize);
+  await expect(page.locator(".tab.is-pinned .tab-name")).toHaveText("beta.md");
+  // pin 图标排在文件名之前
+  const order = await page.evaluate(() =>
+    [...document.querySelectorAll(".tab.is-pinned .tab-open > *")].map((el) => el.className),
+  );
+  expect(order.indexOf("tab-pin")).toBeLessThan(order.indexOf("tab-name"));
+});
+
+test("pin：批量关闭跳过 pin，显式 Close 照常关闭；全 pin 时批量项为空动作", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await page.goto("/");
+  await openTabs(page, ["alpha.md", "beta.md", "gamma.md", "delta.md"]);
+  await togglePinViaMenu(page, "beta.md", "Pin Tab");
+  // 显示：beta | alpha gamma delta。Close Other Tabs 以 gamma 为目标：只关 alpha、delta
+  await openTabMenu(page, "gamma.md");
+  await menuItem(page, "Close Other Tabs").click();
+  await expect(page.locator(".tab-name")).toHaveText(["beta.md", "gamma.md"]);
+  // Close All Tabs：pin 保留，前台落在 beta
+  await openTabMenu(page, "gamma.md");
+  await menuItem(page, "Close All Tabs").click();
+  await expect(page.locator(".tab-name")).toHaveText(["beta.md"]);
+  await expect(page.locator(".tab.is-pinned")).toHaveCount(1);
+  // 全 pin：Close Tabs to the Right / Close Other Tabs 为空动作
+  await openTabMenu(page, "beta.md");
+  await menuItem(page, "Close Other Tabs").click();
+  await expect(page.locator(".tab")).toHaveCount(1);
+  // 显式 Close 照常关闭 pin
+  await openTabMenu(page, "beta.md");
+  await menuItem(page, "Close").click();
+  await expect(page.locator(".tab")).toHaveCount(0);
+});
+
+test("pin：前台是 pin 标签时单击文件树新开标签，pin 标签原地保留；非 pin 标签仍就地替换", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await page.goto("/");
+  await page.locator('.ft-row[title="alpha.md"]').click();
+  await expect(page.locator(".tab-name")).toHaveText(["alpha.md"]);
+  // 未 pin：普通单击就地替换
+  await page.locator('.ft-row[title="beta.md"]').click();
+  await expect(page.locator(".tab-name")).toHaveText(["beta.md"]);
+  await togglePinViaMenu(page, "beta.md", "Pin Tab");
+  await page.locator('.ft-row[title="gamma.md"]').click();
+  await expect(page.locator(".tab-name")).toHaveText(["beta.md", "gamma.md"]);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("gamma.md");
+  await expect(page.locator(".tab.is-pinned .tab-name")).toHaveText("beta.md");
+});
+
+test("pin：vault 内标签的 Pin Tab 可用（vault 外只读标签的禁用态见上方「首项是切换并定位」用例）", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await page.goto("/");
+  await openTabs(page, ["alpha.md"]);
+  await openTabMenu(page, "alpha.md");
+  await expect(menuItem(page, "Pin Tab")).toBeEnabled();
+  await page.keyboard.press("Escape");
 });

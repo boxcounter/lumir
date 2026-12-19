@@ -3523,6 +3523,13 @@ const COPY_TABLE = {
   D1351: { zh: "收起输入框", en: "Collapse composer" },
   D1352: { zh: "文件树", en: "File tree" },
   D1353: { zh: "收起或展开左侧文件树。", en: "Collapse or expand the file tree." },
+  // D1354–D1357：pin 标签（change add-pinned-tabs-dec19）。Pin Tab / Unpin Tab 是标签右键菜单的第二项，
+  // 与 D149–D151 / D946 同一口径——**上屏列锁定 en**（中文列只作沿革备查）。D1356 是命令标签（键位速查 /
+  // 命令面板，不锁定），D1357 是标签读屏名的已固定后缀（图标 aria-hidden，pin 只进读屏名）。
+  D1354: { zh: "固定标签", en: "Pin Tab", lock: "en" },
+  D1355: { zh: "取消固定标签", en: "Unpin Tab", lock: "en" },
+  D1356: { zh: "固定 / 取消固定标签", en: "Pin / unpin tab" },
+  D1357: { zh: "（已固定）", en: "(pinned)" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

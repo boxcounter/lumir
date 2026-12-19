@@ -9,6 +9,12 @@ export type PaneSession = {
  */
 tabs: Array<string>, 
 /**
+ * pin 标签（change add-pinned-tabs-dec19）：`tabs` 的**有序子集**，按 pin 顺序（先 pin 的在前）；
+ * `tabs` 仍是打开顺序、不因 pin 重排。缺字段（旧文件）读作空列表（读侧默认，不升 `version`、
+ * 不另存第二份）；写侧恒写。非法路径 / 重复项 / 不在 `tabs` 的项由 [`sanitize`] 丢弃。
+ */
+pinned: Array<string>, 
+/**
  * 激活项（vault 相对路径）；非法值落为 null（前端按「退化到第一个可打开的标签」处理）。
  */
 active: string | null, };

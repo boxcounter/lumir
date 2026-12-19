@@ -53,6 +53,7 @@ import { logEvent } from "./diagnostics";
 import type { ListFilter } from "./list-filter";
 // pane 数上限与比例缺省取自 pane 模块的单一来源（REVIEW.md 「同一语义两处真源」条）：本模块不另抄一份。
 import { DEFAULT_SPLIT_RATIO, MAX_PANES } from "./pane-layout";
+import { pinnedPaths } from "./tab-order";
 import type { ToastAction, VaultSwitchBlock } from "./save-controller";
 
 /** 会话落盘的防抖窗口（ms）：标签集合 / 顺序 / 激活项变化后合并到这一档。
@@ -127,6 +128,8 @@ const ESCAPE_LAYER_ID = "vault-switcher";
 /** 一个 pane 的入盘内容：有序 vault 相对路径 + 激活项（= 后端 `PaneSession` 的形状）。 */
 export interface StoredPane {
   tabs: string[];
+  /** pin 顺序（change add-pinned-tabs-dec19）：`tabs` 的有序子集；缺省 = 全部未 pin。 */
+  pinned: string[];
   active: string | null;
 }
 
@@ -161,7 +164,8 @@ export function paneSnapshot(input: PaneSnapshotInput): StoredPane {
     .map((session) => session.path as string);
   const active =
     input.activePath !== undefined && tabs.includes(input.activePath) ? input.activePath : null;
-  return { tabs, active };
+  // pin 顺序入盘（写侧恒写 pinned，可为空）：vault 外只读标签不能 pin，pinnedPaths 已排除。
+  return { tabs, pinned: pinnedPaths(input.sessions), active };
 }
 
 /** 构造整份入盘内容（各 doc pane + 分隔比例 + harness 在场位）。 */
@@ -183,6 +187,11 @@ export function sameSnapshot(a: SessionSnapshot, b: SessionSnapshot): boolean {
     const other = b.panes[index];
     if (other === undefined) return false;
     if (pane.active !== other.active || pane.tabs.length !== other.tabs.length) return false;
+    const pinned = pane.pinned;
+    const otherPinned = other.pinned;
+    if (pinned.length !== otherPinned.length || !pinned.every((path, i) => path === otherPinned[i])) {
+      return false;
+    }
     return pane.tabs.every((path, i) => path === other.tabs[i]);
   });
 }
@@ -573,6 +582,9 @@ export interface VaultSessionStoreDeps {
    *  顺序、激活项与会话快照在装载完成的那一帧就是完整列表所应有的样子，**等待不再随标签数
    *  增长**（恢复段的成本从 N 次内容装载降为 1 次）。 */
   createShell(path: string, pane: number): boolean;
+  /** 恢复 pin 状态（change add-pinned-tabs-dec19）：按存储的 pin 顺序给第 `pane` 个 doc pane 里已建好
+   *  的壳依次落 pin。入参只含真建成壳的路径。 */
+  applyPins(pane: number, paths: readonly string[]): void;
   /** 恢复前把 pane 布局设成存储的形状（当帧、同步）：`count` 为 **doc** pane 数（1 或 2），
    *  `ratio` 进布局；`harnessPane` 为 true 时旁侧 pane 恢复成 harness（面板在场与否，会话
    *  内容不恢复）；`hasStoredLayout` 记本次恢复是否真有存储值（自动分栏的默认宽度比只在
@@ -711,18 +723,29 @@ export function createVaultSessionStore(deps: VaultSessionStoreDeps): VaultSessi
     const harnessPane = session?.harness_pane ?? false;
     let stored: StoredPane[];
     if (harnessPane) {
-      const first: StoredPane = storedAll[0] ?? { tabs: [], active: null };
+      const first: StoredPane = storedAll[0] ?? { tabs: [], pinned: [], active: null };
       const seen = new Set(first.tabs);
       const extra: string[] = [];
+      const extraPinned: string[] = [];
       for (const pane of storedAll.slice(1)) {
         for (const path of pane.tabs) {
           if (!seen.has(path)) {
             seen.add(path);
             extra.push(path);
+            if (pane.pinned.includes(path)) extraPinned.push(path);
           }
         }
       }
-      stored = extra.length === 0 ? [first] : [{ tabs: [...first.tabs, ...extra], active: first.active }];
+      stored =
+        extra.length === 0
+          ? [first]
+          : [
+              {
+                tabs: [...first.tabs, ...extra],
+                pinned: [...first.pinned, ...extraPinned],
+                active: first.active,
+              },
+            ];
     } else {
       stored = storedAll;
     }
@@ -807,6 +830,10 @@ export function createVaultSessionStore(deps: VaultSessionStoreDeps): VaultSessi
         if (deps.createShell(path, i)) per.push(path);
       }
       shells.push(per);
+      // pin 顺序恢复（change add-pinned-tabs-dec19）：只对**真建成壳**的条目落 pin，按存储的 pin 顺序；
+      // 不可用条目连同它的 pin 条目一并丢弃，其余 pin 的相对顺序不变。
+      const pins = (stored[i]?.pinned ?? []).filter((path) => per.includes(path));
+      if (pins.length > 0) deps.applyPins(i, pins);
     }
     const shellCount = shells.reduce((n, per) => n + per.length, 0);
     if (shellCount === 0) {

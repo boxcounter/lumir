@@ -200,7 +200,7 @@ const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 // 项集与文案（deck D148–D151 + D322）
 // ---------------------------------------------------------------------------
 
-test("项集：内部标签五项、顺序固定、文案逐字（deck D322 + D148–D151 + D946）", () => {
+test("项集：内部标签六项、顺序固定、文案逐字（deck D322 + D148–D151 + D946 + D1354）", () => {
   assert.equal(TAB_MENU_LABEL(), "标签操作");
   // 五项都是**上屏列锁定 en** 的条目（M257 裁决的三条关闭项 + Alex 2026-10-01 裁决的定位项 +
   // change close-all-tabs-nov21 的同口径新项）：单测环境的界面语言钉在 zh，而这里取到的都是
@@ -209,6 +209,7 @@ test("项集：内部标签五项、顺序固定、文案逐字（deck D322 + D1
   assert.equal(TAB_MENU_CLOSE_ALL(), "Close All Tabs");
   assert.deepEqual(tabMenuItems(session("a.md")), [
     { action: "reveal-in-tree", label: "Reveal in File Tree" },
+    { action: "toggle-pin", label: "Pin Tab" },
     { action: "close", label: "Close" },
     { action: "close-others", label: "Close Other Tabs" },
     { action: "close-right", label: "Close Tabs to the Right" },
@@ -221,6 +222,8 @@ test("项集：vault 外只读标签的首项换成切换并定位（D1116 上�
   assert.equal(TAB_MENU_SWITCH_VAULT_REVEAL(), "Switch to Its Vault and Reveal…");
   assert.deepEqual(tabMenuItems(session("/tmp/draft.md", { external: true })), [
     { action: "switch-vault-and-reveal", label: "Switch to Its Vault and Reveal…" },
+    // vault 外只读标签不能 pin：第二项仍在（不隐藏），但禁用（节点 1 P1）
+    { action: "toggle-pin", label: "Pin Tab", disabled: true },
     { action: "close", label: "Close" },
     { action: "close-others", label: "Close Other Tabs" },
     { action: "close-right", label: "Close Tabs to the Right" },
@@ -232,7 +235,7 @@ test("项集：vault 外只读标签的首项换成切换并定位（D1116 上�
 // 菜单 DOM 行为
 // ---------------------------------------------------------------------------
 
-test("打开菜单：五项在场、持焦点、游标落首项、皮肤类两处共用", () => {
+test("打开菜单：六项在场、持焦点、游标落首项、皮肤类两处共用", () => {
   const rig = menuRig();
   const target = session("a.md");
   rig.menu.open(target, { x: 40, y: 60 });
@@ -249,13 +252,14 @@ test("打开菜单：五项在场、持焦点、游标落首项、皮肤类两�
   const labels = rig.element.texts();
   assert.deepEqual(labels, [
     "Reveal in File Tree",
+    "Pin Tab",
     "Close",
     "Close Other Tabs",
     "Close Tabs to the Right",
     "Close All Tabs",
   ]);
   const items = rig.element.find("ft-menu-item");
-  assert.equal(items.length, 5);
+  assert.equal(items.length, 6);
   assert.equal(items[0].classList.contains("is-active"), true, "打开即把游标放在首项");
   assert.equal(rig.element.getAttribute("aria-activedescendant"), items[0].id);
   // 菜单里 MUST NOT 出现分隔线（标签菜单没有分组）
@@ -279,12 +283,9 @@ test("键盘：↓ / ⌃N 等价前进、↑ / ⌃P 等价回退且钳制，Ente
   // ⌃N 与 ↓ 落点相同：一次 ⌃N 到第二项
   rig.element.fire("keydown", keydown("n", { ctrlKey: true }));
   assert.equal(items[1].classList.contains("is-active"), true);
-  // 越界钳制在末项（change close-all-tabs-nov21 起共五项，末项是 Close All Tabs）
-  rig.element.fire("keydown", keydown("n", { ctrlKey: true }));
-  rig.element.fire("keydown", keydown("n", { ctrlKey: true }));
-  rig.element.fire("keydown", keydown("n", { ctrlKey: true }));
-  rig.element.fire("keydown", keydown("n", { ctrlKey: true }));
-  assert.equal(items[4].classList.contains("is-active"), true, "末项不再前进");
+  // 越界钳制在末项（add-pinned-tabs-dec19 起共六项，末项是 Close All Tabs）
+  for (let i = 0; i < 5; i += 1) rig.element.fire("keydown", keydown("n", { ctrlKey: true }));
+  assert.equal(items[5].classList.contains("is-active"), true, "末项不再前进");
 
   rig.element.fire("keydown", keydown("Enter"));
   assert.deepEqual(
@@ -438,4 +439,46 @@ test("closeEach：空目标集是空动作（关右侧没有标签时不报错�
     return true;
   });
   assert.equal(called, 0);
+});
+
+// ---------------------------------------------------------------------------
+// pin 项（change add-pinned-tabs-dec19）
+// ---------------------------------------------------------------------------
+
+test("pin 项：按右键目标的当前状态在 Pin Tab / Unpin Tab 间切换，第二项位置不变", () => {
+  const pinned = session("a.md", { pinOrder: 1 });
+  const items = tabMenuItems(pinned);
+  assert.deepEqual(items[1], { action: "toggle-pin", label: "Unpin Tab" });
+  assert.equal(items.length, 6);
+  assert.deepEqual(tabMenuItems(session("b.md"))[1], { action: "toggle-pin", label: "Pin Tab" });
+});
+
+test("pin 项：vault 外只读标签的 Pin Tab 可见但禁用，游标跳过、回车与点击都不派发", () => {
+  const rig = menuRig();
+  const target = session("/tmp/draft.md", { external: true });
+  rig.menu.open(target, { x: 0, y: 0 });
+  const items = rig.element.find("ft-menu-item");
+  assert.equal(items.length, 6, "不隐藏：仍是六项");
+  assert.equal(items[1].textContent, "Pin Tab");
+  assert.equal((items[1] as unknown as { disabled?: boolean }).disabled, true);
+  assert.equal(items[1].getAttribute("aria-disabled"), "true");
+  // ↓ 从首项出发跳过禁用的第二项，直接落第三项（Close）
+  rig.element.fire("keydown", keydown("ArrowDown"));
+  assert.equal(items[1].classList.contains("is-active"), false, "游标跳过禁用项");
+  assert.equal(items[2].classList.contains("is-active"), true);
+  // 点击禁用项不派发（真实按钮 disabled 不触发 click；替身里由 activate 守卫兜底）
+  items[1].fire("click");
+  assert.deepEqual(rig.selected, []);
+  assert.equal(rig.menu.isOpen(), true, "禁用项被点不关菜单");
+  rig.menu.close();
+});
+
+test("pin 项：回车派发 toggle-pin（带右键那一条会话）", () => {
+  const rig = menuRig();
+  const target = session("a.md");
+  rig.menu.open(target, { x: 0, y: 0 });
+  rig.element.fire("keydown", keydown("ArrowDown"));
+  rig.element.fire("keydown", keydown("Enter"));
+  assert.deepEqual(rig.selected.map((entry) => entry.action), ["toggle-pin"]);
+  assert.equal(rig.selected[0].session, target);
 });
