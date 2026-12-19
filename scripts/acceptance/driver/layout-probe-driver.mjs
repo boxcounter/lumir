@@ -229,6 +229,38 @@ if (!globalThis.__lumirAcceptanceLayoutProbe) {
     };
   };
 
+  // 可选 `wsMarks: true`（change blank-line-whitespace-markers-dec19）：空白字符标记的只读读数。
+  // 读 .cm-content 全部已渲染的 .cm-ws-mark（ws_count / ws_space / ws_tab / ws_sequence / ws_glyphs），
+  // 以及目标行内的计数（ws_in_line）；ws_color 归一成 #rrggbb，ws_rects 为元素矩形。只读 DOM，不 dispatch。
+  const wsMarksReport = (view, line) => {
+    const lineEl = lineElementAt(view, line.from);
+    const lineMarks = lineEl ? [...lineEl.querySelectorAll(".cm-ws-mark")] : [];
+    const allMarks = [...view.contentDOM.querySelectorAll(".cm-ws-mark")];
+    const norm = (c) => {
+      const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c);
+      return m ? "#" + [m[1], m[2], m[3]].map((v) => Number(v).toString(16).padStart(2, "0")).join("") : c;
+    };
+    const glyphOf = (el) => {
+      const raw = getComputedStyle(el, "::before").content;
+      return raw === "none" || raw === "normal" ? raw : raw.replace(/^["']|["']$/g, "");
+    };
+    const rectOf = (el) => {
+      const r = el.getBoundingClientRect();
+      return { left: round(r.left), top: round(r.top), width: round(r.width), height: round(r.height) };
+    };
+    return {
+      ws_count: allMarks.length,
+      ws_in_line: lineMarks.length,
+      ws_space: allMarks.filter((el) => el.dataset.ws === "space").length,
+      ws_tab: allMarks.filter((el) => el.dataset.ws === "tab").length,
+      // 逐字符映射用空格分隔的字符串（file.jsonl 只接受标量值）。
+      ws_sequence: lineMarks.map((el) => el.dataset.ws).join(" "),
+      ws_glyphs: lineMarks.map(glyphOf).join(" "),
+      ws_color: lineMarks.length ? norm(getComputedStyle(lineMarks[0]).color) : null,
+      ws_rects: lineMarks.map(rectOf),
+    };
+  };
+
   // 可选 `reveal`（change native-drag-reveal-scenario-dec14）：按压期间布局不动的读数。
   //   anchor：目标行里的参照文字（首次出现处的首字符）；报它的屏幕坐标（`view.coordsAtPos`，视口坐标）。
   //   widgets：CSS 选择器清单，报各自在场个数（渲染态构造 widget 的在场性）。
@@ -278,10 +310,12 @@ if (!globalThis.__lumirAcceptanceLayoutProbe) {
     const indent = cmd.indent ? indentReport(view, line, cmd.indent) : {};
     const container = cmd.container ? containerReport(view, line, cmd.container) : {};
     const reveal = cmd.reveal ? revealReport(view, line, cmd.reveal) : {};
+    const wsMarks = cmd.wsMarks ? wsMarksReport(view, line) : {};
     return {
       ...indent,
       ...container,
       ...reveal,
+      ...wsMarks,
       id: cmd.id,
       line: lineNo,
       from: line.from,

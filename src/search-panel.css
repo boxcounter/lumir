@@ -17,19 +17,25 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* ── bar 本体：左右内边距与 modeline / 标题栏同档（14px），字号走 UI 阶梯 ───────────── */
+/* ── bar 本体：两行（查找 + 替换，change add-in-file-replace-dec19）。每一行的左右内边距与
+   modeline / 标题栏同档（14px），两行共用同一份 gap / padding，字号走 UI 阶梯；外框只兜字体。 ── */
 .lumir-search {
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta);
+}
+.lumir-search-row {
   display: flex;
   align-items: center;
   gap: var(--sp-5);
   min-height: 44px;
   padding: var(--sp-3) var(--sp-7);
-  font-family: var(--font-sans);
-  font-size: var(--fs-meta);
 }
 
 /* 「查找」标签：大写档小标签形态 = sans 650 + 正字距（--font-display 随设计定稿退场）。 */
-.lumir-search-label {
+.lumir-search-label,
+.lumir-search-replace-label {
   flex: none;
   font-family: var(--font-sans);
   font-size: var(--fs-label);
@@ -39,7 +45,8 @@
 }
 
 /* 输入框：下划线形态（无框、无底），底线结构档，聚焦转 accent */
-.lumir-search-input {
+.lumir-search-input,
+.lumir-search-replace-input {
   flex: 0 1 320px;
   min-width: 0;
   padding: 3px 2px;
@@ -51,9 +58,19 @@
   font: inherit;
   font-size: var(--fs-ui);
 }
-.lumir-search-input:focus {
+.lumir-search-input:focus,
+.lumir-search-replace-input:focus {
   outline: none;
   border-bottom-color: var(--accent);
+}
+
+/* 第二行的两个替换钮靠右对齐（与第一行的计数 / 导航组同一条右缘），组内沿用同一 gap。 */
+.lumir-search-replace-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  margin-left: auto;
 }
 
 /* 计数：等宽字体 + 右对齐，随数字变化不抖动；无匹配时转 accent */

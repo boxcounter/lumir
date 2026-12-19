@@ -6,7 +6,7 @@
 
 上述条件之一不成立时（空光标但行为空 / 行含其他字符、非空选区（线性、跨行、cell 矩形、整行吸附）、多个选区、光标离开该行）该行 MUST NOT 出现标记；条件再次成立时 SHALL 恢复。存在非空选区时 MUST NOT 在任何位置显示标记。
 
-标记 SHALL 只是呈现装饰（CodeMirror Decoration）：MUST NOT 改写 `EditorState.doc` / 磁盘 / 剪贴板 / dirty / 撤销历史；选中空白行复制得到的 SHALL 是源码字符（空格 / Tab），MUST NOT 是 `·` / `→`；标记字符 MUST NOT 进入可编辑文本或作为文档内容被删除 / 保存。标记 MUST NOT 改变行高、折行、列宽、光标或选区几何——有标记时与无标记时逐值相同（几何容差 ≤0.1px）。标记 MUST NOT 拦截指针 / 输入事件；点击、拖选、光标移动与 Backspace 仍按原语义命中。无修饰物理 Backspace 与 `⌃H` 的字素步长 MUST 保持不变（`src/editor.ts:827-844`）：在纯空白行上每删一个空白，标记数相应减一；整行删空后标记为 0；一个事务仍是一条 history 步。
+标记 SHALL 只是呈现装饰（CodeMirror Decoration）：MUST NOT 改写 `EditorState.doc` / 磁盘 / 剪贴板 / dirty / 撤销历史；选中空白行复制得到的 SHALL 是源码字符（空格 / Tab），MUST NOT 是 `·` / `→`；标记字符 MUST NOT 进入可编辑文本或作为文档内容被删除 / 保存。标记 MUST NOT 改变行高、折行、列宽、光标或选区几何——有标记时与无标记时逐值相同（几何容差 ≤0.1px）。标记 MUST NOT 拦截指针 / 输入事件；点击、拖选、光标移动与 Backspace 仍按原语义命中。无修饰物理 Backspace 与 `⌃H` 的字素步长 MUST 保持不变（`src/editor.ts:827-844`）：在纯空白行上每删一个空白，标记数相应减一；整行删空后标记为 0；一次按键仍是一个删除事务；撤销分组沿用既有 CM history 口径（500ms 内相邻删除并组），本 change MUST NOT 改变撤销分组。
 
 标记的字形 SHALL 与编辑器当前字族 / 字号一致，居于对应源码字符所占宽度内且不额外占宽；颜色 SHALL 取当前主题的既有 token `--text-3`（light `#a9a79b`、dark `#62615b`、eink `#6e6e6e`），MUST NOT 新增 token / 字面色值 / 透明度分层，eink 下无色相。字形、对齐与状态的完整视觉口径见 design.md「视觉保真」。
 
@@ -36,7 +36,7 @@
 #### Scenario: Backspace 逐空白反馈、命令语义不变（两模式）
 
 - **WHEN** md 与 code 模式下在 3 空格行行尾连按 3 次物理 Backspace，再撤销一次；另在 `\t` 行行尾按一次 Backspace；另在中间位置用 `⌃H`
-- **THEN** 每次 Backspace 删除前一个空白字素（一个空格 / 一个 Tab），该行 `.cm-ws-mark` 从 3→2→1→0（每次按键后当帧可见），整行清空后 0 个；撤销一次恢复一格（文档与标记同时恢复）；`\t` 一次删完且标记 1→0；`⌃H` 走同一删除链、结果逐字节同形；每次按键仍是一条 history 步；不出现新命令 / 键位 / 拦截路径
+- **THEN** 每次 Backspace 删除前一个空白字素（一个空格 / 一个 Tab），该行 `.cm-ws-mark` 从 3→2→1→0（每次按键后当帧可见），整行清空后 0 个；撤销沿用既有 CM history 分组（500ms 内相邻删除并组，一次 ⌘Z 恢复原 3 个空格、文档与 3 个标记同时恢复；单独一次 Backspace 是一步撤销）；`\t` 一次删完且标记 1→0；`⌃H` 走同一删除链、结果逐字节同形；每次按键仍是一个删除事务；不出现新命令 / 键位 / 拦截路径
 
 #### Scenario: 只装饰一行、成本有界（大文档）
 

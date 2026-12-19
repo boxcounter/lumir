@@ -43,6 +43,9 @@ export function validateLayoutCommand(command) {
     if (c.extra !== undefined && (!Number.isInteger(c.extra) || c.extra < 0)) return "container.extra 需要非负整数";
     if (c.quoteList && (!Number.isInteger(c.k) || c.k < 1 || typeof c.bodyUnits !== "number" || !(c.bodyUnits > 0))) return "container.quoteList 需要 k（正整数）与 bodyUnits（正数）";
   }
+  // 空白字符标记读数（change blank-line-whitespace-markers-dec19）：wsMarks: true 才在报告里带
+  // ws_count / ws_in_line / ws_space / ws_tab / ws_sequence / ws_glyphs / ws_color / ws_rects 只读读数。
+  if (command.wsMarks !== undefined && command.wsMarks !== true) return "wsMarks 只能为 true";
   if (command.reveal !== undefined) {
     const r = command.reveal;
     if (!r || typeof r !== "object") return "reveal 需要对象 { anchor, widgets?, save?, against? }";

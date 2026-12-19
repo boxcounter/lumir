@@ -135,6 +135,12 @@ test("layoutProbe 命令校验：可选 container（change show-quote-leading-wh
   assert.match(validateLayoutCommand({ id: "x", line: 3, container: { markerline: 2 } }), /未知键/);
 });
 
+test("layoutProbe 命令校验：可选 wsMarks: true（change blank-line-whitespace-markers-dec19）", () => {
+  assert.equal(validateLayoutCommand({ id: "x", line: 2, wsMarks: true }), null);
+  assert.match(validateLayoutCommand({ id: "x", line: 2, wsMarks: false }), /wsMarks/);
+  assert.match(validateLayoutCommand({ id: "x", line: 2, wsMarks: {} }), /wsMarks/);
+});
+
 test("reveal 读数命令校验（change native-drag-reveal-scenario-dec14）", () => {
   assert.equal(validateLayoutCommand({ id: "x", line: 3, reveal: { anchor: "之后", widgets: [".cm-lp-hr"], save: "a", against: "a" } }), null);
   assert.match(validateLayoutCommand({ id: "x", line: 3, reveal: {} }), /anchor/);

@@ -320,9 +320,9 @@ test("作用域筛选：单选、即时、计数分母随筛选变化", async ({
   await openPanel(page);
 
   await page.locator(".lumir-bindings-scope-button", { hasText: "全局" }).click();
-  // NON_TAB_GLOBAL 28（含 document.save-all、nav.back / nav.forward、change align-link-activation-dec11 的 link.actions 与 change propose-table-fullscreen-wrap-dec11 的 table.toggle-fullscreen-wrap、change add-harness-session-picker-key-dec15 的 harness.sessions）+ TAB 12。
-  await expect(rows(page)).toHaveCount(41);
-  await expect(page.locator(".lumir-bindings-count")).toHaveText("41 条命令 · 2 组");
+  // NON_TAB_GLOBAL 30（含 document.save-all、nav.back / nav.forward、change align-link-activation-dec11 的 link.actions 与 change propose-table-fullscreen-wrap-dec11 的 table.toggle-fullscreen-wrap、change add-harness-session-picker-key-dec15 的 harness.sessions、change add-in-file-replace-dec19 的 app.search-replace-open）+ TAB 12 = 42。
+  await expect(rows(page)).toHaveCount(42);
+  await expect(page.locator(".lumir-bindings-count")).toHaveText("42 条命令 · 2 组");
   for (const badge of await page.locator(".lumir-bindings-scope-badge").allTextContents()) {
     expect(badge).toBe("全局");
   }
@@ -417,6 +417,30 @@ test("详情：原始 token / 命令 id / 来由 / 未绑定成因与 [keys] 示
   const gotoDetail = page.locator(".lumir-bindings-detail");
   await expect(gotoDetail).toContainText("跳到第 1 个标签 · Go to tab 1");
   await expect(gotoDetail).not.toContainText("{n}");
+});
+
+test("app.search-replace-open：默认 ⌥⌘F、人类标签与来由详情", async ({ page }) => {
+  await openVault(page);
+  await focusEditor(page, DOC.length);
+  await openPanel(page);
+
+  await input(page).fill("查找并替换");
+  const row = rowOf(page, "app.search-replace-open");
+  await expect(row).toHaveCount(1);
+  await expect(row.locator(".lumir-bindings-label")).toHaveText("查找并替换");
+  await expect(row.locator(".lumir-bindings-key")).toHaveText("⌥⌘F");
+  await expect(row.locator(".lumir-bindings-scope-badge")).toHaveText("全局");
+  await row.click();
+  const detail = page.locator(".lumir-bindings-detail");
+  await expect(detail).toContainText("Cmd-Alt-KeyF");
+  await expect(detail).toContainText("⌥⌘F");
+  await expect(detail).toContainText("Find and Replace");
+  await expect(detail).toContainText("M-%");
+  await expect(detail).toContainText("Option");
+
+  // 英文别名也是查询语料（不上屏）：find and replace 命中同一行。
+  await input(page).fill("find and replace");
+  await expect(row).toHaveCount(1);
 });
 
 test("生效表：配置重绑 / 解绑后按生效表渲染", async ({ page }) => {

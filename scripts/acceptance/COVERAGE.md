@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：401
-- 验收项（不同 item 编号）：335
-- 分档：core 39 / full 345 / bundle 5 / evidence 12（full 批 = 全部 401 个，含其余各档）
+- 场景：405
+- 验收项（不同 item 编号）：337
+- 分档：core 39 / full 349 / bundle 5 / evidence 12（full 批 = 全部 405 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -288,7 +288,7 @@
 | 878 | `878-composer-preserve-across-sessions` | 新建 / 选择会话保留 composer（文字、引用卡与草稿；下一次发送进入当前会话） | full |
 | 879 | `879-harness-stream-boundary-newline` | 流式分片边界不越界：前一片以换行结尾时，下一片首字符在中间态即上屏 | full |
 | 880 | `880-save-all`<br>`880b-save-all-session-flush-failure` | 保存全部（File → Save All）：多标签脏内容一次落盘，完成终态是正向信号<br>保存全部——标签会话真实写失败时判失败、不出本次完成标记；恢复权限后可再次成功 | full<br>full |
-| 881 | `881-text-input-select-all-nov26` | 文本输入面的 ⌘A——文件内搜索 / 跳转到行由应用接管（整串替换），正文逐字节不变 | full |
+| 881 | `881-text-input-select-all-nov26` | 文本输入面的 ⌘A——文件内搜索（查询框 / 替换框）/ 跳转到行由应用接管（整串替换），正文逐字节不变 | full |
 | 882 | `882-harness-withdraw-message` | 撤回最近一条用户消息：transcript 移除、原文回 composer、新会话 B 唯一且上下文不再含它 | full |
 | 883 | `883-file-open-harness-affordance` | 文件树打开意图（普通点击=当前标签、⌘点击=新标签并保留）与无标签时 Harness 图标贴右缘 / 文案 | full |
 | 884 | `884-quit-save-all-dialog` | 退出确认：放弃全部两阶段（两 dirty 标签、零写盘、重启无恢复提示）与保存全部正路径 / 失败留场 | full |
@@ -352,4 +352,6 @@
 | 1305 | `1305-harness-composer-expand-chip-dec17` | Harness 输入框展开 / 收起钮与底栏上下文标签：钮名随态翻转、草稿保持、标签随底栏在位 | full |
 | 1306 | `1306-harness-round-single-block-dec17` | 一轮回复只有一个 Agent 块：正文 → 工具 → 正文按发生序，且只有一组操作行 | full |
 | 1307 | `1307-workspace-tips-file-tree-dec17` | 使用小贴士：content pane 四条（含文件树 ⌘ B 与查看快捷键 ⌘ /）；Harness 空态同式两条，无摘录到对话 | full |
+| 1308 | `1308-in-file-replace-entry-dec19`<br>`1308b-in-file-replace-semantics-dec19`<br>`1308c-in-file-replace-readonly-ime-dec19` | 文件内替换入口（⌥⌘F / ⌘F）：两行面板、焦点与选区、状态保留<br>文件内替换语义：单次 / 全部替换、单事务撤销重做、dirty-保存链路、字面插入与大小写<br>文件内替换：只读防线（vault 外只读）与替换框 IME 合成序列 | full<br>full<br>full |
 | 1309 | `1309-slim-chrome-tips-modeline-dec19` | 精简 chrome：tips 四条含查看快捷键 / modeline 只留总行数与图片读数 / 设置页界面语言 / 上下文标签去前缀与功能说明 | full |
+| 1310 | `1310-blank-line-whitespace-markers-dec19` | 光标所在纯空白行的空格 / Tab 淡色标记（md 与 code、Backspace 3→2→1→0、非空选区、只读外部 code、light 主题字形色） | full |

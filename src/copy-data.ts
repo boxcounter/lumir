@@ -3503,8 +3503,10 @@ const COPY_TABLE = {
   D1351: { zh: "收起输入框", en: "Collapse composer" },
   D1352: { zh: "文件树", en: "File tree" },
   D1353: { zh: "收起或展开左侧文件树。", en: "Collapse or expand the file tree." },
-  // D1354–D1360（change slim-chrome-tips-modeline-dec19，Alex 2026-12-19 节点 1 批准）：
-  // tips 第 4 条「查看快捷键」、设置页界面语言设置项、Harness 上下文标签三态 hover / 读屏名。
+  // D1354–D1357（change slim-chrome-tips-modeline-dec19，Alex 2026-12-19 节点 1 批准）：
+  // tips 第 4 条「查看快捷键」、设置页界面语言设置项（标签 / 说明）。
+  // Harness 上下文标签三态 hover / 读屏名原分配 D1358–D1360；合并 master 时 add-in-file-replace-dec19
+  // 已占 D1358–D1362，按 REVIEW.md「改号」让本分支新增一侧顺延到 D1363–D1365。
   D1354: { zh: "查看快捷键", en: "View shortcuts" },
   D1355: {
     zh: "打开键位速查，查看全部快捷键。",
@@ -3515,15 +3517,22 @@ const COPY_TABLE = {
     zh: "切换后立即生效，并写回配置文件。",
     en: "Takes effect immediately and is saved to the config file.",
   },
-  D1358: {
+
+  // D1358–D1362（change add-in-file-replace-dec19）：文件内搜索面板的替换行（标签 / 两个按钮 / 替换输入框读屏名）+ ⌥⌘F 命令标签与绑定来由。
+  D1358: { zh: "替换", en: "Replace" },
+  D1359: { zh: "全部替换", en: "Replace all" },
+  D1360: { zh: "替换为", en: "Replace with" },
+  D1361: { zh: "查找并替换", en: "Find and replace" },
+  D1362: { zh: "文件内搜索的替换入口（change add-in-file-replace-dec19）：取 macOS 编辑器的 Find and Replace 惯例 ⌥⌘F（键位 token Cmd-Alt-KeyF；含 Alt 的组合按物理键 code 判定）。不取 Emacs 的 M-% / C-M-%：它们在 macOS 上落在 Option 字符层、与特殊字符输入冲突，且表内 Alt-KeyF 已归 editor.extend-word-forward（不同 token，不互相抢占）。冲突核对三条独立来源：① 表内无 Cmd-Alt-KeyF 占用（Alt-KeyF 是不同 token）；② 原生菜单 accelerator 集合（Muda 预置 + 自建菜单项）无 ⌥⌘F；③ macOS 系统预置无 ⌥⌘F。取 global——焦点在文件树或已打开搜索面板内时也要能唤起；面板已打开时只把焦点与选区移回替换输入框、不重建面板。⌘F 的 app.search-open 不变。", en: "In-file search replace entry (change add-in-file-replace-dec19): takes the macOS editor Find and Replace convention ⌥⌘F (key token Cmd-Alt-KeyF; Alt combinations are matched on the physical code key). Does not take Emacs M-% / C-M-%: on macOS they land in the Option character layer and conflict with special-character input, and Alt-KeyF is already editor.extend-word-forward in the table (a different token, so no conflict). Three independent collision checks: (1) no Cmd-Alt-KeyF in the table (Alt-KeyF is a different token); (2) the native menu accelerator set (Muda predefined + app-built items) has no ⌥⌘F; (3) macOS presets no ⌥⌘F. Scope is global — it must also fire with focus in the file tree or inside an open search panel; when the panel is already open it only moves focus and selection back to the replace input without rebuilding the panel. ⌘F / app.search-open is unchanged." },
+  D1363: {
     zh: "发送时告诉模型你在看哪里：{path} 第 {from}–{to} 行。只发送路径与行号，不发送文件内容；模型需要时会自行读取。",
     en: "Tells the model where you are looking when you send: {path}, lines {from}–{to}. Only the path and line numbers are sent, not the file content; the model reads the file itself when it needs to.",
   },
-  D1359: {
+  D1364: {
     zh: "发送时告诉模型当前文件：{path}。只发送路径；你摘录的内容会随消息一起发送。",
     en: "Tells the model the current file when you send: {path}. Only the path is sent automatically; the text you quoted is sent along with your message.",
   },
-  D1360: {
+  D1365: {
     zh: "打开文件后，发送时会告诉模型你正在看的文件和位置。",
     en: "Once you open a file, sending will tell the model which file you are looking at and where.",
   },

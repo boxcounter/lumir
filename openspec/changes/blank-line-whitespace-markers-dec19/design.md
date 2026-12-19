@@ -57,7 +57,7 @@ eligible(state):
 
 - **文档 / 历史**：装饰不写入 `EditorState.doc`，不产生事务，不改 dirty / 撤销栈 / 剪贴板 / 保存字节。文档 ↔ 磁盘逐字节不变。
 - **复制**：CM 从 `EditorState` 取出选区文本；选中 3 空格行按 ⌘C 得到 3 个 U+0020，不含 `·` / `→`。
-- **删除**：不改 `deleteCharBackward` / `absorbGraphemeBackspace` / `markupBackspace`；每个 Backspace 仍删一个空白字素（空格或 Tab），一个事务一条 history 步。标记数随源码空白数同步减一。
+- **删除**：不改 `deleteCharBackward` / `absorbGraphemeBackspace` / `markupBackspace`；每个 Backspace 仍删一个空白字素（空格或 Tab），一次按键仍是一个删除事务；CM history 对 500ms 内相邻删除并组（既有行为，本 change 不改撤销分组——非目标）：连按 3 次后一次 ⌘Z 恢复原 3 空格，单独一次 Backspace 是一步撤销。标记数随源码空白数同步减一。
 - **几何平衡**：标记覆盖层不占布局：行高、软折行屏行数、列宽、`caret` / 选区几何与无标记时逐值相同（≤0.1px）；仍是正常行高（空行渲染不变量）。不用 `display:inline-block` 增宽等手段；绝对定位 / 伪元素覆盖在 WKWebView 实测后定稿（布局影响归零是验收前提）。
 - **不改变结构可见性**：不改语法树、不触发别的装饰重建；本装饰是仅光标行的纯呈现层，不是 Markdown 结构、不改变「Markdown 结构的显示与按键共用语法树判定」里的结构集合；也不是显露（reveal）装饰，不需要 reveal-gate 快照。
 
@@ -65,6 +65,7 @@ eligible(state):
 
 - 插件不注册任何 `beforeinput` / `keydown` / composition 事件处理器，不 dispatch，不改选区与事务；仅随 CM 的 `update` 重算装饰。既有 IME 路径（`absorbGraphemeBackspace` 的 `view.compositionStarted` 提前返回等）不动。
 - 组合风险与应对：组合进行中若重算会增删包含 marked text 附近的 mark span，WKWebView 可能重建 marked text 节点（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）。实现优先采用最小风险口径：`update.view.compositionStarted` 为真时冻结装饰集合，只用 `decorations.map(update.changes)` 随变更映射位置，不新建 / 不删除；`compositionStarted` 由真变假的那次 update 按 §2.1 重算。若两引擎实测重算不影响组合，可省掉冻结，但合同（§2.6 的断言）不变。
+  - **实现事实（2026-12-19，Chromium CDP 实测）**：提交那次 update 里 `view.compositionStarted` 仍为 true，随后它变 false 时**不再有 update**（md 有 compositionend 收口 dispatch，code 没有）。只观测 update 的冻结会把旧装饰留在 DOM 上（提交出「是」后仍有 3 个标记）。因此实现改为每次 docChanged / selectionSet 都按 `update.state` 重算：不注册任何输入 / 组合事件处理器、不 dispatch、不改选区与事务；行含组合文字时按 §2.1 退回空装饰。CDP 逐步组合 s→sh→shi→提交、取消、撤销断言在 `blank-line-whitespace-markers-dec19.spec.ts`（A8）；WKWebView 真机 IME 仍归验收场景 / Alex 排期复验。
 - 合同：组合 / 提交 / 取消 / 撤销的输入事件、事务序（CDP 记录）与撤销分组同无本装饰时一致；提交出非空白 → 标记消失；取消回纯空白 → 恢复。
 
 ## 3. 实现方案（建议，细节以验收为准）
