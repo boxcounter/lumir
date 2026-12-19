@@ -40,7 +40,7 @@
       批量路径为空动作；有 pin 余下时 Close All 不回空工作区、焦点按既有规则归还；关闭
       后再打开同一文件为未 pin。
 - [x] 2.6 跨 pane 移动保留 pin：移动到目标 pane 末尾 pin 顺序；`pane.close` / `harness.toggle`
-      合并时幸存 pane 的 pin 在前、被并 pane 的按相对顺序追加在后，未 pin 仍按幸存在前；
+      合并时左 pane（root）的 pin 在前，并进来的在后，未 pin 仍按左 pane（root）在前、并入的在后；
       不触发关标签确认。本版不新增拖拽排序 / 拖拽搬移。
 - [x] 2.7 外观与 a11y：pin 图标沿用只读锁的细线工艺（10×10、currentColor、1.3px、
       aria-hidden、--text-2），排在文件名与只读锁之前；不缩成图标 / 首字 / 窄槽，更新
@@ -102,8 +102,12 @@
       条件改回「关全部」、把 `pinned` 合法值改错、把不受替换的单击改回就地替换、把图标挪到
       文件名后），实测判红，恢复后判绿；两次读数记进证据；无新增断言处写「无新增断言」。
       实测读数（2026-12-19）：M1 Close Others 不再跳过 pin → 单测 fail 1（恢复后 fail 0 / pass 2981）；M2 显示顺序不再 pin 在前 → fail 5（恢复 0）；M3 快照不再写 pinned → fail 1（恢复 0）；M4 单击不再保护 pin → tab-menu.spec 多 1 条红（pin 场景），恢复后只剩待裁决的基线红。
-- [ ] 7.5 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
+- [x] 7.5 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
       `docs/process/openspec-workflow.md`「状态分列」）implemented / released / machine PASS /
       native PASS / archived；失败项按「失败与 finding 归类」四类归因，不混算。
-      未做：节点 2 归档记录由编排方在 reviewer clean + 归档时填写，实现 worker 不填。
-- [ ] 7.6 视觉基线按人肉裁决点先经 Alex 过目后才 `--update`；本 change 不主动更新基线。
+      已填：见 `proposal.md`「节点 2：归档记录」的归档前 / 归档后两段。
+- [x] 7.6 视觉基线按人肉裁决点先经 Alex 过目后才 `--update`；本 change 已按实际更新：
+      Alex 于 2026-12-19 10:46 批准并更新两张标签菜单基线
+      `tests/visual/baselines/tab-menu.spec.ts-snapshots/tab-menu-chromium-darwin.png` 与
+      `tests/visual/baselines/tab-menu.spec.ts-snapshots/tab-menu-close-right-active-chromium-darwin.png`
+      （提交 53f1d935）。

@@ -158,11 +158,18 @@ pinned tabs，并提供 Keep pinned tabs on the left 选项
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：提案阶段，未实现 | — |
-| released | 否：提案阶段，未实现 | — |
-| machine PASS | 否：提案阶段，未实现 | — |
-| native PASS | 否：提案阶段，未实现 | — |
+| implemented | 是 | mission tip `7c71ddd2`（评审绑定 tip）；合并 `cc9c656d` |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | mission tip `7c71ddd2`：quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0；visual `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0。合并结果 `cc9c656d`：quick 首次 `GATE RESULT: 16/17 PASS（SKIP 0，沿用 0）` 退出码 1（红在 unit-tests 的「万文件过滤 100ms」性能预算，当时负载 11 以上，归为环境 INVALID）；重跑 `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0。`validate --all --strict`：`Totals: 36 passed, 0 failed (36 items)`，退出码 0；archive-check 门禁模式 PASS（见「归档前」）。 |
+| native PASS | 是 | 1318-pinned-tabs-dec19 `PASS`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-19-add-pinned-tabs/1318-pinned-tabs-dec19/status.txt`；50-tab-context-menu `PASS`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-19-add-pinned-tabs/50-tab-context-menu/status.txt`；修复后复验 1318 `PASS`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-19-add-pinned-tabs-fix/1318-pinned-tabs-dec19/status.txt`（三份 status.txt 已 `ls` 确认存在） |
 | archived | 否：待归档 | — |
 
-本表只覆盖五态；归档前列五要件事实与指针、归档后列归档提交 hash / 包装器输出 / 修链读数 /
-`--archived` 读数两段，待实现完成后补。
+### 归档前
+
+- 节点 1：Alex 2026-12-19 批准；P1 改为不能 pin；P7 和 P4 补记于 2026-12-19 13:38 裁决（见「节点 1 裁决记录」）。
+- 独立评审：首轮 reviewer `pin-reviewer` 结论 changes-requested（不阻塞代码，阻塞归档），绑定 tip `a43e44b5`，报告 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-pinned-tabs-dec19/review.md`；复审 reviewer `pin-rereviewer` 结论 clean / merge（无 P1 / P2），绑定 tip `7c71ddd2`，报告 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-pinned-tabs-dec19/review-2.md`。
+- tasks：全部勾选（7.5 节点 2 记录已填、7.6 视觉基线已按 Alex 批准更新）。
+- 门禁与真机证据：见上表 machine PASS / native PASS 与对应证据指针。
+- `--pause-installed`：暂停了 pid 1329（`/Applications/Lumir.app`，起于 07:47），Save All 后正常 ⌘Q，未恢复。
+- 规格对账（要件 5）：`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 13 份 delta，25 条 MODIFIED，对比 447 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`，退出码 0；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列条目 1 条。
+- 放行：机器 + 独立评审放行（本节要件）。
