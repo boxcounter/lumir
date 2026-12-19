@@ -46,8 +46,14 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 待实现 |
-| released | 否 | 待实现 |
-| machine PASS | 否 | 待实现 |
-| native PASS | 否 | 待实现 |
-| archived | 否 | 待归档 |
+| implemented | 是 | 481fe45e、81287bfd；merge d36143db |
+| released | 否 | 本批不打包，随下一版 |
+| machine PASS | 是 | `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual，依赖未装）；CI rust / docs-check / perf success：https://github.com/boxcounter/lumir/actions/runs/50424538454 、/50424538419 、/50424538545 |
+| native PASS | 不适用 | 行为只对模型可见，mock provider 代表不了真实模型；效果由 Alex 日常使用抽样 |
+| archived | 见归档后段 | |
+### 归档前
+
+- 节点 1：Alex 2026-12-19「这个proposal change我没有疑问了，请你安排」；P2 并入：Alex 2026-12-19「要修的请你安排」。
+- 独立评审：reviewer 子代理，首轮 tip 481fe45e（1 P2 + 1 P3，merge），复审 tip 81287bfd verdict clean / merge；P3（截断后前缀宽度按窗口末行计）仅观感，未修。
+- tasks：全部勾选，4.5 改由 Alex 日常抽样（见 tasks）。
+- 机器放行（本节要件）。
