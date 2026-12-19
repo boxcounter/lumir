@@ -10,7 +10,7 @@
 
 **标题栏 harness 段**：harness 在场时，标题栏的标签区之后 SHALL 出现 harness 段（会话名下拉 + 新建会话钮，行为见 `harness` 的「会话边界」），与标签段同构；段宽 SHALL 与 pane 实际宽度像素对齐（实现机制：分栏态标题栏弹性区与内容区容器同宽——padding 归零 / toggle 隐藏 / spinner 绝对定位——标签槽与 harness 段挂同一份 splitRatio 分宽；这是几何构造的对齐，MUST NOT 用与 pane 宽度脱节的固定比例近似）。标题栏右端动作钮区保留 harness toggle 钮（尺寸吃既有 `--layout-tb-btn-w/h` token，与 `harness.toggle` 命令同一路径）。双 pane（含 harness pane 在场）时标题栏右簇 SHALL 退让——harness 开关钮隐藏（`⌘⇧A` 照走）；产品标识块已在最左，不再是退让对象；单 pane 且无 harness 时右簇全量在场、逐像素不变（chrome 只在空间紧张时退让）。
 
-旧 masthead SHALL 移除，其信息迁移：vault 名 → 侧栏头（切换器入口形态不变）；当前文件路径 → modeline 左侧；当前位置指示 → modeline（toc 语义不变，只迁承载面）；语法（文件类型）与编码 MUST NOT 再在 modeline 右侧呈现，总行数与图片读数仍由 modeline 右段承载（只读派生自**活跃 pane 的前台**编辑器状态，MUST NOT 为此引入全文档遍历或新状态源，ADR 0002 §6）；「vault 外 · 只读」后缀 MUST NOT 再在 modeline 右段呈现（标签的锁形图标与可访问名承担该标记，见 `multi-tabs` 的「vault 外只读标签的可见标记」）。modeline 右段 SHALL 保留 `.modeline-meta`（文本文档显示总行数、图片显示图片读数）、版本号退让段（窄窗）、栏宽入口、行号指示钮与主题指示钮，MUST NOT 再有语法 / 编码或语言指示钮。macOS 标题栏 SHALL 为 overlay 形态（traffic 灯保持原生绘制，标题文字隐藏，栏区可拖拽）。
+旧 masthead SHALL 移除，其信息迁移：vault 名 → 侧栏头（切换器入口形态不变）；当前文件路径 → modeline 左侧；当前位置指示 → modeline（toc 语义不变，只迁承载面）；语法（文件类型）与编码 MUST NOT 再在 modeline 右侧呈现，总行数与图片读数仍由 modeline 右段承载（只读派生自**活跃 pane 的前台**编辑器状态，MUST NOT 为此引入全文档遍历或新状态源，ADR 0002 §6）；「vault 外 · 只读」后缀 MUST NOT 再在 modeline 右段呈现（标签的锁形图标与可访问名承担该标记，见 `multi-tabs` 的「vault 外只读标签的可见标记」）。modeline 右段 SHALL 保留 `.modeline-meta`（文本文档显示总行数、图片显示图片读数）、版本号退让段（窄窗）、栏宽入口、行号指示钮与主题指示钮，MUST NOT 再有语法 / 编码或语言指示钮。无打开文件（当前会话没有文件路径）时 `.modeline-meta` SHALL 为空，MUST NOT 显示行数读数（Alex 2026-12-19 裁决）。macOS 标题栏 SHALL 为 overlay 形态（traffic 灯保持原生绘制，标题文字隐藏，栏区可拖拽）。
 
 #### Scenario: 骨架几何与信息落位
 
@@ -35,7 +35,7 @@
 #### Scenario: 空态的标题栏
 
 - **WHEN** 没有任何文件打开（单 pane、空标签列表）
-- **THEN** 标题栏为 traffic 灯区（含产品标识块）+ 右端动作钮区（harness toggle）（标签区隐藏），modeline 与侧栏骨架不变；pane 容器呈空态（无分隔条、无第二 pane）
+- **THEN** 标题栏为 traffic 灯区（含产品标识块）+ 右端动作钮区（harness toggle）（标签区隐藏），modeline 与侧栏骨架不变；modeline 左段为「无当前文件」，右段 `.modeline-meta` 为空（不显示行数）；pane 容器呈空态（无分隔条、无第二 pane）
 
 #### Scenario: 拖拽分隔条调整侧栏宽度
 

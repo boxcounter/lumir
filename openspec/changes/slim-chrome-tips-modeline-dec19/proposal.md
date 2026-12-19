@@ -6,7 +6,7 @@
 
 ## 节点 1：Alex 2026-12-19 批准（原话：『其他的我没有异议，请你安排』；修订：保留总行数与图片尺寸）
 
-Alex 2026-12-19 节点 1 裁决：其余落位口径「没有异议」按推荐通过。唯一修订：`.modeline-meta` 不整段删除——**保留总行数与图片读数**（「图片 · 宽×高 · 文件大小」，D546 / D547、`imageModelineText`），只删语法（文件类型）与编码两项；「vault 外 · 只读」后缀（D577）删除，由标签锁形图标与可访问名承担。`D208` 原地改写为只含行数的新文案；本 change 的新键按节点 1 分配取 D1354–D1360（可用段 D1354–D1369）。实现按 `tasks.md` 执行。
+Alex 2026-12-19 节点 1 裁决：其余落位口径「没有异议」按推荐通过。唯一修订：`.modeline-meta` 不整段删除——**保留总行数与图片读数**（「图片 · 宽×高 · 文件大小」，D546 / D547、`imageModelineText`），只删语法（文件类型）与编码两项；「vault 外 · 只读」后缀（D577）删除，由标签锁形图标与可访问名承担。`D208` 原地改写为只含行数的新文案；本 change 的新键按节点 1 分配取 D1354–D1357、D1363–D1365（可用段 D1354–D1369）。实现按 `tasks.md` 执行。
 
 ## Why
 
@@ -66,7 +66,7 @@ Alex 在 2026-12-19 的界面走查里对 content pane 共享 tips、modeline、
 - 功能说明按已裁决文案（zh 原文见「已裁决输入」第 4 条；en 见下方文案表）；实际注入面不变：`src/harness-context.ts:55-74` 只组 `path` + 可选 `viewport_range`，M412 起不含原文，模型需要正文用 `vault_read`。ctx 用量读数 D334 / D335 等不改。
 - 涉及 requirement：`harness` 的「上下文注入与可见性」「Harness composer、空态与运行提示排版」MODIFIED。
 
-### 文案表（新键号按节点 1 分配为 D1354–D1360；D208 原地改写）
+### 文案表（新键号按节点 1 分配为 D1354–D1357、D1363–D1365；D208 原地改写）
 
 **修改既有键（原地改，不换号）**：
 
@@ -79,7 +79,7 @@ Alex 在 2026-12-19 的界面走查里对 content pane 共享 tips、modeline、
 
 D1235、D334、D335 与 ctx 读数相关键不改；D208 只留行数（`{language}` 与 `UTF-8` 片段删除）。
 
-**新键（节点 1 分配 D1354–D1360；D1354–D1369 段内取用）**：
+**新键（节点 1 分配 D1354–D1357、D1363–D1365；D1354–D1369 段内取用）**：
 
 | 键 | 用途 | zh | en |
 |---|---|---|---|
@@ -87,9 +87,9 @@ D1235、D334、D335 与 ctx 读数相关键不改；D208 只留行数（`{langua
 | D1355 | tips 第 4 条说明 | 打开键位速查，查看全部快捷键。 | Open the keyboard shortcuts reference to see every shortcut. |
 | D1356 | 设置项标签 | 界面语言 | Interface language |
 | D1357 | 设置项说明 | 切换后立即生效，并写回配置文件。 | Takes effect immediately and is saved to the config file. |
-| D1358 | 上下文标签 hover · 正常态 | 发送时告诉模型你在看哪里：{path} 第 {from}–{to} 行。只发送路径与行号，不发送文件内容；模型需要时会自行读取。 | Tells the model where you are looking when you send: {path}, lines {from}–{to}. Only the path and line numbers are sent, not the file content; the model reads the file itself when it needs to. |
-| D1359 | 上下文标签 hover · 带摘录态 | 发送时告诉模型当前文件：{path}。只发送路径；你摘录的内容会随消息一起发送。 | Tells the model the current file when you send: {path}. Only the path is sent automatically; the text you quoted is sent along with your message. |
-| D1360 | 上下文标签 hover · 无文件态 | 打开文件后，发送时会告诉模型你正在看的文件和位置。 | Once you open a file, sending will tell the model which file you are looking at and where. |
+| D1363 | 上下文标签 hover · 正常态 | 发送时告诉模型你在看哪里：{path} 第 {from}–{to} 行。只发送路径与行号，不发送文件内容；模型需要时会自行读取。 | Tells the model where you are looking when you send: {path}, lines {from}–{to}. Only the path and line numbers are sent, not the file content; the model reads the file itself when it needs to. |
+| D1364 | 上下文标签 hover · 带摘录态 | 发送时告诉模型当前文件：{path}。只发送路径；你摘录的内容会随消息一起发送。 | Tells the model the current file when you send: {path}. Only the path is sent automatically; the text you quoted is sent along with your message. |
+| D1365 | 上下文标签 hover · 无文件态 | 打开文件后，发送时会告诉模型你正在看的文件和位置。 | Once you open a file, sending will tell the model which file you are looking at and where. |
 
 **删除（零消费者，直接切断；编号不复用）**：D1042、D1094、D1109、D1112、D1110、D1113（tips 三条的三对标题 / 说明）；D317（modeline 语言钮的唯一文案）；D577（「vault 外 · 只读」后缀，节点 1 已裁决）。D208 原地改写（不删），D546 / D547 保留。
 
@@ -106,7 +106,7 @@ D1235、D334、D335 与 ctx 读数相关键不改；D208 只留行数（`{langua
 | 语言入口 | `view.language-cycle` 与默认 ⌘⇧L 仍生效；`[keys]` 重绑 / 解绑行为不变；modeline 无语言指示钮；无原生菜单新增项 |
 | 上下文标签可见文本 | 正常态 `notes/…/a.md · 视口 12–40 行`（合成 fixture；无「Context: 」/「上下文：」前缀，路径按折叠口径）；带摘录态只有路径；无文件态「未打开文件」/「No file open」；受保护态 D1235 不变；窄宽降级为文件名；ctx 读数 D334 / D335 等不变 |
 | 上下文标签 hover / 读屏名 | 正常态 `title` 与 `aria-label` = 功能说明（含完整路径与行号；「只发送路径与行号，不发送文件内容；模型需要时会自行读取。」）；带摘录态 = 只发送路径 + 摘录随消息发送，且不含「引用卡片」；无文件态 = 打开文件后会告诉模型…；`title` / `aria-label` 与可见文本字符串不同（受保护态 D1235 除外）；读屏树取到说明 |
-| i18n | D332 / D333 / D373 在 copy-data 与 `文案-Copy.md` 逐字一致且无前缀；D208 改为只含行数（en / enOne 同步）；新键 D1354–D1360 双列出齐、占位名两列相等；旧键 D317、D577 与其它零消费者键删净；D546 / D547 保留；`copy.test.ts` 与 CJK 字面量门禁通过 |
+| i18n | D332 / D333 / D373 在 copy-data 与 `文案-Copy.md` 逐字一致且无前缀；D208 改为只含行数（en / enOne 同步）；新键 D1354–D1357、D1363–D1365 双列出齐、占位名两列相等；旧键 D317、D577 与其它零消费者键删净；D546 / D547 保留；`copy.test.ts` 与 CJK 字面量门禁通过 |
 | 反向必红 | 每条新增 / 修改断言都有变异体实测红 → 恢复绿的读数（落 `.local/missions/slim-chrome-tips-modeline-dec19/mutations.md`） |
 
 ## 节点 1 已确认的落位口径（Alex 2026-12-19）
@@ -119,7 +119,7 @@ Alex 2026-12-19：其余口径「没有异议」按推荐通过；唯一修订�
 4. **`view.language-cycle` 保留（已确认）**：保留命令与默认 ⌘⇧L、命令标签 D646、键位面板条目；只删 modeline 语言指示钮与 D317。
 5. **`.modeline-meta` 保留范围（节点 1 已裁决，修订）**：不整段删除；保留总行数与图片读数「图片 · 宽×高 · 文件大小」（D546 / D547、`imageModelineText`），只删语法（文件类型）与编码两项；「vault 外 · 只读」后缀（D577）删除，由标签锁形图标 + 可访问名承担（`multi-tabs` 的「vault 外只读标签的可见标记」）。`D208` 原地改写为只含行数（保留编号）。
 6. **modeline 右段顺序 / 版本号落点**：保留现有相对顺序：`.modeline-meta`（总行数 / 图片读数）→ 版本号退让段（仅窄窗）→ 栏宽入口 → 行号钮 → 主题钮；窄窗版本号仍拼在总行数文本之后，`modelineText` 的前导「 · 」保留。
-7. **上下文标签 hover 英文稿与实现口径**：D332 / D333 / D373 原地改（去前缀），hover 三条用 D1358–D1360；正常 / 带摘录 / 无文件三态的 `title` 与 `aria-label` 都设成功能说明（受保护态保持 D1235 现状）；无文件态不再清空 `title` / `aria-label`。英文按文案表，zh 逐字照 Alex 原话。
+7. **上下文标签 hover 英文稿与实现口径**：D332 / D333 / D373 原地改（去前缀），hover 三条用 D1363–D1365；正常 / 带摘录 / 无文件三态的 `title` 与 `aria-label` 都设成功能说明（受保护态保持 D1235 现状）；无文件态不再清空 `title` / `aria-label`。英文按文案表，zh 逐字照 Alex 原话。
 8. **同一 requirement 的顺带改准（非行为变更）**：重写 `settings` 的那条 requirement 时，把它漏记而已归档生效的 Harness 栏宽控件（`content-width` 的「Harness 栏宽的入口与持久化」）一并写进「阅读」节；`ui-language` 的 Purpose 行（`openspec/specs/ui-language/spec.md:5`）仍提 modeline 语言钮，属 capability 级说明、不进 requirement delta，归档后另做一句话清理。
 
 ## Non-goals
@@ -130,7 +130,7 @@ Alex 2026-12-19：其余口径「没有异议」按推荐通过；唯一修订�
 - 不改 Harness 上下文注入协议（M412 仍只发路径与行范围、不发原文）；不改 `vault_read` / 工具集 / wire schema / 会话留存格式；不改 ctx 用量读数（D334 / D335 等）。
 - 不改 content tips 的结构、样式、读屏语义、容器查询退让与首启生命周期；不改 Harness 空态两条；不改「通用提示不回流」除 `⌘/` 外的其它禁令。
 - 不改主题钮 / 行号钮 / 栏宽入口 / 标题栏标识块 / 侧栏 / 大纲指示段的既有行为与快捷键；不改 `[ui] language` 配置 schema、默认值与启动回落口径；不改 Rust 设置写通道或 `settings_update` 白名单（`ui.language` 已在白名单，`src-tauri/src/settings_guard.rs:157`）。
-- 不新增配置字段 / 持久化字段 / 新命令 / 新快捷键；新文案编号只用节点 1 分配的 D1354–D1360（D208 原地改写），零消费者文案直接删除，不做兼容或别名。
+- 不新增配置字段 / 持久化字段 / 新命令 / 新快捷键；新文案编号只用节点 1 分配的 D1354–D1357、D1363–D1365（D208 原地改写），零消费者文案直接删除，不做兼容或别名。
 - 视觉基线不在提案阶段更新：先给 Alex 看旧 / 新截图，批准后才 `--update`（见 tasks §7）。
 - 不顺手清理与本 change 无关的既有规格陈旧句；`quick-open` 场景里「vault 外 · 只读」标记的语义由多标签锁形图标承担，不改该 capability。
 

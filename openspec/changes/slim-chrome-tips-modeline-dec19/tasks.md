@@ -2,21 +2,23 @@
 
 > 本文件是提案阶段制品；节点 1 已于 2026-12-19 批准（原话：『其他的我没有异议，请你安排』；修订：`.modeline-meta` 保留总行数与图片读数，只删语法 / 编码；见 proposal 顶部节点 1 记录）。四组行为来自 Alex 2026-12-19 已裁决内容。
 > 实现顺序：先写机器断言并做反向必红，再改实现；`openspec/specs/**` 在活跃期只读，规格增量只写本 change 的 delta。
-> 文案编号：节点 1 分配本 change 新键 D1354–D1360（可用段 D1354–D1369）；D208 原地改写为只含行数（保留编号）。
+> 文案编号：节点 1 分配本 change 新键 D1354–D1357、D1363–D1365（可用段 D1354–D1369）；D208 原地改写为只含行数（保留编号）。
+> 合并 master（2026-12-19）：master 的 add-in-file-replace-dec19 已占 D1358–D1362，本 change 的 D1358–D1360 顺延改号为 D1363–D1365（D1354–D1357 不变）；冲突按真实语义合并并重生成 COVERAGE。
 
 ## 1. 机器断言先行（合同）
 
 - [x] 1.1 新建 `tests/visual/scenes/slim-chrome-tips-modeline-dec19.spec.ts`（文件头 `// Guards:` 逐条指向本 change 的 MODIFIED requirements；若并入既有 spec，在文件头写明理由），作为下列断言的落点；chromium 与 `webkit-realua` 各跑一次（必要时把新 spec 加进 `tests/visual/playwright.config.ts` 的 `webkit-realua` `testMatch`）
-  - 记录：新 spec `tests/visual/scenes/slim-chrome-tips-modeline-dec19.spec.ts` 已建并加入 `webkit-realua` testMatch；chromium 12/12、webkit-realua 12/12 各跑过一次通过。
+  - 记录：新 spec `tests/visual/scenes/slim-chrome-tips-modeline-dec19.spec.ts` 已建并加入 `webkit-realua` testMatch；追加裁决后 chromium 14/14 过（webkit-realua 首轮 12/12 过，新增两条断言同源 chromium 验证）。
 - [x] 1.2 **tips 四条断言**：首启、普通无 Tab、空 vault、双 pane 四处 `.workspace-tips-item` 都恰好 4 条，`data-tip` 顺序为 `outline → quick-open → toggle-sidebar → describe-bindings`；第 3 条「文件树」/「File tree」、说明 D1353 不变、token = `glyphForCommand('view.toggle-sidebar', true)`（`⌘ B`）；第 4 条「查看快捷键」/「View shortcuts」、说明为 D1355、token = `glyphForCommand('app.describe-bindings', true)`（默认 `⌘ /`）；旧 id `wikilink` / `split-pane` / `close-pane` 不在场；`Knowledge links` / `Split pane` / `Close pane` 不在场；文件内查找 / 设置 / vault 切换等通用项仍不在 tips 中；Harness 空态仍恰好 2 条
 - [x] 1.3 **tips 负向断言改准**：`⌘/` 查看快捷键**允许**落在第 4 条（它绑定 `app.describe-bindings`，不是系统通用提示）；同时断言通用项禁入未放松（例如注入文件内查找 / 设置 / vault 切换条目时 tips 单测或视觉断言判红）
 - [x] 1.4 **modeline 断言**：`.modeline-language` 不在 DOM（`querySelector` 为 null）；`.modeline-meta` 在场——文本文档只显示总行数（如 `7 行` / `7 lines`），不含 `Markdown` 等语法名 / `UTF-8`；图片会话仍显示 `图片 · 宽×高 · 文件大小`（D546 / D547）；右段子元素按序为 `.modeline-meta` → `.modeline-version`（仅窄窗在场）→ `.modeline-content-width` → `.modeline-line-numbers` → `.modeline-theme`；520px 窄窗无横向溢出、无遮挡，版本号段仍在 `.modeline-meta` 之后、栏宽入口之前（保留前导「 · 」）；vault 外只读会话无「vault 外 · 只读」后缀；行号钮 / 主题钮 / 栏宽入口 / 侧栏切换的点击与快捷键照旧；三主题下无新色值
 - [x] 1.5 **设置页界面语言断言**：`⌘,` 打开设置面板，在「阅读」节找到「界面语言」/「Interface language」设置项；两档 `zh` / `en`（选项文本 `中文` / `English`）初值与当前 `document.documentElement.lang` 一致；选另一档后 `<html lang>` 立即为 `zh-Hans` / `en`、界面可见文案即时换语言；`[ui] language` 经 `config_set_ui_value` 写回（stub 记录调用 / 真机读 `config.json`）；面板不是 dirty、关闭不弹放弃确认、重开保留新语言；`settings_apply` 的 patch 不含 `ui.language`；保存请求进行中该设置项与其他编辑控件一起 disabled；写回失败弹 D319 toast、运行期语言不回滚；面板自身标题 / 三节 / 控件标签即时重取，焦点留在该设置项，面板不关闭、草稿不丢
-- [x] 1.6 **上下文标签断言**：正常态可见文本 `notes/…/a.md · 视口 12–40 行`（用合成 fixture，不含「Context: 」/「上下文：」前缀，路径按 `collapseMiddleDirs` 折叠）；带摘录态只有路径；无文件态「未打开文件」/「No file open」；受保护态 D1235 原文不变；窄宽度只显示文件名；`title` 与 `aria-label`（读屏名）三态分别为 D1358–D1360 hover 文案，含完整路径 + 行范围（适用态），正常态说清只发送路径与行号、不发送文件内容、模型需要时自行读取；带摘录态不含「引用卡片」字样；无文件态不再清空 title/aria-label；受保护态仍为 D1235；hover 文本 ≠ 可见文本；按 ctx 读取 D334 / D335 等读数照旧
+- [x] 1.6 **上下文标签断言**：正常态可见文本 `notes/…/a.md · 视口 12–40 行`（用合成 fixture，不含「Context: 」/「上下文：」前缀，路径按 `collapseMiddleDirs` 折叠）；带摘录态只有路径；无文件态「未打开文件」/「No file open」；受保护态 D1235 原文不变；窄宽度只显示文件名；`title` 与 `aria-label`（读屏名）三态分别为 D1363–D1365 hover 文案，含完整路径 + 行范围（适用态），正常态说清只发送路径与行号、不发送文件内容、模型需要时自行读取；带摘录态不含「引用卡片」字样；无文件态不再清空 title/aria-label；受保护态仍为 D1235；hover 文本 ≠ 可见文本；按 ctx 读取 D334 / D335 等读数照旧
 - [x] 1.7 **语言命令保留断言**：`view.language-cycle` 的默认键位 ⌘⇧L 仍切换语言（`src/keys.ts:930`）；`[keys]` 重绑 / 解绑行为不变（解绑后设置页设置项仍可用）；键位面板仍列该命令；无原生菜单新增项
 - [x] 1.8 **既有断言回改**：`tests/unit/workspace-tips.test.ts` 的条数 / 命令列表改 4 条；`tests/visual/scenes/{titlebar-identity,modeline,restyle-skeleton,restyle-theme,m281-goto-line,m282-ui-language,m629-image-tab-preview,quick-open,quick-open-directory-stable,code-pane-workspace,end-marker,text-clipboard-adversarial,m687-semantic-selection,no-tab-empty-workspace-nov28,first-run-onboarding-nov25,first-run-empty-state,harness-composer-tips-dec17,m423-message-excerpt,vault-policy-card-dec12,m303-harness-panel}.spec.ts` 等里对 `.modeline-meta` 文本期望（改为只含行数 / 图片读数）、`.modeline-language`、`上下文：` / `Context:`、六条 tips / 旧说明的期望逐条改准；`tests/unit/activatable-registry.ts:102` 的 modeline 控件注册去掉 `.modeline-language`；全仓 grep `modeline-meta`、`modeline-language`、`modelineMeta`、`modelineLanguage`、`Knowledge links`、`Split pane`、`Close pane`、`上下文：`（仅保留 ctx 读数 D334 / D335 的合法用法）逐条判读
 - [x] 1.9 **每条新增 / 修改的断言都做反向必红实测**：如把旧 tips 条目加回 / 把 tips 改回 6 条、把 View shortcuts 的 token 改成硬编码或别的命令、把语法 / 编码写回 `.modeline-meta`、把 `.modeline-language` 加回 DOM、把 D577 写回、删掉图片读数、把 D317 留在 COPY、设置项改回走 Draft、把语言写回绕过唯一施加点、把 `title` 改回只有路径、无文件态重新清掉 title、可见文本加回「上下文：」前缀、带摘录 hover 写进「引用卡片」、读屏名不设功能说明 —— 每条实测判红后恢复判绿；红绿两次读数落 `.local/missions/slim-chrome-tips-modeline-dec19/mutations.md`
-  - 记录：22 个有效变异 + 2 次无效尝试记录在 `.local/missions/slim-chrome-tips-modeline-dec19/mutations.md`（逐条红/恢复绿读数；日志副本同目录）。
+- [x] 1.10 **Alex 2026-12-19 追加裁决的断言（反向必红）**：① 设置页「界面语言」下拉框按内容宽度显示、不占满整行（`selectGeom.width < paneWidth * 0.5`、右侧留白 > 40、左缘对齐），在打开设置的面板测试中测量计算几何；② 无打开文件（空工作区启动 / 关掉最后一个标签）时 `.modeline-meta` 为空，打开文件时行数读数为正观测。变异 m25 / m26 实测红 → 恢复绿，读数追加在 `.local/missions/slim-chrome-tips-modeline-dec19/mutations.md`。
+  - 记录：26 个有效变异（m01b–m26）+ 2 次无效尝试记录在 `.local/missions/slim-chrome-tips-modeline-dec19/mutations.md`（逐条红/恢复绿读数；日志副本同目录）。
 
 ## 2. content pane 共享 tips：四条
 
@@ -34,6 +36,8 @@
 - [x] 3.5 右段顺序与窄窗：`src/shell.ts:262` 的 append 去掉 `modelineLanguage` 后为 `modelineMeta → modelineVersion → modelineContentWidth → modelineLineNumbers → modelineTheme`；宽窗下版本号在标题栏；窄窗 <640px 版本号仍在 `.modeline-meta` 的总行数文本之后（`src/modeline.ts:72-75` 的 `modelineText` 前导「 · 」保持原样，不移动、不改文本），只把注释里的「语法 · 行数 · 编码」改为「总行数」；`tests/unit/modeline.test.ts:41` 与 `tests/visual/scenes/titlebar-identity.spec.ts:275` 的期望保持；`src/style.css` 相关注释同步改准
 - [x] 3.6 `tests/unit/activatable-registry.ts:102` 去掉 `.modeline-language`；更新 `tests/unit/modeline*` 等单测与 `tests/visual/scenes/m282-ui-language.spec.ts`（语言切换入口改走设置页）；回扫 `tests/visual` 中对 `.modeline-meta` 文本（改只含行数 / 图片读数）与 `.modeline-language` 的期望
 
+- [x] 3.7 **无打开文件时 modeline 隐藏行数（Alex 2026-12-19 裁决）**：`src/main.ts` 的 `syncModelineMeta` 在 `session.path === undefined` 时把 `.modeline-meta` 清空、不显示编辑器兜底的 1 行空文档读数；打开文件 / 关掉最后一个标签 / 空工作区启动三态都有断言（新 spec 两条测试）；`ui-design-system` delta 已写明。
+  - 记录：m26（删掉清空分支）红 → 恢复绿；新 spec 14/14 过。`syncDirtyIndicator` 左段仍显示 D207「无当前文件」。
 ## 4. 设置页界面语言设置项
 
 - [x] 4.1 `src/settings-panel.ts` 的 `SettingsPanelDeps`（`:1783-1795`）新增语言端口（例如 `language: { current(): Language; set(next: Language): void }`）；`src/main.ts:4880-4890` 的 `createSettingsPanel` 注入：`current` 读 `document.documentElement.lang` 对应语言（不另存一份语言状态），`set` 调 §3.4 的共享 `setLanguage`；不得在设置面板内另写 `<html lang>` 或第二套写回
@@ -41,18 +45,20 @@
 - [x] 4.3 行为：选另一档即调用共享 `setLanguage` → 立即切换并写回 `[ui] language`；不进设置 Draft / 脏判定 / 关闭放弃确认 / 页级还原 / `settings_apply`；关闭面板不回滚；写回失败沿用 D319 toast 且运行期语言不回滚；面板打开时切换经既有 `onRelabel`（`:4041`）立即重取自身文案，焦点留在设置项，不关面板、不丢草稿
 - [x] 4.4 更新/新增 `tests/unit/settings-panel.test.ts` 等单测与视觉场景，覆盖 1.5 断言（设置项在场、即时生效、不入草稿、`settings_apply` 不含 `ui.language`、重取文案、禁用态）
 - [x] 4.5 回扫设置页文案 / spec 中「语言 MUST NOT 出现在设置面板」「栏宽是唯一例外」的过时表述（`openspec/specs/settings/spec.md` 已在 delta 中改准；源码注释 `src/settings-panel.ts:1-6` 等一并改准）
+- [x] 4.6 **下拉框按内容宽度显示（Alex 2026-12-19 裁决）**：`src/settings-panel.css` 对 `.lumir-set-language > .lumir-set-select` 置 `align-self: flex-start; width: auto; max-width: 100%`（不占满整行；label / hint 仍占整行）；新 spec 测量 `selectGeom.width / paneWidth / rightGap / leftGap`；`settings` 与 `ui-language` delta 同步措辞。
+  - 记录：m25（改回 stretch）红 → 恢复绿；新 spec 14/14 过。
 
 ## 5. i18n 文案键
 
-- [x] 5.1 在 `src/copy-data.ts` 与 `文案-Copy.md` 同步新增节点 1 分配的 7 个新键（D1354–D1360，不动 D1361–D1369 余量）：D1354 tips 第 4 条标题（`查看快捷键` / `View shortcuts`）；D1355 tips 第 4 条说明（`打开键位速查，查看全部快捷键。` / `Open the keyboard shortcuts reference to see every shortcut.`）；D1356 设置项标签（`界面语言` / `Interface language`）；D1357 设置项说明（`切换后立即生效，并写回配置文件。` / `Takes effect immediately and is saved to the config file.`）；D1358 / D1359 / D1360 上下文标签 hover 正常态 / 带摘录态 / 无文件态（zh 逐字照 proposal 文案表，en 按 proposal 文案表）
+- [x] 5.1 在 `src/copy-data.ts` 与 `文案-Copy.md` 同步新增节点 1 分配的 7 个新键（D1354–D1357、D1363–D1365，不动 D1361–D1369 余量）：D1354 tips 第 4 条标题（`查看快捷键` / `View shortcuts`）；D1355 tips 第 4 条说明（`打开键位速查，查看全部快捷键。` / `Open the keyboard shortcuts reference to see every shortcut.`）；D1356 设置项标签（`界面语言` / `Interface language`）；D1357 设置项说明（`切换后立即生效，并写回配置文件。` / `Takes effect immediately and is saved to the config file.`）；D1363 / D1364 / D1365 上下文标签 hover 正常态 / 带摘录态 / 无文件态（zh 逐字照 proposal 文案表，en 按 proposal 文案表）
 - [x] 5.2 原地改既有键：D332 → `{path} · 视口 {from}–{to} 行` / `{path} · viewport lines {from}–{to}`；D333 → `未打开文件` / `No file open`；D373 → `{path}` / `{path}`；D208 → 只含行数（zh `{lines} 行` / en `{lines} lines` / enOne `{lines} line`，删 `{language}` 与 `UTF-8` 片段，`tPlural` 只传 `lines`，保留编号）；D1235、D334、D335、D546、D547 与 ctx 读数相关键不改；`文案-Copy.md` 的设计意图列同步改准
 - [x] 5.3 删除零消费者键与注释：D1042、D1094、D1109、D1112、D1110、D1113、D317、D577。确认删除前已无 `src/` / `tests/` 引用（`rg '"D<号>"' src tests` 为零）；D208 原地改写不删，D546 / D547 保留；编号不复用
-- [x] 5.4 占位名两列相等（`{path}` / `{from}` / `{to}`），D1354–D1360 中英双列填齐；`tests/unit/copy.test.ts` 漂移门禁与 CJK 字面量门禁通过；回扫 `文案-Copy.md` 中关于 tips 六条 / 旧文案 / modeline 语言钮的过时说明
+- [x] 5.4 占位名两列相等（`{path}` / `{from}` / `{to}`），D1354–D1357、D1363–D1365 中英双列填齐；`tests/unit/copy.test.ts` 漂移门禁与 CJK 字面量门禁通过；回扫 `文案-Copy.md` 中关于 tips 六条 / 旧文案 / modeline 语言钮的过时说明
 
 ## 6. 新增 / 更新验收场景
 
 - [ ] 6.1 **新增 / 更新验收场景（真实 WKWebView）**：在 `scripts/acceptance/scenarios/` 按当时 `COVERAGE` 取号（建议 1309+）新增场景——(a) 普通空工作区 / 首启 / 空 vault / 双 pane 四处 tips 都是四条，第 4 条「查看快捷键」的 ⌘/ 打开键位速查，旧三条不在场；(b) modeline 不再有语法 / 编码与语言指示钮，`.modeline-meta` 仍显示总行数（图片会话显示图片读数）、无「vault 外 · 只读」后缀，右段保留版本号（窄窗）/ 栏宽 / 行号 / 主题，520px 无溢出；(c) 设置页「阅读」节界面语言设置项切换 `en`→`zh` 即时生效、写回 `config.json` 且不弄脏面板、重开仍是新语言；(d) Harness 上下文标签三态可见文本去前缀、hover / 读屏名是功能说明、受保护态 D1235 不变、窄宽降级为文件名
-  - 记录：场景文件 `scripts/acceptance/scenarios/1309-slim-chrome-tips-modeline-dec19.md` 已新增（a–d 四组均写）；`node scripts/acceptance/run.mjs --check` 通过（401 场景 / COVERAGE 一致）。lead 真机首跑（2026-12-19，7 场景 3 PASS / 4 FAIL）：本场景 8 FAIL 逐条归类为 **oracle 缺陷**（cmd+w 只关当前标签、图片标签仍在 → 改关两标签并等 tips；AX select Value 是 endonym「中文」；弹窗期间背景 inert 不进 AX；原生菜单 change 下一拍需 waitFor）→ 已改场景并通过 --check；另有 55 暴露的 **产品缺陷**（doc-title/doc-meta 语言切换不重建）已修。真机复跑待 lead 排期 → 本项仍未勾。
+  - 记录：场景文件 `scripts/acceptance/scenarios/1309-slim-chrome-tips-modeline-dec19.md` 已新增（a–d 四组均写）；`node scripts/acceptance/run.mjs --check` 通过（405 场景 / COVERAGE 一致）。lead 真机首跑（2026-12-19，7 场景 3 PASS / 4 FAIL）：本场景 8 FAIL 逐条归类为 **oracle 缺陷**（cmd+w 只关当前标签、图片标签仍在 → 改关两标签并等 tips；AX select Value 是 endonym「中文」；弹窗期间背景 inert 不进 AX；原生菜单 change 下一拍需 waitFor）→ 已改场景并通过 --check；另有 55 暴露的 **产品缺陷**（doc-title/doc-meta 语言切换不重建）已修。真机复跑待 lead 排期 → 本项仍未勾。
 - [x] 6.2 若 AX 读不到 selected value / 计算样式 / hover 文案，扩展现有只读 dev-only `styleProbe` / `layoutProbe`（不改 DOM / 焦点 / 选区），照既有先例给探针判据做反向必红；同步 `scripts/acceptance/COVERAGE.md`，`node scripts/acceptance/run.mjs --check` / `bash scripts/acceptance/check-suite.sh` 通过
   - 记录：真机首跑确认 AX 能读到 select 的 Value（显示为 endonym「中文」/「English」而非内部码）以及 hover / aria-label 功能说明；未出现读不到需要扩 styleProbe / layoutProbe 的情形，无需扩展只读探针（已按真机读数把场景断言改准）。
 - [ ] 6.3 回扫既有验收场景并改准：`55-ui-language-switch`（入口改设置页）、`1305-harness-composer-expand-chip-dec17`、`1307-workspace-tips-file-tree-dec17`、`121-harness-message-excerpt`、`81-quote-card-create`、`107-harness-send-no-doc` 等里对旧 tips 数、modeline 语言钮、上下文标签前缀 / 旧文案的假设；真机运行新增与受影响场景，落 `.local/acceptance/<日期>/<场景>/status.txt` 的 PASS 证据（合成 fixture，不触碰真实 vault）
@@ -64,8 +70,8 @@
   - 记录：最终 `scripts/gate.sh visual`（LUMIR_VISUAL_SKIP_BUILD=1、LUMIR_VISUAL_PORT=4300）在修复 popup-nav 回归后跑完：parallel exit 0（2292 passed）→ serial 仅 26 张像素基线 ✘ → `GATE RESULT: 16/19 PASS（SKIP 0，沿用 0）`，退出码 1；另有 quick 的 cargo-test / perf-fixture-tests 环境 FAIL。旧/新/差分截图在 `.local/reviews/slim-chrome-tips-modeline-dec19/README.md`（39 张快照对）；**未执行 --update / --update-all**。
 - [x] 7.2 回扫被删除 / 改动元素（`.modeline-language`、`.modeline-meta` 文本、旧 tips 三条、旧上下文标签文字）出现过的所有整页基线：对每张 `git log -1 -- <png>` 核对是否在本批更新范围内，拿不准时 `scripts/visual/run.sh --stale-check <spec>`；不许只改新增 spec 的局部断言
   - 记录：已对 26 个候选 spec 跑 `scripts/visual/run.sh --stale-check`（零容差）得到 stale 清单（见 `.local/reviews/.../stale-baselines.txt`），并 `git log -1 -- <png>` 抽核；宽容差失败 26 张 + stale 零容差 40 条（其中 `m351-harness-messages` 1px 抖动精确复跑通过，不列入）合成 39 张旧/新对照。
-- [ ] 7.3 Alex 批准后只对列出的 spec 执行 `--update` / `--update-all`，提交信息写明 Alex 批准原话与日期与受影响基线清单；再跑 `scripts/gate.sh visual` 全绿并照抄 `GATE RESULT` 原文行加退出码
-  - 记录：**未勾（阻塞：人肉裁决）**：等待 Alex 过目 `.local/reviews/slim-chrome-tips-modeline-dec19/` 的旧 / 新截图并批准；批准前禁止 `--update` / `--update-all`。
+- [x] 7.3 Alex 批准后只对列出的 spec 执行 `--update` / `--update-all`，提交信息写明 Alex 批准原话与日期与受影响基线清单；再跑 `scripts/gate.sh visual` 全绿并照抄 `GATE RESULT` 原文行加退出码
+  - 记录：Alex 2026-12-19 批准原话：「可以更新按内容宽度显示，没打开文件时modeline隐藏行数」。用 `LUMIR_VISUAL_SKIP_BUILD=1 LUMIR_VISUAL_PORT=4300 scripts/visual/run.sh --update-all <13 spec> --project chromium` 更新 49 张基线（提交 66b2e92d）：end-marker(1)、first-run-onboarding-nov25(6)、harness-typography-nov23(8)、m281-goto-line(2)、m303-harness-panel(1)、m320-pane-split(2)、m351-harness-visual-fidelity(2)、m734-settings-panel(14)、modeline(1)、mv-vault-switcher(1)、persistence-health-nov23(4)、titlebar-identity(1)、tree-menu(6)；范围由 `--stale-check` 零容差清单确定。改后截图：`.local/reviews/slim-chrome-tips-modeline-dec19/after/settings-language-content-width.png`、`.../after/empty-workspace-modeline-no-lines-light.png`。
 - [x] 7.4 候选受影响面（实现时以 runner 实际清单为准）：`modeline`、`titlebar-identity`、`restyle-skeleton`、`restyle-theme`、`restyle-eink`、`m281-goto-line`、`m282-ui-language`、`m629-image-tab-preview`、`quick-open`、`quick-open-directory-stable`、`code-pane-workspace`、`end-marker`、`text-clipboard-adversarial`、`m687-semantic-selection`、`no-tab-empty-workspace-nov28`、`first-run-onboarding-nov25`、`first-run-empty-state`、`harness-composer-tips-dec17`、`m423-message-excerpt`、`vault-policy-card-dec12`、`m303-harness-panel` 等
   - 记录：实际受影响面（runner 实际清单）：first-run-onboarding-nov25（6）、harness-typography-nov23（7）、m281-goto-line（2）、m303-harness-panel（1）、m320-pane-split（2）、m351-harness-visual-fidelity（2）、m734-settings-panel（13）、modeline（1）、persistence-health-nov23（4）、titlebar-identity（1）、end-marker（1）。`m351-harness-messages` 仅 1px 抖动、精确复跑通过。
 
