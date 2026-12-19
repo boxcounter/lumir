@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, dirtyReports, documentWrites, fileText, stubTauri } from "./tauri-stub";
+import { expectScreenshot } from "./expect-screenshot";
 // Guards: openspec:editor-live-preview/光标所在纯空白行的空白字符标记
 // Guards: openspec:editor-live-preview/单内核双模式与可编辑性落地
 
@@ -495,6 +496,45 @@ test("非空选区矩阵：同行 / 跨行 / 表格 cell 矩形 / 整行吸附 �
 });
 
 // ---------------------------------------------------------------------------
+// 边界上下文（tasks 2.7）：frontmatter / 围栏代码块 / 引用 / 列表续行里的纯空白行同判
+// ---------------------------------------------------------------------------
+
+test("边界上下文：frontmatter / 围栏代码块 / 引用 / 列表续行内的纯空白行同样显示", async ({ page }) => {
+  const doc = [
+    "---", // 1
+    "title: demo", // 2
+    "   ", // 3：frontmatter 内的纯空白行
+    "---", // 4
+    "alpha", // 5
+    "```txt", // 6
+    "code", // 7
+    "   ", // 8：围栏代码块内的纯空白行
+    "```", // 9
+    "> quote", // 10
+    ">", // 11
+    "> more", // 12
+    "   ", // 13：引用之后 / 上下文里
+    "- item", // 14
+    "   ", // 15：列表续行上下文里的纯空白行
+    "  continuation", // 16
+    "", // 17
+    "   ", // 18：独立纯空白行
+    "omega", // 19
+  ].join("\n");
+  await openDoc(page, MD_PATH, doc);
+  for (const lineNo of [3, 8, 13, 15, 18]) {
+    const line = await lineRange(page, lineNo);
+    expect(line.text.trim(), "第 " + lineNo + " 行是空白行").toBe("");
+    expect(line.text.length, "第 " + lineNo + " 行非空").toBeGreaterThan(0);
+    await setSelection(page, line.from);
+    expectOnlyLine(await readMarks(page), lineNo, line.text.length, 0, "上下文行 " + lineNo);
+  }
+  const alpha = await lineRange(page, 5);
+  await setSelection(page, alpha.from);
+  expect((await readMarks(page)).marks.length, "普通正文行 alpha 仍 0 个").toBe(0);
+});
+
+// ---------------------------------------------------------------------------
 // A4 不改文档 / 复制 / 保存 / 撤销 / dirty
 // ---------------------------------------------------------------------------
 
@@ -926,5 +966,23 @@ for (const theme of THEMES) {
       expect(/#[0-9a-fA-F]{3,8}\b/.test(src), "装饰模块不得写死字面色值").toBe(false);
       expect(/\brgba?\s*\(/.test(src), "装饰模块不得写死 rgb 色值").toBe(false);
     }
+  });
+}
+// ---------------------------------------------------------------------------
+// 三主题整页视觉基线（Alex 过目后才 --update / --update-all，见 tasks §5）
+// ---------------------------------------------------------------------------
+
+const REVIEW_DOC = ["# 空白行对照", "", "alpha", "  \t  ", "beta", "", "   ", "omega"].join("\n");
+
+for (const theme of THEMES) {
+  test("三主题视觉基线 / " + theme + "：光标在空格与 Tab 混合的纯空白行上（待 Alex 过目后入库）", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "像素基线只在 chromium 本地比对；webkit-realua 已跑同一断言的结构 / 几何面");
+    await openDoc(page, MD_PATH, REVIEW_DOC, { theme });
+    const mixed = await lineRange(page, 4);
+    expect(mixed.text, "第 4 行是空格 + Tab 混合的纯空白行").toBe("  \t  ");
+    await setSelection(page, mixed.from + 3);
+    expectOnlyLine(await readMarks(page), 4, 4, 1, theme + " 混合空白行 5 个标记（4 space + 1 tab）");
+    // 光标在纯空白行（含空格与 Tab 混合）上的整页截图：三主题由 Alex 过目后才更新基线。
+    await expectScreenshot(page, "blank-line-whitespace-" + theme + ".png");
   });
 }
