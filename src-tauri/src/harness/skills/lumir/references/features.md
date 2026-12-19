@@ -92,7 +92,7 @@
 
 ### ui-language
 
-定义界面语言的落地口径：界面可见文案的规范文本唯一（仓根 `文案-Copy.md`）、运行时取值入口唯一（`src/` 下的双列文案表 + `t(key, params)`），两者的对应关系由漂移门禁强制；`[ui] language`（`zh` / `en`，默认 `en`）经 `applyLanguage` 这一唯一施加点施加，运行期真源是文档根元素的 `lang`，切换入口是 modeline 指示钮与命令 `view.language-cycle`（默认 `⌘⇧L`）；动态文案的插值与数字 / 日期 / 相对时间 / 复数走 `Intl`；Rust 侧错误只带 `code` + `params`，人话文案由前端按表渲染。
+定义界面语言的落地口径：界面可见文案的规范文本唯一（仓根 `文案-Copy.md`）、运行时取值入口唯一（`src/` 下的双列文案表 + `t(key, params)`），两者的对应关系由漂移门禁强制；`[ui] language`（`zh` / `en`，默认 `en`）经 `applyLanguage` 这一唯一施加点施加，运行期真源是文档根元素的 `lang`，切换入口是设置面板「界面语言」项与命令 `view.language-cycle`；动态文案的插值与数字 / 日期 / 相对时间 / 复数走 `Intl`；Rust 侧错误只带 `code` + `params`，人话文案由前端按表渲染。
 
 ### url-paste
 
