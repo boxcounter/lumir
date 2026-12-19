@@ -117,6 +117,8 @@ export const EDITOR_DRIVER: FaceDriver = {
   },
 };
 
+// readonly.md 里脚注行与定义刻意放在徽章图片之前：徽章之后的正文 posAtCoords 偏两行（既有缺陷，不是本 change 引入），
+// 见 .local/missions/add-gfm-footnotes-dec19/finding-readonly-posAtCoords.md（编排方已向 Alex 立项）。
 export const READONLY_PATH = "/tmp/lumir-census/外部文档.md";
 export const READONLY_DRIVER: FaceDriver = {
   keyboard: "caret",
