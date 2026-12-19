@@ -223,7 +223,7 @@ test("code 无 gutter 时满 pane、无阅读手柄、长行可达；普通手�
   await expect(page.locator(".lumir-qo-input")).toBeFocused();
   await page.keyboard.type(EXTERNAL_PATH);
   await page.keyboard.press("Enter");
-  await expect(page.locator(".modeline-meta")).toContainText("vault 外 · 只读");
+  await expect(page.locator(".modeline-meta")).not.toContainText("vault 外 · 只读");
   const external = await geometry(page);
   expectWorkspaceGeometry(external);
   await expect(page.locator(".content-width-handles")).toHaveCount(0);

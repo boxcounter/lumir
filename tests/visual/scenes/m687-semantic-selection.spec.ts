@@ -282,7 +282,7 @@ test("只读 md（vault 外会话）的 mouseup 不外扩：选区保持渲染�
   await page.keyboard.type(EXTERNAL_PATH);
   await page.keyboard.press("Enter");
   await expect(page.locator(".lumir-qo")).toBeHidden();
-  await expect(page.locator(".modeline-meta")).toContainText("vault 外 · 只读");
+  await expect(page.locator(".modeline-meta")).not.toContainText("vault 外 · 只读");
 
   // 前置：这确实是只读编辑器（readOnly facet + contenteditable 都关），否则下面的「不外扩」
   // 可能只是没走到被测路径（REVIEW.md「读不到当成空」条同族）。

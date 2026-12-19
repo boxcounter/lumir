@@ -455,8 +455,9 @@ change `app-splash-screen` 把入口换成启动层（`src/boot.ts`）：先读�
   `page.goto` 的裸 `page.evaluate` 里 `document.querySelector(...)` 可能拿到 `null`。要操作
   DOM 先等一个界面信号（如 `.cm-content` / `.ft-vault` / `.ft-row` 可见），不要靠时间。
 - **`config_get` 调用计数不再等于「配置已施加」**：那次读取由启动层在装载主模块**之前**发起。
-  等配置落地用 `configApplied(page)`（等 `.modeline-language` 可见——`applyLanguage` 是配置
-  装配块的最后一步）；旧的 `configGets` helper 已删除，MUST NOT 再按调用计数当就绪门。
+  等配置落地用 `configApplied(page)`（等 `<html lang>` 出现——`applyLanguage` 是配置
+  装配块的最后一步；index.html 不写 lang，slim-chrome-tips-modeline-dec19 删去了旧的
+  `.modeline-language` 就绪信号）；旧的 `configGets` helper 已删除，MUST NOT 再按调用计数当就绪门。
 - **启动面（`#startup`）会在就绪门之前撤下**，所以既有场景不需要为它加等待；`expectScreenshot`
   内部有一道「撤下」门（5s 上界）兜底，但它防不住「信号没接上」（安全阀 10s 会把面撤掉），
   判别性判据在 `startup-restore.spec.ts`——见 `expect-screenshot.ts` 的注释。

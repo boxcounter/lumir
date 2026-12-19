@@ -101,11 +101,9 @@ test("信息落位：vault 名入侧栏头、路径入 modeline 左、行数语�
 
   // 文件路径入 modeline 左段（vault 相对路径 = 打开时用的那个名字）
   await expect(page.locator(".modeline-left .modeline-path")).toHaveText("doc.md");
-  // 右段三要素：语法 · 行数 · 编码（行数派生自 doc.lines，断言与文档行数一致）
-  await expect(page.locator(".modeline-right .modeline-meta")).toHaveText(/^Markdown · \d+ 行 · UTF-8$/);
-  await expect(page.locator(".modeline-meta")).toHaveText(
-    new RegExp(`^Markdown · ${DOC.split("\n").length} 行 · UTF-8$`),
-  );
+  // 右段 meta 只显示总行数（派生自 doc.lines，断言与文档行数一致；语法 / 编码已删）
+  await expect(page.locator(".modeline-right .modeline-meta")).toHaveText(/^\d+ 行$/);
+  await expect(page.locator(".modeline-meta")).toHaveText(new RegExp(`^${DOC.split("\n").length} 行$`));
 });
 
 test("位置指示段迁到 modeline：有标题显示链接、无标题隐藏、点击开浮层", async ({ page }) => {

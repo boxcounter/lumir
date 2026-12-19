@@ -472,7 +472,7 @@ test("点钮：消息摘录卡入 composer（出处行「对话 · Agent」、×
   expect(title ?? "").toContain(assistantText);
 
   // 携带消息摘录卡 ⇒ 跳过视口注入：chip 走「仅路径」形态（D373）。
-  await expect(page.locator(".lumir-hp-chip")).toHaveText("上下文：harness-note.md");
+  await expect(page.locator(".lumir-hp-chip")).toHaveText("harness-note.md");
 
   // 元素级基线（新表面；基线已随分支提交，截图另存 Alex 过目目录）。
 });

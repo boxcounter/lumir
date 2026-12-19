@@ -263,7 +263,7 @@ for (const theme of ["light", "dark", "eink"] as const) {
 test("窄窗退让（D2 备选）：<640px 版本号退 modeline 右段尾部，恢复宽窗回到标题栏", async ({ page }) => {
   await open(page);
   await page.locator('.ft-row[title="README.md"]').click();
-  await expect(page.locator(".modeline-meta")).toHaveText(/Markdown · \d+ 行 · UTF-8/);
+  await expect(page.locator(".modeline-meta")).toHaveText(/^\d+ 行$/);
 
   // 收窄到 520px：版本号（含分隔符）退出标题栏，落进 modeline 右段尾部
   await page.setViewportSize({ width: 520, height: 800 });
@@ -273,7 +273,7 @@ test("窄窗退让（D2 备选）：<640px 版本号退 modeline 右段尾部，
   await expect(page.locator(".modeline-version")).toBeVisible();
   // 逐字断言 textContent（含前导空格形态「 · 9.9.9」），不用 toHaveText 的空白归一化
   expect(await page.locator(".modeline-version").evaluate((el) => el.textContent)).toBe(` · ${VERSION}`);
-  // 拼接形态：modeline 右段整体读作「语法 · 行数 · UTF-8 · 版本号 · 栏宽 · 行号读数 · 主题 · 语言」。
+  // 拼接形态：modeline 右段整体读作「总行数 · 版本号 · 栏宽 · 行号读数 · 主题」。
   // 版本号段按 `VERSION` 常量拼进正则（M238：这里原先是写死的 `0\.0\.0`，版本一 bump 就与
   // 上面的常量分叉成两处真源——REVIEW.md 「同一语义两处真源」条；点号要转义，故用 replace 而不是模板里手写）。
   // 栏宽入口插在版本号与行号钮之间；行号钮插在栏宽与主题钮之间：它是 `off` 读数
@@ -284,7 +284,7 @@ test("窄窗退让（D2 备选）：<640px 版本号退 modeline 右段尾部，
   await expect(page.locator(".modeline-content-width")).toHaveText("↔栏宽");
   await expect(page.locator(".modeline-right")).toHaveText(
     new RegExp(
-      `Markdown · \\d+ 行 · UTF-8 · ${VERSION.replaceAll(".", "\\.")}↔栏宽\\s*off\\s*light\\s*zh`,
+      `\\d+ 行 · ${VERSION.replaceAll(".", "\\.")}↔栏宽\\s*off\\s*light`,
     ),
   );
   // 标题栏标识块仍在 traffic 灯区内（只有产品名一段；窄窗下 traffic 占位宽不变）
@@ -307,7 +307,7 @@ test("窄窗退让（D2 备选）：<640px 版本号退 modeline 右段尾部，
   // textContent」不再是 meta 的逐字形态。判据因此拆成两条，比原来那条整体断言更强：
   // ① meta 段自身锚定到行尾（语法 · 行数 · 编码）；② 版本号段清空（原来那条负向断言守的
   // 就是这一件事——「恢复原状、不留残字」）。
-  await expect(page.locator(".modeline-meta")).toHaveText(/Markdown · \d+ 行 · UTF-8(?![\s\S])/);
+  await expect(page.locator(".modeline-meta")).toHaveText(/^\d+ 行$/);
   expect(await page.locator(".modeline-version").evaluate((el) => el.textContent)).toBe("");
   await expect(page.locator(".modeline-theme")).toHaveText("light");
 });

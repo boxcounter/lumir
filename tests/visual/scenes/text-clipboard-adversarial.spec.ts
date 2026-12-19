@@ -1392,7 +1392,7 @@ pageTest("只读会话不拦截：HTML-only + 非空选区文档与选区都不�
   await expect(page.locator(".lumir-qo-input")).toBeFocused();
   await page.keyboard.type(external);
   await page.keyboard.press("Enter");
-  await expect(page.locator(".modeline-meta")).toContainText("vault 外 · 只读");
+  await expect(page.locator(".modeline-meta")).not.toContainText("vault 外 · 只读");
   // 前置：这确实是一个只读会话（readOnly facet 关着），否则下面的「不变」没有意义。
   const readOnly = await page.evaluate(() => {
     const view = (document.querySelector(".cm-content") as unknown as { cmTile: { root: { view: any } } }).cmTile.root

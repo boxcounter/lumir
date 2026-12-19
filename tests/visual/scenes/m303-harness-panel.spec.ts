@@ -149,7 +149,7 @@ test("Harness 面板：pane 口径展开态结构 + 标题栏元素级基线", a
   await expect(empty).not.toContainText("摘录到对话");
   await expect(empty).not.toContainText("选中文本");
   await expect(empty).not.toContainText("与当前文档对话");
-  await expect(page.locator(".lumir-hp-chip")).toContainText("上下文：harness-note.md · 视口");
+  await expect(page.locator(".lumir-hp-chip")).toContainText("harness-note.md · 视口");
   // change harness-composer-and-tips-dec17：chip 在 composer 底栏（.lumir-hp-ctl）里，不再是 composerBox 上方独立一行。
   await expect(page.locator(".lumir-hp-ctl > .lumir-hp-chip")).toHaveCount(1);
   await expect(page.locator(".lumir-hp-composer-area > .lumir-hp-chip")).toHaveCount(0);

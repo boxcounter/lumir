@@ -145,9 +145,9 @@ test("判据②③：masthead 不存在，modeline 存在且含文件路径（�
   // ③ 迁移后的三个承载点各自在场（vault 名 → 侧栏头 / 路径 → modeline / 行数语法编码 → modeline 右）
   await expect(page.locator(".ft-vault-name")).toHaveText("demo-vault");
   await expect(page.locator(".modeline-path")).toHaveText("doc.md");
-  // 右段「语法 · 行数 · 编码」：行数派生自 doc.lines，不写死具体数字（写死会让本判据在
-  // 文档改动时空转，且它守的是**派生接线**不是某个数字）
-  await expect(page.locator(".modeline-meta")).toHaveText(/^Markdown · \d+ 行 · UTF-8$/);
+  // 右段只显示总行数：行数派生自 doc.lines，不写死具体数字（写死会让本判据在文档改动时
+  // 空转，且它守的是**派生接线**不是某个数字；语法 / 编码已删）
+  await expect(page.locator(".modeline-meta")).toHaveText(/^\d+ 行$/);
   // modeline 在视口内（存在 ≠ 可见）
   await expect(page.locator(".modeline")).toBeVisible();
 });

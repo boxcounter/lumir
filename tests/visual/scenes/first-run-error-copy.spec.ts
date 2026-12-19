@@ -369,7 +369,7 @@ async function openDiagnosticSettings(page: Page, language: "en" | "zh"): Promis
     };
   }, diagnosticSettingsSnapshot());
   await page.goto("/");
-  await page.locator(".modeline-language").waitFor({ state: "visible" });
+  await page.locator("html[lang]").waitFor({ state: "attached" });
   await page.keyboard.press("Meta+Comma");
   await expect(page.locator(".lumir-set-panel")).toBeVisible();
   await expect(page.locator(".lumir-set-diag-item").first()).toBeVisible();

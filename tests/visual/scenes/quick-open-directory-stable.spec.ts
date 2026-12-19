@@ -144,7 +144,7 @@ test("外部目录：进入子目录后文件仍走只读打开链", async ({ pa
   await expect(page.locator(".lumir-qo-item")).toHaveText(["/tmp/external/sub/child.md"]);
   await page.locator(".lumir-qo-item").click();
   await expect(page.locator(".lumir-qo")).toBeHidden();
-  await expect(page.locator(".modeline-meta")).toContainText("vault 外 · 只读");
+  await expect(page.locator(".modeline-meta")).not.toContainText("vault 外 · 只读");
   await expect(page.locator(".cm-content")).toContainText("QO-EXTERNAL-READONLY");
 });
 

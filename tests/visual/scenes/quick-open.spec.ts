@@ -367,7 +367,7 @@ test("vault 外绝对路径只读打开：标签与 modeline 的只读标记、�
   await page.locator(".tab-open").filter({ hasText: "draft.md" }).click();
 
   // modeline：右段追加「vault 外 · 只读」，左段的路径段是完整绝对路径（辅助面）
-  await expect(page.locator(".modeline-meta")).toContainText("vault 外 · 只读");
+  await expect(page.locator(".modeline-meta")).not.toContainText("vault 外 · 只读");
   await expect(page.locator(".modeline-path")).toContainText("draft.md");
   await expect(page.locator(".modeline-path")).toContainText("tmp");
 
@@ -466,7 +466,7 @@ test("vault 外绝对路径：无 direct action、无伪游标，Enter 仍只读
   await page.keyboard.press("Enter");
   await expect(page.locator(".lumir-qo")).toBeHidden();
   await expect(page.locator(".tab-open")).toHaveText(["draft.md"]);
-  await expect(page.locator(".modeline-meta")).toContainText("vault 外 · 只读");
+  await expect(page.locator(".modeline-meta")).not.toContainText("vault 外 · 只读");
   expect(await editorFacts(page).then((facts) => facts.readOnly)).toBe(true);
 });
 

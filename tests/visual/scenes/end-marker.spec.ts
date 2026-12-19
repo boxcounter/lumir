@@ -486,11 +486,12 @@ test("code 模式没有标记；文末光标与全选都不影响显示", async 
   await stub(page);
   await page.goto("/");
 
-  // code 模式（.txt）：没有 live preview 装饰层，也就没有标记。模式信号取 modeline 的语言读数
-  // （Markdown / Plain text），MUST NOT 再用行号 gutter——行号开关默认 off、两种模式共用。
+  // code 模式（.txt）：没有 live preview 装饰层，也就没有标记。slim-chrome-tips-modeline-dec19 起
+  // modeline 不再显示语法读数（只含总行数）；模式判据由紧随其后的 md 正观测承担（同一场景里
+  // 打开 md 文档后标记在场）。MUST NOT 用行号 gutter 当模式信号——行号开关默认 off、两种模式共用。
   await open(page, NOTE);
   await expect(marker(page)).toHaveCount(0);
-  await expect(page.locator(".modeline-meta")).toContainText("Plain text");
+  await expect(page.locator(".modeline-meta")).toHaveText(/^\d+ 行$/);
 
   // md 长文：标记在场（在场态由元素本身表达——M238 起滚动容器上不再有在场态 class，
   // 行尺寸口径与标记在场无关，见下面那条不变量用例）；光标落在文档末尾、以及全选时

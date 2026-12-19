@@ -75,7 +75,7 @@ test("非首启恢复中打开设置：树就绪撤下启动面不得解除设�
   await page.goto("/");
   await expect(page.locator("#startup")).toBeVisible();
   // 等主模块装配完成（keymap / 配置施加），否则 Meta+, 可能落在启动层尚未接线的窗口里。
-  await expect(page.locator(".modeline-language")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", /^(en|zh-Hans)$/);
 
   const inert = () => page.evaluate(() => document.querySelector<HTMLElement>("#app")?.inert === true);
 

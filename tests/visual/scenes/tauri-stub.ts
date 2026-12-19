@@ -301,8 +301,8 @@ export async function stubTauri(
 ): Promise<void> {
   // 出厂 provider 条目在 **Node 侧**算好再注入：`page.addInitScript` 只序列化函数体，
   // 闭包里引用的模块导入（`providerEntry`）在页面里是未定义标识符——直接调用会在
-  // config_get 时抛 ReferenceError（实测：boot 的 applyLanguage 不落地、`.modeline-language`
-  // 永远 hidden，整批视觉场景全红）。派生规则仍是 `provider-config.ts` 的唯一一份。
+  // config_get 时抛 ReferenceError（实测：boot 的 applyLanguage 不落地、`<html lang>` 不出现，
+  // 整批视觉场景全红）。派生规则仍是 `provider-config.ts` 的唯一一份。
   const defaultProviders = {
     kimi: visualProviderEntry("kimi"),
     deepseek: visualProviderEntry("deepseek"),
@@ -1178,9 +1178,10 @@ export async function setBackendVault(page: Page, vault: VaultFixture | null): P
 }
 
 /**
- * 等「配置已施加到界面」（M645，change app-splash-screen）：`.modeline-language` 初始 hidden，
- * 只有 `applyLanguage` 去 hidden（`src/main.ts` 的唯一施加点），而它是配置装配块的最后一步——
- * 它可见即 `applyTheme` / `[keys]` 覆盖 / 折行 / 排版 / 栏宽全部落地。
+ * 等「配置已施加到界面」（M645，change app-splash-screen）：index.html 不写 lang，`<html lang>`
+ * 只有 `applyLanguage` 写入（`src/main.ts` 的唯一施加点），而它是配置装配块的最后一步——
+ * 它出现即 `applyTheme` / `[keys]` 覆盖 / 折行 / 排版 / 栏宽全部落地。
+ * （slim-chrome-tips-modeline-dec19 删除了旧的就绪信号 `.modeline-language`。）
  *
  * 为什么不再用「`config_get` 调用计数 > 0」当判据：M645 起这次读取由**启动层**发起（主模块装载
  * 之前），计数器在配置施加之前就会 >0，继续拿它当就绪信号会让按键 / 主题类场景抢在键位覆盖之前
@@ -1189,9 +1190,11 @@ export async function setBackendVault(page: Page, vault: VaultFixture | null): P
  * 「值或开关声明了却没有消费者」条）。
  */
 export async function configApplied(page: Page): Promise<void> {
-  await expect(page.locator(".modeline-language"), "配置已施加（applyLanguage 落地）").toBeVisible({
-    timeout: 15_000,
-  });
+  await expect(page.locator("html"), "配置已施加（applyLanguage 落地）").toHaveAttribute(
+    "lang",
+    /^(en|zh-Hans)$/,
+    { timeout: 15_000 },
+  );
 }
 
 /**

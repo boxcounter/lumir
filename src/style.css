@@ -716,7 +716,7 @@ body {
   color: var(--text-2);
 }
 
-/* modeline（M211 新增展示位）：左「文件路径 › 大纲指示段」/ 右「语法 · 行数 · 编码」。
+/* modeline（M211 新增展示位）：左「文件路径 › 大纲指示段」/ 右「总行数或图片读数」。
    信息全部只读派生自既有编辑器状态与扩展名注册表，零新状态（design §4-2 的实现期结论）；
    行数取 CM 的 `doc.lines`（rope 上构造期算好的缓存字段，O(1)，不引入全文档遍历）。
    它同时是大纲浮层的定位块（浮层向上展开，见 .lumir-toc）。 */
@@ -746,7 +746,7 @@ body {
   gap: var(--sp-6);
   overflow: hidden;
 }
-/* 右段：meta（语法 · 行数 · 编码）+ 版本号段（M236，窄窗退让的落点，常态 hidden）。
+/* 右段：meta（总行数 / 图片读数）+ 版本号段（M236，窄窗退让的落点，常态 hidden）。
    gap 取 0——版本号段自带前导「 · 」文本（white-space: pre 保住前导空格），与 meta 内部
    分隔的节奏逐字同形；版本号段 hidden 时本行视觉与 M211 原状逐像素一致。 */
 .modeline-right {
@@ -808,7 +808,6 @@ body {
    切换因此是状态变化、不是布局事件——右段其它元素不位移。 */
 .modeline-content-width,
 .modeline-theme,
-.modeline-language,
 .modeline-line-numbers {
   flex: none;
   margin-left: var(--sp-6);
@@ -854,19 +853,16 @@ body {
    一个尚未生效的主题名）。折叠掉它连右段的 12px 外边距一起收走。行号钮同理：施加前不显示。 */
 .modeline-content-width[hidden],
 .modeline-theme[hidden],
-.modeline-language[hidden],
 .modeline-line-numbers[hidden] {
   display: none;
 }
 .modeline-content-width:hover,
 .modeline-theme:hover,
-.modeline-language:hover,
 .modeline-line-numbers:hover {
   color: var(--text);
 }
 :root[data-theme="eink"] .modeline-content-width,
 :root[data-theme="eink"] .modeline-theme,
-:root[data-theme="eink"] .modeline-language,
 :root[data-theme="eink"] .modeline-line-numbers {
   background: transparent;
   border-color: var(--border);

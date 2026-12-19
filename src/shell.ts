@@ -16,7 +16,7 @@ import { onRelabel, t } from "./copy";
 // 整块删除，信息分三处落位——
 //   · vault 名 → 侧栏头（已有载体：.ft-header 的 .ft-vault 入口，M163 形态 A）
 //   · 当前文件路径 / 大纲指示段 → modeline 左段
-//   · 行数 / 语法 / 编码 → modeline 右段（新增展示位，只读派生）
+//   · 总行数 / 图片读数 → modeline 右段（新增展示位，只读派生；语法与编码已随 slim-chrome-tips-modeline-dec19 删除）
 // modeline 的右段内容由装配层写（它是唯一知道「前台文档是谁」的地方）。
 //
 // M236（change product-version-display）：产品标识块。
@@ -62,16 +62,16 @@ export interface AppShell {
   modelinePath: HTMLElement;
   /** modeline 的当前位置指示段（M148 大纲入口，内容由 src/toc.ts 维护；无内容时隐藏）。 */
   modelineSection: HTMLButtonElement;
-  /** modeline 右段（语法 · 行数 · 编码），由装配层写入。 */
+  /** modeline 右段（文本文档的总行数 / 图片读数），由装配层写入。 */
   modelineMeta: HTMLElement;
   /** modeline 右段的版本号段（M236，D2 备选）：窄窗（<640px）时标题栏退下来的版本号落这里；
    *  常态 hidden。与 modelineMeta 是两个独立元素、各有写入者，MUST NOT 合写。 */
   modelineVersion: HTMLElement;
-  /** modeline 右段的行号指示钮（change global-line-numbers-toggle-nov23，照主题 / 语言钮形态）：
+  /** modeline 右段的行号指示钮（change global-line-numbers-toggle-nov23，照主题钮形态）：
    *  可见文本 = 当前开关读数（`on` / `off` 逐字，不译文），点击 = 切换（与
    *  `view.toggle-line-numbers` 是**同一条**实现路径，接线在 src/main.ts）。文案由
    *  `applyLineNumbers` 的施加点写；初始 hidden——开关还没施加到 `<html data-line-numbers>`
-   *  就永远不显示。排在版本号退让段之后、主题钮之前（主题 / 语言继续占最右）。 */
+   *  就永远不显示。排在栏宽入口之后、主题钮之前（主题继续占最右）。 */
   modelineLineNumbers: HTMLButtonElement;
   /** modeline 右段的主题指示钮（M237，change live-theme-switch）：可见文本 = 当前主题名，
    *  点击 = 循环切到下一档（与 `view.theme-cycle` 是**同一条**实现路径，接线在 src/main.ts）。
@@ -79,11 +79,6 @@ export interface AppShell {
    *  初始 hidden：主题还没施加到 `<html data-theme>` 就永远不显示——宁可不显示，也不显示
    *  一个尚未生效的主题名（与标题栏标识块同口径）。 */
   modelineTheme: HTMLButtonElement;
-  /** modeline 右段的语言指示钮（M282，change ui-language-i18n 的 D3 裁决，照主题钮形态）：
-   *  可见文本 = 当前语言档（`en` / `zh` 逐字，读数不译文），点击 = 循环切到另一档（与
-   *  `view.language-cycle` 是**同一条**实现路径，接线在 src/main.ts）。文案由 `applyLanguage`
-   *  写；初始 hidden——语言还没施加到 `<html lang>` 就永远不显示。 */
-  modelineLanguage: HTMLButtonElement;
   /** 左栏宽度拖拽分隔条（change add-sidebar-resize-hide-and-root-create，design §1.2）：
    *  `role=separator` 的透明命中带，静止态零足迹。拖拽控制器在 src/sidebar-width.ts，
    *  宽度的施加与持久化在装配层（src/main.ts）；这里只建 DOM。收起态由 `.app-shell` 的
@@ -192,7 +187,7 @@ export function createShell(mount: HTMLElement): AppShell {
   // 读屏名的运行期可重跑写入点（M282 / M285 的口径）：语言切换后重跑，取新语言的文案。
   onRelabel(() => sidebarDivider.setAttribute("aria-label", SIDEBAR_DIVIDER_LABEL()));
 
-  // modeline（M211 新增）：左「文件路径 › 大纲指示段」/ 右「语法 · 行数 · 编码 (+ 版本号 + 主题)」。
+  // modeline（M211 新增）：左「文件路径 › 大纲指示段」/ 右「总行数或图片读数 (+ 版本号 + 栏宽 + 行号 + 主题)」。
   const modeline = document.createElement("footer");
   modeline.className = "modeline";
   const modelinePath = document.createElement("span");
@@ -232,7 +227,7 @@ export function createShell(mount: HTMLElement): AppShell {
   applyContentWidthLabels();
   onRelabel(applyContentWidthLabels);
   modelineContentWidth.append(contentWidthIcon, contentWidthLabel);
-  // 行号指示钮（change global-line-numbers-toggle-nov23）：与主题 / 语言钮同族——可见文本 =
+  // 行号指示钮（change global-line-numbers-toggle-nov23）：与主题钮同族——可见文本 =
   // 当前开关读数（`on` / `off` 逐字，即 `[ui] line_numbers` 的配置值，属读数不属文案）、
   // 点击 = 切换（与 `view.toggle-line-numbers` 是**同一条**实现路径）。文案（悬停提示与读屏名）
   // 由 src/main.ts 的 applyLineNumbers 写；初始 hidden：开关还没施加就永远不显示。
@@ -249,17 +244,9 @@ export function createShell(mount: HTMLElement): AppShell {
   modelineTheme.type = "button";
   modelineTheme.className = "modeline-theme";
   modelineTheme.hidden = true;
-  // 语言指示钮（M282，change ui-language-i18n 的 D3 裁决）：与主题钮同族——可见文本 = 当前
-  // 语言档（`en` / `zh` 逐字，即 `[ui] language` 的配置值，属读数不属文案）、点击 = 循环切到
-  // 另一档（与 `view.language-cycle` 是**同一条**实现路径）。文案（悬停提示与读屏名）由
-  // src/main.ts 的 applyLanguage 写；初始 hidden：语言还没施加到 `<html lang>` 就永远不显示。
-  const modelineLanguage = document.createElement("button");
-  modelineLanguage.type = "button";
-  modelineLanguage.className = "modeline-language";
-  modelineLanguage.hidden = true;
   const right = document.createElement("div");
   right.className = "modeline-right";
-  right.append(modelineMeta, modelineVersion, modelineContentWidth, modelineLineNumbers, modelineTheme, modelineLanguage);
+  right.append(modelineMeta, modelineVersion, modelineContentWidth, modelineLineNumbers, modelineTheme);
   modeline.append(left, right);
 
   root.append(titlebar, fileTree, sidebarDivider, editor, modeline);
@@ -283,7 +270,6 @@ export function createShell(mount: HTMLElement): AppShell {
     modelineVersion,
     modelineLineNumbers,
     modelineTheme,
-    modelineLanguage,
     sidebarDivider,
   };
 }

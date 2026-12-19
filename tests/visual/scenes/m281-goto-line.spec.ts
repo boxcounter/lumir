@@ -981,7 +981,7 @@ test("行号指示钮：三主题形态、on / off 等宽、右段其它元素�
     // 否则「before」读到的是重排前的旧布局（那是窗口变化的位移，不是本钮的位移）。
     if (width === 520) await expect(page.locator(".modeline-version")).toBeVisible();
     else await expect(page.locator(".modeline-version")).toBeHidden();
-    const selectors = [".modeline-meta", ".modeline-version", ".modeline-theme", ".modeline-language"];
+    const selectors = [".modeline-meta", ".modeline-version", ".modeline-theme"];
     const before = await Promise.all(selectors.map((selector) => rectOf(page, selector)));
     const buttonOff = await rectOf(page, ".modeline-line-numbers");
     await page.locator(".cm-content").click();
@@ -1006,7 +1006,6 @@ test("行号指示钮：三主题形态、on / off 等宽、右段其它元素�
         ".modeline-version",
         ".modeline-line-numbers",
         ".modeline-theme",
-        ".modeline-language",
       ];
       const out: Array<{ selector: string; left: number; right: number }> = [];
       for (const selector of order) {
@@ -1021,14 +1020,8 @@ test("行号指示钮：三主题形态、on / off 等宽、右段其它元素�
     });
     expect(segments.map((seg) => seg.selector), `${width}px 右段在场项`).toEqual(
       width === 520
-        ? [
-            ".modeline-meta",
-            ".modeline-version",
-            ".modeline-line-numbers",
-            ".modeline-theme",
-            ".modeline-language",
-          ]
-        : [".modeline-meta", ".modeline-line-numbers", ".modeline-theme", ".modeline-language"],
+        ? [".modeline-meta", ".modeline-version", ".modeline-line-numbers", ".modeline-theme"]
+        : [".modeline-meta", ".modeline-line-numbers", ".modeline-theme"],
     );
     for (let i = 1; i < segments.length; i += 1) {
       expect(
@@ -1037,7 +1030,7 @@ test("行号指示钮：三主题形态、on / off 等宽、右段其它元素�
       ).toBeGreaterThanOrEqual(segments[i - 1].right - 0.5);
     }
     await expect(page.locator(".modeline-theme")).toBeVisible();
-    await expect(page.locator(".modeline-language")).toBeVisible();
+    await expect(page.locator(".modeline-language")).toHaveCount(0);
     // 切回 off，让下一轮的起点一致（本用例的判据是「每次 off → on 的位移」，不是交替态）
     await page.keyboard.press("Meta+Shift+N");
     await expect(page.locator(".modeline-line-numbers")).toHaveText("off");
