@@ -27,5 +27,5 @@ md 模式 SHALL 按 GitHub 脚注语法（micromark `gfm-footnote` 的 BNF）识
 
 #### Scenario: 标签规范化匹配与重复定义
 
-- **WHEN** 文档含引用 `[^Src  A]`、定义 `[^src a]: 第一` 与后面的 `[^SRC A]: 第二`
+- **WHEN** 文档含引用 `[^Src-A]`、定义 `[^src-a]: 第一` 与后面的 `[^SRC-A]: 第二`
 - **THEN** 引用点带链接样式并匹配到 `第一` 那条定义

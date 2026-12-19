@@ -19,6 +19,9 @@ lezer 解析扩展（footnote-syntax.ts，MarkdownConfig）
 ## 2. 与既有链接判定的交界
 
 - 脚注扩展先于标准链接解析器认领 `[^label]`。`[^label](target)`（`]` 紧跟 `(`）的取舍须在实现期对照 GitHub 实际渲染定案，并写进 spec 场景；未定前按「标准链接优先」处理（lezer 现状，不改变既有可点链接）。
+- **实现期定案（2026-12-19）**：GitHub 实际渲染无法离线核对，`[^label](target)` 维持「标准链接优先」——`]` 紧跟 `(` 时脚注扩展不认领，按标准链接解析（`src/preview/footnote-syntax.ts`；单测 `tests/unit/footnote-syntax.test.ts` 的「`[^x](url)` 按标准链接优先」）。micromark 的实现在标签已定义时会认领为脚注，二者在这一形态上不同，留待真机 / 在线核对后再议。
+- **标签不含空白**（micromark `callData` / `labelInside` 遇空格、Tab、换行即 nok，源码核对 2026-12-19）：editor-live-preview 的规范化场景原写 `[^Src  A]` 与 `[^src a]`，按 BNF 都不是脚注，场景改为 `[^Src-A]` / `[^src-a]` / `[^SRC-A]`（只验大小写折叠）。规范化函数仍含空白折叠（与 micromark `normalizeIdentifier` 同一规则），对合法标签是空操作。
+- **定义可打断段落**：micromark 的脚注定义是 document 级容器，不检查 interrupt；实现用 lezer `endLeaf` 让 `[^x]:` 行结束上一段落（基于源码结构推断，未对照 GitHub 渲染）。
 - 认领后这些区间不再是 `Link` / `LinkReference` 节点：「方括号文本不构成链接」「链接定义行」两条既有判据自然不覆盖它们，无需改写，但回扫其断言。
 - `src/editor.ts:2701` 的高亮规则不改；新节点不带 `tags.link`。
 
@@ -26,7 +29,7 @@ lezer 解析扩展（footnote-syntax.ts，MarkdownConfig）
 
 CodeMirror 的语法树只保证解析到视口附近；长文档的定义多在文末，可能未解析。
 
-- 推荐 A：索引取自语法树，按 `docChanged` 失效重建。视口外未解析时复用 `src/preview/lists.ts` 的限时后台解析思路（每帧工作预算 ≤8ms，见该文件 `referenceParseMs`），补齐后重建装饰。补齐前引用点按「无定义」显示原文（外观如实），之后升级为链接样式；点击判定以点击时刻的完整树为准（必要时同步补齐到文末，属一次性用户动作，不在按键热路径）。
+- 推荐 A（已裁决）：索引取自语法树，按 `docChanged` 失效重建。实现：`footnoteIndexPlugin` 在后台每拍以 8ms 工作预算调用 `ensureSyntaxTree` 把编辑器自身的解析上下文推进到文末（复用 CodeMirror 的增量片段，编辑后不从零重解析），文档改动后推迟 120ms 再推进；完成即派发 `footnoteIndexReady`。视口外未解析时复用 `src/preview/lists.ts` 的限时后台解析思路（每帧工作预算 ≤8ms，见该文件 `referenceParseMs`），补齐后重建装饰。补齐前引用点按「无定义」显示原文（外观如实），之后升级为链接样式；点击判定以点击时刻的完整树为准（必要时同步补齐到文末，属一次性用户动作，不在按键热路径）。
 - 备选 B：全文正则扫描。无延迟，但代码块 / HTML 块里的伪定义会被误收，形成与语法树并列的第二套判据（REVIEW.md「同一语义两处真源」）。不推荐。
 - 按键路径不做全文工作：索引重建只在后台预算内推进；1MB 文档的打开与 keypress-to-paint 由既有 perf 门禁守。
 
