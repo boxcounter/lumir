@@ -51,8 +51,8 @@
 
 ## 6. 新增 / 更新验收场景
 
-- [ ] 6.1 **新增 / 更新验收场景（真实 WKWebView）**：在 `scripts/acceptance/scenarios/` 按当时 `COVERAGE` 取号（建议 1308+）新增场景——(a) 普通空工作区 / 首启 / 空 vault / 双 pane 四处 tips 都是四条，第 4 条「查看快捷键」的 ⌘/ 打开键位速查，旧三条不在场；(b) modeline 不再有语法 / 编码与语言指示钮，`.modeline-meta` 仍显示总行数（图片会话显示图片读数）、无「vault 外 · 只读」后缀，右段保留版本号（窄窗）/ 栏宽 / 行号 / 主题，520px 无溢出；(c) 设置页「阅读」节界面语言设置项切换 `en`→`zh` 即时生效、写回 `config.json` 且不弄脏面板、重开仍是新语言；(d) Harness 上下文标签三态可见文本去前缀、hover / 读屏名是功能说明、受保护态 D1235 不变、窄宽降级为文件名
-  - 记录：场景文件 `scripts/acceptance/scenarios/1308-slim-chrome-tips-modeline-dec19.md` 已新增（a–d 四组均写）；`node scripts/acceptance/run.mjs --check` 通过（401 场景 / COVERAGE 一致）。**真机未运行**：Alex 正在用电脑，按 lead 指示本轮不跑 `pnpm tauri dev` + computer use；状态「未验」，待 lead 排期。
+- [ ] 6.1 **新增 / 更新验收场景（真实 WKWebView）**：在 `scripts/acceptance/scenarios/` 按当时 `COVERAGE` 取号（建议 1309+）新增场景——(a) 普通空工作区 / 首启 / 空 vault / 双 pane 四处 tips 都是四条，第 4 条「查看快捷键」的 ⌘/ 打开键位速查，旧三条不在场；(b) modeline 不再有语法 / 编码与语言指示钮，`.modeline-meta` 仍显示总行数（图片会话显示图片读数）、无「vault 外 · 只读」后缀，右段保留版本号（窄窗）/ 栏宽 / 行号 / 主题，520px 无溢出；(c) 设置页「阅读」节界面语言设置项切换 `en`→`zh` 即时生效、写回 `config.json` 且不弄脏面板、重开仍是新语言；(d) Harness 上下文标签三态可见文本去前缀、hover / 读屏名是功能说明、受保护态 D1235 不变、窄宽降级为文件名
+  - 记录：场景文件 `scripts/acceptance/scenarios/1309-slim-chrome-tips-modeline-dec19.md` 已新增（a–d 四组均写）；`node scripts/acceptance/run.mjs --check` 通过（401 场景 / COVERAGE 一致）。**真机未运行**：Alex 正在用电脑，按 lead 指示本轮不跑 `pnpm tauri dev` + computer use；状态「未验」，待 lead 排期。
 - [ ] 6.2 若 AX 读不到 selected value / 计算样式 / hover 文案，扩展现有只读 dev-only `styleProbe` / `layoutProbe`（不改 DOM / 焦点 / 选区），照既有先例给探针判据做反向必红；同步 `scripts/acceptance/COVERAGE.md`，`node scripts/acceptance/run.mjs --check` / `bash scripts/acceptance/check-suite.sh` 通过
   - 记录：**未勾**：真机未运行，无法确认 AX 是否读得到 select selected value / hover 文案（样式类计算属性在视觉层已断）；本轮未扩展 styleProbe / layoutProbe；待真机跑后按需扩展并做反向必红。
 - [ ] 6.3 回扫既有验收场景并改准：`55-ui-language-switch`（入口改设置页）、`1305-harness-composer-expand-chip-dec17`、`1307-workspace-tips-file-tree-dec17`、`121-harness-message-excerpt`、`81-quote-card-create`、`107-harness-send-no-doc` 等里对旧 tips 数、modeline 语言钮、上下文标签前缀 / 旧文案的假设；真机运行新增与受影响场景，落 `.local/acceptance/<日期>/<场景>/status.txt` 的 PASS 证据（合成 fixture，不触碰真实 vault）

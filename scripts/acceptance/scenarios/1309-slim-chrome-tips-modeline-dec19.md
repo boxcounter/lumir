@@ -1,6 +1,6 @@
 ---
-id: "1308-slim-chrome-tips-modeline-dec19"
-item: 1308
+id: "1309-slim-chrome-tips-modeline-dec19"
+item: 1309
 tier: full
 title: 精简 chrome：tips 四条含查看快捷键 / modeline 只留总行数与图片读数 / 设置页界面语言 / 上下文标签去前缀与功能说明
 fixtures: [harness-note.md, image-tab-preview.png]
@@ -150,7 +150,7 @@ steps:
       - shot: 07-收尾-zh
 ---
 
-# 1308-slim-chrome-tips-modeline-dec19
+# 1309-slim-chrome-tips-modeline-dec19
 
 ## 未覆盖（如实）
 
