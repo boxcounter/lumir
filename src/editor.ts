@@ -36,6 +36,7 @@ import type { EditorSessionKind } from "./session-kind";
 import { livePreview, previewRefresh, widgetCommands } from "./preview/livePreview";
 import { blockCopyTarget, codeBlockSlotWrappers, codeBlockWrappers, focusBlockScroll } from "./preview/livePreview";
 import { endMarker } from "./preview/endMarker";
+import { whitespaceMarkers } from "./preview/whitespace-markers";
 import type { PreviewContext, WikilinkResolver } from "./preview/livePreview";
 import type { BlockCopyRange } from "./preview/block-copy";
 import type { CodeBlockFullscreenPort } from "./preview/block-trigger";
@@ -151,7 +152,7 @@ import {
 } from "./link-suggest";
 
 // 编辑器单内核双模式（ADR 0002 §2）：一个 CM6 内核、两种模式。
-// md = 高亮 + live preview 装饰层（src/preview/）；code = 仅高亮。
+// md = 高亮 + live preview 装饰层（src/preview/）；code = 高亮 + 两模式共用的光标行空白标记（纯呈现）。
 // 模式差异收敛进一个 Compartment，setMode / 装载用 reconfigure 热切换，
 // 不重建 EditorView、不丢文档状态。M1 只读（ADR 0003 §3 铁律），装饰层不含编辑态逻辑。
 //
@@ -2859,6 +2860,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           ...structuralPresentation,
           ...highlight,
           baseTheme,
+          // 光标所在纯空白行的空白字符标记：md 与 code 共用的纯呈现装饰（change blank-line-whitespace-markers-dec19）。
+          whitespaceMarkers(),
           livePreview(previewContext),
           // 结构性空态（分栏空 pane / 首启 tips）不是文档：不装 END，与行号 / 光标的空态口径同源
           // （change fix-no-tab-empty-state-nov27）。打开带路径文档后 `structuralReadOnly` 翻假，
@@ -2896,7 +2899,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           linearComposeFilter(linearCompose),
           linearComposeHandlers(linearCompose),
         ]
-      : [CM_SELECTION_LAYER, ...editability, ...structuralPresentation, ...highlight, baseTheme, codeTokenTheme, codeBindingTheme, gutterCompartment.of(gutterExtensions()), highlightActiveLine(), markupKeymap, codeGraphemeBackspaceGate];
+      : [CM_SELECTION_LAYER, ...editability, ...structuralPresentation, ...highlight, baseTheme, whitespaceMarkers(), codeTokenTheme, codeBindingTheme, gutterCompartment.of(gutterExtensions()), highlightActiveLine(), markupKeymap, codeGraphemeBackspaceGate];
   }
 
   /** 行号 gutter 的**唯一装配点**（两模式共用）：md 与 code 分支都经 `gutterExtensions()`
