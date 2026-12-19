@@ -43,14 +43,14 @@ steps:
     do: keys
     keys: ["cmd+/"]
     expect:
-      - label: 键位速查面板在场
-        ax: { has: "键位速查" }
+      - label: 键位速查面板在场（D63 面板标题；「键位速查」子串也被 tips 说明含，必须用面板专属串）
+        ax: { has: "键位速查（生效中）" }
   - name: Escape 关闭键位速查，再 ⌘⇧A 打开 harness pane（空 transcript）
     do: key
     key: escape
     expect:
       - label: 键位速查已关闭
-        ax: { not: "键位速查" }
+        ax: { not: "键位速查（生效中）" }
   - name: ⌘⇧A 打开 harness pane（空 transcript）
     do: keys
     keys: ["cmd+shift+a"]
@@ -64,7 +64,8 @@ steps:
 
 # 1307-workspace-tips-file-tree-dec17
 
-## 未覆盖（如实）
+## 首次真机跑与修后状态（2026-12-19）
 
-本场景在 slim-chrome-tips-modeline-dec19 实现周期未做真机 PASS 运行：Alex 正在用电脑，本批不跑 `pnpm tauri dev`
-+ computer use；状态写作「未验」。静态校验（`node scripts/acceptance/run.mjs --check`）覆盖语法与断言形态。
+首次真机跑（lead 执行）16 断言 1 FAIL：Escape 后 `ax: { not: "键位速查" }` 被空态 tips 的说明「打开键位速查，查看全部快捷键。」
+误匹配（文档文本里本就有该词，负向断言恒假红；同一串也让「面板在场」正向断言无区分度）。归类：**测试 oracle 缺陷**
+（0 产品缺陷）。已改为面板专属标题 D63「键位速查（生效中）」做正 / 负判。静态校验通过，真机复跑待 lead 排期。

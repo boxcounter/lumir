@@ -73,13 +73,13 @@ steps:
   - name: 等设置面板读取完成并可读到界面语言设置项
     do: waitFor
     waitFor:
-      has: ["Interface language", "Takes effect immediately and is saved to the config file."]
+      has: ["Interface language", "Takes effect immediately and is saved to the config file.", "/AXPopUpButton \\(Interface language\\) Value: English/"]
     timeoutMs: 15000
     expect:
       - label: 设置项在场（当前 en 界面下标签为 Interface language）
         node: { role: AXPopUpButton, name: "Interface language", present: true }
-      - label: 设置项当前值是 en
-        ax: { has: "/AXPopUpButton \\(Interface language\\) Value: en/" }
+      - label: 设置项当前值是 en（AX 的 Value 是 endonym 选项文本「English」，不是内部码 en）
+        ax: { has: "/AXPopUpButton \\(Interface language\\) Value: English/" }
       - shot: 设置-en
 
   - name: 在设置项里选择另一档「中文」→ 立即切回 zh
@@ -88,11 +88,18 @@ steps:
   - name: 选择「中文」选项
     do: click
     target: { role: AXMenuItem, name: "中文" }
+  - name: 等中文选择落地并完成面板重取（原生菜单 change 在下一拍；弹窗期间背景 inert 不进 AX）
+    do: waitFor
+    waitFor:
+      has: ["界面语言", "Value: 中文"]
+    timeoutMs: 15000
     expect:
-      - label: 界面立即切回 zh（树头部中文提示上屏）
-        ax: { has: "/vault：.+（点击查看全部 vault）/" }
-      - label: 反向：英文提示不再在场
-        ax: { not: "/Vaults: .+\\(click to see all vaults\\)/" }
+      - label: 界面立即切回 zh（设置面板标题即时重取为「设置」）
+        ax: { has: "/AXHeading \\(设置\\)/" }
+      - label: 反向：英文设置面板标题退场
+        ax: { not: "/AXHeading \\(Settings\\)/" }
+      - label: 设置项当前值是 zh（AX Value 为 endonym「中文」）
+        ax: { has: "/AXPopUpButton \\(界面语言\\) Value: 中文/" }
       - label: 面板文案即时重取为中文（设置项标签）
         ax: { has: "界面语言" }
       - label: 面板文案即时重取为中文（反向：英文标签退场）
@@ -112,8 +119,10 @@ steps:
     do: key
     key: escape
     expect:
-      - label: 设置面板已关闭
-        ax: { not: "界面语言" }
+      - label: 设置面板已关闭（面板专属的关闭钮 / 界面语言 select 都不在场；不能用「界面语言」整树子串——文档标题本身含「界面语言场景」）
+        ax: { not: "/AXButton \\(关闭设置（Escape）\\)/" }
+      - label: 反向：界面语言设置项也不在场
+        ax: { not: "/AXPopUpButton \\(界面语言\\)/" }
       - label: 没有放弃未保存修改的确认框
         ax: { not: "放弃未保存的修改？" }
       - label: 关闭面板不回滚已切换的语言（仍是中文树头部）
@@ -201,8 +210,15 @@ steps:
 - **不新增像素基线**：`shot` 是给人看的证据（Alex 抽审），不做逐像素比较，与 44 场景同口径。
 - **手感项不下沉**：modeline 右段与设置项控件观感归 Alex，本场景只留截图。
 
-## 未覆盖（如实）
+## 首次真机跑与修后状态（2026-12-19）
 
-本场景在 slim-chrome-tips-modeline-dec19 实现周期未做真机 PASS 运行：Alex 正在用电脑，本批不跑
-`pnpm tauri dev` + computer use；状态写作「未验」。静态校验（`node scripts/acceptance/run.mjs --check`）
-覆盖语法与断言形态。
+首次真机跑（lead 执行）6 FAIL，逐条归类：
+- 测试 oracle 缺陷 4 条：AX select 的 Value 是 endonym「English」/「中文」（不是内部码 en/zh）；设置弹窗期间背景
+  inert 不进 AX，不能断言树头部提示（改为断言面板标题 / 文案重取）；原生菜单 change 在下一拍落地，
+  click 菜单项后需 waitFor 再断言；Escape 后 `not 界面语言` 被文档标题「界面语言场景」误匹配（改用面板专属断言）。
+- **产品缺陷 1 条**：`not /\d+ 行/` 命中 doc-title 的 doc-meta 行数读数——`sameDocTitleData` 只比数据不比界面语言，
+  `editor.refreshPreview()` 后旧语言 DOM 不重建（`src/preview/doc-title.ts`）。已修（把 lang 纳入数据相等判据 +
+  m282 断言 + 变异 m24），属 ui-language「运行期语言切换与单一施加点」的预览装饰承载面。
+- 剩余 1 条为同一产品缺陷的另一半（同上）。
+
+修正后仅过了静态校验（`node scripts/acceptance/run.mjs --check`），真机复跑待 lead 排期。

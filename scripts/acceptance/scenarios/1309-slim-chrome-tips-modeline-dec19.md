@@ -63,9 +63,22 @@ steps:
         ax: { has: "/只发送路径与行号，不发送文件内容；模型需要时会自行读取。/" }
       - shot: 03-上下文标签-无前缀
 
-  - name: 关掉最后一个标签回到共享空工作区（四条 tips）
+  - name: 关掉当前 harness-note 标签（点文件树是从图片标签另开的新标签）
     do: key
     key: "cmd+w"
+  - name: 等图片标签重新成为前台
+    do: waitFor
+    waitFor:
+      has: ["/AXRadioButton \\(image-tab-preview\\.png\\) Value: true/"]
+    timeoutMs: 10000
+  - name: 关掉最后一个图片标签回到共享空工作区（四条 tips）
+    do: key
+    key: "cmd+w"
+  - name: 等空工作区四条 tips 出现
+    do: waitFor
+    waitFor:
+      has: ["使用小贴士", "查看快捷键"]
+    timeoutMs: 10000
     expect:
       - label: 标题在场
         ax: { has: "使用小贴士" }
@@ -91,13 +104,13 @@ steps:
   - name: 等设置面板读取完成并可读到界面语言设置项
     do: waitFor
     waitFor:
-      has: ["界面语言", "切换后立即生效，并写回配置文件。"]
+      has: ["界面语言", "切换后立即生效，并写回配置文件。", "/AXPopUpButton \\(界面语言\\) Value: 中文/"]
     timeoutMs: 15000
     expect:
       - label: 界面语言设置项在场（原生 select，当前值 zh）
         node: { role: AXPopUpButton, name: "界面语言", present: true }
-      - label: 设置项当前值为 zh
-        ax: { has: "/AXPopUpButton \\(界面语言\\) Value: zh/" }
+      - label: 设置项当前值为 zh（AX 的 Value 是 endonym 选项文本「中文」，不是内部码 zh）
+        ax: { has: "/AXPopUpButton \\(界面语言\\) Value: 中文/" }
       - label: 设置项说明在场（D1357）
         ax: { has: "切换后立即生效，并写回配置文件。" }
       - shot: 05-设置-界面语言-zh
@@ -108,11 +121,16 @@ steps:
   - name: 选中「English」
     do: click
     target: { role: AXMenuItem, name: "English" }
+  - name: 等 English 选择落地并完成面板重取（原生菜单的 change 在下一拍；弹窗期间背景 inert 不进 AX）
+    do: waitFor
+    waitFor:
+      has: ["Interface language", "Value: English"]
+    timeoutMs: 15000
     expect:
-      - label: 界面立即切到英文（树头部提示上屏英文）
-        ax: { has: "/Vaults: .+\\(click to see all vaults\\)/" }
-      - label: 反向：中文树头部提示不再在场
-        ax: { not: "/点击查看全部 vault/" }
+      - label: 界面立即切到英文（设置面板标题即时重取为 Settings）
+        ax: { has: "/AXHeading \\(Settings\\)/" }
+      - label: 反向：中文设置面板标题退场
+        ax: { not: "/AXHeading \\(设置\\)/" }
       - label: 面板文案即时重取为英文（设置项标签）
         ax: { has: "Interface language" }
       - label: 面板文案即时重取为英文（反向：中文标签退场）
@@ -154,6 +172,10 @@ steps:
 
 ## 未覆盖（如实）
 
-本场景在本 change 实现周期未做真机 PASS 运行：Alex 正在用电脑，本批按要求不跑 `pnpm tauri dev` + computer use。
-状态写作「未验」；静态校验（`node scripts/acceptance/run.mjs --check`）只验场景语法与断言形态。
-若真机 AX 读不到 select 的 selected value / hover 文案，按 tasks 6.2 扩展现有只读 dev-only 探针并以真机读数确认。
+本场景在 2026-12-19 首次真机跑（lead 执行）作 FAIL：已按「失败与 finding 归类」逐条定性并修正 oracle——
+① cmd+w 只关了当前 harness-note 标签，先前图片标签仍在（点文件树另开新标签）→ 改为关两个标签并等 tips；
+② select 的 AX Value 是选项文本「中文」/「English」，不是内部码 zh/en；
+③ 设置弹窗打开期间背景 inert 不进 AX，不能断言树头部提示——改为断言面板标题即时重取；
+④ 原生 select 菜单的 change 在下一拍落地，菜单项 click 后需 waitFor 再断言文案。
+产品侧另修一处真机 55 暴露的 doc-title/doc-meta 语言不重建（已随本 change 提交并加断言）。
+修正后仅过了静态校验（`node scripts/acceptance/run.mjs --check`）；真机复跑待 lead 排期。
