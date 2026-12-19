@@ -41,7 +41,7 @@
 id: "881-text-input-select-all-nov26"
 item: 881
 tier: full
-title: 文本输入面的 ⌘A——文件内搜索 / 跳转到行由应用接管（整串替换），正文逐字节不变
+title: 文本输入面的 ⌘A——文件内搜索（查询框 / 替换框）/ 跳转到行由应用接管（整串替换），正文逐字节不变
 fixtures: [goto-line-far.md]
 open: goto-line-far.md
 marker: "FAR-DOC-TOP"
@@ -98,6 +98,32 @@ steps:
       - label: 查询框已整串清空（只删尾字符时是 `…-88`，Backspace 丢拍时仍是整串）
         ax: { not: '/AXTextField = "ZZ-NO-SUCH-QUERY-88/' }
       - label: 编辑器可见正文逐字节不变（⌘A 落在输入面，不碰文档）
+        editor: { unchangedSince: 输入面之前的正文 }
+
+  # ── ①b 文件内搜索 · 替换输入框（change add-in-file-replace-dec19） ───────
+  - name: 在替换输入框里输入替换串（typeInNode 聚焦并注入）
+    do: typeInNode
+    target: { role: AXTextField, name: "替换为|REPLACE-881" }
+    text: "REPLACE-881"
+    expect:
+      - label: 替换串逐字落在替换框
+        ax: { has: '/AXTextField = "REPLACE-881" /' }
+
+  - name: ⌘A 全选替换串（真实键盘事件）
+    do: key
+    key: "cmd+a"
+    channel: cgevent
+
+  - name: 全选后按一次 Backspace
+    do: keys
+    keys: ["Backspace"]
+
+  - name: 判替换串是否被整串清空
+    do: settle
+    expect:
+      - label: 替换框已整串清空（只删尾字符时是 `…-88`，Backspace 丢拍时仍是整串）
+        ax: { not: '/AXTextField = "REPLACE-88/' }
+      - label: 编辑器可见正文逐字节不变（⌘A 落在替换输入面，不碰文档）
         editor: { unchangedSince: 输入面之前的正文 }
 
   - name: 收起搜索

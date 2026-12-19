@@ -20,6 +20,8 @@ declare module "node:fs" {
   export function existsSync(path: string | URL): boolean;
   /** playwright.config.ts 的跑道分道：扫 scenes/ 下的 spec 文件名。 */
   export function readdirSync(path: string | URL): string[];
+  /** 空白行标记 spec 的源码静态清扫：递归列出 src 下文件、区分目录项。 */
+  export function statSync(path: string | URL): { isDirectory(): boolean };
 }
 declare module "node:os" {
   /** playwright.config.ts 的 parallel 段缺省 worker 数（核数的一半）。 */
@@ -27,6 +29,9 @@ declare module "node:os" {
 }
 declare module "node:path" {
   export function join(...parts: string[]): string;
+  export function resolve(...parts: string[]): string;
+  export function dirname(p: string): string;
+  export function basename(p: string): string;
 }
 declare module "node:url" {
   export function fileURLToPath(url: string | URL): string;

@@ -14,14 +14,14 @@
 > 不做 Emacs query-replace 的逐个确认；不支持正则，匹配口径保持字面 + 大小写开关。
 
 > 命名澄清：本 change 的「替换」是文件内搜索面板的字符串替换。已归档 change
-> [`register-replace-widget-contracts-nov27`](../archive/2026-11-27-register-replace-widget-contracts-nov27/proposal.md)
+> [`register-replace-widget-contracts-nov27`](../../archive/2026-11-27-register-replace-widget-contracts-nov27/proposal.md)
 > 登记的是 live preview 的 `Decoration.replace` 装饰 / widget 契约，与本 change 无关，两者不要混名。
 
 ## Why
 
 文件内搜索面板现在只读：它能用 `⌘F` 找到匹配、计数并逐个跳转，但 living spec 明确写着
 「面板 MUST NOT 提供替换入口（不放替换字段、不暴露 `replace*` 命令）：v1 的能力集不含替换」
-（[in-file-search spec](../../specs/in-file-search/spec.md) 的「搜索能力集与匹配口径」；其 Purpose 亦记
+（[in-file-search spec](../../../specs/in-file-search/spec.md) 的「搜索能力集与匹配口径」；其 Purpose 亦记
 「替换不在能力集内（v1 有意留白）」）。实际后果是：用户在一个文档里找到多处要改的字面时，只能
 关掉面板、逐处手工选改再重搜一次；「全部替换」这类批量修改没有落点。这是本次要补上的产品缺口。
 
@@ -70,7 +70,7 @@
 1. **R1 替换入口默认键位 = `⌥⌘F`（`Cmd-Alt-KeyF`）**（已裁决，采纳推荐）。理由：它是 macOS 编辑器「查找并替换」
    的惯例；Emacs 的 `M-%` / `C-M-%` 在 macOS 上落在 Option 字符层（Option 组合被系统用来输入特殊
    字符），且本仓键位表里含 Alt 的组合按物理键 `code` 判定、`⌥F` 已归 `editor.extend-word-forward`
-   （见 [keys.ts](../../../src/keys.ts) 的 `Alt-KeyF` 与 `keyToken`）；实现期仍需按表内 `doc` 惯例完成
+   （见 [keys.ts](../../../../src/keys.ts) 的 `Alt-KeyF` 与 `keyToken`）；实现期仍需按表内 `doc` 惯例完成
    「表内 / 原生菜单 accelerator / macOS 系统预置」三条来源的冲突核对，并把来由写进 `doc`（表内与仓库自建
    菜单未见 `Cmd-Alt-KeyF` 占用）。未采纳备选：不设默认键位（进 `KEYLESS_COMMAND_IDS`）、`⌥%` 形态。
 2. **R2 面板打开即显示两行**（已裁决，采纳推荐）：查找行 + 替换行，`⌘F` 打开立即可见；`⌥⌘F` 只是直接把
@@ -117,13 +117,25 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
-| released | 否 | 〔本批不打包 / 待定〕 |
-| machine PASS | 否 | 〔待实现后补：GATE RESULT 原文行 + 退出码；validate / docs-check / 单测 / 视觉〕 |
-| native PASS | 否 | 〔待实现后补：新增 / 更新验收场景的 status.txt 指针〕 |
-| archived | 否 | 〔待归档〕 |
+| implemented | 是 | `df9c7a60` → `aeec8d39` → `47c214c9` → `033e9cc0`（评审绑定 tip）；merge `5aab11f3` |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | mission tip `033e9cc0`：quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0；visual `GATE RESULT: 19/19 PASS（SKIP 0，沿用 1）` 退出码 0（`47c214c9` 实跑 19/19、沿用 0）。合并结果 `5aab11f3`：quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0。日志：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/add-in-file-replace-dec19/gate-quick-tip-033e9cc0.log`、`gate-visual-tip-033e9cc0.log`、`gate-visual-tip-47c214c9.log`。`validate --all --strict`：`Totals: 36 passed, 0 failed (36 items)`，退出码 0；archive-check 门禁模式 PASS（见「归档前」）。 |
+| native PASS | 是 | 1308 / 1308b / 1308c / 881 / 892 全部 `PASS`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-19/{1308-in-file-replace-entry-dec19,1308b-in-file-replace-semantics-dec19,1308c-in-file-replace-readonly-ime-dec19,881-text-input-select-all-nov26,892-input-face-ime-enter-dec02}/status.txt`（五份 status.txt 已 `ls` 确认存在） |
+| archived | 是 | 归档提交 `1d07454e`；`--archived` PASS（2 条 MODIFIED，对比 26 段；人工恢复 0 段，声明认领 0 段）；见「归档后」 |
 
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+### 归档前
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
-归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+- 节点 1：Alex 2026-12-19 批准（R1–R4 全部采纳推荐；批准范围为 proposal 与 `specs/in-file-search/spec.md` 的 delta）。
+- 独立评审：reviewer `replace-reviewer`，verdict clean / merge（无 P1/P2，P3 四条观察项）；绑定评审 tip `033e9cc0`；报告 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-in-file-replace-dec19/review.md`。
+- tasks：全部勾选（1.2 归档期 Purpose 已改、7.4 节点 2 记录已填）。
+- 门禁与真机证据：见上表 machine PASS / native PASS 与对应证据指针；status.txt 五份均为 PASS。
+- 规格对账（要件 5）：`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 6 份 delta，14 条 MODIFIED，对比 268 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`，退出码 0；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列条目 1 条。
+- 放行：机器 + 独立评审放行（本节要件）。
+
+### 归档后
+
+- 归档提交 `1d07454e`（`1d07454ef7f63d872e270b2a42901bcf5abe3122`），提交内容：归档目录 `openspec/changes/archive/2026-12-19-add-in-file-replace-dec19/`、并入的 living spec `openspec/specs/in-file-search/spec.md`、重新生成的 `src-tauri/src/harness/skills/lumir/references/features.md`（+1/-1 行）、移除 backlog 归档跟踪条目。
+- 包装器输出：`in-file-search: update` / `+ 3 added`、`~ 1 modified`、`- 1 removed`、`→ 1 renamed` / `Totals: + 3, ~ 1, - 1, → 1` / `Change 'add-in-file-replace-dec19' archived as '2026-12-19-add-in-file-replace-dec19'.`；`openspec-links: PASS（校验 786 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 归档后修链 8 处（扫过 4 篇 Markdown / 8 条相对链接）：design.md:8 `../../../src/search.ts` → `../../../../src/search.ts`；design.md:13 `../../../src/keys.ts` → `../../../../src/keys.ts`；design.md:16 `../../../src/ime-keys.ts` → `../../../../src/ime-keys.ts`；design.md:17 `../../../docs/specs/text-input-faces.md` → `../../../../docs/specs/text-input-faces.md`；design.md:20 `../../../src/editor.ts` → `../../../../src/editor.ts`；proposal.md:17 `../archive/2026-11-27-register-replace-widget-contracts-nov27/proposal.md` → `../../archive/2026-11-27-register-replace-widget-contracts-nov27/proposal.md`；proposal.md:24 `../../specs/in-file-search/spec.md` → `../../../specs/in-file-search/spec.md`；proposal.md:73 `../../../src/keys.ts` → `../../../../src/keys.ts`。
+- lumir skill 读数：`openspec-archive: lumir skill 已重新生成（+1/-1 行）`。
+- `--archived` 读数：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-19-add-in-file-replace-dec19：2 条 MODIFIED，对比 26 段；人工恢复 0 段，声明认领 0 段）`，退出码 0（2026-12-19 11:57:56）。

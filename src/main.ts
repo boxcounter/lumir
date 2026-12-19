@@ -189,7 +189,7 @@ import type { VaultInfo } from "./bindings/VaultInfo";
 import type { VaultStatus } from "./bindings/VaultStatus";
 import type { VaultListEntry } from "./bindings/VaultListEntry";
 import { extensionOf, codeLanguageOfPath, isEditablePath, mimeTypeOf, resolveByNameUnique } from "./preview/attachments";
-import { openSearch } from "./search";
+import { openSearch, openSearchReplace } from "./search";
 import { createHarnessPanel } from "./harness-panel";
 import { createVaultActivityStore } from "./harness-activity";
 import { createSessionBook, mergeVaultReading } from "./harness-sessions";
@@ -4638,6 +4638,9 @@ const commands: CommandRuntime = {
   //（src/search.ts 的 LumirSearchPanel 持 `this.view`），面板持焦期间活跃 pane 不漂移
   //（focusin 只发生在 pane 的 contentDOM 上），搜索 / 替换目标因此不随焦点漂。
   "app.search-open": () => openSearch(editor.view),
+  // ⌥⌘F 替换入口（change add-in-file-replace-dec19）：与 app.search-open 共用同一个面板与
+  // 同一份查找 / 替换状态，只把焦点与选区放到替换输入框；面板已打开时不重建。
+  "app.search-replace-open": () => openSearchReplace(editor.view),
   // 按路径快速打开（M655，change quick-open-file-oct23 的 D1/S1）：一条命令承担开与关
   //（输入面已打开时再按 ⌘P 收起——`⌘P` 是 chord，可编辑宿主守卫不拦它，命令必然到达这里）。
   // 未装载 vault 时只给提示、不打开空浮层；能力与浮层在 src/quick-open.ts。

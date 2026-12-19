@@ -788,6 +788,21 @@ mod tests {
         // 行范围形态（change add-path-line-range-links design §5 / D3）：识别能力只对模型
         // 写出来的形态起作用，纪律段不写这一句，`:起-止` 的出现率就取决于模型自觉。
         assert!(PATH_REFERENCE.contains(":起-止"), "{PATH_REFERENCE}");
+        // change number-vault-read-lines-dec19：触发面扩到「提到 vault 内具体内容」、每次写独立
+        // 完整路径不用简称、行号取自 vault_read 的行号前缀。
+        assert!(
+            PATH_REFERENCE.contains("提到 vault 内的具体内容或位置时"),
+            "{PATH_REFERENCE}"
+        );
+        assert!(
+            PATH_REFERENCE.contains("每次引用都写独立的完整路径"),
+            "{PATH_REFERENCE}"
+        );
+        assert!(
+            PATH_REFERENCE.contains("不要用简称代替路径"),
+            "{PATH_REFERENCE}"
+        );
+        assert!(PATH_REFERENCE.contains("「行号→」前缀"), "{PATH_REFERENCE}");
         assert!(PATH_REFERENCE.contains("一段连续行"), "{PATH_REFERENCE}");
         assert!(
             PATH_REFERENCE.contains("两端的行号都取自你实际读到的位置"),

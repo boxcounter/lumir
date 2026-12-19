@@ -3530,6 +3530,12 @@ const COPY_TABLE = {
   D1355: { zh: "取消固定标签", en: "Unpin Tab", lock: "en" },
   D1356: { zh: "固定 / 取消固定标签", en: "Pin / unpin tab" },
   D1357: { zh: "（已固定）", en: "(pinned)" },
+  // D1358–D1362（change add-in-file-replace-dec19）：文件内搜索面板的替换行（标签 / 两个按钮 / 替换输入框读屏名）+ ⌥⌘F 命令标签与绑定来由。
+  D1358: { zh: "替换", en: "Replace" },
+  D1359: { zh: "全部替换", en: "Replace all" },
+  D1360: { zh: "替换为", en: "Replace with" },
+  D1361: { zh: "查找并替换", en: "Find and replace" },
+  D1362: { zh: "文件内搜索的替换入口（change add-in-file-replace-dec19）：取 macOS 编辑器的 Find and Replace 惯例 ⌥⌘F（键位 token Cmd-Alt-KeyF；含 Alt 的组合按物理键 code 判定）。不取 Emacs 的 M-% / C-M-%：它们在 macOS 上落在 Option 字符层、与特殊字符输入冲突，且表内 Alt-KeyF 已归 editor.extend-word-forward（不同 token，不互相抢占）。冲突核对三条独立来源：① 表内无 Cmd-Alt-KeyF 占用（Alt-KeyF 是不同 token）；② 原生菜单 accelerator 集合（Muda 预置 + 自建菜单项）无 ⌥⌘F；③ macOS 系统预置无 ⌥⌘F。取 global——焦点在文件树或已打开搜索面板内时也要能唤起；面板已打开时只把焦点与选区移回替换输入框、不重建面板。⌘F 的 app.search-open 不变。", en: "In-file search replace entry (change add-in-file-replace-dec19): takes the macOS editor Find and Replace convention ⌥⌘F (key token Cmd-Alt-KeyF; Alt combinations are matched on the physical code key). Does not take Emacs M-% / C-M-%: on macOS they land in the Option character layer and conflict with special-character input, and Alt-KeyF is already editor.extend-word-forward in the table (a different token, so no conflict). Three independent collision checks: (1) no Cmd-Alt-KeyF in the table (Alt-KeyF is a different token); (2) the native menu accelerator set (Muda predefined + app-built items) has no ⌥⌘F; (3) macOS presets no ⌥⌘F. Scope is global — it must also fire with focus in the file tree or inside an open search panel; when the panel is already open it only moves focus and selection back to the replace input without rebuilding the panel. ⌘F / app.search-open is unchanged." },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

@@ -11,8 +11,10 @@
 //      命令实现在装配层 main.ts。
 //   3. 关闭时把焦点交还编辑器（`closeSearch`）。
 //
-// 本版能力集（Alex 裁决）：查找 / 全匹配高亮 / 上一个 / 下一个 / 大小写切换 / 匹配计数。
-// **替换**不在其中，故 panel 不放替换字段；官方 replace* 实现仍在包里，只是没有入口。
+// 本版能力集（change add-in-file-replace-dec19，R1–R4 已裁决）：查找 / 全匹配高亮 / 上一个 /
+// 下一个 / 大小写切换 / 匹配计数 / 单次替换 / 全部替换。替换是面板第二行的字面替换（与查找
+// 共用同一个 SearchQuery、同一份大小写开关），不是官方 replace* 命令的入口；事务算定与
+// 撤销隔离见下面的 planReplaceOne / planReplaceAll。不做正则 / 整词 / 仅选区。
 //
 // 键位口径：⌘F 走统一键位层（keys.ts 的 KEY_BINDINGS，M139 条目）。panel 自己的关闭键
 // （Escape / ⌃G）与输入框内的 Enter / ⇧Enter 由本模块的 DOM 监听就地消费，**不进键位表**——
@@ -27,10 +29,12 @@
 // - live preview 下匹配落在被 widget 替换掉的源码上时不会有可见高亮（替换装饰盖住了 mark），
 //   `findNext` 仍会把选区移过去；具体行为见 completion report。
 
-import type { EditorState, Extension } from "@codemirror/state";
+import type { ChangeSpec, EditorState, Extension, TransactionSpec } from "@codemirror/state";
+import { EditorSelection } from "@codemirror/state";
 import { t } from "./copy";
 import { EditorView } from "@codemirror/view";
 import type { Panel, ViewUpdate } from "@codemirror/view";
+import { isolateHistory } from "@codemirror/commands";
 import {
   SearchQuery,
   closeSearchPanel,
@@ -62,7 +66,7 @@ interface MatchTally {
 const EMPTY_TALLY: MatchTally = { index: -1, total: 0, capped: false };
 
 /** 全文档匹配计数 + 当前匹配序号。查询非法（空 / 正则写错）时返回空计数。 */
-function tallyMatches(state: EditorState, query: SearchQuery): MatchTally {
+export function tallyMatches(state: EditorState, query: SearchQuery): MatchTally {
   if (!query.valid) return EMPTY_TALLY;
   const selection = state.selection.main;
   const cursor = query.getCursor(state.doc);
@@ -82,6 +86,94 @@ function tallyLabel(tally: MatchTally): string {
   return t("D72.1", { current: tally.index < 0 ? 0 : tally.index + 1, total: tally.total });
 }
 
+interface MatchSpan {
+  from: number;
+  to: number;
+}
+
+function spanOf(match: { from: number; to: number }): MatchSpan {
+  return { from: match.from, to: match.to };
+}
+
+/** 查询在 state.doc 上的第一处匹配（范围 [from, to)），没有则 null。 */
+function firstMatch(state: EditorState, query: SearchQuery, from: number, to: number = state.doc.length): MatchSpan | null {
+  if (!query.valid || from > to) return null;
+  const step = query.getCursor(state.doc, from, to).next();
+  return step.done ? null : spanOf(step.value);
+}
+
+/** 「当前匹配」的判据与 tallyMatches 同源：主选区恰等于一个匹配时返回它，否则 null。 */
+function currentMatch(state: EditorState, query: SearchQuery): MatchSpan | null {
+  if (!query.valid) return null;
+  const selection = state.selection.main;
+  for (let cursor = query.getCursor(state.doc), step = cursor.next(); !step.done; step = cursor.next()) {
+    if (step.value.from === selection.from && step.value.to === selection.to) return spanOf(step.value);
+  }
+  return null;
+}
+
+/** 单次「替换」的事务算定（纯函数）：按当前 state 当场算定替换区间与替换后的选区。
+ *
+ *  - 「当前匹配」= 主选区恰等于一个匹配；否则按「下一个」的口径（从选区末尾往后找，含环绕）
+ *    直接替换第一处匹配（节点 1 裁决 R3），不会先只选中。
+ *  - 替换串按字面插入（直接作为 changes.insert，不走 `$` 模板 / 正则）。
+ *  - 替换后选区移到替换文本末尾之后的下一处匹配；先向文档尾找，再环绕到替换区间之前——
+ *    不从替换文本起点重扫，所以 `a` → `aa` 不会命中刚插入的 `a`。
+ *  - 只读 / 查询无效 / 无匹配时返回 null（动作入口直接早退，不产生事务）。
+ */
+export function planReplaceOne(state: EditorState, query: SearchQuery): TransactionSpec | null {
+  if (state.readOnly || !query.valid) return null;
+  const selection = state.selection.main;
+  let target = currentMatch(state, query);
+  if (target === null) {
+    target = firstMatch(state, query, selection.to) ?? firstMatch(state, query, 0);
+  }
+  if (target === null) return null;
+  const changes: ChangeSpec = { from: target.from, to: target.to, insert: query.replace };
+  // 在替换前 state 的一次 update 里算出新文档（不 dispatch），下一处的偏移不跨事件缓存。
+  const after = state.update({ changes }).state;
+  const end = target.from + query.replace.length;
+  const next = firstMatch(after, query, end) ?? firstMatch(after, query, 0, target.from);
+  return {
+    changes,
+    selection: next === null ? EditorSelection.cursor(end) : EditorSelection.single(next.from, next.to),
+    userEvent: "input.replace",
+    annotations: [isolateHistory.of("full")],
+  };
+}
+
+/** 「全部替换」的事务算定（纯函数）：一次收集全文档全部非重叠匹配（不受 1000 显示上限截断），
+ *  在同一份替换前文档上一次算定 changes；空查询 / 无匹配 / 只读时返回 null。空替换串 = 删除。 */
+export function planReplaceAll(state: EditorState, query: SearchQuery): TransactionSpec | null {
+  if (state.readOnly || !query.valid) return null;
+  const changes: ChangeSpec[] = [];
+  for (let cursor = query.getCursor(state.doc), step = cursor.next(); !step.done; step = cursor.next()) {
+    changes.push({ from: step.value.from, to: step.value.to, insert: query.replace });
+  }
+  if (changes.length === 0) return null;
+  return {
+    changes,
+    userEvent: "input.replace.all",
+    annotations: [isolateHistory.of("full")],
+  };
+}
+
+/** 「替换」动作：只改面板绑定的这个 view 的缓冲区，单事务 / 单撤销步（isolateHistory full）。 */
+export function replaceOne(view: EditorView): boolean {
+  const spec = planReplaceOne(view.state, getSearchQuery(view.state));
+  if (spec === null) return false;
+  view.dispatch(spec);
+  return true;
+}
+
+/** 「全部替换」动作：一次事务改全文档所有匹配（不受视口 / 选区 / 1000 计数上限限制）。 */
+export function replaceAll(view: EditorView): boolean {
+  const spec = planReplaceAll(view.state, getSearchQuery(view.state));
+  if (spec === null) return false;
+  view.dispatch(spec);
+  return true;
+}
+
 /**
  * 搜索 panel（editorial 语言）：一行 bar，左侧「查找」+ 输入框，右侧计数 + 上一个/下一个 +
  * 大小写开关 + 关闭。官方 `openSearchPanel` / `closeSearchPanel` 靠 `[main-field]` 属性找主
@@ -92,10 +184,13 @@ class LumirSearchPanel implements Panel {
   readonly top = true;
   private readonly view: EditorView;
   private readonly input: HTMLInputElement;
+  private readonly replaceInput: HTMLInputElement;
   private readonly count: HTMLElement;
   private readonly stepPrev: HTMLButtonElement;
   private readonly stepNext: HTMLButtonElement;
   private readonly caseToggle: HTMLButtonElement;
+  private readonly replaceButton: HTMLButtonElement;
+  private readonly replaceAllButton: HTMLButtonElement;
   /** 就地键的 IME 准入（组合期 + WebKit end-first 确认窗），与契约 T4 同一份实现。 */
   private readonly ime = imeEnterAdmission();
   /** 上一次同步过的 state：panel 的 update 在每次视图更新都会来，用 state 同一性挡掉
@@ -106,6 +201,11 @@ class LumirSearchPanel implements Panel {
     this.view = view;
     this.dom = document.createElement("div");
     this.dom.className = "lumir-search";
+
+    // 第一行：查找（既有七件套，一个都不动）。[main-field] 只能留在查找输入框上——官方
+    // openSearchPanel 靠它找回焦点，既有验收场景 892 也用 .lumir-search-input 定位它。
+    const findRow = document.createElement("div");
+    findRow.className = "lumir-search-row";
 
     const label = document.createElement("span");
     label.className = "lumir-search-label";
@@ -133,10 +233,44 @@ class LumirSearchPanel implements Panel {
     const close = this.makeButton("×", "lumir-search-button lumir-search-close", () => closeSearch(this.view));
     close.setAttribute("aria-label", t("D71"));
 
-    this.dom.append(label, input, count, this.stepPrev, this.stepNext, this.caseToggle, close);
+    findRow.append(label, input, count, this.stepPrev, this.stepNext, this.caseToggle, close);
+
+    // 第二行：替换（面板打开即显示，节点 1 裁决 R2）。替换输入框用独立类名，MUST NOT 让
+    // .lumir-search-input 同时命中两个 input（892 / 881 与 mount() 的 input.select() 都靠它）。
+    const replaceRow = document.createElement("div");
+    replaceRow.className = "lumir-search-row lumir-search-replace-row";
+
+    const replaceLabel = document.createElement("span");
+    // 与查找标签同款样式的独立类名：既有 `.lumir-search-label` 单元素定位（search-panel 场景）
+    // 不能被第二行的标签打破。
+    replaceLabel.className = "lumir-search-replace-label";
+    replaceLabel.textContent = t("D1358");
+
+    const replaceInput = document.createElement("input");
+    replaceInput.type = "text";
+    replaceInput.className = "lumir-search-replace-input";
+    replaceInput.setAttribute("aria-label", t("D1360"));
+    replaceInput.spellcheck = false;
+    replaceInput.autocomplete = "off";
+    this.replaceInput = replaceInput;
+
+    this.replaceButton = this.makeButton(t("D1358"), "lumir-search-button lumir-search-replace", () => {
+      replaceOne(this.view);
+    });
+    this.replaceAllButton = this.makeButton(t("D1359"), "lumir-search-button lumir-search-replace-all", () => {
+      replaceAll(this.view);
+    });
+    const replaceActions = document.createElement("div");
+    replaceActions.className = "lumir-search-replace-actions";
+    replaceActions.append(this.replaceButton, this.replaceAllButton);
+    replaceRow.append(replaceLabel, replaceInput, replaceActions);
+
+    this.dom.append(findRow, replaceRow);
 
     input.addEventListener("input", () => this.commit());
+    replaceInput.addEventListener("input", () => this.commit());
     bindImeLifecycle(input, this.ime);
+    bindImeLifecycle(replaceInput, this.ime);
     // 关闭键与 Enter 就地消费，不进键位表（理由见文件头）。preventDefault 让 window 上的
     // 分发器让路；不 stopPropagation——那会变成第二条键位路径的雏形。
     this.dom.addEventListener("keydown", (event) => this.onKeydown(event));
@@ -172,6 +306,7 @@ class LumirSearchPanel implements Panel {
     const query = getSearchQuery(state);
     // 只在真的不同才赋值：写入 value 会把光标推到末尾（输入中会跳）。
     if (this.input.value !== query.search) this.input.value = query.search;
+    if (this.replaceInput.value !== query.replace) this.replaceInput.value = query.replace;
     const tally = tallyMatches(state, query);
     const label = tallyLabel(tally);
     if (this.count.textContent !== label) this.count.textContent = label;
@@ -179,6 +314,11 @@ class LumirSearchPanel implements Panel {
     const empty = tally.total === 0;
     this.stepPrev.disabled = empty;
     this.stepNext.disabled = empty;
+    const replaceDisabled = state.readOnly || !query.valid || empty;
+    this.replaceButton.disabled = replaceDisabled;
+    this.replaceAllButton.disabled = replaceDisabled;
+    this.replaceButton.setAttribute("aria-disabled", String(replaceDisabled));
+    this.replaceAllButton.setAttribute("aria-disabled", String(replaceDisabled));
     this.caseToggle.classList.toggle("is-on", query.caseSensitive);
     this.caseToggle.setAttribute("aria-pressed", String(query.caseSensitive));
   }
@@ -191,7 +331,7 @@ class LumirSearchPanel implements Panel {
       caseSensitive: current.caseSensitive,
       literal: current.literal,
       regexp: current.regexp,
-      replace: current.replace,
+      replace: this.replaceInput.value,
       wholeWord: current.wholeWord,
       test: current.test,
     });
@@ -227,15 +367,45 @@ class LumirSearchPanel implements Panel {
     if (escapeRouter.handle(event)) return;
     const token = keyToken(event);
     if (token === null) return;
-    // Enter / ⇧Enter 只在主输入框里当「下一个 / 上一个」（按钮聚焦时让原生激活生效）。
-    if (event.target !== this.input) return;
-    if (token === "Enter") {
+    // 模态面板的 Tab 循环（keymap-commands 的「浮层的统一导航合同」/ 登记名 search）：
+    // 按 DOM 顺序遍历查找框、替换框、各个按钮与关闭钮，首尾相接不落到正文。禁用钮自然跳过。
+    if (token === "Tab" || token === "Shift-Tab") {
       event.preventDefault();
-      findNext(this.view);
-    } else if (token === "Shift-Enter") {
-      event.preventDefault();
-      findPrevious(this.view);
+      this.moveFocus(token === "Shift-Tab");
+      return;
     }
+    if (event.target === this.input) {
+      // 查找框：Enter / ⇧Enter = 下一个 / 上一个（既有语义不变）。
+      if (token === "Enter") {
+        event.preventDefault();
+        findNext(this.view);
+      } else if (token === "Shift-Enter") {
+        event.preventDefault();
+        findPrevious(this.view);
+      }
+    } else if (event.target === this.replaceInput) {
+      // 替换框：Enter = 单次「替换」，⇧Enter = 上一个匹配（与查找同向导航）。
+      if (token === "Enter") {
+        event.preventDefault();
+        replaceOne(this.view);
+      } else if (token === "Shift-Enter") {
+        event.preventDefault();
+        findPrevious(this.view);
+      }
+    }
+    // 按钮聚焦：不拦，让原生激活（click）生效。
+  }
+
+  /** 面板内 Tab / ⇧Tab 的焦点循环：按 DOM 中的原生顺序，过滤禁用控件。 */
+  private moveFocus(backward: boolean): void {
+    const stops = Array.from(this.dom.querySelectorAll<HTMLElement>("input, button")).filter(
+      (node) => !(node as HTMLButtonElement).disabled && node.tabIndex >= 0,
+    );
+    if (stops.length === 0) return;
+    const active = document.activeElement as HTMLElement | null;
+    const index = active === null ? -1 : stops.indexOf(active);
+    const next = index < 0 ? (backward ? stops.length - 1 : 0) : (index + (backward ? -1 : 1) + stops.length) % stops.length;
+    stops[next]?.focus();
   }
 }
 
@@ -244,12 +414,50 @@ export function lumirSearch(): Extension {
   return search({ top: true, createPanel: (view) => new LumirSearchPanel(view) });
 }
 
+/** 把一个 SearchQuery 的 replace 换成指定值（其余字段原样保留）。 */
+function withReplace(query: SearchQuery, replace: string): SearchQuery {
+  if (query.replace === replace) return query;
+  return new SearchQuery({
+    search: query.search,
+    caseSensitive: query.caseSensitive,
+    literal: query.literal,
+    regexp: query.regexp,
+    replace,
+    wholeWord: query.wholeWord,
+    test: query.test,
+  });
+}
+
 /** ⌘F 入口（keys.ts 的 app.search-open）：打开 panel，已打开则把焦点与选区移回输入框。 */
 export function openSearch(view: EditorView): void {
+  // 官方 openSearchPanel 在「面板已开 / 重开」时会用 defaultQuery 按当前选区重算查询，
+  // 那个 SearchQuery 不带 replace 字段 → 会把替换串清空。替换串是本编辑视图 state 里
+  // 的一部分（关闭 / 重新打开不丢），这里在官方流程之后把 replace 原样补回。
+  const preservedReplace = getSearchQuery(view.state).replace;
   openSearchPanel(view);
+  const current = getSearchQuery(view.state);
+  if (current.replace !== preservedReplace) {
+    view.dispatch({ effects: setSearchQuery.of(withReplace(current, preservedReplace)) });
+  }
   // 层栈登记与开合同源（change fix-escape-overlay-close-oct24）：关闭那一侧的注销在
   // closeSearch——Esc / ⌃G / × 三条关闭路径都经过它。
   registerEscapeLayer("search", () => closeSearch(view), "popup", "editor");
+}
+
+/** 替换输入框（面板第二行）。必须等面板 DOM 已在 view.dom 里之后调用。 */
+function focusReplaceInput(view: EditorView): void {
+  const input = view.dom.querySelector<HTMLInputElement>(".lumir-search-replace-input");
+  if (input === null) return;
+  input.focus();
+  input.select();
+}
+
+/** ⌥⌘F 入口（app.search-replace-open）：打开同一个搜索面板并把焦点与选区交给替换输入框。
+ *  面板已打开时只把焦点移回替换输入框——不重开面板、不重算搜索状态（共享同一份查找 /
+ *  替换状态，包括替换串）。 */
+export function openSearchReplace(view: EditorView): void {
+  if (!searchPanelOpen(view.state)) openSearch(view);
+  focusReplaceInput(view);
 }
 
 /** 关闭 panel 并把焦点交还编辑器（Esc / ⌃G / × 的落点）。

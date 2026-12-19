@@ -364,6 +364,35 @@ test("文件内搜索：普通 Enter / ⇧Enter 正向对照（导航 + preventD
   expect(await editorSelection(page), "⇧Enter 必须导航（不是停在原位）").not.toEqual(afterNext);
 });
 
+test("文件内搜索替换框：三种 IME 序列都不替换、不消费；普通 Enter 触发替换", async ({ page }) => {
+  await openDoc(page);
+  await openSearch(page);
+  await page.locator(".lumir-search-replace-input").fill("R");
+  for (const sequence of SEQUENCES) {
+    const before = await editorSelection(page);
+    const docBefore = await editorDoc(page);
+    const inputBefore = await inputState(page, ".lumir-search-replace-input");
+    const key = await runImeSequence(page, ".lumir-search-replace-input", sequence.name);
+    expect.soft(key.prevented, `${sequence.label}：确认拍 MUST NOT 被应用消费`).toBe(false);
+    expect.soft(await editorSelection(page), `${sequence.label}：MUST NOT 替换 / 移动匹配`).toEqual(before);
+    expect.soft(await editorDoc(page), `${sequence.label}：文档逐字节不变`).toBe(docBefore);
+    expect.soft(await page.locator(".lumir-search-count").textContent(), `${sequence.label}：计数不变`).toBe("0/2");
+    expect.soft(
+      await page.locator(".lumir-search").count(),
+      `${sequence.label}：搜索面板 MUST 保留`,
+    ).toBeGreaterThan(0);
+    expect.soft(
+      await inputState(page, ".lumir-search-replace-input"),
+      `${sequence.label}：替换串与选区 MUST 保留`,
+    ).toEqual(inputBefore);
+  }
+  const plain = await dispatchKey(page, ".lumir-search-replace-input", { key: "Enter", keyCode: 13 });
+  expect(plain.prevented, "普通 Enter 由应用接管（替换）").toBe(true);
+  await expect(page.locator(".lumir-search-count")).toHaveText("1/1");
+  expect(await editorDoc(page)).toContain("R-A 第一处");
+  expect(await page.locator(".lumir-search-replace-input").inputValue()).toBe("R");
+});
+
 test("文件内搜索：组合期 Escape 不关面板，普通 Escape 关闭并 preventDefault", async ({ page }) => {
   await openDoc(page);
   await openSearch(page);

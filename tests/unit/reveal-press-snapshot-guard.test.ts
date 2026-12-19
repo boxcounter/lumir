@@ -47,6 +47,7 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   "src/preview/livePreview.ts · livePreview.frontmatterDecorations.update": { count: 1, reason: "StateField 重建触发（tr.selection 是否变化），判据本身在 frontmatterSet 经 touchesSource" },
   "src/preview/livePreview.ts · mathBlockDecorations.update": { count: 1, reason: "StateField 重建触发，判据在 mathBlockSet 经 touchesSource" },
   "src/preview/livePreview.ts · mermaidBlockDecorations.update": { count: 1, reason: "StateField 重建触发，判据在 isMermaidDiagram 经 touchesSource" },
+  "src/preview/whitespace-markers.ts · whitespaceMarkerLine": { count: 1, reason: "光标所在纯空白行的空白字符标记判据：只读当前选区判断是否装饰，不决定显露 / 不撤隐藏、不改布局" },
   "src/preview/livePreview.ts · collectSyntaxDecorations.enter": {
     count: 1,
     reason: "行内代码药丸的选中段换底色（M295 pushInlineCodeMarks）：只改颜色不改布局，且须与活选区带同步；不撤隐藏、不显露源码",
