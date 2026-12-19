@@ -102,7 +102,7 @@ Alex 在 2026-12-19 提出并裁决的问题：光标停在一行只含空格 / 
 | released | 否 | 本批不打包（Alex 2026-12-19：另开会话专门打包） |
 | machine PASS | 是（附归因） | master `259aa275`：`scripts/gate.sh quick` `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0；`scripts/gate.sh visual` `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0；分支 gate all `GATE RESULT: 23/26 PASS（SKIP 0，沿用 0）` 退出码 1——resident-memory 超阈为 master 既有（267.11MB），两条 flake 复跑绿（见 tasks 7.3）；CI docs-check / visual / perf 均 success（runs 50444705128 / 50444705081 / 50444705190）；日志副本 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/blank-line-whitespace-markers-dec19-evidence/` |
 | native PASS | 是（IME 人工项移交） | 1310（原 1308）PASS、120q / 120w / 263 / 266r / 946 PASS，status.txt 副本在 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/blank-line-whitespace-markers-dec19-evidence/acceptance/2026-12-19/`；992 环境 INVALID（需人工拼音）；WKWebView 原生 IME 复核移交 Alex（tasks 4.5） |
-| archived | 否：待归档 | 归档后填 |
+| archived | 是 | 归档提交 `06eba8f8`；`--archived` PASS（1 条 MODIFIED，对比 6 段） |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
@@ -113,4 +113,4 @@ Alex 在 2026-12-19 提出并裁决的问题：光标停在一行只含空格 / 
 4. 门禁与真机：见上表；反向必红 13 + 1 条变异，`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/blank-line-whitespace-markers-dec19-evidence/missions/blank-line-whitespace-markers-dec19/mutations.md`。
 5. 规格对账：归档前在 master 跑 openspec-archive-check 门禁模式与 validate --all --strict（读数见归档后段）。
 
-归档后：〔待归档〕
+归档后：归档提交 `06eba8f8`；包装器输出「Specs updated successfully.」（Totals: + 1, ~ 1, - 0, → 0）；归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接；openspec-links PASS 786 条）；lumir skill 无变化；`--archived blank-line-whitespace-markers-dec19` PASS（2026-12-19，1 条 MODIFIED，对比 6 段，人工恢复 0 段，声明认领 0 段）。归档前读数：validate --all --strict `Totals: 37 passed, 0 failed (37 items)`；openspec-archive-check 门禁模式 PASS；docs-check PASS。放行依据：机器 + 独立评审放行（本节五要件），4.5 按 Alex 2026-12-19 裁决移交。
