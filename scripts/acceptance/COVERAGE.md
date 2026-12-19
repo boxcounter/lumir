@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：403
-- 验收项（不同 item 编号）：335
-- 分档：core 39 / full 347 / bundle 5 / evidence 12（full 批 = 全部 403 个，含其余各档）
+- 场景：404
+- 验收项（不同 item 编号）：336
+- 分档：core 39 / full 348 / bundle 5 / evidence 12（full 批 = 全部 404 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -353,3 +353,4 @@
 | 1306 | `1306-harness-round-single-block-dec17` | 一轮回复只有一个 Agent 块：正文 → 工具 → 正文按发生序，且只有一组操作行 | full |
 | 1307 | `1307-workspace-tips-file-tree-dec17` | 使用小贴士：content pane 六条含文件树 ⌘ B；Harness 空态同式两条，无摘录到对话 | full |
 | 1308 | `1308-in-file-replace-entry-dec19`<br>`1308b-in-file-replace-semantics-dec19`<br>`1308c-in-file-replace-readonly-ime-dec19` | 文件内替换入口（⌥⌘F / ⌘F）：两行面板、焦点与选区、状态保留<br>文件内替换语义：单次 / 全部替换、单事务撤销重做、dirty-保存链路、字面插入与大小写<br>文件内替换：只读防线（vault 外只读）与替换框 IME 合成序列 | full<br>full<br>full |
+| 1310 | `1310-blank-line-whitespace-markers-dec19` | 光标所在纯空白行的空格 / Tab 淡色标记（md 与 code、Backspace 3→2→1→0、非空选区、只读外部 code、light 主题字形色） | full |

@@ -1242,16 +1242,16 @@ export function checkScenario(scenario) {
     if (step.do === "layoutProbe") {
       const spec = step.layout;
       if (!isPlainTable(spec)) {
-        push(`${at} do=layoutProbe 需要 layout 对象 { line, minRows?, indent?, container?, reveal? }`);
+        push(`${at} do=layoutProbe 需要 layout 对象 { line, minRows?, indent?, container?, reveal?, wsMarks? }`);
       } else {
         for (const key of Object.keys(spec)) {
-          if (!["line", "minRows", "indent", "container", "reveal"].includes(key)) {
-            push(`${at} do=layoutProbe 的 layout.${key} 未知键（拼错即静默不生效，允许：line / minRows / indent / container / reveal）`);
+          if (!["line", "minRows", "indent", "container", "reveal", "wsMarks"].includes(key)) {
+            push(`${at} do=layoutProbe 的 layout.${key} 未知键（拼错即静默不生效，允许：line / minRows / indent / container / reveal / wsMarks）`);
           }
         }
         // indent 与 runner / driver 同一份校验（validateLayoutCommand），这里静态先挡一次。
-        if (spec.indent !== undefined || spec.container !== undefined || spec.reveal !== undefined) {
-          const problem = validateLayoutCommand({ id: "check", line: 1, ...(spec.indent !== undefined ? { indent: spec.indent } : {}), ...(spec.container !== undefined ? { container: spec.container } : {}), ...(spec.reveal !== undefined ? { reveal: spec.reveal } : {}) });
+        if (spec.indent !== undefined || spec.container !== undefined || spec.reveal !== undefined || spec.wsMarks !== undefined) {
+          const problem = validateLayoutCommand({ id: "check", line: 1, ...(spec.indent !== undefined ? { indent: spec.indent } : {}), ...(spec.container !== undefined ? { container: spec.container } : {}), ...(spec.reveal !== undefined ? { reveal: spec.reveal } : {}), ...(spec.wsMarks !== undefined ? { wsMarks: spec.wsMarks } : {}) });
           if (problem) push(`${at} do=layoutProbe 的 layout.${problem}`);
         }
         if (!Number.isInteger(spec.line) || spec.line < 1) push(`${at} do=layoutProbe 的 layout.line 需要正整数`);
@@ -5679,7 +5679,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       await waitLayoutReady(10_000);
       const tag = vars.$runTag ?? runTag();
       const id = `${tag}-layout-${Date.now().toString(36)}`;
-      await sendLayoutCommand({ id, line: spec.line, ...(spec.indent ? { indent: spec.indent } : {}), ...(spec.container ? { container: spec.container } : {}), ...(spec.reveal ? { reveal: spec.reveal } : {}) });
+      await sendLayoutCommand({ id, line: spec.line, ...(spec.indent ? { indent: spec.indent } : {}), ...(spec.container ? { container: spec.container } : {}), ...(spec.reveal ? { reveal: spec.reveal } : {}), ...(spec.wsMarks ? { wsMarks: spec.wsMarks } : {}) });
       const report = await waitLayoutReport(id, 20_000);
       if (report.fatal) {
         throw new InfraError(`layoutProbe fatal（探针场不成立，不是产品 FAIL）：${report.error}`);
