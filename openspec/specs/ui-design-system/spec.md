@@ -148,12 +148,12 @@ SHALL 用不占盒尺寸的描边（`box-shadow` / `outline`）表达，MUST NOT
 
 **标题栏 harness 段**：harness 在场时，标题栏的标签区之后 SHALL 出现 harness 段（会话名下拉 + 新建会话钮，行为见 `harness` 的「会话边界」），与标签段同构；段宽 SHALL 与 pane 实际宽度像素对齐（实现机制：分栏态标题栏弹性区与内容区容器同宽——padding 归零 / toggle 隐藏 / spinner 绝对定位——标签槽与 harness 段挂同一份 splitRatio 分宽；这是几何构造的对齐，MUST NOT 用与 pane 宽度脱节的固定比例近似）。标题栏右端动作钮区保留 harness toggle 钮（尺寸吃既有 `--layout-tb-btn-w/h` token，与 `harness.toggle` 命令同一路径）。双 pane（含 harness pane 在场）时标题栏右簇 SHALL 退让——harness 开关钮隐藏（`⌘⇧A` 照走）；产品标识块已在最左，不再是退让对象；单 pane 且无 harness 时右簇全量在场、逐像素不变（chrome 只在空间紧张时退让）。
 
-旧 masthead SHALL 移除，其信息迁移：vault 名 → 侧栏头（切换器入口形态不变）；当前文件路径 → modeline 左侧；当前位置指示 → modeline（toc 语义不变，只迁承载面）；行数 / 语法 / 编码 → modeline 右侧（只读派生自**活跃 pane 的前台**编辑器状态，MUST NOT 为此引入全文档遍历或新状态源，ADR 0002 §6）。macOS 标题栏 SHALL 为 overlay 形态（traffic 灯保持原生绘制，标题文字隐藏，栏区可拖拽）。
+旧 masthead SHALL 移除，其信息迁移：vault 名 → 侧栏头（切换器入口形态不变）；当前文件路径 → modeline 左侧；当前位置指示 → modeline（toc 语义不变，只迁承载面）；语法（文件类型）与编码 MUST NOT 再在 modeline 右侧呈现，总行数与图片读数仍由 modeline 右段承载（只读派生自**活跃 pane 的前台**编辑器状态，MUST NOT 为此引入全文档遍历或新状态源，ADR 0002 §6）；「vault 外 · 只读」后缀 MUST NOT 再在 modeline 右段呈现（标签的锁形图标与可访问名承担该标记，见 `multi-tabs` 的「vault 外只读标签的可见标记」）。modeline 右段 SHALL 保留 `.modeline-meta`（文本文档显示总行数、图片显示图片读数）、版本号退让段（窄窗）、栏宽入口、行号指示钮与主题指示钮，MUST NOT 再有语法 / 编码或语言指示钮。无打开文件（当前会话没有文件路径）时 `.modeline-meta` SHALL 为空，MUST NOT 显示行数读数（Alex 2026-12-19 裁决）。macOS 标题栏 SHALL 为 overlay 形态（traffic 灯保持原生绘制，标题文字隐藏，栏区可拖拽）。
 
 #### Scenario: 骨架几何与信息落位
 
 - **WHEN** 打开任意 md 文件（单 pane 常态、无 harness）
-- **THEN** 侧栏宽 236、标题栏高 42、modeline 高 25、正文列按既有阅读宽口径居中、**无 dock 列**；内容区、标签区、modeline 与 pane 化之前**逐像素一致**；modeline 左侧显示当前文件的 vault 相对路径，右侧显示语法 / 行数 / 编码
+- **THEN** 侧栏宽 236、标题栏高 42、modeline 高 25、正文列按既有阅读宽口径居中、**无 dock 列**；内容区、标签区、modeline 与 pane 化之前**逐像素一致**；modeline 左侧显示当前文件的 vault 相对路径，右侧保留 `.modeline-meta`（文本文档只有总行数，不含语法 / 编码）、版本号退让段（窄窗）、栏宽入口、行号指示钮与主题指示钮（`.modeline-language` 不在 DOM；不出现「vault 外 · 只读」后缀）
 
 #### Scenario: 分栏后的容器几何
 
@@ -173,7 +173,7 @@ SHALL 用不占盒尺寸的描边（`box-shadow` / `outline`）表达，MUST NOT
 #### Scenario: 空态的标题栏
 
 - **WHEN** 没有任何文件打开（单 pane、空标签列表）
-- **THEN** 标题栏为 traffic 灯区（含产品标识块）+ 右端动作钮区（harness toggle）（标签区隐藏），modeline 与侧栏骨架不变；pane 容器呈空态（无分隔条、无第二 pane）
+- **THEN** 标题栏为 traffic 灯区（含产品标识块）+ 右端动作钮区（harness toggle）（标签区隐藏），modeline 与侧栏骨架不变；modeline 左段为「无当前文件」，右段 `.modeline-meta` 为空（不显示行数）；pane 容器呈空态（无分隔条、无第二 pane）
 
 #### Scenario: 拖拽分隔条调整侧栏宽度
 
@@ -243,7 +243,7 @@ hover 过渡与（随 agent 特性启用的）pulse 呼吸，MUST NOT 新增入�
 
 标题栏 SHALL 在**最左 traffic 灯区内（系统按钮旁）**常显产品标识块「产品名 · 版本号」（当前为「Lumir · 0.0.0」），产品名与版本号 SHALL 取自应用元信息真源（tauri.conf.json 的 `productName` / `version`，前端经 Tauri 内置 app 通道 `getName()` / `getVersion()` 读取），前端 MUST NOT 硬编码第二份产品名 / 版本号副本。标识块 SHALL 在启动装配时读取一次并写入，运行期不刷新；读取失败 SHALL 使标识块整体隐藏并记一条诊断日志，MUST NOT 显示占位串或半截版本号。
 
-标识块是纯展示信息位，MUST NOT 带点击语义或伪装成按钮。标识块 SHALL 不参与收缩、MUST NOT 截断。窄窗退让（D2 裁决备选，2026-09-25）：窗口宽 < 640px 时版本号（连同分隔符）SHALL 从标题栏退入 modeline 右段尾部（拼在「语法 · 行数 · UTF-8」之后），产品名 SHALL 留在标题栏最左；窗口回到 ≥ 640px 时版本号 SHALL 回到标题栏。退让判定 SHALL 只看窗口宽度（纯阈值规则，不数标签个数）。标识块样式 SHALL 只取 token 层现行值（字号 / 字色 / 间距），MUST NOT 引入新色值或组件级主题覆盖；三主题（light / dark / eink）下 SHALL 同构成立。
+标识块是纯展示信息位，MUST NOT 带点击语义或伪装成按钮。标识块 SHALL 不参与收缩、MUST NOT 截断。窄窗退让（D2 裁决备选，2026-09-25）：窗口宽 < 640px 时版本号（连同分隔符）SHALL 从标题栏退入 modeline 右段尾部（拼在 `.modeline-meta` 的总行数文本之后），产品名 SHALL 留在标题栏最左；窗口回到 ≥ 640px 时版本号 SHALL 回到标题栏。退让判定 SHALL 只看窗口宽度（纯阈值规则，不数标签个数）。标识块样式 SHALL 只取 token 层现行值（字号 / 字色 / 间距），MUST NOT 引入新色值或组件级主题覆盖；三主题（light / dark / eink）下 SHALL 同构成立。
 
 #### Scenario: 常显与真源一致
 
@@ -253,12 +253,12 @@ hover 过渡与（随 agent 特性启用的）pulse 呼吸，MUST NOT 新增入�
 #### Scenario: 窄窗退让（D2 裁决备选）
 
 - **WHEN** 窗口宽度收窄到 640px 以下（如约 520px）
-- **THEN** 版本号从标题栏退入 modeline 右段尾部（「语法 · 行数 · UTF-8 · 版本号」），标题栏最左只留产品名；标识块不收缩、不截断
+- **THEN** 版本号从标题栏退入 modeline 右段尾部（「{N} 行 · 版本号」），标题栏最左只留产品名；标识块不收缩、不截断
 
 #### Scenario: 退让恢复
 
 - **WHEN** 窗口从 640px 以下重新拉宽到 640px 及以上
-- **THEN** 版本号回到标题栏标识块（产品名 · 版本号），modeline 右段恢复「语法 · 行数 · UTF-8」
+- **THEN** 版本号回到标题栏标识块（产品名 · 版本号），modeline 右段恢复仅总行数（不含版本号段），保留栏宽入口、行号钮与主题钮
 
 #### Scenario: 读取失败降级
 
@@ -453,17 +453,16 @@ modeline 右段 SHALL 增加一个行号指示钮（`.modeline-line-numbers`）�
 钮 SHALL 与既有的主题指示钮同族：复用同一套 pill 规则（micro 字号、semibold、pill 圆角、微底、
 `--sp-6` 左外边距、1px 透明边框占位），取色只走 token 层，MUST NOT 引入新色值或组件级主题覆盖。
 eink 下 SHALL 走同一套 chip 描边化规则（边框取 `--border`），线宽与内边距不变。钮 SHALL 排在
-`.modeline-meta` 与 `.modeline-theme` 之间（版本号退让段之后、主题钮之前），主题 / 语言继续占
-右段最右。
+`.modeline-content-width` 与 `.modeline-theme` 之间（`.modeline-meta`、版本号退让段与栏宽入口之后、主题钮之前）；
+主题钮继续占右段最右。
 
-钮 SHALL 在初始态隐藏，仅在行号开关已施加后才显示（与主题 / 语言钮同口径：宁可不显示，也不
+钮 SHALL 在初始态隐藏，仅在行号开关已施加后才显示（与主题钮同口径：宁可不显示，也不
 显示一个尚未生效的状态）。`on` / `off` 两种读数 SHALL 占用**相同宽度**（`min-width` 覆盖较长
-的 `off` + 居中），切换时 MUST NOT 让右段的其它元素（meta / 版本号段 / 主题钮 / 语言钮）发生
+的 `off` + 居中），切换时 MUST NOT 让右段的其它元素（meta / 版本号段 / 栏宽入口 / 主题钮）发生
 位移——行号开关是状态切换，不是布局事件。
 
-窄窗 SHALL 不因本钮溢出：在 520px 窗口下，右段的 meta、版本号退让段（若在场）、行号钮、主题钮、
-语言钮 SHALL 全部在场且不互相遮挡、不越出窗口右缘；MUST NOT 用隐藏主题 / 语言钮的方式给行号钮
-让位。
+窄窗 SHALL 不因本钮溢出：在 520px 窗口下，右段的 meta、版本号退让段（若在场）、栏宽入口、行号钮、主题钮
+SHALL 全部在场且不互相遮挡、不越出窗口右缘；MUST NOT 用隐藏主题钮的方式给行号钮让位。
 
 #### Scenario: 三主题下的形态
 
@@ -486,14 +485,14 @@ eink 下 SHALL 走同一套 chip 描边化规则（边框取 `--border`），线
 #### Scenario: 切换不产生右段位移
 
 - **WHEN** 在 1200px 与 520px 两个窗口宽度下，把开关从 `off` 切到 `on` 再切回
-- **THEN** 右段其它元素（meta、版本号退让段、主题钮、语言钮）的实测 rect 逐值不变；行号钮自身的
+- **THEN** 右段其它元素（meta、版本号退让段、栏宽入口、主题钮）的实测 rect 逐值不变；行号钮自身的
   rect 宽度在两种读数下相同；整段不出现横向溢出或换行
 
 #### Scenario: 窄窗不溢出
 
 - **WHEN** 窗口收窄到 520px（版本号退让段在场）
-- **THEN** meta、版本号、行号钮、主题钮、语言钮全部可见且不互相遮挡，右缘不越出窗口；主题 / 语言钮
-  不被隐藏、不被行号钮挤出
+- **THEN** meta、版本号退让段（若在场）、栏宽入口、行号钮、主题钮全部可见且不互相遮挡，右缘不越出窗口；
+  主题钮不被隐藏、不被行号钮挤出
 
 #### Scenario: 语言切换后重取文案
 

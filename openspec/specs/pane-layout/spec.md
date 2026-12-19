@@ -222,13 +222,15 @@ SHALL 呈**空工作区**，MUST NOT 呈一份可编辑文档：
   `editable=false`（视图层与 changeFilter 双层拒收）且不画 CM 插入光标。被空态覆盖的编辑器宿主
   SHALL 为 `inert`，同时移出 Tab 序、程序焦点与辅助技术树；有文档后同一同步点恢复。
 - **共享呈现**：首启、普通无 Tab、空 vault 与双 pane SHALL 使用同一块 `workspace-tips` 内容，顺序
-  固定为 Outline、Quick open、Knowledge links、Split pane、Close pane、File tree，各有一句说明；只允许这六条。
-  Outline、Quick open、Split pane、Close pane 与 File tree 的键位 SHALL 从默认绑定表派生，Knowledge links 显示
-  `[[`。File tree（「文件树」）的快捷键取自 `view.toggle-sidebar` 的默认绑定（⌘B，`src/keys.ts:940`）。
-  MUST NOT 出现 Open note / New note 按钮，MUST NOT 出现文件内查找、设置、vault 切换、
-  `⌘/` 查看全部等系统通用提示，也不以右键新建提示凑数。表面内 MUST NOT 有按钮、
-  输入框或可编辑元素；布局可按 pane 容量退让，但内容、顺序和中英文语义不变。
-- **读屏与焦点语义**：共享表面 SHALL 是由可见 `h2` 命名的 `role=region`，六条为列表项、标题为
+  固定为 Outline、Quick open、File tree、View shortcuts（「查看快捷键」），各有一句说明；只允许这四条。
+  Outline、Quick open、File tree 与 View shortcuts 的键位 SHALL 从默认绑定表派生：
+  File tree（「文件树」）的快捷键取自 `view.toggle-sidebar` 的默认绑定（⌘B，`src/keys.ts:940`），
+  View shortcuts（「查看快捷键」）取自 `app.describe-bindings` 的默认绑定（⌘/，`src/keys.ts:880`）。
+  MUST NOT 出现 Open note / New note 按钮，MUST NOT 出现文件内查找、设置、vault 切换等
+  系统通用提示，也不以右键新建提示凑数。`⌘/` 查看快捷键不属系统通用提示——它绑定 Lumir 自有命令
+  `app.describe-bindings`，是允许项（Alex 2026-12-19 裁决；11-28「只保留 Lumir 特有功能」原则不变）。
+  表面内 MUST NOT 有按钮、输入框或可编辑元素；布局可按 pane 容量退让，但内容、顺序和中英文语义不变。
+- **读屏与焦点语义**：共享表面 SHALL 是由可见 `h2` 命名的 `role=region`，四条为列表项、标题为
   `h3`。region 仅 `tabindex=-1` 以承接程序焦点，MUST NOT 进入 Tab 序，MUST NOT 冒充按钮或新增
   键盘动作。需要交还焦点时（关闭最后一个标签、Close All、分栏 / 切 pane、浮层取消或关闭）
   SHALL 聚焦该 region；有带路径标签时仍交给正文。
@@ -244,14 +246,14 @@ SHALL 呈**空工作区**，MUST NOT 呈一份可编辑文档：
 #### Scenario: 关闭最后一个标签回到空工作区
 
 - **WHEN** 单 pane 打开着一份文档，执行 `⌘W`（或点该标签的关闭钮），且它没有未保存修改
-- **THEN** 标签区隐藏、modeline 显示「无当前文件」；该 pane 显示同一组六条 tips，无按钮、无通用
+- **THEN** 标签区隐藏、modeline 显示「无当前文件」；该 pane 显示同一组四条 tips，无按钮、无通用
   提示、无行号 gutter、没有插入光标；焦点落在命名 region 而不是正文或 `body`；按任意字符键与
   `⌘S` 都不产生内容、dirty 或提示
 
 #### Scenario: 分栏空 pane 与单 pane 同一条只读规则
 
 - **WHEN** `ui.line_numbers = "on"`，单 pane 开着 `a.md`，执行 `pane.split` 得到空的右 pane
-- **THEN** 右 pane 显示同一组六条 tips（无 gutter、无插入光标、`contenteditable=false`），编辑器
+- **THEN** 右 pane 显示同一组四条 tips（无 gutter、无插入光标、`contenteditable=false`），编辑器
   宿主 inert；在右 pane 打开 `b.md` 后正文恢复可编辑与光标
 
 #### Scenario: 非活跃空 pane 的动作先激活所属 pane
@@ -270,7 +272,7 @@ SHALL 呈**空工作区**，MUST NOT 呈一份可编辑文档：
 
 - **WHEN** 真正首次启动的首个空 vault 装载完成
 - **THEN** root doc pane 显示共享 tips，普通空工作区副本隐藏，harness composer 可见、可聚焦、
-  可输入；首启与普通 / 双 pane 的六条内容、顺序与读屏语义逐项相同
+  可输入；首启与普通 / 双 pane 的四条内容、顺序与读屏语义逐项相同
 
 #### Scenario: 打开文档后同一同步点恢复
 
@@ -280,4 +282,13 @@ SHALL 呈**空工作区**，MUST NOT 呈一份可编辑文档：
 #### Scenario: Tips 列表新增文件树快捷键条目
 
 - **WHEN** 分别在有普通空工作区、空 vault、双 pane 空 pane 与首启空工作区时查看共享 tips
-- **THEN** 每处 `.workspace-tips-item` 都为六条，顺序为 Outline、Quick open、Knowledge links、Split pane、Close pane、File tree；第 6 条的标题为「文件树」/「File tree」、带一句说明，右侧快捷键为从默认绑定表派生的 `⌘ B`（命令 `view.toggle-sidebar`）；按该快捷键可收起 / 展开文件树
+- **THEN** 每处 `.workspace-tips-item` 都为四条，顺序为 Outline、Quick open、File tree、View shortcuts；
+  第 3 条的标题为「文件树」/「File tree」、带一句说明，右侧快捷键为从默认绑定表派生的 `⌘ B`（命令 `view.toggle-sidebar`），
+  按该快捷键可收起 / 展开文件树；第 4 条的标题为「查看快捷键」/「View shortcuts」、带一句说明，
+  右侧快捷键为从默认绑定表派生的 `⌘ /`（命令 `app.describe-bindings`），按该快捷键可打开键位速查面板
+
+#### Scenario: 查看快捷键是 Lumir 特有功能而非系统通用提示
+
+- **WHEN** 分别在有普通空工作区、空 vault、双 pane 空 pane 与首启空工作区时查看共享 tips
+- **THEN** 「查看快捷键」条目在场，右侧 token 由 `glyphForCommand('app.describe-bindings', true)` 派生（默认 `⌘ /`）；
+  `⌘/` 被视为 Lumir 自有命令的入口而放行；文件内查找、设置、vault 切换等其它系统通用快捷键仍 MUST NOT 出现

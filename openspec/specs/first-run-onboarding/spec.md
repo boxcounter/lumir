@@ -51,14 +51,16 @@
 ### Requirement: 首启工作区初始构成
 
 首个 vault 装载完成且 content pane 没有任何带路径的标签时，系统 SHALL 在 content pane 呈现首启
-tips：与普通无 Tab、空 vault、双 pane 完全相同的六条 Lumir 特有功能，顺序为 Outline、Quick open、
-Knowledge links、Split pane、Close pane、File tree。Outline、Quick open、Split pane、Close pane 与
-File tree 可显示从产品默认绑定表派生的键位；Knowledge links 显示 `[[`。tips MUST NOT 包含文件内查找、设置、vault 切换、
-`⌘/` 查看全部等通用快捷键或右键新建提示，MUST NOT 提供 Open note / New note
-按钮、输入框或可编辑元素。布局可按 pane 容量退让，但内容、顺序与中英文语义不变。
+tips：与普通无 Tab、空 vault、双 pane 完全相同的四条 Lumir 特有功能，顺序为 Outline、Quick open、
+File tree、View shortcuts（「查看快捷键」）。四条均可显示从产品默认绑定表派生的键位：
+File tree 取 `view.toggle-sidebar` 的默认绑定（⌘B），View shortcuts 取 `app.describe-bindings` 的默认绑定（⌘/，`src/keys.ts:880`）。
+tips MUST NOT 包含文件内查找、设置、vault 切换等系统通用快捷键或右键新建提示，MUST NOT 提供 Open note / New note
+按钮、输入框或可编辑元素。`⌘/` 查看快捷键不属系统通用快捷键：它绑定 Lumir 自有命令
+`app.describe-bindings`，是允许项（Alex 2026-12-19 裁决；11-28 只保留 Lumir 特有功能的原则不变，
+此前把它误归为系统通用键）。布局可按 pane 容量退让，但内容、顺序与中英文语义不变。
 
 tips MUST NOT 新增 pane，也 MUST NOT 覆盖 harness pane；它 SHALL 只覆盖 root doc pane。共享表面
-SHALL 是由可见 `h2` 命名的 `role=region`，六项有列表与 `h3` 语义；region 仅 `tabindex=-1`，用于
+SHALL 是由可见 `h2` 命名的 `role=region`，四项有列表与 `h3` 语义；region 仅 `tabindex=-1`，用于
 程序焦点归还而不进入 Tab 序，被覆盖编辑器宿主 SHALL 为 `inert`，避免正文焦点 / 输入与读屏旁路。
 
 tips SHALL 没有关闭钮、没有第二动作；打开首个文档（content pane 出现带路径的标签）时 SHALL 单帧
@@ -77,7 +79,7 @@ tips SHALL 没有关闭钮、没有第二动作；打开首个文档（content p
 #### Scenario: 首启空工作区呈 tips 与默认 harness
 
 - **WHEN** 首个 vault 装载完成，且没有恢复出任何带路径的标签
-- **THEN** content pane 显示与普通 / 双 pane 完全相同的六条产品特有 tips（含第 6 条 File tree）；tips 只覆盖 root doc
+- **THEN** content pane 显示与普通 / 双 pane 完全相同的四条产品特有 tips（含第 3 条 File tree 与第 4 条 View shortcuts）；tips 只覆盖 root doc
   pane，harness pane 按 1:1 仍可见；MUST NOT 出现 Open note / New note 按钮或通用快捷键提示
 
 #### Scenario: 打开首个文档即撤下 tips
@@ -111,5 +113,11 @@ tips SHALL 没有关闭钮、没有第二动作；打开首个文档（content p
 #### Scenario: 老用户空 vault 不出现首启 tips
 
 - **WHEN** 非首启的空 vault 装载完成
-- **THEN** 呈现与普通无 Tab 相同的共享六条 tips，无按钮、无通用快捷键；MUST NOT 继承首启专属
+- **THEN** 呈现与普通无 Tab 相同的共享四条 tips，无按钮、无系统通用快捷键；MUST NOT 继承首启专属
   生命周期或默认展开 harness pane
+#### Scenario: 查看快捷键在首启 tips 中放行
+
+- **WHEN** 首个 vault 装载完成且 content pane 没有任何带路径的标签
+- **THEN** tips 第四条是「查看快捷键」/「View shortcuts」，右侧快捷键由 `app.describe-bindings` 的默认绑定派生
+  （默认 `⌘ /`），按该快捷键可打开键位速查；它被算作 Lumir 特有功能，文件内查找、设置、vault 切换等
+  其它系统通用快捷键仍 MUST NOT 出现
