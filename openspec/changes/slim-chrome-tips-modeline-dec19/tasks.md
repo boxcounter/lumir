@@ -61,7 +61,7 @@
 ## 7. 视觉门禁与基线（基线更新须 Alex 过目）
 
 - [x] 7.1 实现后本地跑 `scripts/gate.sh visual`（或 `scripts/visual/run.sh` 对应 spec）列出受影响基线；先把旧 / 新截图放 `.local/reviews/slim-chrome-tips-modeline-dec19/` 并停下报告，**Alex 过目并批准前禁止 `--update` / `--update-all`**
-  - 记录：已跑 `scripts/gate.sh visual`（LUMIR_VISUAL_PORT=4300；因沙箱不允许 `~/Library/Caches/ms-playwright` dirlock，用已构建 dist 的 `LUMIR_VISUAL_SKIP_BUILD=1`）→ visual-regression 判红在像素基线 / 2 条 popup-nav（后者已修复并复跑 9/9 通过）。旧/新/差分截图放 `.local/reviews/slim-chrome-tips-modeline-dec19/README.md`（39 张快照对）；**未执行 --update / --update-all**。
+  - 记录：最终 `scripts/gate.sh visual`（LUMIR_VISUAL_SKIP_BUILD=1、LUMIR_VISUAL_PORT=4300）在修复 popup-nav 回归后跑完：parallel exit 0（2292 passed）→ serial 仅 26 张像素基线 ✘ → `GATE RESULT: 16/19 PASS（SKIP 0，沿用 0）`，退出码 1；另有 quick 的 cargo-test / perf-fixture-tests 环境 FAIL。旧/新/差分截图在 `.local/reviews/slim-chrome-tips-modeline-dec19/README.md`（39 张快照对）；**未执行 --update / --update-all**。
 - [x] 7.2 回扫被删除 / 改动元素（`.modeline-language`、`.modeline-meta` 文本、旧 tips 三条、旧上下文标签文字）出现过的所有整页基线：对每张 `git log -1 -- <png>` 核对是否在本批更新范围内，拿不准时 `scripts/visual/run.sh --stale-check <spec>`；不许只改新增 spec 的局部断言
   - 记录：已对 26 个候选 spec 跑 `scripts/visual/run.sh --stale-check`（零容差）得到 stale 清单（见 `.local/reviews/.../stale-baselines.txt`），并 `git log -1 -- <png>` 抽核；宽容差失败 26 张 + stale 零容差 40 条（其中 `m351-harness-messages` 1px 抖动精确复跑通过，不列入）合成 39 张旧/新对照。
 - [ ] 7.3 Alex 批准后只对列出的 spec 执行 `--update` / `--update-all`，提交信息写明 Alex 批准原话与日期与受影响基线清单；再跑 `scripts/gate.sh visual` 全绿并照抄 `GATE RESULT` 原文行加退出码
@@ -82,9 +82,9 @@
   - 记录：**未勾**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（10 delta / 16 MODIFIED / 无静默丢段）；归档后的 `--archived` 审计属节点 2，待归档时跑。
 - [x] 9.3 `bash scripts/docs-check.sh` 通过（含归档对账、Guards、lumir skill 一致性）
 - [x] 9.4 `scripts/gate.sh quick` 绿（照抄 `GATE RESULT` 原文行与退出码；不可用「X/Y PASS」复述）
-  - 记录：最终 `scripts/gate.sh quick`（LUMIR_VISUAL_PORT=4300）：`GATE RESULT: 15/17 PASS（SKIP 0，沿用 0）`，退出码 1。FAIL 两项为环境相关：cargo-test 67 条（sandbox_apply Operation not permitted / Finder AppleScript privilege violation，未改 Rust）、perf-fixture-tests（perf 子进程 launch 日志缺失）。其余 15 项全 PASS。
+  - 记录：最终 `scripts/gate.sh quick`（LUMIR_VISUAL_PORT=4300）：`GATE RESULT: 15/17 PASS（SKIP 0，沿用 0）`，退出码 1。FAIL 两项为环境相关、与本前端-only change 无关：cargo-test 67 条（sandbox_apply Operation not permitted / Finder AppleScript privilege violation，未改 Rust）、perf-fixture-tests（perf 子进程 launch 日志缺失）。lead 告知会话已 danger-full-access 后于 11:03 复跑仍同签名 FAIL；其余 15 项 PASS。
 - [ ] 9.5 `scripts/gate.sh visual` 绿；基线按 §7 经 Alex 过目后更新
-  - 记录：**未勾**：gate visual 最终读数见完工报告；基线仍待 Alex 过目（7.3），故不能绿 / 不执行 --update。
+  - 记录：**未勾**：gate visual 最终读数 `GATE RESULT: 16/19 PASS（SKIP 0，沿用 0）`，退出码 1；唯一非环境失败是 26 张像素基线 / stale 清单（需 Alex 过目，7.3）→ 基线批准前不能绿、未执行 --update。
 - [x] 9.6 新增 / 修改断言逐条反向必红读数落 `.local/`（见 1.9）
   - 记录：已落 `.local/missions/slim-chrome-tips-modeline-dec19/mutations.md`（22 条有效变异 + 2 条无效尝试；红/恢复绿两次读数 + 日志副本）。
 - [ ] 9.7 真机验收场景 PASS 证据落 `.local/acceptance/...`
