@@ -203,6 +203,10 @@ impl WebTransport for ReqwestWebTransport {
             TransportMethod::Head => client.head(url),
             TransportMethod::GetRange => client.get(url).header(RANGE, "bytes=0-4095"),
         };
+        // 取消可能在 worker 启动后才发生：连接前再确认一次，已取消就不再发出请求。
+        if aborted() {
+            return Err(cancelled());
+        }
         let mut response = request.send().map_err(|error| {
             if aborted() {
                 PreflightError::new(WebErrorCode::WebCancelled, "网页预检已取消")
