@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：400
-- 验收项（不同 item 编号）：334
-- 分档：core 39 / full 344 / bundle 5 / evidence 12（full 批 = 全部 400 个，含其余各档）
+- 场景：401
+- 验收项（不同 item 编号）：335
+- 分档：core 39 / full 345 / bundle 5 / evidence 12（full 批 = 全部 401 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -352,3 +352,4 @@
 | 1305 | `1305-harness-composer-expand-chip-dec17` | Harness 输入框展开 / 收起钮与底栏上下文标签：钮名随态翻转、草稿保持、标签随底栏在位 | full |
 | 1306 | `1306-harness-round-single-block-dec17` | 一轮回复只有一个 Agent 块：正文 → 工具 → 正文按发生序，且只有一组操作行 | full |
 | 1307 | `1307-workspace-tips-file-tree-dec17` | 使用小贴士：content pane 六条含文件树 ⌘ B；Harness 空态同式两条，无摘录到对话 | full |
+| 1308 | `1308-blank-line-whitespace-markers-dec19` | 光标所在纯空白行的空格 / Tab 淡色标记（md 与 code、Backspace 3→2→1→0、非空选区、只读外部 code、light 主题字形色） | full |
