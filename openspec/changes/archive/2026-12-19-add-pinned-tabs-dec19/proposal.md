@@ -75,7 +75,8 @@ pinned tabs，并提供 Keep pinned tabs on the left 选项
    - 当前前台是 pin 标签时，**单击文件树**不再就地替换它：新开一个未 pin 标签并激活，pin 标签
      原地保留；**普通点击文档内链接**同一规则。与 dirty / 图片会话例外同时命中时都是新开标签；
      目标文件已打开时仍走既有「同文件不产生第二个标签」规则。
-   - 「另存为新文件 / 恢复崩溃备份」是显式动作，仍在当前标签就地替换并保留该标签的 pin 状态。
+   - 「另存为新文件 / 恢复崩溃备份」是显式动作，仍在当前标签就地替换并保留该标签的 pin 状态；
+     Back / Forward 同为只操作当前标签的显式动作，pin 标签上也就地导航并保留 pin（P7）。
    - Close / Close Other Tabs / Close Tabs to the Right / Close All Tabs 四条中，**后三条批量
      路径跳过 pin**（本 pane 全部 pin 时三条均为空动作）；Close（及 ⌘W / ×）显式关闭照常
      关闭 pin 标签。dirty 的 pin 标签显式关闭仍走既有三出口确认，保存未闭环仍不关闭。
@@ -83,8 +84,8 @@ pinned tabs，并提供 Keep pinned tabs on the left 选项
    - ⌘1–⌘9、⌃⇥ / ⌃⇧⇥ 与 ⌘} / ⌘{ / ⌘⇧, / ⌘⇧. 的序号与循环次序按**当前显示顺序**（pin 组在前）。
 4. **跨 pane 移动与并 pane**（`pane-layout`「会话所有权——移动标签，非复制」）：pin 状态跟随
    标签迁移；移到目标 pane 的 pin 追加在其 pin 组末尾；`pane.close` / `harness.toggle` 合并时
-   幸存 pane 的 pin 顺序在前、被并 pane 的 pin 顺序保持相对顺序追加在后；未 pin 标签仍按
-   幸存 pane 在前、并入在后的既有顺序；pin 不改变「移动 / 收起不丢标签、不确认」的语义。
+   左 pane（root）的 pin 顺序在前、并进来的 pin 顺序保持相对顺序追加在后；未 pin 标签仍按
+   左 pane（root）在前、并入的在后的既有顺序（2026-12-19 评审后 Alex 裁决采纳，见 P4 补记）；pin 不改变「移动 / 收起不丢标签、不确认」的语义。
 5. **持久化与生命周期**（`vault-workspace`「按 vault 持久化标签列表」「装载后恢复标签列表」
    「按 vault 持久化 pane 布局」）：
    - 同一份 `<config>/vault-sessions/<vault-id>.json` 的 `panes[]` 增加 `pinned` 有序数组
@@ -138,9 +139,15 @@ pinned tabs，并提供 Keep pinned tabs on the left 选项
 - **P3（对 pin 标签执行另存为 / 恢复崩溃备份）——采纳推荐：** 仍按既有语义就地替换并保留 pin。
 - **P4（跨 pane 移动 / 并 pane 的 pin 顺序）——采纳推荐：** pin 状态随标签走，到目标 pane 追加在 pin
   组末尾；并 pane 时幸存 pane 的 pin 在前、被并 pane 保持相对顺序追加在后。
+  **补记（Alex，2026-12-19，实现评审 P2-1）**：「幸存 pane」改为「左 pane（root）」——实现里合并后的标签
+  一律落在 root 的标签条，未 pin 标签本来就是「root 在前、并入的在后」，pin 组与它同向；与被收起的是
+  哪一个 pane 无关。代码不动，两份 delta 正文改准。
 - **P5（新命令默认键位）——采纳推荐：** `tab.toggle-pin` 默认不绑键（进 `KEYLESS_COMMAND_IDS`）。
 - **P6（unpin 后回到哪里）——采纳推荐：** 回到未 pin 组按打开顺序的位置。Alex 理由：数据模型只
   维护 pin 列表，unpin 即移出，最简单。
+- **P7（pin 标签上的 Back / Forward，实现评审 P2-2，Alex 2026-12-19 13:38 裁决）——保持现状：**
+  就地导航并保留 pin，和浏览器的 pin 标签一样（pin 锚的是标签位置，不锁文档）。作为「pin 标签不被
+  替换」的显式例外写进 multi-tabs delta 并补一条 scenario。
 
 以上裁决均已写进 `specs/` 的 delta 与 `design.md`；无遗留未决事项。
 
@@ -151,11 +158,26 @@ pinned tabs，并提供 Keep pinned tabs on the left 选项
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：提案阶段，未实现 | — |
-| released | 否：提案阶段，未实现 | — |
-| machine PASS | 否：提案阶段，未实现 | — |
-| native PASS | 否：提案阶段，未实现 | — |
-| archived | 否：待归档 | — |
+| implemented | 是 | mission tip `7c71ddd2`（评审绑定 tip）；合并 `cc9c656d` |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | mission tip `7c71ddd2`：quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0；visual `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0。合并结果 `cc9c656d`：quick 首次 `GATE RESULT: 16/17 PASS（SKIP 0，沿用 0）` 退出码 1（红在 unit-tests 的「万文件过滤 100ms」性能预算，当时负载 11 以上，归为环境 INVALID）；重跑 `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0。`validate --all --strict`：`Totals: 36 passed, 0 failed (36 items)`，退出码 0；archive-check 门禁模式 PASS（见「归档前」）。 |
+| native PASS | 是 | 1318-pinned-tabs-dec19 `PASS`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-19-add-pinned-tabs/1318-pinned-tabs-dec19/status.txt`；50-tab-context-menu `PASS`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-19-add-pinned-tabs/50-tab-context-menu/status.txt`；修复后复验 1318 `PASS`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-19-add-pinned-tabs-fix/1318-pinned-tabs-dec19/status.txt`（三份 status.txt 已 `ls` 确认存在） |
+| archived | 是 | 归档提交 `86b6d473`；`--archived` PASS（10 条 MODIFIED，对比 206 段；人工恢复 0 段，声明认领 0 段）；见「归档后」 |
 
-本表只覆盖五态；归档前列五要件事实与指针、归档后列归档提交 hash / 包装器输出 / 修链读数 /
-`--archived` 读数两段，待实现完成后补。
+### 归档前
+
+- 节点 1：Alex 2026-12-19 批准；P1 改为不能 pin；P7 和 P4 补记于 2026-12-19 13:38 裁决（见「节点 1 裁决记录」）。
+- 独立评审：首轮 reviewer `pin-reviewer` 结论 changes-requested（不阻塞代码，阻塞归档），绑定 tip `a43e44b5`，报告 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-pinned-tabs-dec19/review.md`；复审 reviewer `pin-rereviewer` 结论 clean / merge（无 P1 / P2），绑定 tip `7c71ddd2`，报告 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-pinned-tabs-dec19/review-2.md`。
+- tasks：全部勾选（7.5 节点 2 记录已填、7.6 视觉基线已按 Alex 批准更新）。
+- 门禁与真机证据：见上表 machine PASS / native PASS 与对应证据指针。
+- `--pause-installed`：暂停了 pid 1329（`/Applications/Lumir.app`，起于 07:47），Save All 后正常 ⌘Q，未恢复。
+- 规格对账（要件 5）：`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 13 份 delta，25 条 MODIFIED，对比 447 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`，退出码 0；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列条目 1 条。
+- 放行：机器 + 独立评审放行（本节要件）。
+
+### 归档后
+
+- 归档提交 `86b6d473`（`86b6d473656276a536d70de2017639b0ceeeb5ea`），提交内容：归档目录 `openspec/changes/archive/2026-12-19-add-pinned-tabs-dec19/`、并入的 living spec `openspec/specs/multi-tabs/spec.md`、`openspec/specs/pane-layout/spec.md`、`openspec/specs/keymap-commands/spec.md`、`openspec/specs/vault-workspace/spec.md`、`src-tauri/src/harness/skills/lumir/`（`openspec-archive: lumir skill 无变化`，无 diff）、移除 backlog 归档跟踪条目。
+- 包装器输出：`keymap-commands: update` / `multi-tabs: update` / `pane-layout: update` / `vault-workspace: update`；`+ 2 added` / `~ 10 modified` / `Totals: + 2, ~ 10, - 0, → 0`；`Change 'add-pinned-tabs-dec19' archived as '2026-12-19-add-pinned-tabs-dec19'.`；`openspec-links: PASS（校验 786 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 归档后修链 0 处（扫过 7 篇 Markdown / 0 条相对链接）。
+- lumir skill 读数：`openspec-archive: lumir skill 无变化`。
+- `--archived` 读数：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-19-add-pinned-tabs-dec19：10 条 MODIFIED，对比 206 段；人工恢复 0 段，声明认领 0 段）`，退出码 0（2026-12-19 15:12:42）。

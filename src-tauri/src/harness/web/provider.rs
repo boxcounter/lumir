@@ -708,6 +708,13 @@ fn attempt(
         }
         request_builder
     };
+    // 取消可能在循环顶部的检查之后、worker 真正发送前发生：发送前再确认一次。
+    if aborted() {
+        return Err(PreflightError::new(
+            WebErrorCode::WebCancelled,
+            format!("{name} 请求已取消"),
+        ));
+    }
     let mut response = request_builder.json(&spec.body).send().map_err(|error| {
         if aborted() {
             PreflightError::new(WebErrorCode::WebCancelled, format!("{name} 请求已取消"))

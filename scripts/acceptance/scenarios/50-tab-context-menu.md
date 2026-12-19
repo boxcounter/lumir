@@ -34,6 +34,8 @@ steps:
         ax: { has: "Close Tabs to the Right" }
       - label: 菜单里有「Close All Tabs」（change close-all-tabs-nov21，关闭块末尾）
         ax: { has: "Close All Tabs" }
+      - label: 菜单里有「Pin Tab」（change add-pinned-tabs-dec19：第二项，菜单共六项；未 pin 标签）
+        ax: { has: "Pin Tab" }
       - label: 右键不改上下文：前台仍是 tabs-long（右键只决定菜单作用于哪一条）
         ax: { has: "/AXRadioButton \\(tabs-long\\.md\\) Value: true/" }
       - label: 标签总数不变

@@ -69,6 +69,28 @@ impl WebTransport for SyntheticTransport {
     }
 }
 
+struct AnnounceHeadTransport {
+    inner: ReqwestWebTransport,
+    head_returned: Arc<AtomicBool>,
+}
+
+impl WebTransport for AnnounceHeadTransport {
+    fn send(
+        &self,
+        method: TransportMethod,
+        url: reqwest::Url,
+        addrs: &[SocketAddr],
+        timeout: Duration,
+        aborted: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<TransportResponse, PreflightError> {
+        let result = self.inner.send(method, url, addrs, timeout, aborted);
+        if method == TransportMethod::Head && result.is_ok() {
+            self.head_returned.store(true, Ordering::SeqCst);
+        }
+        result
+    }
+}
+
 fn tls_transport() -> ReqwestWebTransport {
     ReqwestWebTransport::with_test_mapping_and_roots(
         |addr| SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), addr.port()),
@@ -772,11 +794,21 @@ fn range_body_read_cancellation_closes_wait_without_another_request() {
     let resolver = ScriptedDns::public("target.test", server.port());
     let aborted = Arc::new(AtomicBool::new(false));
     let flag = aborted.clone();
+    // 取消事件锚定在服务端已收到 Range GET 之后，而非固定墙钟延迟：
+    // 固定 50ms 在高负载下可能先于 GET 触发，使最后一次请求仍是 HEAD。
+    let records = server.records();
+    let cancelled_at = Arc::new(Mutex::new(None::<Instant>));
+    let stamp = cancelled_at.clone();
     let cancel = thread::spawn(move || {
-        thread::park_timeout(Duration::from_millis(50));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline
+            && !records.lock().unwrap().iter().any(|r| r.method == "GET")
+        {
+            thread::park_timeout(Duration::from_millis(1));
+        }
+        *stamp.lock().unwrap() = Some(Instant::now());
         flag.store(true, Ordering::SeqCst);
     });
-    let started = Instant::now();
     let error = check(
         &format!("http://target.test:{}/body", server.port()),
         &permissions(&[]),
@@ -786,11 +818,50 @@ fn range_body_read_cancellation_closes_wait_without_another_request() {
         PreflightLimits::default(),
     )
     .expect_err("Range body 读取必须可取消");
+    let returned = Instant::now();
+    cancel.join().unwrap();
     assert_eq!(error.code, WebErrorCode::WebCancelled);
-    assert!(started.elapsed() < Duration::from_millis(400));
+    let cancelled_at = cancelled_at.lock().unwrap().expect("cancel thread ran");
+    assert!(
+        returned.duration_since(cancelled_at) < Duration::from_millis(400),
+        "取消后必须在 body_delay(500ms) 之前返回"
+    );
     assert_eq!(server.last_request().method, "GET");
     assert_eq!(server.request_count(), 2);
-    cancel.join().unwrap();
+}
+
+#[test]
+fn cancellation_after_head_prevents_range_get_from_reaching_server() {
+    let server = TestServer::start_with_get(
+        "/unknown",
+        TestResponse::unknown_with_body(Vec::new()),
+        TestResponse::html(),
+        false,
+    );
+    let resolver = ScriptedDns::public("target.test", server.port());
+    let head_returned = Arc::new(AtomicBool::new(false));
+    let transport = AnnounceHeadTransport {
+        inner: transport(),
+        head_returned: head_returned.clone(),
+    };
+    let main = thread::current().id();
+    // HEAD 结果交付前的取消检查仍看到未取消（取消恰在它之后发生）；
+    // GET 工作线程在连接前询问 worker_abort 时必须看到已取消。
+    let aborted = move || head_returned.load(Ordering::SeqCst) && thread::current().id() != main;
+    let error = check(
+        &format!("http://target.test:{}/unknown", server.port()),
+        &permissions(&[]),
+        resolver,
+        transport,
+        aborted,
+        PreflightLimits::default(),
+    )
+    .expect_err("HEAD 返回后取消不得再发出 Range GET");
+    assert_eq!(error.code, WebErrorCode::WebCancelled);
+    let records = server.records();
+    let records = records.lock().unwrap();
+    assert_eq!(records.len(), 1, "服务端只应收到 HEAD：{records:?}");
+    assert_eq!(records[0].method, "HEAD");
 }
 
 #[test]
@@ -1192,6 +1263,10 @@ impl TestServer {
 
     fn port(&self) -> u16 {
         self.port
+    }
+
+    fn records(&self) -> Arc<Mutex<Vec<RequestRecord>>> {
+        self.records.clone()
     }
 
     fn request_count(&self) -> usize {

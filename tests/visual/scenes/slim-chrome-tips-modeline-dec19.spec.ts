@@ -63,7 +63,7 @@ const TIP_COPY = {
       COPY.D1092.en,
       COPY.D1111.en,
       COPY.D1353.en,
-      COPY.D1355.en,
+      COPY.D1367.en,
     ],
     tokens: [glyphForCommand("toc.toggle", true), glyphForCommand("app.quick-open", true), glyphForCommand("view.toggle-sidebar", true), glyphForCommand("app.describe-bindings", true)],
   },
@@ -73,7 +73,7 @@ const TIP_COPY = {
       COPY.D1092.zh,
       COPY.D1111.zh,
       COPY.D1353.zh,
-      COPY.D1355.zh,
+      COPY.D1367.zh,
     ],
     tokens: [glyphForCommand("toc.toggle", true), glyphForCommand("app.quick-open", true), glyphForCommand("view.toggle-sidebar", true), glyphForCommand("app.describe-bindings", true)],
   },
@@ -497,8 +497,8 @@ test("设置页界面语言：阅读节有 zh / en 两档；选择即生效、�
   // 即时生效：html lang 与面板文案一起换成英文。
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.locator(".lumir-set-section-title").first()).toHaveText(COPY.D1096.en);
-  await expect(page.locator('label[for="lumir-settings-language"]')).toHaveText(COPY.D1356.en);
-  await expect(page.locator("#lumir-settings-language-hint")).toHaveText(COPY.D1357.en);
+  await expect(page.locator('label[for="lumir-settings-language"]')).toHaveText(COPY.D1368.en);
+  await expect(page.locator("#lumir-settings-language-hint")).toHaveText(COPY.D1369.en);
   await expect(select).toHaveValue("en");
   await expect(select).toBeFocused();
   expect(await uiWrites(page)).toEqual([{ key: "language", value: "en" }]);

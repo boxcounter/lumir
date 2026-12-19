@@ -79,13 +79,13 @@ test("通用快捷键与右键新建不拿来回填条目；⌘/ 查看快捷键
 
 test("标题 / 描述 / 区域名都有文案表来源；旧三条文案键与零消费者键已切断", () => {
   const keys = [...source.matchAll(/"(D\d+)"/g)].map((match) => match[1]);
-  assert.ok(keys.includes("D1354"));
-  assert.ok(keys.includes("D1355"));
+  assert.ok(keys.includes("D1366"));
+  assert.ok(keys.includes("D1367"));
   for (const key of keys) assert.ok(key in COPY, `${key} 不在文案表里`);
-  assert.equal(COPY.D1354.zh, "查看快捷键");
-  assert.equal(COPY.D1354.en, "View shortcuts");
-  assert.equal(COPY.D1355.zh, "打开键位速查，查看全部快捷键。");
-  assert.equal(COPY.D1355.en, "Open the keyboard shortcuts reference to see every shortcut.");
+  assert.equal(COPY.D1366.zh, "查看快捷键");
+  assert.equal(COPY.D1366.en, "View shortcuts");
+  assert.equal(COPY.D1367.zh, "打开键位速查，查看全部快捷键。");
+  assert.equal(COPY.D1367.en, "Open the keyboard shortcuts reference to see every shortcut.");
   assert.equal(COPY.D1352.zh, "文件树");
   assert.equal(COPY.D1353.en, "Collapse or expand the file tree.");
   for (const retired of ["D1043", "D1046", "D1093", "D1095", "D1042", "D1094", "D1109", "D1110", "D1112", "D1113", "D317", "D577", "D346"]) {

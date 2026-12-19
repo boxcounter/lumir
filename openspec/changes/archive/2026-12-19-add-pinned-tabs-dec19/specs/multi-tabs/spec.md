@@ -150,6 +150,9 @@ SHALL 另外表明该标签已 pin（不得只靠图标传达）。vault 外只�
 - **另存为新文件 / 恢复崩溃备份**：就地替换**活跃 pane 的前台**标签（内容是「当前这份文档
   换个落点」）；这是用户对当前标签的显式动作，pin 标签也照常就地替换（pin 不阻止显式改文档
   身份），替换后该标签的 pin 状态与 pin 顺序保留。
+- **Back / Forward（历史前进后退）**：只操作**当前前台标签**，在该标签内就地导航；前台是 pin 标签时同样
+  就地导航并保留 pin（pin 锚的是**标签位置**，与浏览器的 pin 标签一致；Alex 2026-12-19 裁决 P7），
+  这是「pin 标签不被替换」的第二条显式例外。
 - **按 vault 恢复标签列表**：按 `vault-workspace` 持久化的 pane 布局恢复，逐 pane 逐个文件
   各开一个标签（见「按 vault 持久化 pane 布局」）。
 
@@ -260,6 +263,12 @@ ready。后台自动重载、恢复备份与 vault 外只读文档 SHALL 保持�
 - **WHEN** 活跃 pane 的前台是一个 pin 着的 `a.md`，普通点击正文里指向未打开 `b.md` 的链接
 - **THEN** 新开一个未 pin 标签打开 `b.md` 并成为前台；`a.md` 仍 pin 在原位、内容不变，
   MUST NOT 把 `a.md` 就地换成 `b.md`
+
+#### Scenario: pin 标签上的 Back / Forward 就地导航并保留 pin
+
+- **WHEN** 前台是一个 pin 着的标签，其导航历史里有上一篇文档（pin 之前从该标签内导航而来），按 Back
+- **THEN** 该标签就地换到历史里的上一篇，pin 状态与 pin 顺序保留，MUST NOT 新开标签，MUST NOT 把它变成
+  未 pin 标签；标签总数不变
 
 #### Scenario: pin 标签上的另存为仍就地替换并保留 pin
 
@@ -551,11 +560,11 @@ pin 是**位置**语义（Alex 已裁决）：pin 一个标签 SHALL 把它固�
 
 pin SHALL NOT 改变文档状态：不改 `EditorState`、撤销史、选区、滚动位置、dirty 判定、保存粒度，也不改标签文本 / 字体 / 字号 / `max-width`。pin 图标、宽度与可达性口径见「标签栏的显示与形态」与「标签的紧凑静止态与空间不足时的自适应收缩」。
 
-**与预览态**：本版不存在预览标签（预览机制已随 change `preview-tab-removal` 退场，MUST NOT 重新引入）：没有可被 pin 的预览态，也不存在「由临时转常驻」的切换。本版「pin 即常驻」的可观察语义是：pin 标签 MUST NOT 被单击文件树或普通链接点击就地替换，只能被显式关闭；所有有路径的 vault 内标签在现状本就入盘且随重启恢复。若未来重新引入可被就地替换的预览标签，则 pin 它 SHALL 使其转为常驻（不得被普通单击替换、随 vault 持久化）；本版不为该未来情景新增预览态。
+**与预览态**：本版不存在预览标签（预览机制已随 change `preview-tab-removal` 退场，MUST NOT 重新引入）：没有可被 pin 的预览态，也不存在「由临时转常驻」的切换。本版「pin 即常驻」的可观察语义是：pin 标签 MUST NOT 被单击文件树或普通链接点击就地替换，只能被显式关闭（显式动作另存为 / 恢复崩溃备份 / Back·Forward 就地改它的内容不算被替换，pin 保留）；所有有路径的 vault 内标签在现状本就入盘且随重启恢复。若未来重新引入可被就地替换的预览标签，则 pin 它 SHALL 使其转为常驻（不得被普通单击替换、随 vault 持久化）；本版不为该未来情景新增预览态。
 
 **关闭**：显式关闭单个标签的全部既有入口（⌘W / × / 右键 Close）SHALL 照常关闭 pin 标签，pin 状态不转移到别的标签；dirty 的 pin 标签显式关闭 SHALL 走既有三出口确认（保存并关闭 / 放弃修改并关闭 / 取消），口径与普通标签完全相同。三条批量关闭（Close Other Tabs / Close Tabs to the Right / Close All Tabs）SHALL 跳过 pin 标签，细节见「标签的关闭操作」。显式关闭一个 pin 标签后，该标签的 pin 状态随之消失；再次打开同一文件是一个普通（未 pin）标签，MUST NOT 从历史恢复 pin。
 
-**跨 pane 移动与并 pane**：pin 状态跟随标签，不随 pane 丢失。跨 pane 移动（含在另一 pane 打开已开文件）时，pin 标签在目标 pane 仍是 pinned 并追加到目标 pane pin 顺序的末尾；未 pin 标签落在目标 pane 未 pin 组的末尾。`pane.close` / `harness.toggle` 合并两个文档 pane 时，幸存 pane 的 pin 顺序在前、被并 pane 的 pin 顺序按相对顺序追加在后，pin 状态全部保留（与未 pin 标签既有「幸存 pane 在前、并入在后」一致；口径见 `pane-layout` 的「会话所有权——移动标签，非复制」）。本版没有标签拖拽排序 / 拖拽搬移；pin 顺序不由拖拽改变。
+**跨 pane 移动与并 pane**：pin 状态跟随标签，不随 pane 丢失。跨 pane 移动（含在另一 pane 打开已开文件）时，pin 标签在目标 pane 仍是 pinned 并追加到目标 pane pin 顺序的末尾；未 pin 标签落在目标 pane 未 pin 组的末尾。`pane.close` / `harness.toggle` 合并两个文档 pane 时，左 pane（root）的 pin 顺序在前、并进来的 pane 的 pin 顺序按相对顺序追加在后，pin 状态全部保留（与未 pin 标签既有「左 pane（root）在前、并入的在后」一致，与被收起的是哪一个 pane 无关；口径见 `pane-layout` 的「会话所有权——移动标签，非复制」）。本版没有标签拖拽排序 / 拖拽搬移；pin 顺序不由拖拽改变。
 
 **持久化与生命周期**：pin 状态与 pin 顺序 SHALL 按 vault 持久化；存储位置、字段形状、读写与校验口径以 `vault-workspace` 的「按 vault 持久化 pane 布局」为准（同一份 per-vault 会话文件 `vault-sessions/<vault-id>.json` 的 `panes[].pinned` 有序数组；MUST NOT 另建状态文件）。重启 / 切换 vault 后 SHALL 按存储的 pin 状态与 pin 顺序恢复显示顺序。pin 状态属于打开中的标签对象、不属于文件：关闭标签即清除该 pin（见上段）。**改名 / 删除**：app 内发起的改名 / 目录改名等既有 session 路径 remap SHALL 同步把 pin 列表里的路径映射到新路径，pin 状态与顺序不变（见 `fs-io` 的同名路径条款）；app 内与外部发起的删除、外部发起的改名均沿用 watcher 现状处置（标签留在旧路径、仍 pin、内容保留），重启装载时不可用条目（及其 pin 条目）按既有跳过口径丢弃并计一次数，其余 pin 顺序不变；MUST NOT 为不可用条目保留悬空 pin。**vault 外只读标签不能 pin**：它们本来就不入盘（持久化的唯一例外），没有 pin 状态、pin 图标或 `pinned` 条目；其菜单 `Pin Tab` 恒为禁用、`tab.toggle-pin` 为空动作（见上）。MUST NOT 因此新增另一个持久化文件或例外。
 

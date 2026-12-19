@@ -47,8 +47,8 @@ const FEATURES: readonly TipFeature[] = [
   // app.describe-bindings 是 Lumir 自有命令，字形由默认绑定表派生。
   {
     id: "describe-bindings",
-    title: "D1354",
-    description: "D1355",
+    title: "D1366",
+    description: "D1367",
     token: { kind: "key", command: "app.describe-bindings" },
   },
 ];

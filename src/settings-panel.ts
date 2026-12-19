@@ -285,8 +285,8 @@ const C = {
   contentWidthLabel: "D1097",
   contentWidthHint: "D1098",
   contentWidthNote: "D1104",
-  languageLabel: "D1356",
-  languageHint: "D1357",
+  languageLabel: "D1368",
+  languageHint: "D1369",
 } satisfies Record<string, CopyKey>;
 
 // ---------------------------------------------------------------------------

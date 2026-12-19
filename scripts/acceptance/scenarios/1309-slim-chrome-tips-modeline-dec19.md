@@ -84,7 +84,7 @@ steps:
         ax: { has: "使用小贴士" }
       - label: 第 4 条「查看快捷键」标题在场
         ax: { has: "查看快捷键" }
-      - label: 第 4 条说明在场（D1355）
+      - label: 第 4 条说明在场（D1367）
         ax: { has: "打开键位速查，查看全部快捷键。" }
       - label: 第 4 条右侧键位 ⌘ / 在场
         ax: { has: "⌘ /" }
@@ -111,7 +111,7 @@ steps:
         node: { role: AXPopUpButton, name: "界面语言", present: true }
       - label: 设置项当前值为 zh（AX 的 Value 是 endonym 选项文本「中文」，不是内部码 zh）
         ax: { has: "/AXPopUpButton \\(界面语言\\) Value: 中文/" }
-      - label: 设置项说明在场（D1357）
+      - label: 设置项说明在场（D1369）
         ax: { has: "切换后立即生效，并写回配置文件。" }
       - shot: 05-设置-界面语言-zh
 

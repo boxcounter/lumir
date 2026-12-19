@@ -3503,21 +3503,13 @@ const COPY_TABLE = {
   D1351: { zh: "收起输入框", en: "Collapse composer" },
   D1352: { zh: "文件树", en: "File tree" },
   D1353: { zh: "收起或展开左侧文件树。", en: "Collapse or expand the file tree." },
-  // D1354–D1357（change slim-chrome-tips-modeline-dec19，Alex 2026-12-19 节点 1 批准）：
-  // tips 第 4 条「查看快捷键」、设置页界面语言设置项（标签 / 说明）。
-  // Harness 上下文标签三态 hover / 读屏名原分配 D1358–D1360；合并 master 时 add-in-file-replace-dec19
-  // 已占 D1358–D1362，按 REVIEW.md「改号」让本分支新增一侧顺延到 D1363–D1365。
-  D1354: { zh: "查看快捷键", en: "View shortcuts" },
-  D1355: {
-    zh: "打开键位速查，查看全部快捷键。",
-    en: "Open the keyboard shortcuts reference to see every shortcut.",
-  },
-  D1356: { zh: "界面语言", en: "Interface language" },
-  D1357: {
-    zh: "切换后立即生效，并写回配置文件。",
-    en: "Takes effect immediately and is saved to the config file.",
-  },
-
+  // D1354–D1357：pin 标签（change add-pinned-tabs-dec19）。Pin Tab / Unpin Tab 是标签右键菜单的第二项，
+  // 与 D149–D151 / D946 同一口径——**上屏列锁定 en**（中文列只作沿革备查）。D1356 是命令标签（键位速查 /
+  // 命令面板，不锁定），D1357 是标签读屏名的已固定后缀（图标 aria-hidden，pin 只进读屏名）。
+  D1354: { zh: "固定标签", en: "Pin Tab", lock: "en" },
+  D1355: { zh: "取消固定标签", en: "Unpin Tab", lock: "en" },
+  D1356: { zh: "固定 / 取消固定标签", en: "Pin / unpin tab" },
+  D1357: { zh: "（已固定）", en: "(pinned)" },
   // D1358–D1362（change add-in-file-replace-dec19）：文件内搜索面板的替换行（标签 / 两个按钮 / 替换输入框读屏名）+ ⌥⌘F 命令标签与绑定来由。
   D1358: { zh: "替换", en: "Replace" },
   D1359: { zh: "全部替换", en: "Replace all" },
@@ -3536,6 +3528,22 @@ const COPY_TABLE = {
     zh: "打开文件后，发送时会告诉模型你正在看的文件和位置。",
     en: "Once you open a file, sending will tell the model which file you are looking at and where.",
   },
+  // D1366–D1369（change slim-chrome-tips-modeline-dec19，Alex 2026-12-19 节点 1 批准）：
+  // tips 第 4 条「查看快捷键」（标题 / 说明）、设置页界面语言设置项（标签 / 说明）。
+  // 原分配 D1354–D1357；合并 master 时 add-pinned-tabs-dec19 已占 D1354–D1357，
+  // 按 REVIEW.md「改号」让本分支新增一侧顺延到 D1366–D1369。D1363–D1365 的上下文标签
+  // 三条 hover / 读屏名在上一次合并已由 D1358–D1360 顺延而来。
+  D1366: { zh: "查看快捷键", en: "View shortcuts" },
+  D1367: {
+    zh: "打开键位速查，查看全部快捷键。",
+    en: "Open the keyboard shortcuts reference to see every shortcut.",
+  },
+  D1368: { zh: "界面语言", en: "Interface language" },
+  D1369: {
+    zh: "切换后立即生效，并写回配置文件。",
+    en: "Takes effect immediately and is saved to the config file.",
+  },
+
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

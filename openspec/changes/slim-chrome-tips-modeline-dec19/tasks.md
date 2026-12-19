@@ -2,14 +2,14 @@
 
 > 本文件是提案阶段制品；节点 1 已于 2026-12-19 批准（原话：『其他的我没有异议，请你安排』；修订：`.modeline-meta` 保留总行数与图片读数，只删语法 / 编码；见 proposal 顶部节点 1 记录）。四组行为来自 Alex 2026-12-19 已裁决内容。
 > 实现顺序：先写机器断言并做反向必红，再改实现；`openspec/specs/**` 在活跃期只读，规格增量只写本 change 的 delta。
-> 文案编号：节点 1 分配本 change 新键 D1354–D1357、D1363–D1365（可用段 D1354–D1369）；D208 原地改写为只含行数（保留编号）。
-> 合并 master（2026-12-19）：master 的 add-in-file-replace-dec19 已占 D1358–D1362，本 change 的 D1358–D1360 顺延改号为 D1363–D1365（D1354–D1357 不变）；冲突按真实语义合并并重生成 COVERAGE。
+> 文案编号：本 change 新键最终号段 D1363–D1369（节点 1 原分配 D1354–D1357、D1363–D1365）；D208 原地改写为只含行数（保留编号）。
+> 合并 master（2026-12-19）：先因 add-in-file-replace-dec19 占 D1358–D1362，上下文标签 hover 三条由 D1358–D1360 顺延为 D1363–D1365；再因 add-pinned-tabs-dec19 占 D1354–D1357，tips 查看快捷键 / 设置界面语言四个新键由 D1354–D1357 顺延为 D1366–D1369；冲突按真实语义合并并重生成 COVERAGE、重新生成 lumir skill。
 
 ## 1. 机器断言先行（合同）
 
 - [x] 1.1 新建 `tests/visual/scenes/slim-chrome-tips-modeline-dec19.spec.ts`（文件头 `// Guards:` 逐条指向本 change 的 MODIFIED requirements；若并入既有 spec，在文件头写明理由），作为下列断言的落点；chromium 与 `webkit-realua` 各跑一次（必要时把新 spec 加进 `tests/visual/playwright.config.ts` 的 `webkit-realua` `testMatch`）
   - 记录：新 spec `tests/visual/scenes/slim-chrome-tips-modeline-dec19.spec.ts` 已建并加入 `webkit-realua` testMatch；追加裁决后 chromium 14/14、webkit-realua 14/14 过。
-- [x] 1.2 **tips 四条断言**：首启、普通无 Tab、空 vault、双 pane 四处 `.workspace-tips-item` 都恰好 4 条，`data-tip` 顺序为 `outline → quick-open → toggle-sidebar → describe-bindings`；第 3 条「文件树」/「File tree」、说明 D1353 不变、token = `glyphForCommand('view.toggle-sidebar', true)`（`⌘ B`）；第 4 条「查看快捷键」/「View shortcuts」、说明为 D1355、token = `glyphForCommand('app.describe-bindings', true)`（默认 `⌘ /`）；旧 id `wikilink` / `split-pane` / `close-pane` 不在场；`Knowledge links` / `Split pane` / `Close pane` 不在场；文件内查找 / 设置 / vault 切换等通用项仍不在 tips 中；Harness 空态仍恰好 2 条
+- [x] 1.2 **tips 四条断言**：首启、普通无 Tab、空 vault、双 pane 四处 `.workspace-tips-item` 都恰好 4 条，`data-tip` 顺序为 `outline → quick-open → toggle-sidebar → describe-bindings`；第 3 条「文件树」/「File tree」、说明 D1353 不变、token = `glyphForCommand('view.toggle-sidebar', true)`（`⌘ B`）；第 4 条「查看快捷键」/「View shortcuts」、说明为 D1367、token = `glyphForCommand('app.describe-bindings', true)`（默认 `⌘ /`）；旧 id `wikilink` / `split-pane` / `close-pane` 不在场；`Knowledge links` / `Split pane` / `Close pane` 不在场；文件内查找 / 设置 / vault 切换等通用项仍不在 tips 中；Harness 空态仍恰好 2 条
 - [x] 1.3 **tips 负向断言改准**：`⌘/` 查看快捷键**允许**落在第 4 条（它绑定 `app.describe-bindings`，不是系统通用提示）；同时断言通用项禁入未放松（例如注入文件内查找 / 设置 / vault 切换条目时 tips 单测或视觉断言判红）
 - [x] 1.4 **modeline 断言**：`.modeline-language` 不在 DOM（`querySelector` 为 null）；`.modeline-meta` 在场——文本文档只显示总行数（如 `7 行` / `7 lines`），不含 `Markdown` 等语法名 / `UTF-8`；图片会话仍显示 `图片 · 宽×高 · 文件大小`（D546 / D547）；右段子元素按序为 `.modeline-meta` → `.modeline-version`（仅窄窗在场）→ `.modeline-content-width` → `.modeline-line-numbers` → `.modeline-theme`；520px 窄窗无横向溢出、无遮挡，版本号段仍在 `.modeline-meta` 之后、栏宽入口之前（保留前导「 · 」）；vault 外只读会话无「vault 外 · 只读」后缀；行号钮 / 主题钮 / 栏宽入口 / 侧栏切换的点击与快捷键照旧；三主题下无新色值
 - [x] 1.5 **设置页界面语言断言**：`⌘,` 打开设置面板，在「阅读」节找到「界面语言」/「Interface language」设置项；两档 `zh` / `en`（选项文本 `中文` / `English`）初值与当前 `document.documentElement.lang` 一致；选另一档后 `<html lang>` 立即为 `zh-Hans` / `en`、界面可见文案即时换语言；`[ui] language` 经 `config_set_ui_value` 写回（stub 记录调用 / 真机读 `config.json`）；面板不是 dirty、关闭不弹放弃确认、重开保留新语言；`settings_apply` 的 patch 不含 `ui.language`；保存请求进行中该设置项与其他编辑控件一起 disabled；写回失败弹 D319 toast、运行期语言不回滚；面板自身标题 / 三节 / 控件标签即时重取，焦点留在该设置项，面板不关闭、草稿不丢
@@ -22,7 +22,7 @@
 
 ## 2. content pane 共享 tips：四条
 
-- [x] 2.1 `src/workspace-tips.ts`：`FEATURES` 删 `wikilink` / `split-pane` / `close-pane` 三条（`:38-55`）；`TipFeature.id` 联合（`:13`）同步去掉三个旧 id；在 `toggle-sidebar`（第 3 条）后追加 `describe-bindings` 条目：标题 D1354、说明 D1355，`token: { kind: "key", command: "app.describe-bindings" }`；字形仍由 `glyphForCommand(..., true)` 从默认绑定表派生（`src/keys.ts:880`），不在源码硬编码 ⌘/；改准 `:22-24` 与 `:56` 附近过时注释
+- [x] 2.1 `src/workspace-tips.ts`：`FEATURES` 删 `wikilink` / `split-pane` / `close-pane` 三条（`:38-55`）；`TipFeature.id` 联合（`:13`）同步去掉三个旧 id；在 `toggle-sidebar`（第 3 条）后追加 `describe-bindings` 条目：标题 D1366、说明 D1367，`token: { kind: "key", command: "app.describe-bindings" }`；字形仍由 `glyphForCommand(..., true)` 从默认绑定表派生（`src/keys.ts:880`），不在源码硬编码 ⌘/；改准 `:22-24` 与 `:56` 附近过时注释
 - [x] 2.2 `src/workspace-tips.ts` 的 `HARNESS_FEATURES`（`:67` 起）与 `createWorkspaceTips` 的结构 / 类名 / 读屏语义 / 容器查询退让不动；确认首启、普通无 Tab、空 vault、双 pane 四处共用 `createWorkspaceTips`，一处改动四处生效
 - [x] 2.3 `tests/unit/workspace-tips.test.ts`（或同名单测）更新为四条；视觉断言更新四处；保留「通用提示不回流」的负向断言并补「⌘/ 查看快捷键放行」的正向断言（见 1.2 / 1.3）
 - [x] 2.4 全仓回扫引用旧六条 / 旧三条的注释与测试（含 `tests/visual/scenes/harness-composer-tips-dec17.spec.ts` 对 content tips 条数的期望），逐条改准
@@ -41,7 +41,7 @@
 ## 4. 设置页界面语言设置项
 
 - [x] 4.1 `src/settings-panel.ts` 的 `SettingsPanelDeps`（`:1783-1795`）新增语言端口（例如 `language: { current(): Language; set(next: Language): void }`）；`src/main.ts:4880-4890` 的 `createSettingsPanel` 注入：`current` 读 `document.documentElement.lang` 对应语言（不另存一份语言状态），`set` 调 §3.4 的共享 `setLanguage`；不得在设置面板内另写 `<html lang>` 或第二套写回
-- [x] 4.2 `src/settings-panel.ts:1856-1915` 的阅读节末尾新增「界面语言」设置项：可见 `<label>` + 原生 `<select>`（沿用 `.lumir-set-select` 同族控件；`zh` / `en` 两档，选项文本 `中文` / `English`）+ 说明（D1357）；与既有设置项同族，不新增平行样式数值；初值取 `document.documentElement.lang`；`relabel`（`:2024`）更新标签 / 说明 / 当前值；保存中随 `locked()` 禁用
+- [x] 4.2 `src/settings-panel.ts:1856-1915` 的阅读节末尾新增「界面语言」设置项：可见 `<label>` + 原生 `<select>`（沿用 `.lumir-set-select` 同族控件；`zh` / `en` 两档，选项文本 `中文` / `English`）+ 说明（D1369）；与既有设置项同族，不新增平行样式数值；初值取 `document.documentElement.lang`；`relabel`（`:2024`）更新标签 / 说明 / 当前值；保存中随 `locked()` 禁用
 - [x] 4.3 行为：选另一档即调用共享 `setLanguage` → 立即切换并写回 `[ui] language`；不进设置 Draft / 脏判定 / 关闭放弃确认 / 页级还原 / `settings_apply`；关闭面板不回滚；写回失败沿用 D319 toast 且运行期语言不回滚；面板打开时切换经既有 `onRelabel`（`:4041`）立即重取自身文案，焦点留在设置项，不关面板、不丢草稿
 - [x] 4.4 更新/新增 `tests/unit/settings-panel.test.ts` 等单测与视觉场景，覆盖 1.5 断言（设置项在场、即时生效、不入草稿、`settings_apply` 不含 `ui.language`、重取文案、禁用态）
 - [x] 4.5 回扫设置页文案 / spec 中「语言 MUST NOT 出现在设置面板」「栏宽是唯一例外」的过时表述（`openspec/specs/settings/spec.md` 已在 delta 中改准；源码注释 `src/settings-panel.ts:1-6` 等一并改准）
@@ -50,10 +50,10 @@
 
 ## 5. i18n 文案键
 
-- [x] 5.1 在 `src/copy-data.ts` 与 `文案-Copy.md` 同步新增节点 1 分配的 7 个新键（D1354–D1357、D1363–D1365，不动 D1361–D1369 余量）：D1354 tips 第 4 条标题（`查看快捷键` / `View shortcuts`）；D1355 tips 第 4 条说明（`打开键位速查，查看全部快捷键。` / `Open the keyboard shortcuts reference to see every shortcut.`）；D1356 设置项标签（`界面语言` / `Interface language`）；D1357 设置项说明（`切换后立即生效，并写回配置文件。` / `Takes effect immediately and is saved to the config file.`）；D1363 / D1364 / D1365 上下文标签 hover 正常态 / 带摘录态 / 无文件态（zh 逐字照 proposal 文案表，en 按 proposal 文案表）
+- [x] 5.1 在 `src/copy-data.ts` 与 `文案-Copy.md` 同步新增节点 1 分配的 7 个新键（D1363–D1369，不动 D1361–D1369 余量）：D1366 tips 第 4 条标题（`查看快捷键` / `View shortcuts`）；D1367 tips 第 4 条说明（`打开键位速查，查看全部快捷键。` / `Open the keyboard shortcuts reference to see every shortcut.`）；D1368 设置项标签（`界面语言` / `Interface language`）；D1369 设置项说明（`切换后立即生效，并写回配置文件。` / `Takes effect immediately and is saved to the config file.`）；D1363 / D1364 / D1365 上下文标签 hover 正常态 / 带摘录态 / 无文件态（zh 逐字照 proposal 文案表，en 按 proposal 文案表）
 - [x] 5.2 原地改既有键：D332 → `{path} · 视口 {from}–{to} 行` / `{path} · viewport lines {from}–{to}`；D333 → `未打开文件` / `No file open`；D373 → `{path}` / `{path}`；D208 → 只含行数（zh `{lines} 行` / en `{lines} lines` / enOne `{lines} line`，删 `{language}` 与 `UTF-8` 片段，`tPlural` 只传 `lines`，保留编号）；D1235、D334、D335、D546、D547 与 ctx 读数相关键不改；`文案-Copy.md` 的设计意图列同步改准
 - [x] 5.3 删除零消费者键与注释：D1042、D1094、D1109、D1112、D1110、D1113、D317、D577。确认删除前已无 `src/` / `tests/` 引用（`rg '"D<号>"' src tests` 为零）；D208 原地改写不删，D546 / D547 保留；编号不复用
-- [x] 5.4 占位名两列相等（`{path}` / `{from}` / `{to}`），D1354–D1357、D1363–D1365 中英双列填齐；`tests/unit/copy.test.ts` 漂移门禁与 CJK 字面量门禁通过；回扫 `文案-Copy.md` 中关于 tips 六条 / 旧文案 / modeline 语言钮的过时说明
+- [x] 5.4 占位名两列相等（`{path}` / `{from}` / `{to}`），D1363–D1369 中英双列填齐；`tests/unit/copy.test.ts` 漂移门禁与 CJK 字面量门禁通过；回扫 `文案-Copy.md` 中关于 tips 六条 / 旧文案 / modeline 语言钮的过时说明
 
 ## 6. 新增 / 更新验收场景
 

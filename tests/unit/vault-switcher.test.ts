@@ -73,25 +73,25 @@ function listRow(over: Partial<VaultListEntry> & { id: string }): VaultListEntry
 test("sessionSnapshot：全部标签入盘、顺序按打开顺序、激活项不在集合里时落 null（逐 pane）", () => {
   const sessions = [tab("a.md"), tab("b.md"), tab("c.md")];
   assert.deepEqual(sessionSnapshot([{ sessions, activePath: "c.md" }], 0.5, false), {
-    panes: [{ tabs: ["a.md", "b.md", "c.md"], active: "c.md" }],
+    panes: [{ tabs: ["a.md", "b.md", "c.md"], pinned: [], active: "c.md" }],
     ratio: 0.5,
     harnessPane: false,
   });
   // M254 之前这里还有一层「预览标签不入盘」的过滤：预览机制退场后标签只有一种形态，
   // 每个有路径的标签都是正式标签、都该被记住（下面这条断言就是那层过滤的回归点）。
   assert.deepEqual(sessionSnapshot([{ sessions, activePath: "b.md" }], 0.5, false), {
-    panes: [{ tabs: ["a.md", "b.md", "c.md"], active: "b.md" }],
+    panes: [{ tabs: ["a.md", "b.md", "c.md"], pinned: [], active: "b.md" }],
     ratio: 0.5,
     harnessPane: false,
   });
   // 没有前台（未命名文档）：激活项落 null（恢复侧退化到第一个可打开的）
   assert.deepEqual(sessionSnapshot([{ sessions, activePath: undefined }], 0.5, false), {
-    panes: [{ tabs: ["a.md", "b.md", "c.md"], active: null }],
+    panes: [{ tabs: ["a.md", "b.md", "c.md"], pinned: [], active: null }],
     ratio: 0.5,
     harnessPane: false,
   });
   assert.deepEqual(sessionSnapshot([{ sessions: [], activePath: undefined }], 0.5, false), {
-    panes: [{ tabs: [], active: null }],
+    panes: [{ tabs: [], pinned: [], active: null }],
     ratio: 0.5,
     harnessPane: false,
   });
@@ -109,8 +109,8 @@ test("sessionSnapshot：双 pane 逐 pane 入盘，比例是快照的一项（�
     ),
     {
       panes: [
-        { tabs: ["a.md", "b.md"], active: "b.md" },
-        { tabs: ["c.md"], active: "c.md" },
+        { tabs: ["a.md", "b.md"], pinned: [], active: "b.md" },
+        { tabs: ["c.md"], pinned: [], active: "c.md" },
       ],
       ratio: 0.35,
       harnessPane: false,
@@ -124,14 +124,14 @@ test("sessionSnapshot：**壳态标签一样入盘**（M283 的 3.1：纯惰性�
   // 40 条会话写成 1 条，用户的标签列表被这一次切换永久删掉）。
   const shell = { path: "a.md", loaded: false } as unknown as EditorSession;
   assert.deepEqual(sessionSnapshot([{ sessions: [shell], activePath: "a.md" }], 0.5, false), {
-    panes: [{ tabs: ["a.md"], active: "a.md" }],
+    panes: [{ tabs: ["a.md"], pinned: [], active: "a.md" }],
     ratio: 0.5,
     harnessPane: false,
   });
   // 未命名文档（无路径）仍不入盘
   const blank = { path: undefined, loaded: true } as unknown as EditorSession;
   assert.deepEqual(sessionSnapshot([{ sessions: [blank, shell], activePath: undefined }], 0.5, false), {
-    panes: [{ tabs: ["a.md"], active: null }],
+    panes: [{ tabs: ["a.md"], pinned: [], active: null }],
     ratio: 0.5,
     harnessPane: false,
   });
@@ -144,36 +144,36 @@ test("sessionSnapshot：**vault 外只读标签不入盘**、也不计入标签�
   const external = { path: "/tmp/notes/draft.md", external: true } as unknown as EditorSession;
   assert.deepEqual(
     sessionSnapshot([{ sessions: [inside, external], activePath: "/tmp/notes/draft.md" }], 0.5, false),
-    { panes: [{ tabs: ["a.md"], active: null }], ratio: 0.5, harnessPane: false },
+    { panes: [{ tabs: ["a.md"], pinned: [], active: null }], ratio: 0.5, harnessPane: false },
   );
 });
 
 test("sameSnapshot：逐项比较（顺序 / pane 数 / 比例也算），用于决定要不要排期写盘", () => {
-  const a = { panes: [{ tabs: ["a.md", "b.md"], active: "b.md" }], ratio: 0.5, harnessPane: false };
+  const a = { panes: [{ tabs: ["a.md", "b.md"], pinned: [], active: "b.md" }], ratio: 0.5, harnessPane: false };
   assert.equal(
-    sameSnapshot(a, { panes: [{ tabs: ["a.md", "b.md"], active: "b.md" }], ratio: 0.5, harnessPane: false }),
+    sameSnapshot(a, { panes: [{ tabs: ["a.md", "b.md"], pinned: [], active: "b.md" }], ratio: 0.5, harnessPane: false }),
     true,
   );
   assert.equal(
-    sameSnapshot(a, { panes: [{ tabs: ["b.md", "a.md"], active: "b.md" }], ratio: 0.5, harnessPane: false }),
+    sameSnapshot(a, { panes: [{ tabs: ["b.md", "a.md"], pinned: [], active: "b.md" }], ratio: 0.5, harnessPane: false }),
     false,
   );
-  assert.equal(sameSnapshot(a, { panes: [{ tabs: ["a.md"], active: "b.md" }], ratio: 0.5, harnessPane: false }), false);
+  assert.equal(sameSnapshot(a, { panes: [{ tabs: ["a.md"], pinned: [], active: "b.md" }], ratio: 0.5, harnessPane: false }), false);
   assert.equal(
-    sameSnapshot(a, { panes: [{ tabs: ["a.md", "b.md"], active: null }], ratio: 0.5, harnessPane: false }),
+    sameSnapshot(a, { panes: [{ tabs: ["a.md", "b.md"], pinned: [], active: null }], ratio: 0.5, harnessPane: false }),
     false,
   );
   // 比例变了也是变了（分隔条松手写盘的那条路径）
   assert.equal(
-    sameSnapshot(a, { panes: [{ tabs: ["a.md", "b.md"], active: "b.md" }], ratio: 0.7, harnessPane: false }),
+    sameSnapshot(a, { panes: [{ tabs: ["a.md", "b.md"], pinned: [], active: "b.md" }], ratio: 0.7, harnessPane: false }),
     false,
   );
   // pane 数变了
   assert.equal(
     sameSnapshot(a, {
       panes: [
-        { tabs: ["a.md", "b.md"], active: "b.md" },
-        { tabs: [], active: null },
+        { tabs: ["a.md", "b.md"], pinned: [], active: "b.md" },
+        { tabs: [], pinned: [], active: null },
       ],
       ratio: 0.5,
       harnessPane: false,
@@ -182,14 +182,14 @@ test("sameSnapshot：逐项比较（顺序 / pane 数 / 比例也算），用于
   );
   // harness 在场位也是快照的一项（HP1：开合 harness pane 触发写盘）
   assert.equal(
-    sameSnapshot(a, { panes: [{ tabs: ["a.md", "b.md"], active: "b.md" }], ratio: 0.5, harnessPane: true }),
+    sameSnapshot(a, { panes: [{ tabs: ["a.md", "b.md"], pinned: [], active: "b.md" }], ratio: 0.5, harnessPane: true }),
     false,
   );
   // 第二个 pane 的标签也要逐项一致
   const two = {
     panes: [
-      { tabs: ["a.md"], active: "a.md" },
-      { tabs: ["b.md"], active: "b.md" },
+      { tabs: ["a.md"], pinned: [], active: "a.md" },
+      { tabs: ["b.md"], pinned: [], active: "b.md" },
     ],
     ratio: 0.5,
     harnessPane: false,
@@ -197,8 +197,8 @@ test("sameSnapshot：逐项比较（顺序 / pane 数 / 比例也算），用于
   assert.equal(
     sameSnapshot(two, {
       panes: [
-        { tabs: ["a.md"], active: "a.md" },
-        { tabs: ["c.md"], active: "b.md" },
+        { tabs: ["a.md"], pinned: [], active: "a.md" },
+        { tabs: ["c.md"], pinned: [], active: "b.md" },
       ],
       ratio: 0.5,
       harnessPane: false,
@@ -212,7 +212,7 @@ test("sessionSnapshot：harnessPane 是快照的一项（harness pane 不入 pan
   // 只装 doc pane；在场与否由 harnessPane 表达（ADR 0008 Decision 1/6）。
   const snap = sessionSnapshot([{ sessions: [tab("a.md")], activePath: "a.md" }], 2 / 3, true);
   assert.deepEqual(snap, {
-    panes: [{ tabs: ["a.md"], active: "a.md" }],
+    panes: [{ tabs: ["a.md"], pinned: [], active: "a.md" }],
     ratio: 2 / 3,
     harnessPane: true,
   });
@@ -223,7 +223,7 @@ test("sessionSnapshot：harnessPane 是快照的一项（harness pane 不入 pan
 // ---------------------------------------------------------------------------
 
 /** 存储里的一个 pane（`restorePlan` 的输入形状 = `PaneSession`）。 */
-const paneOf = (tabs: string[], active: string | null): PaneSession => ({ tabs, active });
+const paneOf = (tabs: string[], active: string | null): PaneSession => ({ tabs, pinned: [], active });
 
 /** 一份单 pane 的存储会话（多数用例只关心单 pane）。 */
 const sessionOf = (tabs: string[], active: string | null, ratio = 0.5): VaultSession => ({
@@ -480,6 +480,7 @@ function createStoreRig(): StoreRig {
       // 与真实 applyPaneCount 同口径：分栏后活跃 pane 是后建的那个（右 pane），单 pane 恒 root。
       activePane = count > 1 ? count - 1 : 0;
     },
+    applyPins: () => {},
     createShell: (path, pane) => {
       rig.calls.push(`shell:${path}@${pane}`);
       if (rig.failShell.has(path)) return false;
@@ -519,7 +520,7 @@ test("会话存储：变化后防抖写盘，同内容不重复排期", async ()
     mock.timers.tick(SESSION_WRITE_DEBOUNCE_MS);
     await flush();
     assert.deepEqual(rig.writes, [
-      { vaultId: "vault-a", panes: [{ tabs: ["a.md", "b.md"], active: "a.md" }], ratio: 0.5 },
+      { vaultId: "vault-a", panes: [{ tabs: ["a.md", "b.md"], pinned: [], active: "a.md" }], ratio: 0.5 },
     ]);
   } finally {
     mock.timers.reset();
@@ -541,7 +542,7 @@ test("会话存储：分隔条比例变化也触发写盘（比例是快照的�
     assert.deepEqual(rig.writes, [
       {
         vaultId: "vault-a",
-        panes: [{ tabs: ["a.md"], active: "a.md" }],
+        panes: [{ tabs: ["a.md"], pinned: [], active: "a.md" }],
         ratio: 0.75,
       },
     ]);
@@ -568,8 +569,8 @@ test("会话存储：双 pane 时逐 pane 入盘（含每个 pane 的前台与�
     assert.deepEqual(rig.writes.at(-1), {
       vaultId: "vault-a",
       panes: [
-        { tabs: ["a.md", "b.md"], active: "b.md" },
-        { tabs: ["c.md"], active: "c.md" },
+        { tabs: ["a.md", "b.md"], pinned: [], active: "b.md" },
+        { tabs: ["c.md"], pinned: [], active: "c.md" },
       ],
       ratio: 0.35,
     });
@@ -594,7 +595,7 @@ test("会话存储：flush 写最新快照并取消防抖（切换前 / 退出�
     assert.equal(await rig.store.flush(), true);
     assert.deepEqual(rig.writes.at(-1), {
       vaultId: "vault-a",
-      panes: [{ tabs: ["a.md", "c.md"], active: "c.md" }],
+      panes: [{ tabs: ["a.md", "c.md"], pinned: [], active: "c.md" }],
       ratio: 0.5,
     });
     mock.timers.tick(SESSION_WRITE_DEBOUNCE_MS * 2);
@@ -1843,6 +1844,7 @@ function createSwitcherRig(rows: VaultListEntry[]): SwitcherRig {
     // 给最小替身。
     applyPaneCount: () => {},
     createShell: () => true,
+    applyPins: () => {},
     shellsBuilt: () => {},
     activate: () => {},
     onEmptyVault: () => {},
@@ -1981,6 +1983,7 @@ test("浮层：未装载 vault（入口不存在）时打开是无操作", () =>
     openPinned: async () => true,
     applyPaneCount: () => {},
     createShell: () => true,
+    applyPins: () => {},
     shellsBuilt: () => {},
     activate: () => {},
     onEmptyVault: () => {},

@@ -15,7 +15,7 @@
   "harness-subagents": "子代理：task 工具委派，只读默认、深度 1 层、有预算闸。触发：模型调用 task",
   "in-file-search": "文件内查找与替换（字面 + 大小写）。触发：⌘F 查找 / ⌥⌘F 替换",
   "keymap-commands": "全部键位与命令；config 的 keys 可重绑 / 解绑。触发：⌘/ 速查；查 keys 参考",
-  "multi-tabs": "多标签：单击就地打开、⌘-点击新标签、按标签独立 dirty。触发：点文件树 / ⌘W 等",
+  "multi-tabs": "多标签：单击就地打开、⌘-点击新标签、按标签独立 dirty；pin（固定）标签固定在本 pane 最左、批量关闭跳过、按 vault 持久化。触发：点文件树 / ⌘W / 右键标签 Pin Tab / tab.toggle-pin 等",
   "pane-layout": "内容区最多两个横向 pane，标签移动而非复制。触发：⌥S 分栏 / ⌥O 切换 / ⌥W 关闭",
   "quick-open": "按路径快速打开（支持 path:行号）、可只读打开 vault 外文本。触发：⌘P",
   "settings": "设置面板：provider、自动化开关、命名目标。触发：设置面板 / settings_update",
