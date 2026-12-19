@@ -123,6 +123,11 @@
 - **WHEN** 文档同时含 `Note` 与 `note`，查询为 `note`，打开区分大小写后以替换串 `X` 执行「全部替换」
 - **THEN** 只改 `note` 那一处，`Note` 原样保留；计数按新文档重算
 
+#### Scenario: 大小写关闭时替换结果仍计入匹配
+
+- **WHEN** 文档含 `Note` 与 `note`，查询为 `note`、区分大小写关闭、替换串为 `NOTE`，执行「全部替换」
+- **THEN** 两处都被替换为 `NOTE`；大小写关闭时新文档里的两处 `NOTE` 仍命中 `note`，计数按新文档重算（总数为 2），两个替换按钮仍为启用态
+
 ### Requirement: 替换入口与键位
 
 系统 SHALL 提供命令 `app.search-replace-open` 承担「打开 / 唤起文件内搜索面板的替换入口」，作用域 SHALL 为 `global`（焦点在文件树或已打开的面板里时同样要能唤起），默认绑定 SHALL 为 `⌥⌘F`（键位 token `Cmd-Alt-KeyF`；含 Alt 的组合按物理键 `code` 判定），实现 SHALL 落在装配层（`src/main.ts`）并复用 `src/search.ts` 的同一个面板。该命令 SHALL 进 `NON_TAB_GLOBAL_COMMAND_IDS`（从而进 `GLOBAL_COMMAND_IDS` / `COMMAND_IDS`）、`KEY_BINDINGS` 与 `COMMAND_META`（人类标签与查询别名走文案表）；`[keys]` 配置 SHALL 能像其余命令一样对它重绑或解绑，`app.describe-bindings` 面板 SHALL 自动列出它。其键位来由 `doc` SHALL 写明取 `⌥⌘F` 的原因：macOS 编辑器的 Find and Replace 惯例；Emacs 的替换入口 `M-%` / `C-M-%` 在 macOS 上落在 Option 字符层、与特殊字符输入冲突（且表内 ⌥ 系字母键已归编辑器扩选 / 删词），故不沿用 Emacs 的替换键。
@@ -167,8 +172,10 @@
 
 #### Scenario: 单次替换只改一处并推进到下一处
 
-- **WHEN** 文档含三处 `note`，面板查询为 `note`、替换串为 `NOTE`；先以「下一个」把选区停在第一处匹配上，再执行「替换」
-- **THEN** 第一处变为 `NOTE`、其余两处不变；选区移到第二处 `note`，计数显示「1/2」，高亮与计数随之重算；再执行一次「替换」只改第二处
+- **WHEN** 文档含三处 `note`，面板查询为 `note`、替换串为 `memo`；先以「下一个」把选区停在第一处匹配上，再执行「替换」
+- **THEN** 第一处变为 `memo`、其余两处不变；选区移到第二处 `note`，计数显示「1/2」，高亮与计数随之重算；再执行一次「替换」只改第二处
+
+  > 示例用 `memo` 而非 `NOTE`：默认大小写关闭时 `NOTE` 仍命中查询 `note`，替换后计数会是「2/3」；此处要保持「1/2」的 oracle，故取不含查询串的替换文本。大小写开关两侧的匹配行为见下一条与「大小写关闭时替换结果仍计入匹配」。
 
 #### Scenario: 选区不在匹配上时「替换」直接替换下一处
 

@@ -194,7 +194,7 @@ steps:
         file: { path: sub/未命名笔记.md, exists: true }
       - shot: 04-普通-Enter-新建后
 
-  # ── search：三种确认序不导航，普通 Enter 导航，普通 Escape 关闭 ───────────
+  # ── search：查找框与替换框各跑三种确认序；查找框 Enter 导航、替换框 Enter 替换；Escape 关闭 ──
   - name: 打开 aaa-renamed.md
     do: click
     target: { role: AXButton, name: "^aaa-renamed.md$" }
@@ -251,6 +251,51 @@ steps:
         file:
           path: "env:acceptance/ime/native-input-plain-enter.jsonl"
           jsonl: { run_tag: "$runTag", prevented: true, search_count: "1/3" }
+
+  # ── search 替换框（change add-in-file-replace-dec19）：同三种确认序 + 普通 Enter 替换 ──
+  - name: 在替换框写入替换串 R（typeInNode 聚焦并注入）
+    do: typeInNode
+    target: { role: AXTextField, name: "替换为|R" }
+    text: "R"
+    expect:
+      - label: 替换串落地
+        ax: { has: '/AXTextField = "R" /' }
+
+  - name: 序列①（search 替换框）：组合期 Enter
+    do: imeDrive
+    ime: { case: native-input, selector: ".lumir-search-replace-input", sequence: composing-229 }
+    expect:
+      - label: 不替换、不消费、替换串保留、计数不变（1/3）
+        file:
+          path: "env:acceptance/ime/native-input-composing-229.jsonl"
+          jsonl: { run_tag: "$runTag", sequence: composing-229, prevented: false, element_present_after: true, focused_after: true, value_after: "R", search_count: "1/3" }
+
+  - name: 序列②（search 替换框）：组合期确认拍
+    do: imeDrive
+    ime: { case: native-input, selector: ".lumir-search-replace-input", sequence: resolved-229 }
+    expect:
+      - label: 不替换、不消费、替换串保留、计数不变（1/3）
+        file:
+          path: "env:acceptance/ime/native-input-resolved-229.jsonl"
+          jsonl: { run_tag: "$runTag", sequence: resolved-229, prevented: false, element_present_after: true, focused_after: true, value_after: "R", search_count: "1/3" }
+
+  - name: 序列③（search 替换框）：end-first 确认拍
+    do: imeDrive
+    ime: { case: native-input, selector: ".lumir-search-replace-input", sequence: end-first }
+    expect:
+      - label: 不替换、不消费、替换串保留、计数不变（1/3）
+        file:
+          path: "env:acceptance/ime/native-input-end-first.jsonl"
+          jsonl: { run_tag: "$runTag", sequence: end-first, prevented: false, element_present_after: true, focused_after: true, value_after: "R", search_count: "1/3" }
+
+  - name: 替换框普通 Enter 正向对照：触发一次替换（1/3 → 1/2），焦点留在替换框
+    do: imeDrive
+    ime: { case: native-input, selector: ".lumir-search-replace-input", sequence: plain-enter }
+    expect:
+      - label: 普通 Enter 由应用接管并替换当前匹配（计数 1/3 → 1/2）
+        file:
+          path: "env:acceptance/ime/native-input-plain-enter.jsonl"
+          jsonl: { run_tag: "$runTag", sequence: plain-enter, prevented: true, element_present_after: true, focused_after: true, value_after: "R", search_count: "1/2" }
 
   - name: 普通 Escape 关闭搜索（正向对照）
     do: imeDrive
