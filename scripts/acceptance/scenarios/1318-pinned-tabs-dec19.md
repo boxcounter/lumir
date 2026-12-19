@@ -95,6 +95,16 @@ steps:
       - label: 仍是两个 pin
         ax: { count: { pattern: "已固定", exact: 2 } }
 
+  - name: 等会话回写（防抖 1s）后再重启——新开的 block-copy 也要落盘
+    do: waitForFile
+    waitForFile:
+      path: "env:vault-sessions/acc-pin.json"
+      has: "block-copy.md"
+    timeoutMs: 15000
+    expect:
+      - label: 盘上 tabs 含新开的 block-copy（打开顺序在末尾）
+        file: { path: "env:vault-sessions/acc-pin.json", has: "block-copy.md" }
+
   - name: 重启——pin 状态与 pin 顺序恢复（tabs-long、tabs-b 在前）
     do: restart
     expect:
