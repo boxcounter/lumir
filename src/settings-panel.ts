@@ -1933,6 +1933,10 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   const enOption = option("English", "en", false);
   languageSelect.append(zhOption, enOption);
   languageField.append(languageLabel, languageSelect, languageHint);
+  // 注意：这个 field 在 close 时从 DOM 摘下、open 时挂回（见 open()/close()）——Chromium 中
+  // 隐藏子树里的原生 <select> 会让「从 DOM 末尾的浮层按 Tab 离开」落到 body（relatedTarget
+  // 为 null），popup-nav-matrix 的 tab-menu / tree-menu 焦点离开即关闭因此判红（2026-12-19 实证）。
+  // 惰性挂载保持面板关闭时的 Tab 序与改动前一致；面板打开时背景已 inert，不存在该路径。
   readingPane.append(
     widthLabel,
     widthHint,
@@ -1940,7 +1944,6 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     widthEnds,
     harnessToggleLabel,
     harnessDetails,
-    languageField,
   );
   readingSection.append(readingHead, readingPane);
 
@@ -3928,6 +3931,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     if (!overlay.hidden) return;
     if (document.activeElement instanceof HTMLElement) returnFocus = document.activeElement;
     overlay.hidden = false;
+    readingPane.append(languageField);
     deps.inertRoot.inert = true;
     registerEscapeLayer("settings-panel", requestClose);
     mode = "loading";
@@ -3981,6 +3985,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   function close(): void {
     if (overlay.hidden) return;
     overlay.hidden = true;
+    languageField.remove();
     discardPending = false;
     deps.inertRoot.inert = false;
     unregisterEscapeLayer("settings-panel");
