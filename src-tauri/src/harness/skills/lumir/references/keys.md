@@ -68,6 +68,7 @@
 | `tab.goto-1` … `tab.goto-9` | Cmd-1 Cmd-2 Cmd-3 Cmd-4 Cmd-5 Cmd-6 Cmd-7 Cmd-8 Cmd-9 | 跳到第 N 个标签 |
 | `tab.next` | `Ctrl-Tab` `Cmd-}` `Cmd->` | 下一个标签 |
 | `tab.prev` | `Ctrl-Shift-Tab` `Cmd-{` `Cmd-<` | 上一个标签 |
+| `tab.toggle-pin` | （无默认键位） | 固定 / 取消固定标签 |
 | `table.toggle-fullscreen` | （无默认键位） | 表格全屏 |
 | `table.toggle-fullscreen-wrap` | （无默认键位） | 表格全屏折行 |
 | `toc.toggle` | `Cmd-Shift-o` | 打开大纲 |
