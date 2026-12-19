@@ -37,7 +37,7 @@ steps:
 
   - name: 拖选 assistant 消息正文里的一段文字（transcript 静态文本无 AX bbox，用窗口局部坐标真实拖选）→ 浮动「摘录到对话」钮应浮现
     do: drag
-    target: { x: 760, y: 170 }
+    target: { x: 760, y: 199 }
     dx: 120
     dy: 0
     selection: "/AXButton \\(摘录到对话\\)/"
@@ -75,7 +75,7 @@ steps:
 
   - name: 重新摘一次（确认移除不破坏手势），再写问题并发送
     do: drag
-    target: { x: 760, y: 170 }
+    target: { x: 760, y: 199 }
     dx: 120
     dy: 0
     selection: "/AXButton \\(摘录到对话\\)/"
