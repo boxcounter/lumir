@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义界面语言的落地口径：界面可见文案的规范文本唯一（仓根 `文案-Copy.md`）、运行时取值入口唯一（`src/` 下的双列文案表 + `t(key, params)`），两者的对应关系由漂移门禁强制；`[ui] language`（`zh` / `en`，默认 `en`）经 `applyLanguage` 这一唯一施加点施加，运行期真源是文档根元素的 `lang`，切换入口是 modeline 指示钮与命令 `view.language-cycle`（默认 `⌘⇧L`）；动态文案的插值与数字 / 日期 / 相对时间 / 复数走 `Intl`；Rust 侧错误只带 `code` + `params`，人话文案由前端按表渲染。不随界面语言变化的面（文档内容与进磁盘的派生文件名、只进诊断日志 / 配置告警的串、机器可读标识符、tauri/muda 预置的原生菜单）与「两列同形 / 上屏列锁定」两种条目形态，都在本 capability 内各有一条 requirement 表达。由 change `ui-language-i18n` 归档并入（2026-09-28，实现 M282；默认 `en` 与「键位来由纳入语言面」两项按 Alex 节点 1 裁决，日志 / 配置告警不进语言面按其终裁）。
+定义界面语言的落地口径：界面可见文案的规范文本唯一（仓根 `文案-Copy.md`）、运行时取值入口唯一（`src/` 下的双列文案表 + `t(key, params)`），两者的对应关系由漂移门禁强制；`[ui] language`（`zh` / `en`，默认 `en`）经 `applyLanguage` 这一唯一施加点施加，运行期真源是文档根元素的 `lang`，切换入口是设置面板「界面语言」项与命令 `view.language-cycle`（默认 `⌘⇧L`；modeline 语言指示钮随 change `slim-chrome-tips-modeline-dec19` 删除）；动态文案的插值与数字 / 日期 / 相对时间 / 复数走 `Intl`；Rust 侧错误只带 `code` + `params`，人话文案由前端按表渲染。不随界面语言变化的面（文档内容与进磁盘的派生文件名、只进诊断日志 / 配置告警的串、机器可读标识符、tauri/muda 预置的原生菜单）与「两列同形 / 上屏列锁定」两种条目形态，都在本 capability 内各有一条 requirement 表达。由 change `ui-language-i18n` 归档并入（2026-09-28，实现 M282；默认 `en` 与「键位来由纳入语言面」两项按 Alex 节点 1 裁决，日志 / 配置告警不进语言面按其终裁）。
 
 ## Requirements
 
