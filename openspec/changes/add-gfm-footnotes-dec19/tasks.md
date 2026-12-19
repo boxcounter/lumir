@@ -36,7 +36,7 @@
 
 ## 5. 视觉基线（须 Alex 过目）
 
-- [ ] 5.1 （未做：三主题截图已出，待 Alex 过目后再 --update；本 spec 不含像素基线）三主题截图交 Alex 过目后再 `--update` 新 spec 基线；既有基线回扫
+- [x] 5.1 三主题截图交 Alex 过目后再 `--update` 新 spec 基线；既有基线回扫（Alex 2026-12-20 原话「截图通过。」；下划线原话「用这个方案。」= eink 下可激活脚注加下划线，已实现并有视觉断言与反向必红（visual-mut-eink-underline.log），render-eink / reflist-eink 已重截。新 spec 只有结构 / 计算属性断言、无像素基线，无需 `--update`；既有基线由 gate visual 全量回扫全绿）
 
 ## 6. AI 入口
 
