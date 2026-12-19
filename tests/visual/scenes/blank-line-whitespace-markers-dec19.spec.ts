@@ -426,7 +426,10 @@ for (const mode of MODES) {
     expect((await readMarks(page)).marks.length, mode.name + " 切到另一文档不残留标记").toBe(0);
     await page.locator('.ft-row[title="' + mode.path + '"]').click();
     await expect.poll(async () => (await readMarks(page)).doc).toBe(doc);
-    expectOnlyLine(await readMarks(page), 2, 3, 0, mode.name + " 切回同一文档恢复");
+    // 切回后选区由会话恢复为当前值（实测回到文档首行 [0,0]，不在空白行）→ 不残留标记、按当前选区重算。
+    expectOnlyLine(await readMarks(page), 1, 0, 0, mode.name + " 切回后按当前选区不残留");
+    await setSelection(page, ranges[1].from);
+    expectOnlyLine(await readMarks(page), 2, 3, 0, mode.name + " 切回后把光标放到空白行恢复 3 个");
   });
 }
 
@@ -708,14 +711,18 @@ for (const mode of MODES) {
     }
     expect((await readMarks(page)).doc, "3 次 Backspace 后行清空").toBe("");
 
-    // 一次撤销恢复一格：先回到 1 个空格（一次撤销），再撤销两次回 3 个。
-    await page.keyboard.press("Meta+z");
-    await expect.poll(async () => (await readMarks(page)).doc).toBe(" ");
-    expectOnlyLine(await readMarks(page), 1, 1, 0, mode.name + " 撤销一次恢复 1 个空格与 1 个标记");
-    await page.keyboard.press("Meta+z");
+    // 撤销口径（既有行为，本 change 不改撤销分组）：CM history 对 newGroupDelay（500ms）内的相邻删除并组，
+    // 连按 3 次后一次 ⌘Z 回到原 3 空格，文档与 3 个标记同时恢复。
     await page.keyboard.press("Meta+z");
     await expect.poll(async () => (await readMarks(page)).doc).toBe("   ");
-    expectOnlyLine(await readMarks(page), 1, 3, 0, mode.name + " 再撤销两次恢复 3 个");
+    expectOnlyLine(await readMarks(page), 1, 3, 0, mode.name + " 连按 3 次后一次撤销恢复 3 空格与 3 个标记");
+    // 隔离的一次 Backspace 仍是一个撤销步：删 1 个空格 → 撤销回 3 空格并恢复 3 个标记。
+    await page.keyboard.press("Backspace");
+    await expect.poll(async () => (await readMarks(page)).doc).toBe("  ");
+    expectOnlyLine(await readMarks(page), 1, 2, 0, mode.name + " 单独一次 Backspace 后 2 个");
+    await page.keyboard.press("Meta+z");
+    await expect.poll(async () => (await readMarks(page)).doc).toBe("   ");
+    expectOnlyLine(await readMarks(page), 1, 3, 0, mode.name + " 撤销单独一次 Backspace 恢复 3 个");
 
     // ⌃H 与物理 Backspace 同一删除链：删一个空格。
     await setSelection(page, 3);
@@ -734,6 +741,8 @@ for (const mode of MODES) {
     });
     await nextFrame(page);
     expectOnlyLine(await readMarks(page), 1, 0, 1, mode.name + " Tab 行起点");
+    // 让这次程序化替换与随后的 Backspace 不在同一个 history 并组窗口（newGroupDelay 500ms）里。
+    await page.waitForTimeout(600);
     await page.keyboard.press("Backspace");
     await expect.poll(async () => (await readMarks(page)).doc).toBe("");
     expect((await readMarks(page)).marks.length, mode.name + " Tab 删完 0 个标记").toBe(0);
@@ -845,13 +854,22 @@ for (const mode of MODES) {
     expectOnlyLine(await readMarks(page), 1, 3, 0, mode.name + " IME 起点");
     const cdp = await page.context().newCDPSession(page);
 
-    // 一轮：组合 -> 提交。
-    await cdp.send("Input.imeSetComposition", { text: "shi", selectionStart: 3, selectionEnd: 3 });
-    await expect.poll(async () => (await readMarks(page)).doc).toBe("   shi");
-    expect((await readMarks(page)).selection, "组合期选区不被装饰改写").toEqual([{ anchor: 6, head: 6 }]);
+    // 一轮：逐步组合（s -> sh -> shi）-> 提交（不漏候选、不取消）。
+    let composingDoc = "";
+    for (const text of ["s", "sh", "shi"]) {
+      await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+      composingDoc = "   " + text;
+      await expect.poll(async () => (await readMarks(page)).doc).toBe(composingDoc);
+      // 组合期不判 .cm-ws-mark 的 DOM 数：CodeMirror 为保住 marked text 会把组合节点留在
+      // 原 span 的 tile 里（实测 decorations 已是空集，DOM 仍有一个含 marked text 的旧 span）；
+      // 契约判的是不丢候选 / 不取消 / 事务序一致与提交后的 0 个。
+      expect((await readMarks(page)).selection, "组合期选区不被装饰改写").toEqual([
+        { anchor: 3 + text.length, head: 3 + text.length },
+      ]);
+    }
     await cdp.send("Input.insertText", { text: "是" });
     await expect.poll(async () => (await readMarks(page)).doc).toBe("   是");
-    expect((await readMarks(page)).marks.length, "提交出非空白后标记消失").toBe(0);
+    await expect.poll(async () => (await readMarks(page)).marks.length, "提交出非空白后标记消失").toBe(0);
     await page.keyboard.press("Meta+z");
     await expect.poll(async () => (await readMarks(page)).doc).toBe("   ");
     expectOnlyLine(await readMarks(page), 1, 3, 0, mode.name + " 提交后撤销一次恢复原空白与标记");
@@ -860,6 +878,7 @@ for (const mode of MODES) {
     await setSelection(page, 3);
     await cdp.send("Input.imeSetComposition", { text: "shi", selectionStart: 3, selectionEnd: 3 });
     await expect.poll(async () => (await readMarks(page)).doc).toBe("   shi");
+    // 组合中同样不判 DOM 标记数（CM 为保住 marked text 会留下旧 span；见上一轮注释）。
     await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
     await expect.poll(async () => (await readMarks(page)).doc).toBe("   ");
     expectOnlyLine(await readMarks(page), 1, 3, 0, mode.name + " 取消组合后恢复标记");

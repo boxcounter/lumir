@@ -65,6 +65,7 @@ eligible(state):
 
 - 插件不注册任何 `beforeinput` / `keydown` / composition 事件处理器，不 dispatch，不改选区与事务；仅随 CM 的 `update` 重算装饰。既有 IME 路径（`absorbGraphemeBackspace` 的 `view.compositionStarted` 提前返回等）不动。
 - 组合风险与应对：组合进行中若重算会增删包含 marked text 附近的 mark span，WKWebView 可能重建 marked text 节点（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）。实现优先采用最小风险口径：`update.view.compositionStarted` 为真时冻结装饰集合，只用 `decorations.map(update.changes)` 随变更映射位置，不新建 / 不删除；`compositionStarted` 由真变假的那次 update 按 §2.1 重算。若两引擎实测重算不影响组合，可省掉冻结，但合同（§2.6 的断言）不变。
+  - **实现事实（2026-12-19，Chromium CDP 实测）**：提交那次 update 里 `view.compositionStarted` 仍为 true，随后它变 false 时**不再有 update**（md 有 compositionend 收口 dispatch，code 没有）。只观测 update 的冻结会把旧装饰留在 DOM 上（提交出「是」后仍有 3 个标记）。因此实现改为每次 docChanged / selectionSet 都按 `update.state` 重算：不注册任何输入 / 组合事件处理器、不 dispatch、不改选区与事务；行含组合文字时按 §2.1 退回空装饰。CDP 逐步组合 s→sh→shi→提交、取消、撤销断言在 `blank-line-whitespace-markers-dec19.spec.ts`（A8）；WKWebView 真机 IME 仍归验收场景 / Alex 排期复验。
 - 合同：组合 / 提交 / 取消 / 撤销的输入事件、事务序（CDP 记录）与撤销分组同无本装饰时一致；提交出非空白 → 标记消失；取消回纯空白 → 恢复。
 
 ## 3. 实现方案（建议，细节以验收为准）

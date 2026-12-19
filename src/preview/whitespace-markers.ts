@@ -10,8 +10,10 @@ import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate
 //     的行一律不显示；不读语法树，不读可编辑性 / 焦点。md 与 code 共用本扩展。
 //   · 每个源码字符一个 Decoration.mark；不写 doc、不 dispatch、不读布局 / 不测量；
 //     每次只取 doc.lineAt(head) 一行，不遍历全文档 / 视口。
-//   · 组合进行中冻结装饰集合（只随 changes 映射），由真变假的那次 update 按当前选区与行文本重算：
-//     不在 marked text 附近新建 / 删除 span。
+//   · 组合期也按 update.state 重算（条件一不成立、行含组合文字时退回空装饰）。实测 Chromium CDP：
+//     提交那一次 update 里 view.compositionStarted 仍为 true，随后它变 false 时不再有 update，
+//     只靠 update 观测“组合结束”的冻结会把旧装饰留在 DOM 上；本插件不挂输入 / 组合事件处理器、
+//     不 dispatch，仅随 update 重算（合同不变：不拦截、不取消、不改事务与撤销分组）。
 //
 // 相邻的相同 mark 会被 CodeMirror 合并（MarkDecoration.eq 比 attrs），所以每个标记额外带自己的
 // data-ws-i —— 保证“一个源码字符 = 一个元素”（3 个连续空格 = 3 个标记），不是只给测试的钩子。
@@ -50,10 +52,8 @@ function buildDecorations(line: WhitespaceMarkerLine): DecorationSet {
 class WhitespaceMarkers {
   decorations: DecorationSet = Decoration.none;
   private line: WhitespaceMarkerLine | null = null;
-  private composing: boolean;
 
   constructor(view: EditorView) {
-    this.composing = view.compositionStarted;
     this.rebuild(view.state);
   }
 
@@ -71,21 +71,6 @@ class WhitespaceMarkers {
   }
 
   update(update: ViewUpdate): void {
-    const composing = update.view.compositionStarted;
-    if (composing) {
-      // 组合期冻结：只随文档变更映射已有位置，不新建 / 不删除（不改 marked text 的 DOM 邻居）。
-      if (update.docChanged) this.decorations = this.decorations.map(update.changes);
-      this.line = null;
-      this.composing = true;
-      return;
-    }
-    if (this.composing) {
-      // 组合由真变假：这次 update 按当前选区与行文本重算。
-      this.composing = false;
-      this.line = null;
-      this.rebuild(update.state);
-      return;
-    }
     if (update.docChanged || update.selectionSet) this.rebuild(update.state);
   }
 }
