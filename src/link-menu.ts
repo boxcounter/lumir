@@ -88,6 +88,8 @@ export const LINK_MENU_LAYER_ID = "link-menu";
 export const LINK_MENU_CLASS = "lumir-link-menu";
 /** 引用列表形态的附加类名（视觉场景与普查据它区分「弹出引用列表」与「弹出链接菜单」）。 */
 export const LINK_MENU_LIST_CLASS = "lumir-link-menu-refs";
+/** 引用列表每项的片段元素。 */
+export const LINK_MENU_SNIPPET_CLASS = "lumir-link-menu-snippet";
 
 /** 菜单与锚点的间距、面内边距（px）。 */
 const ANCHOR_GAP = 6;
@@ -209,9 +211,9 @@ class LinkMenu implements LinkMenuHandle {
       menu.append(targetEl);
     }
 
-    const rows: Array<{ label: string; hint?: string; run(): void }> =
+    const rows: Array<{ label: string; hint?: string; snippet?: boolean; run(): void }> =
       list !== undefined
-        ? list.items.map((item) => ({ label: item.label, hint: item.hint, run: () => this.execute(item.run) }))
+        ? list.items.map((item) => ({ label: item.label, hint: item.hint, snippet: true, run: () => this.execute(item.run) }))
         : [
             { label: openLabel(request.openKind), hint: t("D1182"), run: () => this.execute(request.open) },
             { label: t("D1177"), run: () => this.execute(() => this.deps.copyText(request.target)) },
@@ -228,6 +230,8 @@ class LinkMenu implements LinkMenuHandle {
       el.tabIndex = -1;
       const label = document.createElement("span");
       label.textContent = row.label;
+      // 引用列表的片段：每项单行，超出由样式截断加省略号（与是否当前项无关）。
+      if (row.snippet === true) label.className = LINK_MENU_SNIPPET_CLASS;
       el.append(label);
       if (row.hint !== undefined) {
         const hint = document.createElement("span");

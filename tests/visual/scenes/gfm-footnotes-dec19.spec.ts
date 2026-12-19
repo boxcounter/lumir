@@ -224,6 +224,32 @@ test("引用列表：从第二处跳来后点定义标签，三项按文档序�
   expect(await readDocument(page)).toBe(DOC);
 });
 
+test("引用列表：每项片段单行（高度等于单行行高、不折行），超出截断加省略号，当前项与其余项同一形态", async ({ page }) => {
+  await openFootnoteDoc(page);
+  await mark(page, "[^src-a]").nth(1).click();
+  await headAt(page, nth("合成出处"));
+  await mark(page, "[^src-a]:").click();
+  const snippets = page.locator(".lumir-link-menu-refs .lumir-link-menu-item .lumir-link-menu-snippet");
+  await expect(snippets).toHaveCount(3);
+  await expect(page.locator(".lumir-link-menu-refs .lumir-link-menu-item").nth(1)).toHaveClass(/is-current/);
+  const shapes = await snippets.evaluateAll((els) =>
+    els.map((el) => {
+      const s = getComputedStyle(el);
+      // 单行行高的参照：同一元素换成一个字符时的高度（line-height 为 normal 时没有数值可读）。
+      const probe = el.cloneNode(false) as HTMLElement;
+      probe.textContent = "字";
+      el.parentElement!.append(probe);
+      const line = Math.round(probe.getBoundingClientRect().height);
+      probe.remove();
+      return { height: Math.round(el.getBoundingClientRect().height), line, nowrap: s.whiteSpace === "nowrap", ellipsis: s.textOverflow === "ellipsis" };
+    }),
+  );
+  for (const [i, sh] of shapes.entries()) {
+    expect(sh.height, "第 " + (i + 1) + " 项片段高度应为单行：" + JSON.stringify(shapes)).toBe(sh.line);
+    expect(sh.nowrap && sh.ellipsis, "第 " + (i + 1) + " 项片段应单行截断：" + JSON.stringify(shapes)).toBe(true);
+  }
+});
+
 test("引用列表的键盘合同：↓ / ⌃N / ↑ / ⌃P 移动并在两端钳制；同一标签再点即关", async ({ page }) => {
   await openFootnoteDoc(page);
   await caretAt(page, nth("合成出处") + 2);

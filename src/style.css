@@ -3922,6 +3922,14 @@ body {
   color: var(--text-3);
   white-space: nowrap;
 }
+/* 脚注引用列表的片段（change add-gfm-footnotes-dec19）：每项单行，超出截断加省略号，当前项与其余项同一形态。 */
+.lumir-link-menu-snippet {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 :root[data-theme="eink"] .lumir-link-menu-item.is-current {
   background: var(--sel);
   color: var(--sel-text);
