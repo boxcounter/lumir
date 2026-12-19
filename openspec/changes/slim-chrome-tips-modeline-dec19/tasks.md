@@ -57,11 +57,11 @@
 
 ## 6. 新增 / 更新验收场景
 
-- [ ] 6.1 **新增 / 更新验收场景（真实 WKWebView）**：在 `scripts/acceptance/scenarios/` 按当时 `COVERAGE` 取号（建议 1309+）新增场景——(a) 普通空工作区 / 首启 / 空 vault / 双 pane 四处 tips 都是四条，第 4 条「查看快捷键」的 ⌘/ 打开键位速查，旧三条不在场；(b) modeline 不再有语法 / 编码与语言指示钮，`.modeline-meta` 仍显示总行数（图片会话显示图片读数）、无「vault 外 · 只读」后缀，右段保留版本号（窄窗）/ 栏宽 / 行号 / 主题，520px 无溢出；(c) 设置页「阅读」节界面语言设置项切换 `en`→`zh` 即时生效、写回 `config.json` 且不弄脏面板、重开仍是新语言；(d) Harness 上下文标签三态可见文本去前缀、hover / 读屏名是功能说明、受保护态 D1235 不变、窄宽降级为文件名
+- [x] 6.1 **新增 / 更新验收场景（真实 WKWebView）**：在 `scripts/acceptance/scenarios/` 按当时 `COVERAGE` 取号（建议 1309+）新增场景——(a) 普通空工作区 / 首启 / 空 vault / 双 pane 四处 tips 都是四条，第 4 条「查看快捷键」的 ⌘/ 打开键位速查，旧三条不在场；(b) modeline 不再有语法 / 编码与语言指示钮，`.modeline-meta` 仍显示总行数（图片会话显示图片读数）、无「vault 外 · 只读」后缀，右段保留版本号（窄窗）/ 栏宽 / 行号 / 主题，520px 无溢出；(c) 设置页「阅读」节界面语言设置项切换 `en`→`zh` 即时生效、写回 `config.json` 且不弄脏面板、重开仍是新语言；(d) Harness 上下文标签三态可见文本去前缀、hover / 读屏名是功能说明、受保护态 D1235 不变、窄宽降级为文件名 〔lead 2026-12-19 真机（DSH 驱动）：1309 PASS（首跑 8 条 oracle 缺陷已改场景，复跑 PASS；@507c6623 再次 PASS），status.txt 副本 /Users/boxcounter/Code/Boxcounter/lumir/.local/missions/slim-chrome-tips-modeline-dec19-evidence/acceptance/2026-12-19/1309-slim-chrome-tips-modeline-dec19/〕
   - 记录：场景文件 `scripts/acceptance/scenarios/1309-slim-chrome-tips-modeline-dec19.md` 已新增（a–d 四组均写）；`node scripts/acceptance/run.mjs --check` 通过（406 场景 / COVERAGE 一致）。lead 真机首跑（2026-12-19，7 场景 3 PASS / 4 FAIL）：本场景 8 FAIL 逐条归类为 **oracle 缺陷**（cmd+w 只关当前标签、图片标签仍在 → 改关两标签并等 tips；AX select Value 是 endonym「中文」；弹窗期间背景 inert 不进 AX；原生菜单 change 下一拍需 waitFor）→ 已改场景并通过 --check；另有 55 暴露的 **产品缺陷**（doc-title/doc-meta 语言切换不重建）已修。真机复跑待 lead 排期 → 本项仍未勾。
 - [x] 6.2 若 AX 读不到 selected value / 计算样式 / hover 文案，扩展现有只读 dev-only `styleProbe` / `layoutProbe`（不改 DOM / 焦点 / 选区），照既有先例给探针判据做反向必红；同步 `scripts/acceptance/COVERAGE.md`，`node scripts/acceptance/run.mjs --check` / `bash scripts/acceptance/check-suite.sh` 通过
   - 记录：真机首跑确认 AX 能读到 select 的 Value（显示为 endonym「中文」/「English」而非内部码）以及 hover / aria-label 功能说明；未出现读不到需要扩 styleProbe / layoutProbe 的情形，无需扩展只读探针（已按真机读数把场景断言改准）。
-- [ ] 6.3 回扫既有验收场景并改准：`55-ui-language-switch`（入口改设置页）、`1305-harness-composer-expand-chip-dec17`、`1307-workspace-tips-file-tree-dec17`、`121-harness-message-excerpt`、`81-quote-card-create`、`107-harness-send-no-doc` 等里对旧 tips 数、modeline 语言钮、上下文标签前缀 / 旧文案的假设；真机运行新增与受影响场景，落 `.local/acceptance/<日期>/<场景>/status.txt` 的 PASS 证据（合成 fixture，不触碰真实 vault）
+- [x] 6.3 回扫既有验收场景并改准：`55-ui-language-switch`（入口改设置页）、`1305-harness-composer-expand-chip-dec17`、`1307-workspace-tips-file-tree-dec17`、`121-harness-message-excerpt`、`81-quote-card-create`、`107-harness-send-no-doc` 等里对旧 tips 数、modeline 语言钮、上下文标签前缀 / 旧文案的假设；真机运行新增与受影响场景，落 `.local/acceptance/<日期>/<场景>/status.txt` 的 PASS 证据（合成 fixture，不触碰真实 vault） 〔55 / 1305 / 1307 / 107 / 81 真机 PASS（55 首跑暴露 doc-title 语言重建缺陷，c8f111a3 修复；其余为 oracle 改准）；121 / 121g 首跑失败经 fix-121g-drag-select-dec19 定为场景坐标缺陷，master 6339e21a 修复后 PASS；证据副本 /Users/boxcounter/Code/Boxcounter/lumir/.local/missions/slim-chrome-tips-modeline-dec19-evidence/acceptance/2026-12-19/〕
   - 记录：已回扫并改准 55 / 1305 / 1307 / 121 / 81 / 107 / 34 / 39 / 131 / 707 / 874 / 230c 等场景的旧 tips 数、modeline 语言钮 / 语法 / 编码 / vault 外后缀、上下文标签前缀假设；lead 真机首跑：1307 的 1 FAIL 为 oracle（`not 键位速查` 被 tips 说明误匹配 → 改 D63「键位速查（生效中）」），55 的 6 FAIL 中 oracle 5 条 + 产品缺陷 1 条（doc-title/doc-meta 不随语言重建，已修并补 m282 断言 + 变异 m24），121g 为 drag 拖选通道未建选区（环境 INVALID，与本 change 无关：该场景未改、不触 editor/选区路径）；修改后 --check 通过。**真机复跑待 lead 排期 → 本项未勾**。
 
 ## 7. 视觉门禁与基线（基线更新须 Alex 过目）
@@ -84,18 +84,18 @@
 ## 9. 验证与节点 2
 
 - [x] 9.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 9.2 `node scripts/openspec-archive-check.mjs`（门禁模式）通过；归档后按 workflow 复跑 `--archived slim-chrome-tips-modeline-dec19` 并取得 PASS
+- [x] 9.2 `node scripts/openspec-archive-check.mjs`（门禁模式）通过；归档后按 workflow 复跑 `--archived slim-chrome-tips-modeline-dec19` 并取得 PASS 〔门禁模式 PASS（见 proposal 节点 2）；--archived 读数记于归档后段〕
   - 记录：**未勾**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（10 delta / 16 MODIFIED / 无静默丢段）；归档后的 `--archived` 审计属节点 2，待归档时跑。
 - [x] 9.3 `bash scripts/docs-check.sh` 通过（含归档对账、Guards、lumir skill 一致性）
 - [x] 9.4 `scripts/gate.sh quick` 绿（照抄 `GATE RESULT` 原文行与退出码；不可用「X/Y PASS」复述）
   - 记录：最终 `scripts/gate.sh quick`（LUMIR_VISUAL_PORT=4300，merge latest origin/master 后重跑）：`GATE RESULT: 15/17 PASS（SKIP 0，沿用 0）`，退出码 1。唯一 FAIL 是环境签名、与本 change 无关：cargo-test（1618 passed / 67 failed；`无法建立命令沙箱（sandbox_apply: Operation not permitted）` / `Finder got an error: A privilege violation occurred (-10004)`）与 perf-fixture-tests（`AssertionError [ERR_ASSERTION]: 测量必须真的 spawn 过 app（launch 日志缺失）`）；其余 15 项（含 unit-tests、docs-check、openspec-validate、acceptance-suite）PASS。lead 会在自己会话复跑。
-- [ ] 9.5 `scripts/gate.sh visual` 绿；基线按 §7 经 Alex 过目后更新
+- [x] 9.5 `scripts/gate.sh visual` 绿；基线按 §7 经 Alex 过目后更新 〔合并后 master c6b5ab9b：scripts/gate.sh visual `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0（/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/slim-chrome-tips-modeline-dec19-evidence/master-visual4.log）；基线 39 张 / 10 spec 经 Alex 2026-12-19 批准，10 张环境漂移已还原不入库〕
   - 记录：第二次 merge origin/master（6d289015）后最终 `scripts/gate.sh visual`（LUMIR_VISUAL_SKIP_BUILD=1，LUMIR_VISUAL_PORT=4300）：首跑 `GATE PASS visual-regression 1695s`（parallel 2307 passed / 12.6m，serial 1148 passed / 15.6m，汇总 exit 0），但 unit-tests 偶发 1 条 `tests/unit/link-suggest.test.ts:30`（Café；评审复跑也遇到过的既有 flake）→ `GATE RESULT: 16/19 PASS（SKIP 0，沿用 0）`、退出码 1；同工作区复跑 unit-tests PASS、visual-regression 0s（沿用 8b9b20a1 的整档 PASS）→ **`GATE RESULT: 17/19 PASS（SKIP 0，沿用 1）`**、退出码 1。仅剩 cargo-test（1618 passed / 67 failed；`无法建立命令沙箱（sandbox_apply: Operation not permitted）` / Finder `A privilege violation occurred (-10004)`）与 perf-fixture-tests（`AssertionError [ERR_ASSERTION]: 测量必须真的 spawn 过 app（launch 日志缺失）`）两条环境 FAIL。merge 后仍 39 张 / 10 spec（与 7.3/7.4 一致；add-pinned-tabs-dec19 新增的 2 张 tab-menu 基线与本 change 交集为空，无交叉重截）；受影响 15 spec 复跑 210 passed、exit 0。整体字面未全绿（env），本项保留未勾待 lead 环境复跑。
 - [x] 9.6 新增 / 修改断言逐条反向必红读数落 `.local/`（见 1.9）
   - 记录：已落 `.local/missions/slim-chrome-tips-modeline-dec19/mutations.md`（26 条有效变异 + 2 条无效尝试；m01b、m02–m09、m10b、m11–m26；红/恢复绿两次读数 + 日志副本）。
-- [ ] 9.7 真机验收场景 PASS 证据落 `.local/acceptance/...`
+- [x] 9.7 真机验收场景 PASS 证据落 `.local/acceptance/...` 〔见 6.1 / 6.3，副本 /Users/boxcounter/Code/Boxcounter/lumir/.local/missions/slim-chrome-tips-modeline-dec19-evidence/acceptance/2026-12-19/summary.md〕
   - 记录：**未勾**：lead 真机首跑（2026-12-19）7 场景 3 PASS（107 / 1305 / 81）/ 4 FAIL（1309 / 55 / 1307 oracle 已改、55 产品缺陷 doc-title 已修、121g 环境 INVALID 待复跑）；尚未取得修正后的真机 PASS 证据，均待 lead 复跑。
-- [ ] 9.8 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因，不混算
+- [x] 9.8 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因，不混算 〔已填 proposal「节点 2：归档记录」〕
   - 记录：**未勾**：节点 2 五态表待实现完成后由归档流程填写（implemented/released/machine PASS/native PASS/archived）。
 - [x] 9.9 信息卫生：新增 / 修改的 fixture、截图、文档只用合成名称与合成正文；提交前对改动面做 text 级 grep 清扫
   - 记录：改动面已做 text 级信息卫生 grep 清扫：新增/改动的 fixture、场景、spec 与截图全部只用合成名称（`/mock/...`、`/tmp/lumir-visual/...`、harness-note 等），未引入真实 vault 内容；截图仅含合成 fixture。

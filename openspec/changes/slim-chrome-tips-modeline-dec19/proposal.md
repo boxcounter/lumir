@@ -148,10 +148,19 @@ Alex 2026-12-19：其余口径「没有异议」按推荐通过；唯一修订�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 待填 | — |
-| released | 待填 | — |
-| machine PASS | 待填 | — |
-| native PASS | 待填 | — |
-| archived | 待填 | — |
+| implemented | 是 | 分支 tip `1ea374d6`；合并 master `c6b5ab9b` |
+| released | 否 | 本批不打包（Alex 2026-12-19：另开会话专门打包） |
+| machine PASS | 是 | master `c6b5ab9b`：`scripts/gate.sh quick` `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0；`scripts/gate.sh visual` `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0；push 后 master `c143a3f0` CI visual / docs-check / rust / perf 均 success（runs 50466223330 / 50466223416 / 50466223324 / 50466223361）；日志副本 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/slim-chrome-tips-modeline-dec19-evidence/` |
+| native PASS | 是 | 1309 / 55 / 1307 / 1305 / 107 / 81 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/slim-chrome-tips-modeline-dec19-evidence/acceptance/2026-12-19/`）；121 / 121g 的首跑失败归类为场景 oracle 缺陷，另由 fix-121g-drag-select-dec19 修复 |
+| archived | 否：待归档 | 归档后填 |
 
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。
+未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+归档前五要件：
+1. 方案已批准：Alex 2026-12-19 节点 1（见本文件顶部，修订：保留总行数与图片尺寸）；实现期追加裁决「可以更新按内容宽度显示，没打开文件时modeline隐藏行数」与「这个新截图不用给我……直接更新基线」，均已记入 tasks。
+2. 独立评审：强档 reviewer 三轮——507c6623 needs-changes / hold（环境漂移基线 + 记录不一致）→ 892db081 clean / merge → 1ea374d6（二次合并 master 增量）clean / merge；评审文件副本 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/slim-chrome-tips-modeline-dec19-evidence/reviews/slim-chrome-tips-modeline-dec19/reviewer-verdict.md`。
+3. tasks：全部勾选。
+4. 门禁与真机：见上表；反向必红 26 条有效变异，`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/slim-chrome-tips-modeline-dec19-evidence/missions/slim-chrome-tips-modeline-dec19/mutations.md`；基线逐张归因 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/slim-chrome-tips-modeline-dec19-evidence/reviews/slim-chrome-tips-modeline-dec19/baseline-triage.md`。失败归类：首跑真机 55 的 doc-title 不随语言重建为产品缺陷（c8f111a3 修复）；1309 / 55 / 1307 的其余失败为测试 oracle 缺陷；121g 为场景 oracle 缺陷（另项修复）；worker 会话 cargo-test / perf-fixture-tests 为环境 INVALID（lead 会话复跑 17/17 PASS）。
+5. 规格对账：见归档后段的归档前读数。
+
+归档后：〔待归档〕
