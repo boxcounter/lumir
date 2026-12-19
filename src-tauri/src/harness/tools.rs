@@ -1593,6 +1593,8 @@ fn vault_read(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
     let width = (start + slice.len()).max(1).to_string().len();
     let mut text = String::new();
     let mut used = 0usize;
+    // 实际进入 content 的行数：字符截断后 to_line 按它计（翻页从 to_line + 1 续读不漏行）。
+    let mut emitted = 0usize;
     for (i, line) in slice.iter().enumerate() {
         let numbered = format!("{:>width$}\u{2192}{}", start + i + 1, line, width = width);
         let cost = numbered.chars().count() + usize::from(i > 0);
@@ -1600,6 +1602,7 @@ fn vault_read(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
             if i == 0 {
                 // 单行本身超长：保留前缀，截正文。
                 text = numbered.chars().take(READ_MAX_CHARS).collect();
+                emitted = 1;
             }
             truncated = true;
             break;
@@ -1609,6 +1612,7 @@ fn vault_read(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         }
         text.push_str(&numbered);
         used += cost;
+        emitted += 1;
     }
     if let Some(ledger) = &ctx.reads {
         ledger
@@ -1620,7 +1624,7 @@ fn vault_read(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         "path": input.path,
         "content": text,
         "from_line": start + 1,
-        "to_line": start + slice.len(),
+        "to_line": start + emitted,
         "total_lines": lines.len(),
         "truncated": truncated,
     }))
@@ -3372,13 +3376,18 @@ mod tests {
     #[test]
     fn vault_read_char_truncation_keeps_whole_prefixed_lines() {
         let (root, policy) = fixture_vault("read-chars");
-        let long = "x".repeat(READ_MAX_CHARS / 2);
+        // 每行 = 前缀 2 字符 + 正文；两行加换行放得下、三行放不下。
+        let long = "x".repeat(READ_MAX_CHARS / 2 - 10);
         std::fs::write(root.join("a.md"), format!("{long}\n{long}\n{long}\n")).unwrap();
         let ctx = ctx(&root, &policy, &[]);
         let out = vault_read(&serde_json::json!({"path": "a.md"}), &ctx);
         let content = out.value["content"].as_str().unwrap();
         assert_eq!(out.value["truncated"], true);
         assert!(content.chars().count() <= READ_MAX_CHARS);
+        // to_line 是 content 实际最后一行：3 行只放得下 2 行 ⇒ 2，下一页从第 3 行续读。
+        assert_eq!(out.value["to_line"], 2);
+        let next = vault_read(&serde_json::json!({"path": "a.md", "offset": 3}), &ctx);
+        assert_eq!(next.value["content"], format!("3\u{2192}{long}"));
         // 每一行都以完整前缀开头，没有被切半的行。
         for (i, line) in content.split('\n').enumerate() {
             assert_eq!(line, format!("{}\u{2192}{long}", i + 1));

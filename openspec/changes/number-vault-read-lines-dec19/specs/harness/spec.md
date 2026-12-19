@@ -2,7 +2,12 @@
 
 ### Requirement: vault_read 逐行行号
 
-`vault_read` 成功返回的 `content` SHALL 在每一行行首带行号前缀，格式为「右对齐的 1-based 文件行号 + `→`」，行号按该行在文件中的位置计（分页时从 `offset` 起算），空行同样带前缀。前缀 MUST NOT 写入磁盘，也 MUST NOT 计入 `vault_patch` 的匹配。`vault_read` 与 `vault_patch` 的工具描述 SHALL 写明行号前缀不属于文件内容。`from_line` / `to_line` / `total_lines` / `truncated` 字段语义不变。
+`vault_read` 成功返回的 `content` SHALL 在每一行行首带行号前缀，格式为「右对齐的 1-based 文件行号 + `→`」，行号按该行在文件中的位置计（分页时从 `offset` 起算），空行同样带前缀。前缀 MUST NOT 写入磁盘，也 MUST NOT 计入 `vault_patch` 的匹配。`vault_read` 与 `vault_patch` 的工具描述 SHALL 写明行号前缀不属于文件内容。字符级截断 SHALL 以整行为单位（单行本身超长时保留前缀、截该行正文）；`to_line` SHALL 为 `content` 实际包含的最后一行的文件行号，使模型以 `to_line + 1` 为下一页 `offset` 时不漏行。`from_line` / `total_lines` / `truncated` 字段语义不变。
+
+#### Scenario: 字符截断后的续读
+
+- **WHEN** 请求窗口为第 1–3 行，但前 2 行已用满字符上限
+- **THEN** `content` 只含第 1、2 行，`to_line` 为 2，`truncated` 为 true；以 `offset` 3 再读，返回第 3 行
 
 #### Scenario: 分页读取的行号
 

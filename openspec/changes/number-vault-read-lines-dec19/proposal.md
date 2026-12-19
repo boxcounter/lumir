@@ -19,6 +19,7 @@
 ## What Changes
 
 - **新增 requirement「vault_read 逐行行号」**：`content` 每行带固定格式的行号前缀，格式为「右对齐行号 + `→`」，行号是该行在文件中的 1-based 行号（分页时从 `offset` 起算）。前缀只出现在行首，内容里出现同一字符不影响解析。`vault_read` 与 `vault_patch` 的工具描述写明「行号前缀不属于文件内容，`old_string` 不得包含它」。
+- **同一 requirement 修复 `to_line`**：字符截断改为按整行后，`to_line` 取 `content` 实际最后一行（此前取请求窗口末行，字符截断时偏大，模型按 `to_line + 1` 翻页会静默漏行；该偏差早于本 change，经独立评审发现，Alex 2026-12-19 裁决并入本 change 修）。
 - **修改 requirement「路径引用纪律」**：触发面从「引用 vault 内文件」扩到「提到 vault 内具体内容或位置」；新增「每次引用都写独立的完整相对路径，即使同一会话里已提过、已有简称」；行号从 `vault_read` 输出的行号前缀直接取用。
 
 ## Non-goals
