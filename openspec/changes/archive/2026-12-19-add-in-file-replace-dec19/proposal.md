@@ -14,14 +14,14 @@
 > 不做 Emacs query-replace 的逐个确认；不支持正则，匹配口径保持字面 + 大小写开关。
 
 > 命名澄清：本 change 的「替换」是文件内搜索面板的字符串替换。已归档 change
-> [`register-replace-widget-contracts-nov27`](../archive/2026-11-27-register-replace-widget-contracts-nov27/proposal.md)
+> [`register-replace-widget-contracts-nov27`](../../archive/2026-11-27-register-replace-widget-contracts-nov27/proposal.md)
 > 登记的是 live preview 的 `Decoration.replace` 装饰 / widget 契约，与本 change 无关，两者不要混名。
 
 ## Why
 
 文件内搜索面板现在只读：它能用 `⌘F` 找到匹配、计数并逐个跳转，但 living spec 明确写着
 「面板 MUST NOT 提供替换入口（不放替换字段、不暴露 `replace*` 命令）：v1 的能力集不含替换」
-（[in-file-search spec](../../specs/in-file-search/spec.md) 的「搜索能力集与匹配口径」；其 Purpose 亦记
+（[in-file-search spec](../../../specs/in-file-search/spec.md) 的「搜索能力集与匹配口径」；其 Purpose 亦记
 「替换不在能力集内（v1 有意留白）」）。实际后果是：用户在一个文档里找到多处要改的字面时，只能
 关掉面板、逐处手工选改再重搜一次；「全部替换」这类批量修改没有落点。这是本次要补上的产品缺口。
 
@@ -70,7 +70,7 @@
 1. **R1 替换入口默认键位 = `⌥⌘F`（`Cmd-Alt-KeyF`）**（已裁决，采纳推荐）。理由：它是 macOS 编辑器「查找并替换」
    的惯例；Emacs 的 `M-%` / `C-M-%` 在 macOS 上落在 Option 字符层（Option 组合被系统用来输入特殊
    字符），且本仓键位表里含 Alt 的组合按物理键 `code` 判定、`⌥F` 已归 `editor.extend-word-forward`
-   （见 [keys.ts](../../../src/keys.ts) 的 `Alt-KeyF` 与 `keyToken`）；实现期仍需按表内 `doc` 惯例完成
+   （见 [keys.ts](../../../../src/keys.ts) 的 `Alt-KeyF` 与 `keyToken`）；实现期仍需按表内 `doc` 惯例完成
    「表内 / 原生菜单 accelerator / macOS 系统预置」三条来源的冲突核对，并把来由写进 `doc`（表内与仓库自建
    菜单未见 `Cmd-Alt-KeyF` 占用）。未采纳备选：不设默认键位（进 `KEYLESS_COMMAND_IDS`）、`⌥%` 形态。
 2. **R2 面板打开即显示两行**（已裁决，采纳推荐）：查找行 + 替换行，`⌘F` 打开立即可见；`⌥⌘F` 只是直接把

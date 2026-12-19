@@ -5,19 +5,19 @@
 
 ## 1. 现状与约束（读源码核对）
 
-- 面板与能力在 [`src/search.ts`](../../../src/search.ts)：`LumirSearchPanel` 是单行 bar（查找输入框 +
+- 面板与能力在 [`src/search.ts`](../../../../src/search.ts)：`LumirSearchPanel` 是单行 bar（查找输入框 +
   计数 + 上一个 / 下一个 + 大小写 + 关闭），能力底座是 `@codemirror/search` 的 `search()` 扩展；
   面板的 `SearchQuery` 已经带 `replace` 字段（`commit` / `toggleCase` 都原样透传它，只是没有 UI）。
 - 匹配计数 `tallyMatches` 全文档扫描并在 1000 处截断；高亮由官方 `searchHighlighter` 按视口画；
   `findNext` / `findPrevious` 用官方语义（含环绕）。「当前匹配」的既有判据是选区恰等于一个匹配。
-- 键位通过 [`src/keys.ts`](../../../src/keys.ts) 的统一表分发：`⌘F` → `app.search-open`（global）；
+- 键位通过 [`src/keys.ts`](../../../../src/keys.ts) 的统一表分发：`⌘F` → `app.search-open`（global）；
   面板内的 Enter / ⇧Enter / Esc / ⌃G 是就地消费，**不进** `KEY_BINDINGS`（一个 token 一条绑定）。
 - 焦点关闭走 `focusPreservingReadingPosition`；`Escape` / `⌃G` 走 `escapeRouter`（登记名 `search`）。
-- IME 就地键准入在 [`src/ime-keys.ts`](../../../src/ime-keys.ts)（`imeEnterAdmission` / `bindImeLifecycle`），
-  合同是 [`docs/specs/text-input-faces.md`](../../../docs/specs/text-input-faces.md) 的 T4；
+- IME 就地键准入在 [`src/ime-keys.ts`](../../../../src/ime-keys.ts)（`imeEnterAdmission` / `bindImeLifecycle`），
+  合同是 [`docs/specs/text-input-faces.md`](../../../../docs/specs/text-input-faces.md) 的 T4；
   现有面板已经把 `ime` 实例挂在 `onKeydown` 的第一行。
 - 可编辑性：`editable === false` 的会话（vault 外只读、结构性只读等）在视图层摘掉 contenteditable，
-  并有 `EditorState.changeFilter` 兜底挡住程序化 dispatch 改文档（[`src/editor.ts`](../../../src/editor.ts) 的
+  并有 `EditorState.changeFilter` 兜底挡住程序化 dispatch 改文档（[`src/editor.ts`](../../../../src/editor.ts) 的
   `baseExtensions`）。dirty 是 `updateListener` 比较 `doc.toString()` 与 `cleanDoc` 得出的，保存链路由
   `⌘S` / 保存全部触发；没有第二条写盘路径。
 - 归档的 `register-replace-widget-contracts-nov27` 是 live preview 的 `Decoration.replace` 责任登记，
