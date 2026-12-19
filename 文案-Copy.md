@@ -1240,6 +1240,10 @@
 | D1351 | Harness 输入框底栏 · 展开钮（展开态）读屏名 / 悬停 | 作者 | 收起输入框 | Collapse composer | change harness-composer-and-tips-dec17：`aria-expanded=true` 时的 `aria-label` 与 `title`。 |
 | D1352 | 共享空态 tips · 文件树条目标题 | 作者 | 文件树 | File tree | change harness-composer-and-tips-dec17：content pane 第 06 条；D647 仍是命令标签，不改作 tip 标题。 |
 | D1353 | 共享空态 tips · 文件树条目说明 | 作者 | 收起或展开左侧文件树。 | Collapse or expand the file tree. | change harness-composer-and-tips-dec17：右侧 token 由 `view.toggle-sidebar` 的默认绑定派生。 |
+| D1354 | 标签右键菜单项：固定标签 | 作者 | 固定标签 | Pin Tab | change add-pinned-tabs-dec19：菜单第二项（Reveal 之后、Close 之前），按右键目标当前状态二选一。vault 外只读标签恒为本项且显示为禁用（不隐藏）。**【上屏列锁定 en】**，与 D149–D151 / D946 同一口径。消费点 src/tabs.ts `TAB_MENU_PIN`。 |
+| D1355 | 标签右键菜单项：取消固定标签 | 作者 | 取消固定标签 | Unpin Tab | 同上，目标已 pin 时取代 D1354。**【上屏列锁定 en】**。消费点 src/tabs.ts `TAB_MENU_UNPIN`。 |
+| D1356 | 键位速查 · 命令标签 | 作者 | 固定 / 取消固定标签 | Pin / unpin tab | `tab.toggle-pin` 的命令标签（默认不绑键）。消费点 src/command-meta.ts。 |
+| D1357 | 标签的已固定标记（并入标签读屏名） | 作者 | （已固定） | (pinned) | pin 图标 aria-hidden，已 pin 的事实只进读屏名，追加在文件名（及 D90 未保存）之后、D960 之前，前留一个空格；可见文字不加后缀。消费点 src/tabs.ts `renderTabs`。 |
 | D1358 | 文件内搜索面板 · 替换行标签 / 「替换」钮 | 作者 | 替换 | Replace | change add-in-file-replace-dec19：面板打开即两行（R2）；替换行标签与单次替换钮同词。 |
 | D1359 | 文件内搜索面板 · 「全部替换」钮 | 作者 | 全部替换 | Replace all | change add-in-file-replace-dec19：全文档整批替换（R4），单事务 / 单撤销步。 |
 | D1360 | 文件内搜索面板 · 替换输入框读屏名 | 作者 | 替换为 | Replace with | change add-in-file-replace-dec19：替换用的原生输入框的 aria-label，与查找框的「查找」区分。 |
@@ -1369,6 +1373,7 @@
 - M866 D940–D942 配置文件状态横幅：`SettingsFileState::Invalid` 的稳定 `code`（读失败 / JSON 非法 / 结构不符三类，与 `config.rs` 的 `failed_snapshot` 同源）按 code 取文案表上屏，`message` 退回诊断日志与未知 code 兜底（接 D939 末位；经 `ERROR_COPY` + `errorText`，D849 标题改中性、D850 的占位改 `{reason}`）
 - change fix-quick-open-select-all-directory-children-nov21 D943–D945 快速打开目录语境：直接子级文件数 / 超过渲染上限 / 没有直接子级文件三条提示（接 D942 末位；与 D574 的「不能打开目录」分工：那條是 Enter 揭示的终态原因，这三条是输入期间说明候选为什么收窄）
 - change close-all-tabs-nov21 D946 标签右键菜单的「关闭全部标签」：关闭范围 = 右键所在 pane 的标签条，逐个复用 D92 的 sticky 确认，取消即停手（接 D945 末位；与 D149–D151 同一条上屏列锁定 en 口径）
+- change add-pinned-tabs-dec19 D1354–D1357 标签 pin：菜单两项（上屏列锁定 en）/ 命令标签 / 读屏名后缀（接 D1353 末位）
 - change gutter-copy-path-line-nov21 D947 行号 gutter 右键复制成功 toast：`{target}` 是逐字写入剪贴板的 `{path}:{line}`，失败复用 D155、无路径 reason 用 D207（接 D946 末位）
 - change add-url-paste-title-nov21 D948–D949 粘贴 URL 取标题失败：`url_title_failed` / `url_title_client_failed` 的双语完整性条目，失败保留原始 URL、不上屏（接 D947 末位）
 - change add-quick-open-directory-stable-nov25 D989–D991 显式目录读取分态：pending / 不存在或不是目录 / 不可读（接 D988 末位；空目录复用更新后的 D945）
@@ -1399,6 +1404,7 @@
 - **D592** — `src/quick-open.ts`（折叠多命中的两段式提示；D589–D591 的 direct action 伪候选与落点标记已退场，不再持有消费者）
 - **D943–D945 / D989–D991** — `src/quick-open.ts`（直接子项数 / 截断 / 空目录由 `quickOpenDirectoryHint`，pending / 缺失 / 不可读由 `quickOpenDirectoryStatusText`；目录候选来自一层扫描）
 - **D946** — `src/tabs.ts` `TAB_MENU_CLOSE_ALL`（标签右键菜单的「关闭全部标签」，上屏列锁定 en）
+- **D1354–D1357** — `src/tabs.ts`（`TAB_MENU_PIN` / `TAB_MENU_UNPIN` 上屏列锁定 en；`renderTabs` 的已固定读屏名后缀）；D1356 — `src/command-meta.ts`（`tab.toggle-pin` 命令标签）
 - **D947** — `src/main.ts` `copyPathLine` 成功 toast（`{target}` 与剪贴板内容同源；失败统一走 `reportCopyFailure` + D155）
 - **D948–D949** — `src/copy-data.ts` `ERROR_COPY`（`url_title_failed` / `url_title_client_failed`，取标题失败保留原始 URL、不上屏）
 - **D105–D107** — `src/main.ts`（需装配层上下文）

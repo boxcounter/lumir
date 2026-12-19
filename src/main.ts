@@ -127,6 +127,7 @@ import { installModifierState } from "./modifier-state";
 import * as navHistory from "./nav-history";
 import type { NavPending } from "./nav-history";
 import { createTabs, visibleTabsOf } from "./tabs";
+import { appendPinsInOrder, applyStoredPins, isPinned, repinAtEnd } from "./tab-order";
 import type { DocumentSwitchOptions, TabsHandle } from "./tabs";
 import { shouldClaimFocus } from "./focus-claim";
 import { createBindingsPanel } from "./bindings-panel";
@@ -701,6 +702,8 @@ function moveSessionToPane(session: EditorSession, targetPaneId: PaneId): void {
   paneLayout.moveTab(session, targetPaneId);
   (owner?.[1].handle as { kind: "doc"; editor: EditorHandle } | undefined)?.editor.closeSession(session); // 源实例摘除（不销毁 state；前台让位给邻居）
   targetEditor.adoptSession(session); // 目标实例接管原 state（不重建）
+  // pin 状态随标签走；到达目标 pane 时追加在其 pin 顺序末尾（change add-pinned-tabs-dec19）。
+  repinAtEnd(session);
   // 图片会话（M629）：字节归源 pane 的查看面（D3），移动即释放——目标 pane 的查看面按新
   // 落点重读一次。不回落标志的话，目标 pane 的同步点会以为「已装载」而什么都不显示。
   if (!isDocSession(session)) targetEditor.setSessionLoaded(session, false);
@@ -1095,6 +1098,11 @@ function closeActivePane(): void {
   const rootEditor = (root.handle as { kind: "doc"; editor: EditorHandle }).editor;
   const dynamicEditor = (dynamic.handle as { kind: "doc"; editor: EditorHandle }).editor;
   const closingForeground = dynamicEditor.activeSession();
+  // pin 顺序（change add-pinned-tabs-dec19）：过户前取两边已 pin 标签的相对顺序，过户后重排——
+  // root 的 pin 保持原顺序在前，动态 pane 的 pin 保持相对顺序追加在后（与未 pin 标签「root 在前、
+  // 并入在后」的既有顺序同向）。
+  const rootPinned = rootEditor.sessions().filter(isPinned);
+  const dynamicPinned = dynamicEditor.sessions().filter(isPinned);
   // 动态 pane 的会话全量过户进 root：空工作区占位会话（无路径、结构性只读、恒 clean）
   // 丢弃无损失——目标 pane 的编辑器内核会保有自己的占位会话。
   for (const session of [...dynamicEditor.sessions()]) {
@@ -1102,6 +1110,8 @@ function closeActivePane(): void {
     dynamicEditor.closeSession(session); // 源实例摘除（邻居激活等副作用随 view 销毁无害）
     rootEditor.adoptSession(session);
   }
+  appendPinsInOrder(rootPinned);
+  appendPinsInOrder(dynamicPinned);
   if (active.id === dynamic.id) {
     paneLayout.close();
     // 被收 pane 的前台成为幸存 pane 前台（干净空文档已被丢弃的除外——那时幸存 pane
@@ -2355,6 +2365,7 @@ const save = createSaveController({
     // 迟到复核不得把它改成新标签。
     await openFile(path, openKind(path), intent === "current" ? "current" : "new", false, undefined, {
       lateDirty: "allow",
+      replacePinned: true,
     });
   },
   invalidateResolve: () => linkFollow.invalidate(),
@@ -2739,6 +2750,15 @@ const switcher: VaultSwitcherHandle = createVaultSwitcher({
     if (plan === "image") target.handle.editor.createImageSession(path);
     else target.handle.editor.createShellSession(path);
     return true;
+  },
+  // 恢复 pin 状态：按存储的 pin 顺序给该 pane 已建好的壳依次落 pin（change add-pinned-tabs-dec19）。
+  applyPins: (pane, paths) => {
+    const target = docPanes()[pane];
+    if (target === undefined || target.handle.kind !== "doc") return;
+    const sessions = target.handle.editor.sessions();
+    applyStoredPins(
+      paths.flatMap((path) => sessions.filter((session) => session.path === path)),
+    );
   },
   // 壳建齐的一拍把标签栏刷成完整列表（`syncActiveDocument` 是渲染标签栏的唯一落点）。
   shellsBuilt: () => syncActiveDocument(),
@@ -3349,6 +3369,9 @@ interface LoadOptions extends DocumentSwitchOptions {
   lateDirty?: "new-tab" | "abort" | "allow";
   /** 强制新建会话：迟到 dirty 退回新标签时 MUST NOT 复用 dirty 的空文档。 */
   forceNewSession?: boolean;
+  /** 显式动作（另存为新文件 / 恢复崩溃备份 / Back·Forward）就地替换前台标签时，pin 标签也照常
+   *  被替换并保留 pin（change add-pinned-tabs-dec19）；缺省 = 普通打开动作，pin 标签不被替换。 */
+  replacePinned?: boolean;
 }
 
 // 打开文件：读出文本交给内核装载——模式裁决（以扩展名注册表为唯一事实源：
@@ -3468,7 +3491,7 @@ async function openFile(
   const active = editor.activeSession();
   const targetSession = options.forceNewSession
     ? editor.createSession()
-    : activeTabs().targetSessionFor(intent);
+    : activeTabs().targetSessionFor(intent, { replacePinned: options.replacePinned });
   const replacesCurrent = intent === "current" && targetSession === active;
   if (!replacesCurrent) {
     // 新标签（或图片会话无法就地换轨）：历史从空开始；Back/Forward 的凭据也不能跨到新标签。
@@ -3800,6 +3823,7 @@ async function navigateHistory(direction: "back" | "forward"): Promise<void> {
     navPending: candidate.pending,
     // Back / Forward 只操作当前标签：目标在途变 dirty 时安全放弃，不改落新标签。
     lateDirty: "abort",
+    replacePinned: true,
   });
   const active = editor.activeSession();
   // 只有当前 session 自己换到了目标（对象不变）才恢复离开行；目标已在别的标签里被激活时
@@ -4716,6 +4740,9 @@ const commands: CommandRuntime = {
   "tab.close": () => {
     void activeTabs().closeTab(editor.activeSession());
   },
+  // pin（change add-pinned-tabs-dec19）：切换活跃 pane 前台标签的 pin 状态；与右键菜单项同一实现
+  // （tabs.togglePin）。空工作区 / vault 外只读前台为空动作（canPin 在 tab-order 里判）。
+  "tab.toggle-pin": () => activeTabs().togglePin(editor.activeSession()),
   "tab.next": () => activeTabs().cycleTab(1),
   "tab.prev": () => activeTabs().cycleTab(-1),
   ...gotoTabCommands(),

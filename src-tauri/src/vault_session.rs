@@ -55,6 +55,11 @@ pub const DEFAULT_SPLIT_RATIO: f64 = 0.5;
 pub struct PaneSession {
     /// 有序的 vault 相对路径（固定标签；预览标签不入盘）。
     pub tabs: Vec<String>,
+    /// pin 标签（change add-pinned-tabs-dec19）：`tabs` 的**有序子集**，按 pin 顺序（先 pin 的在前）；
+    /// `tabs` 仍是打开顺序、不因 pin 重排。缺字段（旧文件）读作空列表（读侧默认，不升 `version`、
+    /// 不另存第二份）；写侧恒写。非法路径 / 重复项 / 不在 `tabs` 的项由 [`sanitize`] 丢弃。
+    #[serde(default)]
+    pub pinned: Vec<String>,
     /// 激活项（vault 相对路径）；非法值落为 null（前端按「退化到第一个可打开的标签」处理）。
     pub active: Option<String>,
 }
@@ -135,6 +140,7 @@ impl SessionFile {
                 // v1 只有一份顶层标签列表 ⇒ 恰好一个 pane（「单 pane = 顶层 tabs/active」）。
                 panes: vec![PaneSession {
                     tabs: self.tabs,
+                    pinned: Vec::new(),
                     active: self.active,
                 }],
                 harness_pane: false,
@@ -184,6 +190,17 @@ pub fn load_from(dir: &Path, id: &str) -> Option<VaultSession> {
 fn sanitize(mut session: VaultSession) -> VaultSession {
     for pane in &mut session.panes {
         pane.tabs.retain(|tab| valid_entry(tab));
+        // pinned 是 tabs 的有序子集：非法路径 / 重复项 / 不在 tabs 的项一律丢弃，其余保持相对顺序。
+        // 先对 tabs 过滤再比对，所以 vault 外的绝对路径（不可能在合法 tabs 里）在这里一并出局。
+        let mut seen: Vec<String> = Vec::new();
+        let tabs = &pane.tabs;
+        pane.pinned.retain(|entry| {
+            if !valid_entry(entry) || !tabs.contains(entry) || seen.contains(entry) {
+                return false;
+            }
+            seen.push(entry.clone());
+            true
+        });
         if pane
             .active
             .as_deref()
@@ -197,6 +214,7 @@ fn sanitize(mut session: VaultSession) -> VaultSession {
         // 读取侧对「至少一个 pane」的兜底：空 panes 等价于单 pane 空态，前端无需再判空。
         session.panes.push(PaneSession {
             tabs: Vec::new(),
+            pinned: Vec::new(),
             active: None,
         });
     }
@@ -341,7 +359,15 @@ mod tests {
     fn pane(tabs: &[&str], active: Option<&str>) -> PaneSession {
         PaneSession {
             tabs: tabs.iter().map(|t| t.to_string()).collect(),
+            pinned: Vec::new(),
             active: active.map(|a| a.to_string()),
+        }
+    }
+
+    fn pane_pinned(tabs: &[&str], pinned: &[&str], active: Option<&str>) -> PaneSession {
+        PaneSession {
+            pinned: pinned.iter().map(|t| t.to_string()).collect(),
+            ..pane(tabs, active)
         }
     }
 
@@ -586,6 +612,69 @@ mod tests {
             "磁盘写失败必须返回 false（warning 仍由 put_into 记）"
         );
         assert!(!failed_dir.join("b.json").exists(), "失败不得留下半份文件");
+    }
+
+    #[test]
+    fn pinned_round_trips_in_pin_order_and_is_always_written() {
+        let dir = TempDir::new();
+        // tabs 是打开顺序，pinned 是 pin 顺序（c 先于 b），互不重排
+        let written = session(
+            vec![pane_pinned(
+                &["a.md", "b.md", "c.md"],
+                &["c.md", "b.md"],
+                Some("a.md"),
+            )],
+            0.5,
+        );
+        save_to(dir.path(), "p", &written).expect("write");
+        let loaded = load_from(dir.path(), "p").expect("读回");
+        assert_eq!(loaded.panes[0].tabs, vec!["a.md", "b.md", "c.md"]);
+        assert_eq!(loaded.panes[0].pinned, vec!["c.md", "b.md"]);
+        // 写侧恒写 pinned（空数组也写）
+        save_to(dir.path(), "q", &single(&["a.md"], None)).expect("write");
+        let text = fs::read_to_string(dir.path().join("q.json")).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(json["panes"][0]["pinned"], serde_json::json!([]));
+        assert_eq!(json["version"], 2, "不升 version");
+    }
+
+    #[test]
+    fn legacy_file_without_pinned_reads_as_all_unpinned() {
+        let dir = TempDir::new();
+        fs::write(
+            dir.path().join("old.json"),
+            r#"{"version":2,"panes":[{"tabs":["a.md","b.md"],"active":"a.md"}],"pane_split_ratio":0.5,"updated_at":0}"#,
+        )
+        .unwrap();
+        let loaded = load_from(dir.path(), "old").expect("旧文件照常读出");
+        assert!(loaded.panes[0].pinned.is_empty(), "缺 pinned 按空列表");
+        assert_eq!(loaded.panes[0].tabs, vec!["a.md", "b.md"]);
+    }
+
+    #[test]
+    fn pinned_drops_illegal_duplicate_and_non_tab_entries_keeping_relative_order() {
+        let dir = TempDir::new();
+        fs::write(
+            dir.path().join("bad.json"),
+            r#"{"version":2,"panes":[{"tabs":["a.md","b.md","c.md"],"pinned":["c.md","/etc/passwd","../x.md","c.md","zzz.md","a.md"],"active":null}],"pane_split_ratio":0.5,"updated_at":0}"#,
+        )
+        .unwrap();
+        let loaded = load_from(dir.path(), "bad").expect("读出");
+        assert_eq!(
+            loaded.panes[0].pinned,
+            vec!["c.md", "a.md"],
+            "非法 / 重复 / 不在 tabs 的项被丢弃，其余保持相对顺序"
+        );
+        // 写入入口同一校验：被丢弃的 tabs 条目连带出局的 pinned 项也不写盘
+        let swept = sanitize(session(
+            vec![pane_pinned(
+                &["a.md", "/abs.md"],
+                &["/abs.md", "a.md"],
+                None,
+            )],
+            0.5,
+        ));
+        assert_eq!(swept.panes[0].pinned, vec!["a.md"]);
     }
 
     #[test]

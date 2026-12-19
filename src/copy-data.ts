@@ -3523,6 +3523,13 @@ const COPY_TABLE = {
   D1351: { zh: "收起输入框", en: "Collapse composer" },
   D1352: { zh: "文件树", en: "File tree" },
   D1353: { zh: "收起或展开左侧文件树。", en: "Collapse or expand the file tree." },
+  // D1354–D1357：pin 标签（change add-pinned-tabs-dec19）。Pin Tab / Unpin Tab 是标签右键菜单的第二项，
+  // 与 D149–D151 / D946 同一口径——**上屏列锁定 en**（中文列只作沿革备查）。D1356 是命令标签（键位速查 /
+  // 命令面板，不锁定），D1357 是标签读屏名的已固定后缀（图标 aria-hidden，pin 只进读屏名）。
+  D1354: { zh: "固定标签", en: "Pin Tab", lock: "en" },
+  D1355: { zh: "取消固定标签", en: "Unpin Tab", lock: "en" },
+  D1356: { zh: "固定 / 取消固定标签", en: "Pin / unpin tab" },
+  D1357: { zh: "（已固定）", en: "(pinned)" },
   // D1358–D1362（change add-in-file-replace-dec19）：文件内搜索面板的替换行（标签 / 两个按钮 / 替换输入框读屏名）+ ⌥⌘F 命令标签与绑定来由。
   D1358: { zh: "替换", en: "Replace" },
   D1359: { zh: "全部替换", en: "Replace all" },

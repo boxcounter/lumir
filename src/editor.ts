@@ -1832,6 +1832,10 @@ export interface EditorSession {
   /** 离开该会话时的滚动位置：CM 快照负责纵向锚，x 记录当前模式真实的横向 scrollport。
    *  滚动不在 CM state 里，必须逐会话保存；图片会话没有位置可锚，恒为 undefined。 */
   scroll: { snapshot: ScrollSnapshot; x: number } | undefined;
+  /** pin 序号（change add-pinned-tabs-dec19）：`undefined` = 未 pin；有值 = 已 pin，**值的大小就是
+   *  本 pane 的 pin 顺序**（先 pin 的小）。它是 pin 状态与 pin 顺序的唯一真源，写入口只有
+   *  `src/tab-order.ts`；会话对象跨 pane 迁移时随对象走，到达目标 pane 时由装配层重新追加到末尾。 */
+  pinOrder?: number;
 }
 
 export interface EditorHandle {
