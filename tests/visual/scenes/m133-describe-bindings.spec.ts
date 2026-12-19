@@ -321,8 +321,8 @@ test("作用域筛选：单选、即时、计数分母随筛选变化", async ({
 
   await page.locator(".lumir-bindings-scope-button", { hasText: "全局" }).click();
   // NON_TAB_GLOBAL 28（含 document.save-all、nav.back / nav.forward、change align-link-activation-dec11 的 link.actions 与 change propose-table-fullscreen-wrap-dec11 的 table.toggle-fullscreen-wrap、change add-harness-session-picker-key-dec15 的 harness.sessions）+ TAB 12。
-  await expect(rows(page)).toHaveCount(41);
-  await expect(page.locator(".lumir-bindings-count")).toHaveText("41 条命令 · 2 组");
+  await expect(rows(page)).toHaveCount(42);
+  await expect(page.locator(".lumir-bindings-count")).toHaveText("42 条命令 · 2 组");
   for (const badge of await page.locator(".lumir-bindings-scope-badge").allTextContents()) {
     expect(badge).toBe("全局");
   }
