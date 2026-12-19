@@ -107,8 +107,8 @@
 
 - [x] 7.1 提案阶段（2026-12-19，节点 1 已通过）：`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过；
       `bash scripts/docs-check.sh` 与本 change 相关的项无 FAIL（MODIFIED 对账 / 链接 / skill 正文 / 归档队列）。
-- [ ] 7.2 实现期：`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`、`bash scripts/docs-check.sh`、
-      〔未完成原因〕quick 门禁与 validate / docs-check 待收口重跑；visual 门禁因 search-panel 像素基线待 Alex 过目而预期 FAIL（单测 / 其余视觉场景已绿）；真机证据待 lead 放行后跑 1308/1308b/1308c。
+- [x] 7.2 实现期：`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`、`bash scripts/docs-check.sh`、
+      （已完成：分支 47c214c9 上 `scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`（退出码 0）；`scripts/gate.sh visual` → `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`（退出码 0）；validate / docs-check / coverage --check 全绿；真机 1308 / 1308b / 1308c / 881 / 892 status 全 PASS（主仓 `.local/acceptance/2026-12-19/<scene>/status.txt`）。）
       `scripts/gate.sh quick` / 对应 `visual` 档通过；`node scripts/acceptance/coverage.mjs --check` 与验收场景 /
       真机证据 PASS（记录 `GATE RESULT` 原文行 + 退出码 + `.local/acceptance/.../status.txt`）。
 - [x] 7.3 新增 / 修改的断言逐条做**反向必红**实测（同 5.3；两次读数进证据）；无断言变化写「无新增断言」。
