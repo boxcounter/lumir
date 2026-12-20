@@ -4,7 +4,7 @@
 #
 # 用法：
 #   scripts/gate.sh          # quick：fmt + clippy + cargo test + skill-eval-mock + bindings 漂移 + gen/schemas 漂移
-#                            #        + tsc（根/视觉/单测）+ 单测 + 视觉入口参数自测
+#                            #        + tsc（根/视觉/单测）+ 单测 + 视觉入口参数自测 + 反向必红脚本自测
 #                            #        + perf 夹具测试 + acceptance 契约/自测
 #                            #        + docs-check + openspec validate
 #                            # skill-eval-mock = lumir skill 评测运行器的 mock 管线 / 隔离回归用例（`--features skill-eval`；
@@ -323,6 +323,10 @@ run_gate unit-tests node tests/unit/run.mjs
 # 拒绝，是「带防线刷新基线」的前提（容差内过期基线只有 all 语义刷得到）。纯 bash 参数层，
 # 不构建、不起浏览器、不动基线；入口与 CI visual.yml 的同名步骤一致（node --test 同一文件）。
 run_gate visual-cli-tests node --test scripts/visual/run.test.mjs
+# 变异实验脚本（反向必红工具）的 --unit 退出码自测：变异让合成单测失败时必须非零退出
+# （runner 状态不能被 grep/head 管道吞掉）；变异后单测仍全绿时 exit 0（「变异没抓到」）；
+# 两种跑法都核对源码恢复。临时 git 仓库里用合成小单测 + --no-build，不构建、不起浏览器、不动本仓源码。
+run_gate mutation-check-tests node --test scripts/visual/mutation-check.test.mjs
 # 视觉门禁的 IME settle 负载复核决策层自测：失败集判定（名单一条、不做通配）、等负载超时后
 # 仍重跑（rerun-plan）、settle 读数（红跑 Received / 绿跑附件）与 verdict（RETRY_COUNT 次全红才
 # FAIL、任一次绿即 PASS、INFO 带逐次 1/5/15 分钟负载）。纯 node:test，不构建、不起浏览器。
