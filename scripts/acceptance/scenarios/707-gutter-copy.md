@@ -58,6 +58,12 @@ steps:
     file: gutter 空格 中文.md
     as: md-baseline
 
+  - name: 重建编辑器焦点（声明右键前归属 = 编辑器正文；菜单关闭后焦点应回到这里）
+    do: clickEditor
+    expect:
+      - label: 焦点落在编辑器正文里
+        ax: { focused: "AXTextArea" }
+
   - name: 写入剪贴板哨兵（右键只开菜单 ⇒ 哨兵必须原样保留）
     do: clipboardText
     text: "GUTTER-707-SENTINEL-MD"
@@ -157,6 +163,11 @@ steps:
         ax: { has: "纯文本文件" }
       - shot: code-起点-gutter-常驻
 
+  - name: 重建编辑器焦点（声明右键前归属 = 编辑器正文；菜单关闭后焦点应回到这里）
+    do: clickEditor
+    expect:
+      - label: 焦点落在编辑器正文里
+        ax: { focused: "AXTextArea" }
   - name: 记录 code 磁盘基线
     do: record
     file: block-copy.txt
