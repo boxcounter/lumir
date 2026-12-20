@@ -75,7 +75,7 @@ async function bootCode(page: Page, theme: "light" | "eink" = "light", extra: Re
   if (theme === "eink") await page.evaluate(() => { document.documentElement.dataset.theme = "eink"; });
 }
 
-/** 行号 gutter 右键 = 复制 path:line → 一条瞬态 success 提示（文案含行号，行号不同则文案不同）。 */
+/** 行号 gutter 右键 → 复制菜单 → Enter 执行首项「复制相对路径」→ 一条瞬态 success 提示（文案含行号，行号不同则文案不同）。 */
 async function copyLine(page: Page, line: number, pane = 0): Promise<void> {
   // 提示条归**活跃 doc pane**：分栏时先点该 pane 的正文把它翻成活跃，再右键它的行号。
   if ((await page.locator(".editor-pane").count()) > 1) await page.locator(".editor-pane").nth(pane).locator(".cm-content").click();
@@ -85,6 +85,12 @@ async function copyLine(page: Page, line: number, pane = 0): Promise<void> {
     .locator(".cm-lineNumbers .cm-gutterElement")
     .filter({ hasText: new RegExp("^" + line + "$") });
   await number.first().click({ button: "right" });
+  // change gutter-copy-menu-dec20：右键只弹菜单（不再直接写剪贴板）；首项是「复制相对路径」，
+  // 打开即持焦首项，Enter 执行后菜单关闭并出现同一条 D947 success toast。
+  const menu = page.locator(".lumir-gutter-copy-menu");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
 }
 
 /** 三条不同的常驻提示：外部修改（带动作）→ 保存冲突（带动作）→ 外部删除（无动作）。 */

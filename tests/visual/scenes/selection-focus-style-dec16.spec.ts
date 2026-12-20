@@ -265,7 +265,7 @@ function scan(): ScanEntry[] {
   return out;
 }
 
-test("自定 :focus-visible 静态扫描：53 个选择器 = 36 压制 + 11 排除 + 6 显形；!important 为 0", () => {
+test("自定 :focus-visible 静态扫描：54 个选择器 = 37 压制 + 11 排除 + 6 显形；!important 为 0", () => {
   const entries = scan();
   expect(entries.filter((e) => e.important).map((e) => e.selector), "新增 !important 会压不住 pointer 全局压制（design §4.2 例外处理）").toEqual([]);
   const excluded = entries.filter((e) => e.selector in EXCLUDED);
@@ -276,8 +276,8 @@ test("自定 :focus-visible 静态扫描：53 个选择器 = 36 压制 + 11 排�
   for (const e of display) expect(e.props.some((p) => p.startsWith("outline")), e.selector).toBe(false);
   // 未归类的规则 = 有 outline 的压制面；不写 outline 又没登记显形的新规则判红（须先归类）。
   for (const e of suppressed) expect(e.props.some((p) => p.startsWith("outline")), `${e.selector} 未归类`).toBe(true);
-  expect(entries.length).toBe(53);
-  expect(suppressed.length).toBe(36);
+  expect(entries.length).toBe(54);
+  expect(suppressed.length).toBe(37);
 });
 
 /** 按选择器造一个匹配它的元素（后代链逐级嵌套），返回目标元素的 data 标记。 */
