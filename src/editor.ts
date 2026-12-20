@@ -2693,25 +2693,24 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     );
     // md 走 lezer markdown 解析器（高亮规则维持 M1 以来口径不动）；
     // code 按扩展名选 legacy-modes StreamLanguage（M120），未知扩展纯文本不着色。
+    // 规则次序有意义：link-syntax-style.ts 按这里「排在原 link 规则之前 / 之后」复刻旧级联（见那里的头注释）。
+    const mdHighlightStyle = HighlightStyle.define([
+      { tag: tags.comment, color: "var(--text-3)" },
+      { tag: [tags.keyword, tags.operator, tags.punctuation], color: "var(--text)" },
+      { tag: [tags.string, tags.regexp, tags.number], color: "var(--accent)" },
+      // `tags.link` 不在这里上样式（change fix-bracket-link-highlight-dec20）：lezer 把所有 `Link` 子树都标成它，
+      // 方括号文本因此像链接；链接样式改由 linkSyntaxStyle 按链接层的判据补回（同一组样式值）。
+      { tag: tags.url, color: "var(--accent)", textDecoration: "underline" },
+      { tag: tags.heading, color: "inherit", fontWeight: "inherit" },
+      { tag: tags.strong, fontWeight: "700" },
+      { tag: tags.emphasis, fontStyle: "italic" },
+      { tag: tags.strikethrough, textDecoration: "line-through" },
+    ]);
     const highlight: Extension[] = mode === "md"
       ? [
           markdown(markdownConfig),
-          syntaxHighlighting(
-            HighlightStyle.define([
-              { tag: tags.comment, color: "var(--text-3)" },
-              { tag: [tags.keyword, tags.operator, tags.punctuation], color: "var(--text)" },
-              { tag: [tags.string, tags.regexp, tags.number], color: "var(--accent)" },
-              // `tags.link` 不在这里上样式（change fix-bracket-link-highlight-dec20）：lezer 把所有 `Link` 子树都标成它，
-              // 方括号文本因此像链接；链接样式改由 linkSyntaxStyle 按链接层的判据补回（同一组样式值）。
-              { tag: tags.url, color: "var(--accent)", textDecoration: "underline" },
-              { tag: tags.heading, color: "inherit", fontWeight: "inherit" },
-              { tag: tags.strong, fontWeight: "700" },
-              { tag: tags.emphasis, fontStyle: "italic" },
-              { tag: tags.strikethrough, textDecoration: "line-through" },
-            ]),
-            { fallback: true },
-          ),
-          linkSyntaxStyle(),
+          syntaxHighlighting(mdHighlightStyle, { fallback: true }),
+          linkSyntaxStyle(mdHighlightStyle),
         ]
       : (() => {
           const language = codeLanguageFor(path);

@@ -58,8 +58,8 @@ function blockSource(block: Block, bare: string, wrapped: string): { text: strin
 }
 
 interface Case { label: string; bang: boolean; content: string; suffix: string; bareLine: number; wrappedLine: number }
-/** 标准链接对照行（不变量 C）：显示文本 `示例` 必须带链接色与下划线。 */
-interface Control { label: string; line: number }
+/** 标准链接对照行（不变量 C）：显示文本 `示例` 必须带链接色与下划线；外层是删除线时与旧高亮一样只划删除线、不加下划线（删除线规则在 link 规则之后）。 */
+interface Control { label: string; line: number; strike: boolean }
 
 function generate(): { doc: string; cases: Case[]; controls: Control[] } {
   const parts: string[] = ["链接样式属性测试起点（光标停在这一行）。\n\n"];
@@ -77,7 +77,7 @@ function generate(): { doc: string; cases: Case[]; controls: Control[] } {
     }
     const std = `${open}前 [示例](https://example.invalid/std) 后${close}`;
     const b = blockSource(block, "对照", std);
-    controls.push({ label: `${block} / 外${open || "无"} / 标准链接`, line: line + b.wrappedLine });
+    controls.push({ label: `${block} / 外${open || "无"} / 标准链接`, line: line + b.wrappedLine, strike: open.includes("~~") });
     parts.push(b.text, "\n");
     line += b.text.split("\n").length;
   }
@@ -117,12 +117,15 @@ async function readLines(page: Page, lineNos: number[]): Promise<Record<number, 
     const decorated = (from: number, to: number) => view.visibleRanges.some((r: { from: number; to: number }) => r.from <= from && r.to >= to);
     const sigOf = (host: Element, stop: Element): string => {
       let underline = false;
+      let strike = false;
       for (let e: Element | null = host; e && e !== stop.parentElement; e = e.parentElement) {
-        if (getComputedStyle(e).textDecorationLine.includes("underline")) underline = true;
+        const line = getComputedStyle(e).textDecorationLine;
+        if (line.includes("underline")) underline = true;
+        if (line.includes("line-through")) strike = true;
       }
       const cs = getComputedStyle(host);
       const linkLayer = host.closest(".cm-lp-link, .cm-lp-wikilink, .cm-lp-link-mark") !== null;
-      return `${cs.color === accent ? "accent" : cs.color}|u=${underline}|w=${cs.fontWeight}|s=${cs.fontStyle}|L=${linkLayer}`;
+      return `${cs.color === accent ? "accent" : cs.color}|u=${underline}|lt=${strike}|w=${cs.fontWeight}|s=${cs.fontStyle}|L=${linkLayer}`;
     };
     for (const no of nos) {
       const line = view.state.doc.line(no);
@@ -242,8 +245,8 @@ test("链接样式不变量：方括号文本与不在方括号里逐字符同�
           const glyphs = got.get(c.line);
           if (!glyphs) { problems.push(`${c.label}: 行未读到`); continue; }
           const label = glyphs.filter((g) => g.ch === "示" || g.ch === "例");
-          if (label.length !== 2 || !label.every((g) => g.sig.startsWith("accent") && g.sig.includes("|u=true") && g.sig.endsWith("L=true"))) {
-            problems.push(`${c.label}: 显示文本应带链接色 + 下划线，实得 ${label.map(key).join(" ")}`);
+          if (label.length !== 2 || !label.every((g) => g.sig.startsWith("accent") && g.sig.includes(c.strike ? "|u=false|lt=true" : "|u=true|lt=false") && g.sig.endsWith("L=true"))) {
+            problems.push(`${c.label}: 显示文本应带链接色 + ${c.strike ? "删除线" : "下划线"}，实得 ${label.map(key).join(" ")}`);
           }
           for (const g of glyphs) if (styled(g) && !g.sig.endsWith("L=true")) { problems.push(`${c.label}: 「${g.ch}」带链接样式却不在链接层区间里`); break; }
         }
@@ -274,6 +277,67 @@ test("显露态：光标停在方括号文本里时方括号与 S 同样不带�
       // 方括号原文可见（强调标记的显露按强调节点自己的判据，不在本条内）。
       expect(glyphs.map((g) => g.ch).join("")).toMatch(/^前 \[甲 (\*\*)?乙(\*\*)? 丙\]\[r\] 后$/);
       expect(glyphs.filter(styled).map(key)).toEqual([]);
+      expect(await readDocument(p)).toBe(doc);
+    },
+    { testInfo },
+  );
+});
+// 标准链接标签内嵌高亮（评审 r1 P2，change fix-bracket-link-highlight-dec20）：旧高亮把 link 类与子孙节点自己的高亮类放在同一个 span 上，
+// 由样式表先后决定谁赢；新实现的链接样式是外层 mark，必须复刻同一结果。期望值来自 master 构建的逐字符计算样式对拍
+//（.local/missions/fix-bracket-link-highlight-dec20/r1-master-diff/），按类别写成断言而不是色值快照：
+// L = 链接色 + 下划线；S = 链接色 + 删除线、无下划线；A = 链接色、无下划线；T = 同行正文的颜色、无下划线；H = 同行正文的颜色 + 下划线（标题里显露的链接）。
+type Cat = "L" | "S" | "A" | "T" | "H";
+const NESTED: Array<{ id: string; src: string; reveal: boolean; want: Array<[string, Cat]> }> = [
+  { id: "注释", src: "前 [链<!-- c -->接](https://example.invalid/x) 后", reveal: false, want: [["前 ", "T"], ["链<!-- c -->接", "L"], [" 后", "T"]] },
+  { id: "注释·显露", src: "前 [链<!-- c -->接](https://example.invalid/x) 后", reveal: true, want: [["前 ", "T"], ["[链<!-- c -->接](https://example.invalid/x)", "L"], [" 后", "T"]] },
+  { id: "行内代码", src: "前 [链`码`接](https://example.invalid/x) 后", reveal: false, want: [["前 ", "T"], ["链`码`接", "L"], [" 后", "T"]] },
+  { id: "强调", src: "前 [链*斜*接**粗**](https://example.invalid/x) 后", reveal: false, want: [["前 ", "T"], ["链斜接粗", "L"], [" 后", "T"]] },
+  { id: "实体与转义·标题串", src: "前 [链&amp;接\\*](https://example.invalid/x \"题\") 后", reveal: true, want: [["前 ", "T"], ["[链&amp;接\\*](https://example.invalid/x \"题\")", "L"], [" 后", "T"]] },
+  { id: "删除线在内", src: "前 [链~~删~~接](https://example.invalid/x) 后", reveal: false, want: [["前 ", "T"], ["链", "L"], ["删", "S"], ["接", "L"], [" 后", "T"]] },
+  { id: "删除线在外", src: "前 ~~[链接](https://example.invalid/x)~~ 后", reveal: false, want: [["前 ", "T"], ["链接", "S"], [" 后", "T"]] },
+  { id: "行内HTML", src: "前 [链<b>标</b>接](https://example.invalid/x) 后", reveal: false, want: [["前 ", "T"], ["链", "L"], ["<", "T"], ["b", "A"], [">", "T"], ["标", "L"], ["</", "T"], ["b", "A"], [">", "T"], ["接", "L"], [" 后", "T"]] },
+  { id: "blocked", src: "前 [链接](javascript:void) 后", reveal: false, want: [["前 ", "T"], ["[链接](javascript:void)", "L"], [" 后", "T"]] },
+  { id: "标题·显露", src: "## 前 [链*接*](https://example.invalid/x) 后", reveal: true, want: [["前 ", "T"], ["[链*接*](https://example.invalid/x)", "H"], [" 后", "T"]] },
+];
+
+/** 一个字形是否符合类别（eink 下链接色与正文同为黑色，颜色维度此时无区分度，只剩线型）。 */
+function matches(g: Glyph, want: Cat, plainColor: string): boolean {
+  const [color, u, lt] = g.sig.split("|");
+  const line = { L: "u=true|lt=false", S: "u=false|lt=true", A: "u=false|lt=false", T: "u=false|lt=false", H: "u=true|lt=false" }[want];
+  const colorOk = want === "T" || want === "H" ? color === plainColor || (plainColor === "accent" && color === "accent") : color === "accent";
+  return colorOk && `${u}|${lt}` === line;
+}
+
+for (const theme of ["light", "dark", "eink"]) test(`标准链接标签内嵌高亮：注释 / 行内代码 / 强调 / 删除线 / 行内 HTML / 标题里的链接样式与旧高亮同级联（${theme}）`, async ({ page }, testInfo) => {
+  await guardPageChannel(
+    page,
+    async (p) => {
+      const doc = "内嵌起点。\n\n" + NESTED.map((r) => r.src).join("\n\n") + "\n";
+      await openDoc(p, "bracket-link-nested.md", doc, "内嵌起点");
+      await p.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+      const problems: string[] = [];
+      for (const [i, row] of NESTED.entries()) {
+        const lineNo = 3 + i * 2;
+        const lineFrom = doc.split("\n").slice(0, lineNo - 1).join("\n").length + 1;
+        // 渲染态光标停在首行；显露态光标放进该行的 `[` 之后
+        const pos = row.reveal ? lineFrom + row.src.indexOf("[") + 1 : 0;
+        await p.locator(".cm-content").evaluate((el, at) => {
+          const view = (el as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
+          view.dispatch({ selection: { anchor: at } });
+          view.focus();
+        }, pos);
+        await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const glyphs = ((await readLines(p, [lineNo]))[lineNo] ?? []).filter((g) => !g.ch.startsWith("<尾标"));
+        const text = glyphs.map((g) => g.ch).join("");
+        const wantText = row.want.map(([s]) => s).join("");
+        const at = text.indexOf(wantText);
+        if (at < 0) { problems.push(`${row.id}: 行文本 ${text} 不含 ${wantText}`); continue; }
+        const plainColor = glyphs[at].sig.split("|")[0];
+        const want = row.want.flatMap(([s, c]) => Array.from(s).map(() => c));
+        const bad = want.findIndex((c, k) => !matches(glyphs[at + k], c, plainColor));
+        if (bad >= 0) problems.push(`${row.id}: 「${Array.from(wantText)[bad]}」期望 ${want[bad]}，实得 ${glyphs[at + bad].sig}`);
+      }
+      expect(problems).toEqual([]);
       expect(await readDocument(p)).toBe(doc);
     },
     { testInfo },
