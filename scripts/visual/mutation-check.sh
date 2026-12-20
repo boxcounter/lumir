@@ -7,12 +7,17 @@
 #   --no-build：变异只落在单测 / 登记表这类不进产物的文件上时用（跳过构建与主包哈希核对；此时变异是否生效由「变异命令改动了文件」保证）。
 #
 # 退出码（--unit 与 --spec 同口径；反向必红读的是本脚本的退出码，不是日志里的字面）：
-#   0    runner 全绿：判据没抓到这次变异（mutation not caught）；
-#   非零 任一 runner 判红：判据抓到了变异。脚本传出 runner 自己的非零退出码（--unit 的 node --test /
-#        --spec 的 run.sh）；同时给 --unit 与 --spec 时任一非零即非零；
+#   0   变异没抓到：runner 退出码 0，且日志里没有真实测试失败行（mutation not caught）；
+#   1   抓到变异：runner 日志里有真实测试失败行（node:test `ℹ fail N` N≥1；Playwright `N failed` N≥1）。
+#        同时给 --unit 与 --spec 时：任一 runner 为 3 即 3，否则任一为 1 即 1，否则 0；
+#   3   runner 出错，读数无效：runner 退出码非零，但日志里没有真实测试失败行（单测文件不存在 /
+#       import 加载失败 / Playwright「No tests found」/ run.sh 启动或端口失败等）。runner 自己的
+#       2 / 64 不直接透传，不会与脚本自身的中止码相撞；
 #   脚本自身的中止码：2 = 变异命令失败 / 变异没改文件 / 构建失败（读数无效，已恢复源码）；
 #                    64 = 参数错误或 --files 里有不干净的文件，拒绝开始。
-#   --unit 的状态经 PIPESTATUS[0] 取回：grep / head 只裁剪显示，不能吞掉 runner 的退出码。
+#   runner 原始输出先落 $logdir/mutation-<label>-{unit,spec}.log（退出码用 $? 直接取），展示时才
+#   grep|head 读日志：不能把 runner 接进 head 管道——匹配行超过上限时 head 提前退出，runner 会吃
+#   SIGPIPE 得 141，把绿的 run.sh 误读成「抓到」（评审 r1 P1）。
 #
 # 为什么要有这个脚本（REVIEW.md「断言等价于子串，没有区分度」条的现场）：变异让 tsc 失败 → build 失败 → vite preview 照旧服务**旧 dist**，
 # 判据跑在未变异的产物上得到「绿」，看上去像「变异没被抓到」或「判据恒绿」，其实是变异根本没进产物（add-activatable-registry-gate-dec11 第一次
@@ -68,23 +73,66 @@ after="$(bundle_hash)"
 echo "[$label] 变异后主包：$after"
 if [ "$no_build" -eq 0 ] && [ "$after" = "$before" ]; then echo "[$label] 变异后主包哈希与变异前相同——变异没进产物，中止" >&2; exit 2; fi
 
+# runner 日志 / 退出码 → 读数分类：1=抓到（日志有真实测试失败行）；3=runner 出错（非零但没有真实
+# 失败行）；0=没抓到（退出码 0 且没有失败行）。真实失败只看日志里的汇总行；测试文件加载失败在
+# node:test 的 spec reporter 里也会有一行 `ℹ fail 1`，但失败明细是通用的 'test failed'（真实断言 /
+# 抛错有 AssertionError 或具体错误栈），按 runner 出错处理（评审 r1 P2 的 import 错）。
+classify_unit_result() { # $1=runner 退出码 $2=runner 日志
+  if grep -Eq "^[[:space:]]*'test failed'[[:space:]]*$" "$2"; then
+    echo 3
+  elif grep -Eq '^ℹ fail [1-9][0-9]*([[:space:]]|$)' "$2"; then
+    echo 1
+  elif [ "$1" -ne 0 ]; then
+    echo 3
+  else
+    echo 0
+  fi
+}
+
+classify_spec_result() { # $1=runner 退出码 $2=runner 日志
+  if grep -Eq '^[[:space:]]*[1-9][0-9]* failed([[:space:]]|$)' "$2"; then
+    echo 1
+  elif [ "$1" -ne 0 ]; then
+    echo 3
+  else
+    echo 0
+  fi
+}
+
+# 合并读数：3（runner 出错，读数无效）优先于 1（抓到）优先于 0（没抓到）。
+apply_result() {
+  if [ "$1" -eq 3 ]; then status=3
+  elif [ "$1" -eq 1 ] && [ "$status" -ne 3 ]; then status=1
+  fi
+}
+
 status=0
 if [ -n "$unit" ]; then
+  unit_log="$logdir/mutation-$label-unit.log"
   echo "[$label] 单测："
-  node --experimental-strip-types --import ./tests/unit/register.mjs --test "$unit" 2>&1 | grep -E "^ℹ (pass|fail)|^✖" | head -12
-  # 反向必红靠退出码判定：单测失败时 node --test 的非零状态不能被 grep / head 的管道状态吞掉。
-  unit_status=${PIPESTATUS[0]}
-  if [ "$unit_status" -ne 0 ]; then status="$unit_status"; fi
+  node --experimental-strip-types --import ./tests/unit/register.mjs --test "$unit" > "$unit_log" 2>&1
+  unit_rc=$?
+  grep -E "^ℹ (pass|fail)|^✖" "$unit_log" | head -12
+  unit_outcome="$(classify_unit_result "$unit_rc" "$unit_log")"
+  if [ "$unit_outcome" -eq 3 ]; then
+    echo "[$label] 单测 runner 出错（退出码 ${unit_rc}，日志未显示真实测试失败；读数无效）：$unit_log" >&2
+  fi
+  apply_result "$unit_outcome"
 fi
 if [ -n "$spec" ]; then
   port="${LUMIR_VISUAL_PORT:-4285}"
   args=("$spec")
   [ -n "$grep_pat" ] && args+=(-g "$grep_pat")
   [ -n "$project" ] && args+=(--project "$project")
+  spec_log="$logdir/mutation-$label-spec.log"
   echo "[$label] 视觉场景（红 = 判据抓到了变异）："
-  LUMIR_VISUAL_SKIP_BUILD=1 LUMIR_VISUAL_PORT="$port" LUMIR_VISUAL_STRUCTURAL=1 bash scripts/visual/run.sh "${args[@]}" 2>&1 \
-    | grep -E "✓|✘|passed|failed" | cut -c1-200 | head -40
-  spec_status=${PIPESTATUS[0]}
-  if [ "$spec_status" -ne 0 ]; then status="$spec_status"; fi
+  LUMIR_VISUAL_SKIP_BUILD=1 LUMIR_VISUAL_PORT="$port" LUMIR_VISUAL_STRUCTURAL=1 bash scripts/visual/run.sh "${args[@]}" > "$spec_log" 2>&1
+  spec_rc=$?
+  grep -E "✓|✘|passed|failed" "$spec_log" | cut -c1-200 | head -40
+  spec_outcome="$(classify_spec_result "$spec_rc" "$spec_log")"
+  if [ "$spec_outcome" -eq 3 ]; then
+    echo "[$label] 视觉 runner 出错（退出码 ${spec_rc}，日志未显示真实测试失败；读数无效）：$spec_log" >&2
+  fi
+  apply_result "$spec_outcome"
 fi
 exit $status
