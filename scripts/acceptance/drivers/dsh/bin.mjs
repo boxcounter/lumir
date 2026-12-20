@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { DshClient } from "./dsh-client.mjs";
+import { driverInfo } from "./info.mjs";
 import { serve } from "./server.mjs";
 
 const PROFILE_MANIFEST = {
@@ -40,12 +41,16 @@ function resolveDshBin(env) {
 
 async function main() {
   const argv = process.argv.slice(2);
-  if (argv[0] !== "mcp") {
-    process.stderr.write("用法：" + process.argv[1] + " mcp（stdio JSON-RPC 的 MCP server）\n");
+  if (argv[0] !== "mcp" && argv[0] !== "info") {
+    process.stderr.write("用法：" + process.argv[1] + " mcp（stdio JSON-RPC 的 MCP server）| info（驱动名与工具版本）\n");
     process.exit(2);
   }
   const env = process.env;
   const bin = resolveDshBin(env);
+  if (argv[0] === "info") {
+    process.stdout.write(JSON.stringify(driverInfo({ bin })) + "\n");
+    process.exit(0);
+  }
   const owned = [];
   const home = env.LUMIR_DSH_HOME ?? mkdtempSync(path.join(tmpdir(), "lumir-dsh-home-"));
   const workspace = env.LUMIR_DSH_WORKSPACE ?? mkdtempSync(path.join(tmpdir(), "lumir-dsh-ws-"));

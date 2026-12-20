@@ -3,6 +3,10 @@
 // 端口协议不变（stdio JSON-RPC 的 MCP server，工具名与参数与套件 lib/cu.mjs 逐字对齐）；
 // 判定层、场景文件、断言零改动。所有 harness 专有细节都收在本目录里。
 //
+// 投递方式（change background-acceptance-lanes-dec20）：每个动作类工具接受可选的 `delivery`
+//（background / foreground，缺省 foreground），回执如实带回 `delivery` 与 `verified`。驱动**不**自己
+// 抢前台（不再 app.activate()）：前台投递由调度层先取得前台再调驱动，驱动只按指定方式投递并如实报告。
+//
 // 三条实现纪律（都有实测依据，见同目录 README）：
 //   ① 快照重排走 ax-render.mjs，并用套件自己的 lib/ax.mjs 解析器对过账；
 //   ② 动作类工具**不重读 AX 树**（能力侧每次显式读树都会作废上一次快照）；
@@ -88,6 +92,26 @@ export function convertImageToJpeg({ data, mimeType }) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** 投递方式闭集；缺省 foreground（前台由调度层先取得，驱动不自己抢）。 */
+const DELIVERY_MODES = ["background", "foreground"];
+
+function deliveryOf(tool, args) {
+  const mode = args.delivery ?? "foreground";
+  if (!DELIVERY_MODES.includes(mode)) {
+    throw new ToolError(tool + "：delivery=" + JSON.stringify(mode) + " 不认识（background / foreground）");
+  }
+  return mode;
+}
+
+/**
+ * 回执如实标注投递方式与是否验证过落地：`verified: true` = 驱动自己读树验过界面状态真的变了
+ * （type_text 的落地自验、scroll 的位移自验）；`false` = 只能报「已发送」，生没生效要由调用方
+ * （探针 / 场景断言）用界面状态判。回执里的 ok 仍沿用既有口径。
+ */
+function stamp(payload, delivery, verified) {
+  return { ...payload, delivery, verified };
 }
 
 function parsePayload(texts, tool) {
@@ -238,8 +262,9 @@ export function createDriver({ runProgram, convertImage = convertImageToJpeg }) 
       } catch (e) {
         throw new ToolError(e instanceof Error ? e.message : String(e));
       }
+      const delivery = deliveryOf("press_key", args);
       const { texts } = await run("press_key", pressKeyProgram({ pid: args.pid, key: chord.key, modifiers: chord.modifiers }));
-      return textResult(parsePayload(texts, "press_key"));
+      return textResult(stamp(parsePayload(texts, "press_key"), delivery, false));
     },
 
     async click(args) {
@@ -253,6 +278,7 @@ export function createDriver({ runProgram, convertImage = convertImageToJpeg }) 
           "click：count=" + JSON.stringify(args.count) + " 不支持——能力侧只接受 1 或 2（不静默改次数）",
         );
       }
+      const delivery = deliveryOf("click", args);
       const windowId = requireWindow("click");
       const program =
         args.index !== undefined
@@ -265,11 +291,12 @@ export function createDriver({ runProgram, convertImage = convertImageToJpeg }) 
               count,
             });
       const { texts } = await run("click", program);
-      return textResult(parsePayload(texts, "click"));
+      return textResult(stamp(parsePayload(texts, "click"), delivery, false));
     },
 
     async type_text(args) {
       if (typeof args.text !== "string") throw new ToolError("type_text：text 必须是字符串");
+      const delivery = deliveryOf("type_text", args);
       const windowId = requireWindow("type_text");
       // index 分支的聚焦落点（2026-12-09 扫掠，场景 50 / 100 / 866）：套件在**同一步**刚读的
       // 快照里已带 focused 与元素全局 bbox，因此这里不需要再读树。
@@ -283,6 +310,13 @@ export function createDriver({ runProgram, convertImage = convertImageToJpeg }) 
         !skipClick && node?.globalBounds && state.windowBounds
           ? clampPointToWindow(node.globalBounds, state.windowBounds)
           : null;
+      // 后台投递没有「用指针建立焦点」这条路（指针点击在后台不生效，见能力清单）：需要点击才能聚焦时
+      // 如实拒发，不假装投递——否则落地自验之前就已把输入送进了别的焦点。
+      if (delivery === "background" && ((args.index !== undefined && !skipClick) || args.x !== undefined)) {
+        throw new ToolError(
+          "type_text：后台投递不能用指针点击建立焦点（目标未聚焦或给了坐标）；先让目标已是 focused，或改前台投递",
+        );
+      }
       const program =
         args.index !== undefined
           ? typeTextProgram({
@@ -304,16 +338,17 @@ export function createDriver({ runProgram, convertImage = convertImageToJpeg }) 
               submit: args.submit === true,
             });
       const { texts } = await run("type_text", program);
-      return textResult(parsePayload(texts, "type_text"));
+      return textResult(stamp(parsePayload(texts, "type_text"), delivery, true));
     },
 
     async set_value(args) {
+      const delivery = deliveryOf("set_value", args);
       const windowId = requireWindow("set_value");
       const { texts } = await run(
         "set_value",
         setValueProgram({ pid: args.pid, windowId, elementId: elementIdFor("set_value", args.index), value: args.value }),
       );
-      return textResult(parsePayload(texts, "set_value"));
+      return textResult(stamp(parsePayload(texts, "set_value"), delivery, false));
     },
 
     async scroll(args) {
@@ -329,15 +364,17 @@ export function createDriver({ runProgram, convertImage = convertImageToJpeg }) 
         throw new ToolError("scroll：dx / dy 必须是整数，收到 " + JSON.stringify({ dx: args.dx, dy: args.dy }));
       }
       if (dx === 0 && dy === 0) throw new ToolError("scroll：dy 与 dx 都是 0（等于没滚）");
+      const delivery = deliveryOf("scroll", args);
       const windowId = requireWindow("scroll");
       const { texts } = await run(
         "scroll",
         scrollProgram({ pid: args.pid, windowId, globalPoint: pointFor("scroll", args), dx, dy }),
       );
-      return textResult(parsePayload(texts, "scroll"));
+      return textResult(stamp(parsePayload(texts, "scroll"), delivery, true));
     },
 
     async perform_secondary_action(args) {
+      const delivery = deliveryOf("perform_secondary_action", args);
       const windowId = requireWindow("perform_secondary_action");
       const { texts } = await run(
         "perform_secondary_action",
@@ -348,7 +385,7 @@ export function createDriver({ runProgram, convertImage = convertImageToJpeg }) 
           action: args.action,
         }),
       );
-      return textResult(parsePayload(texts, "perform_secondary_action"));
+      return textResult(stamp(parsePayload(texts, "perform_secondary_action"), delivery, false));
     },
   };
 

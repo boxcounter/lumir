@@ -20,7 +20,7 @@ const TOOL_SCHEMAS = {
   },
   press_key: {
     type: "object",
-    properties: { pid: { type: "number" }, keys: { type: "string" } },
+    properties: { pid: { type: "number" }, keys: { type: "string" }, delivery: { type: "string", enum: ["background", "foreground"] } },
     required: ["pid", "keys"],
   },
   click: {
@@ -32,6 +32,7 @@ const TOOL_SCHEMAS = {
       y: { type: "number" },
       button: { type: "string", enum: ["left", "right", "middle"] },
       count: { type: "number", enum: [1, 2] },
+      delivery: { type: "string", enum: ["background", "foreground"] },
     },
     required: ["pid"],
   },
@@ -45,12 +46,13 @@ const TOOL_SCHEMAS = {
       y: { type: "number" },
       clear: { type: "boolean" },
       submit: { type: "boolean" },
+      delivery: { type: "string", enum: ["background", "foreground"] },
     },
     required: ["pid", "text"],
   },
   set_value: {
     type: "object",
-    properties: { pid: { type: "number" }, index: { type: "number" }, value: {} },
+    properties: { pid: { type: "number" }, index: { type: "number" }, value: {}, delivery: { type: "string", enum: ["background", "foreground"] } },
     required: ["pid", "index", "value"],
   },
   scroll: {
@@ -63,12 +65,13 @@ const TOOL_SCHEMAS = {
       dx: { type: "number" },
       dy: { type: "number" },
       page: { type: "number" },
+      delivery: { type: "string", enum: ["background", "foreground"] },
     },
     required: ["pid"],
   },
   perform_secondary_action: {
     type: "object",
-    properties: { pid: { type: "number" }, index: { type: "number" }, action: { type: "string" } },
+    properties: { pid: { type: "number" }, index: { type: "number" }, action: { type: "string" }, delivery: { type: "string", enum: ["background", "foreground"] } },
     required: ["pid", "index", "action"],
   },
 };

@@ -176,12 +176,9 @@ export function pressKeyProgram({ pid, key, modifiers }) {
  *     count === 2 / 非左键直接走指针点击（invoke 没有次数与按键参数）。
  *   - 坐标路径：套件给的是上一次 mode=full 快照的截图像素，shim 先折成全局点，
  *     程序里再按当前窗口矩形与一张新截图折回当前截图像素（窗口挪动 / 缩放后仍落在同一物理点）。
- *     **先 `app.activate()` 再点**：这条通道的语义是「真实鼠标点击」（套件 `clickEditor` 的非 real
- *     分支与 `do: click {x,y}` 都靠它建立 WKWebView 的 DOM 焦点）。能力侧缺省是**进程定向**投递，
- *     2026-12-06 实测会自报 `dispatched: true` 而焦点仍停在文件树按钮上（场景 42 连续 4 次判红，
- *     `focused=AXButton「notes.txt」`）。**系统指针这条路走不通**：能力侧要求目标进程是它自己判定的
- *     前台，实测报 `FOREGROUND_REQUIRED: Pointer input requires foreground PID 1`（本机环境）。
- *     所以改为投递前显式激活目标 app。
+ *     **驱动不再抢前台**（change background-acceptance-lanes-dec20）：此前这里投递前显式 `app.activate()`
+ *     （2026-12-06 绕过「进程定向点击拿不到 DOM 焦点」的版本特定办法）。前台投递改由调度层负责：
+ *     需要指针点击的场景进前台跑道，runner 先 tryForeground 再调驱动；驱动只按指定方式投递并如实报告。
  *
  * **WINDOW_CHANGED 只重试投递前的观察**：索引路径只重试 `resolveWindow`（getWindows / getWindow）；
  * 坐标路径把「重新解析窗口 + 新截图 + 像素换算」作为一个观察单元重试。`invoke` / `click` 是输入，
@@ -213,7 +210,6 @@ export function clickProgram({ pid, windowId, elementId = null, globalPoint = nu
     // 坐标路径：观察单元（窗口解析 + 新截图）整体重试；随后的 click 只投递一次。
     lines.push(
       observeShotLines(globalPoint.x, globalPoint.y),
-      "await app.activate();",
       "const res = await win.click([px, py], { mouseButton: " + JSON.stringify(button) + ", clickCount: " + count + " });",
       'inspect(JSON.stringify({ ok: res.dispatched !== false, path: "pointer", point: [px, py], result: res }));',
     );
@@ -229,16 +225,15 @@ export function clickProgram({ pid, windowId, elementId = null, globalPoint = nu
  *   - submit：键入后补一个 Return。
  *
  * **index 分支的聚焦点击不点元素整框中心**（2026-12-09 全量扫掠，驱动缺口）：
- *   - 目标在快照里已 `(focused)` ⇒ **完全不点**（只 activate）。点一次会把 ⌘A 选区点没，
+ *   - 目标在快照里已 `(focused)` ⇒ **完全不点**（不点、不激活）。点一次会把 ⌘A 选区点没，
  *     场景 866 的「⌘A + type 重置查询」因此变成追加；长文场景 50 / 100 也免掉越窗中心。
  *   - 未聚焦 ⇒ 点「元素 bbox × 窗口可见交集」的中心（驱动 precompute 成 globalPoint 传进来）。
  *     长文 AXTextArea 的框高 = 文档内容总高，整框中心会落到窗口外：场景 50 中心 y≈1362、
  *     场景 100 顶边 -1503 中心 y≈-158，能力侧报 `Point is outside the selected window`。
  *   - 没有 bbox ⇒ 退回元素中心点击（旧行为；套件快照里可寻址节点通常都有 bbox）。
  *
- * **三条分支一律先 `app.activate()`**（2026-12-07 返修，独立评审 P1-1）：能力侧缺省是进程定向投递，
- * 不激活时自报 `dispatched: true` 而焦点没落到目标——`2026-12-06-r6-22pass` 的 07 / 08c 就是这个形状
- * （目标串出现 0 次、编辑器内容前后逐字节一致，工具却回 `ok: true`）。
+ * **不再 `app.activate()`**：激活是调度层的事（见 clickProgram 的说明）；落地自验（下一条）仍对每条分支生效，
+ * 焦点没落到目标时照旧回 ok:false，不会假绿。
  *
  * **落地自验**（纪律 ③：能力侧不自报失败的地方由 shim 自验并如实报 `ok: false`）：注入前后各读一次树，
  * 比对**目标控件的 value**（给了 elementId 就比那个元素，否则比 focused 链的**叶子**；目标行没有
@@ -256,15 +251,14 @@ export function typeTextProgram({ pid, windowId, elementId = null, globalPoint =
   let focusMode;
   if (elementId !== null) {
     if (skipClick) {
-      // 已聚焦：只 activate，不点。点一次会清掉 ⌘A 选区（866），也是长文中心越窗的成因（50 / 100）。
-      lines.push("const { app, win } = await retryWindowChanged(resolveWindow);", "await app.activate();");
+      // 已聚焦：不点、不激活。点一次会清掉 ⌘A 选区（866），也是长文中心越窗的成因（50 / 100）。
+      lines.push("const { app, win } = await retryWindowChanged(resolveWindow);");
       focusMode = "already-focused";
     } else if (globalPoint !== null) {
       // 未聚焦但有 bbox：点「元素 × 窗口可见交集」的中心。观察单元（窗口解析 + 新截图）整体重试；
       // 聚焦点击只投递一次（与坐标分支同一套，不重放输入）。
       lines.push(
         observeShotLines(globalPoint.x, globalPoint.y),
-        "await app.activate();",
         'await win.click([px, py], { mouseButton: "left", clickCount: 1 });',
       );
       focusMode = "clamped-point";
@@ -272,18 +266,17 @@ export function typeTextProgram({ pid, windowId, elementId = null, globalPoint =
       // 没有 bbox：退回元素中心点击（旧行为）；只重试投递前的窗口解析。
       lines.push(
         "const { app, win } = await retryWindowChanged(resolveWindow);",
-        "await app.activate();",
         "await win.click(" + JSON.stringify(elementId) + ', { mouseButton: "left", clickCount: 1 });',
       );
       focusMode = "element-center";
     }
   } else if (globalPoint !== null) {
     // 坐标形态：观察单元（窗口解析 + 新截图）整体重试；聚焦点击只投递一次。
-    lines.push(observeShotLines(globalPoint.x, globalPoint.y), "await app.activate();", 'await win.click([px, py], { mouseButton: "left", clickCount: 1 });');
+    lines.push(observeShotLines(globalPoint.x, globalPoint.y), 'await win.click([px, py], { mouseButton: "left", clickCount: 1 });');
     focusMode = "point";
   } else {
     // 最常用形态（无 index / 无坐标）：原先既不点击也不激活，直接键入——焦点没落到目标时就是假绿。
-    lines.push("const { app, win } = await retryWindowChanged(resolveWindow);", "await app.activate();");
+    lines.push("const { app, win } = await retryWindowChanged(resolveWindow);");
     focusMode = "current-focus";
   }
   if (clear) {

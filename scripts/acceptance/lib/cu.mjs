@@ -112,6 +112,9 @@ export function keyDsl(keys) {
 
 export class CuError extends Error {}
 
+/** 接受 `delivery` 参数的动作类工具（读类工具 list_apps / get_app_state 与投递方式无关）。 */
+const DELIVERY_TOOLS = new Set(["press_key", "click", "type_text", "set_value", "scroll", "perform_secondary_action"]);
+
 export class CuClient {
   #proc;
   #buf = "";
@@ -120,6 +123,8 @@ export class CuClient {
   #pending = new Map();
   #stderr = [];
   #spawnError = null;
+  /** 投递方式：后台跑道设成 "background"，动作类工具的参数随之带 `delivery`；前台缺省不带（驱动缺省前台）。 */
+  delivery = "foreground";
 
   static async start({ bin } = {}) {
     const client = new CuClient();
@@ -224,6 +229,8 @@ export class CuClient {
 
   /** 调一个驱动工具；返回 { text, image, json }。工具自报 ok:false 时抛 CuError。 */
   async call(name, args = {}, { timeoutMs = 30_000 } = {}) {
+    // 只在后台跑道才带 delivery：没实现该参数的驱动不会在前台路径上看到多出来的字段。
+    if (this.delivery === "background" && DELIVERY_TOOLS.has(name)) args = { ...args, delivery: "background" };
     const res = await this.#request("tools/call", { name, arguments: args }, timeoutMs);
     const blocks = res?.content ?? [];
     const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n");

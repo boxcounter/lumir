@@ -26,6 +26,11 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 驱动**不装插件、不改 DSH profile**：profile manifest 是驱动自己在临时 home 里写的那一份
 （`profiles/cua-mcp/package.json`，只选 `@deepseek-ai/dsh-cua-mcp` 一个 bundle）。
 
+## 投递方式与身份
+
+- 动作类工具接受可选 `delivery`（`background` / `foreground`，缺省 `foreground`），回执带 `delivery` 与 `verified`（`type_text` 落地自验与 `scroll` 位移自验为 `true`，其余只能报「已发送」为 `false`）。
+- `bin.mjs info` 输出 `{"driver":"dsh","toolVersion":"<dsh --version>"}`：套件据此选能力清单并做漂移门禁。
+
 ## 8 个工具怎么翻译
 
 | 套件工具 | 能力侧 | 备注 |
@@ -34,7 +39,7 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 | `get_app_state` | `app.getWindows()` + `win.getAccessibilityTree({details:true})`（+ `win.getScreenshot()`） | 主窗只认 `AXStandardWindow`；多扇 / 一扇都没有都如实报错（不按面积猜） |
 | `press_key` | `app.pressKey(key, modifiers)` | 键名映射见 `keys.mjs`；认不出的名字如实报错 |
 | `click` | `win.invoke(id)`（左键单次）/ `win.click(id 或 [px,py], {mouseButton, clickCount})` | `count` 只支持 1–2；坐标先折成全局点再按新截图折回像素 |
-| `type_text` | 目标已 `(focused)` ⇒ 只 `app.activate()`、**不点**；未聚焦 ⇒ 点元素 bbox × 窗口可见交集中心（无 bbox 才退回 `win.click(id)`）+ `app.typeText(text)` | `clear` 合成 ⌘A + Backspace；`submit` 合成 Return。不点已聚焦目标是保 `⌘A` 选区、也避免长文整框中心越窗（见「已知边界」13 / 14） |
+| `type_text` | 目标已 `(focused)` ⇒ **不点**；未聚焦 ⇒ 点元素 bbox × 窗口可见交集中心（无 bbox 才退回 `win.click(id)`）+ `app.typeText(text)` | `clear` 合成 ⌘A + Backspace；`submit` 合成 Return。不点已聚焦目标是保 `⌘A` 选区、也避免长文整框中心越窗（见「已知边界」13 / 14） |
 | `set_value` | `win.setValue(id, value)` | |
 | `scroll` | `win.scroll({x, y, deltaLinesX, deltaLinesY})` | `page` 形态**未实现**（要猜视口高度）；位移由驱动自验 |
 | `perform_secondary_action` | `win.listActions(id)` + `win.performAction(id, action)` | 动作名先与元素实际广告的动作对一遍 |
@@ -109,13 +114,13 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 8. **AX 读偶发失败**：实测 `NATIVE_ERROR: Accessibility read node attributes failed with error -25201`
    （同一窗口连续读，失败后重试即成功）。驱动读树一律重试 4 次、间隔 400ms，仍失败则如实报错。
    `WINDOW_CHANGED` 是另一档（同次数 / 间隔，但只重试观察步骤），见下节「WINDOW_CHANGED 有界重试」。
-9. **坐标点击先 `app.activate()` 再点**（2026-12-06 实测修的 shim 缺陷）：套件 `clickEditor` 的非 `real`
-   分支与 `do: click {x,y}` 都靠坐标点击建立 WKWebView 的 DOM 焦点；能力侧缺省是**进程定向**投递，
-   会自报 `dispatched: true` 而焦点仍停在文件树按钮上——场景 42 因此连续 4 次判红
-   （`focused=AXButton「notes.txt」`）。**系统指针这条路在本机走不通**：能力侧要求目标进程是它自己
-   判定的前台，实测报 `FOREGROUND_REQUIRED: Pointer input requires foreground PID 1`（引入
-   `useSystemInput` 会把一次点击变成硬失败，故不引入）。改为投递前显式 `app.activate()`，
-   42 修复后实测 **PASS 三次**（15:35:26Z 单跑、15:36:55Z 四场景批、15:47:47Z r8 整批）。索引路径不受影响。
+9. **驱动不再 `app.activate()`；前台投递由调度层负责**（change background-acceptance-lanes-dec20，取代 2026-12-06 的绕法）：
+   此前坐标点击与 `type_text` 的各分支在投递前显式 `app.activate()`，是为绕开「进程定向点击自报 `dispatched: true` 而 DOM 焦点没落地」
+   （场景 42 连续 4 次判红）。这是针对某一版本的补丁，工具升级后无从发现它是否还需要。现在的分工：驱动只按 `delivery` 指定方式投递并如实报告
+   （回执带 `delivery` 与 `verified`），能力是否可用由探针实测写进 `scripts/acceptance/capabilities/dsh.json`；
+   需要指针点击的场景推导进前台跑道，runner 先取得前台再调驱动。2026-12-20 的手工读数（`.local/probes/2026-12-20-cua-background/`）：
+   去掉 activate 后 7 个场景（含 42）在被测实例处于前台时全 PASS。**系统指针这条路仍然走不通**（能力侧报
+   `FOREGROUND_REQUIRED`），MUST NOT 引入 `useSystemInput`。**后台投递**：`type_text` 需要指针点击才能聚焦（目标未聚焦或给了坐标）时驱动如实拒发。
 10. **`click` 索引路径的语义**：左键单次走能力侧的**默认动作**（`invoke`，对应套件既有的 AXPress 语义）；
    元素没有默认动作时退到指针点击，并在结果里报 `path: "pointer-fallback"`。`count: 2` 与非左键直接走
    指针点击。
@@ -135,11 +140,11 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 13. **`type_text` 三条分支统一 activate + 落地自验**（2026-12-07 返修，独立评审 P1-1）：原先只有坐标分支
     激活，`elementId` 分支只点不激活，而**最常用的「无 index / 无坐标」形态既不点击也不激活**，`ok` 直接取
     能力侧的 `dispatched !== false`——焦点没落到目标时就是**假绿**（`2026-12-06-r6-22pass` 的 07 / 08c：
-    目标串出现 0 次、编辑器内容前后逐字节一致，工具却回 `ok: true`）。现在三条分支一律先 `app.activate()`，
+    目标串出现 0 次、编辑器内容前后逐字节一致，工具却回 `ok: true`）。（当时的做法：三条分支一律先 `app.activate()`；该调用现已移除，落地自验保留），
     并按纪律 ③ 加**落地自验**：注入前后各读一次树，比对目标控件的 value（给了 index 就比那个元素，否则比
     当前 focused 节点；都定位不到时退回整树 `role|value` 指纹），纹丝不动回 `ok: false`。
     **index 分支的聚焦点击按快照的 focused / bbox 分流**（2026-12-10，扫掠 50 / 100 / 866）：目标在
-    最近一次快照里已 `(focused)` ⇒ 只 activate、**完全不点**（点一下会清掉 `⌘A` 选区，866 的
+    最近一次快照里已 `(focused)` ⇒ **完全不点**（当时还会 activate，现已移除）（点一下会清掉 `⌘A` 选区，866 的
     查询重置因此变成追加；长文 50 / 100 也免掉越窗中心）；未聚焦 ⇒ 点「元素 bbox × 窗口可见交集」
     中心，落点由驱动按快照的 `globalBounds` + 窗口矩形夹算（纯函数 `landing.mjs:clampPointToWindow`）
     后交给坐标分支，**不再点元素整框中心**——长文 AXTextArea 的框高 = 文档内容总高，整框中心可落到
@@ -169,11 +174,11 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
     靠后续行为断言兜（261 的「盲键 `$`」由紧随的 widget 断言兜住，真机 PASS）。
 
 16. **index 语义 = 信任 AX focused 叶子：已聚焦目标不再点击**（2026-12-10，评审 P3-4）：`type_text {index}`
-    在最近一次快照里目标带 `(focused)` 时只 `app.activate()`、**不点**；未聚焦时才点「元素 bbox ×
+    在最近一次快照里目标带 `(focused)` 时**不点**；未聚焦时才点「元素 bbox ×
     窗口可见交集」中心。与 KimiCU（一律点 bbox 中心）的语义差异：AX `(focused)` 与实际键盘投递
     可能背离（M500 的 82/83/85；13-toc 里 focused 跟 `aria-activedescendant` 走），背离时重试注入会
     落进实际焦点所在的元素——落地自验 / 场景回读仍会判红，不会假绿；但原先靠「重试带 index 再点
-    一次」救 post-menu 窗口级焦点丢失（M456）的兜底退化成只 activate。当前没有在役 post-menu
+    一次」救 post-menu 窗口级焦点丢失（M456）的兜底退化成不点。当前没有在役 post-menu
     消费者（README 的 `typeInNode` 条），影响面暂时为零；将来若有，需要驱动层显式重试点击或另开
     通道。
 17. **「可见交集」按窗口矩形算，不是编辑器滚动视口**（2026-12-10，评审 P2-1 / P3-4）：`clampPointToWindow`

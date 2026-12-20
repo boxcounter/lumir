@@ -704,52 +704,71 @@ test("文本控件空值不算有值：能力侧给 value=\"\"，上游只给可
   assert.equal(findNode(parseNodes(broken), { role: "AXTextArea", name: "问点什么" }), null, "丢名就定位不到——判据靠这条差值才有区分度");
 });
 
-test("坐标点击先 activate 再点：这条通道的语义是真实鼠标点击，缺省进程定向投递会拿不到 DOM 焦点", () => {
-  const click = programs.clickProgram({ pid: 1, windowId: "9", globalPoint: { x: 100, y: 200 } });
-  assert.match(click.code, /await app\.activate\(\);[\s\S]*win\.click\(\[px, py\]/, "坐标点击前必须显式激活目标 app");
-  const typed = programs.typeTextProgram({ pid: 1, windowId: "9", globalPoint: { x: 100, y: 200 }, text: "x" });
-  assert.match(typed.code, /await app\.activate\(\);[\s\S]*win\.click\(\[px, py\]/, "type_text 的坐标落点同样先激活");
-  // 系统指针这条路在本机走不通（能力侧报 FOREGROUND_REQUIRED: Pointer input requires foreground PID 1），
-  // 因此 MUST NOT 引入 useSystemInput——它会把一次点击变成硬失败。
-  assert.ok(!/useSystemInput/.test(click.code), "不得引入 useSystemInput（实测被能力侧拒绝）");
-  // 索引路径不受影响：左键单次仍是默认动作（invoke），与套件既有 AXPress 语义一致。
-  const byIndex = programs.clickProgram({ pid: 1, windowId: "9", elementId: "12" });
-  assert.match(byIndex.code, /win\.invoke\("12"\)/);
-  assert.ok(!/useSystemInput/.test(byIndex.code), "索引路径不引入系统指针");
-  // 反向必红：去掉 activate 就退回「裸进程定向点击」——2026-12-06 实测焦点拿不到（场景 42 连续 4 次判红）。
-  const without = click.code.replace("await app.activate();\n", "");
-  assert.notEqual(without, click.code, "反向用例必须真的改动了程序");
-  assert.ok(
-    !/await app\.activate\(\);[\s\S]*win\.click\(\[px, py\]/.test(without),
-    "去掉 activate 后判据即不成立——这条断言靠它才有区分度",
-  );
+test("驱动不抢前台：所有程序都不含 app.activate()（前台投递由调度层负责）", () => {
+  const all = [
+    programs.clickProgram({ pid: 1, windowId: "9", globalPoint: { x: 100, y: 200 } }),
+    programs.clickProgram({ pid: 1, windowId: "9", elementId: "12" }),
+    programs.typeTextProgram({ pid: 1, windowId: "9", text: "hi" }),
+    programs.typeTextProgram({ pid: 1, windowId: "9", elementId: "7", text: "hi" }),
+    programs.typeTextProgram({ pid: 1, windowId: "9", elementId: "7", skipClick: true, text: "hi" }),
+    programs.typeTextProgram({ pid: 1, windowId: "9", globalPoint: { x: 10, y: 20 }, text: "hi" }),
+    programs.pressKeyProgram({ pid: 1, key: "a", modifiers: [] }),
+    programs.setValueProgram({ pid: 1, windowId: "9", elementId: "7", value: "x" }),
+    programs.scrollProgram({ pid: 1, windowId: "9", globalPoint: { x: 1, y: 2 }, dy: 3 }),
+    programs.performActionProgram({ pid: 1, windowId: "9", elementId: "7", action: "AXPress" }),
+  ];
+  const activates = (code) => /\.activate\(/.test(code);
+  for (const prog of all) assert.ok(!activates(prog.code), "程序里不得出现 activate：\n" + prog.code.slice(0, 200));
+  // 系统指针这条路在本机走不通（FOREGROUND_REQUIRED），MUST NOT 引入 useSystemInput。
+  for (const prog of all) assert.ok(!/useSystemInput/.test(prog.code), "不得引入 useSystemInput");
+  // 索引路径：左键单次仍是默认动作（invoke），与套件既有 AXPress 语义一致。
+  assert.match(all[1].code, /win\.invoke\("12"\)/);
+  // 反向必红：把 activate 塞回去，同一条判据必须判出来（判据有区分度）。
+  assert.ok(activates(all[0].code.replace("const res", "await app.activate();\nconst res")));
 });
 
-// --------------------------------------------------------------------------
-// 独立评审 P1-1（2026-12-07 返修）：type_text 三条分支统一 activate + 落地自验
-// --------------------------------------------------------------------------
+test("回执如实带 delivery 与 verified：自验过落地的（type_text / scroll）为 true，只能报已发送的为 false", async () => {
+  const { driver } = driverWith((program) => {
+    if (program.description.startsWith("Read window")) return { texts: [JSON.stringify(statePayload("full"))], images: [{ data: "AA", mimeType: "image/webp" }] };
+    return { texts: [JSON.stringify({ ok: true, landed: true })], images: [] };
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "full" });
+  const press = jsonOf(await driver.callTool("press_key", { pid: 4321, keys: "a", delivery: "background" }));
+  assert.equal(press.delivery, "background");
+  assert.equal(press.verified, false);
+  const typed = jsonOf(await driver.callTool("type_text", { pid: 4321, text: "hi" }));
+  assert.equal(typed.delivery, "foreground", "缺省前台");
+  assert.equal(typed.verified, true);
+  const bad = await driver.callTool("press_key", { pid: 4321, keys: "a", delivery: "sideways" });
+  assert.equal(bad.isError, true);
+  assert.match(bad.content[0].text, /delivery=.*不认识/);
+});
 
-test("type_text 三条分支都在 typeText 之前 activate（最常用的无 index / 无坐标形态原先既不点也不激活）", () => {
-  const branches = [
-    ["无 index / 无坐标（最常用）", programs.typeTextProgram({ pid: 1, windowId: "9", text: "hi" })],
-    ["index", programs.typeTextProgram({ pid: 1, windowId: "9", elementId: "7", text: "hi" })],
-    ["坐标", programs.typeTextProgram({ pid: 1, windowId: "9", globalPoint: { x: 10, y: 20 }, text: "hi" })],
-  ];
-  /** 判据本身（真断言与反向必红共用同一份，不各写一遍）。 */
-  const activatesBeforeType = (code) => {
-    const activateAt = code.indexOf("await app.activate();");
-    const typeAt = code.indexOf("app.typeText(");
-    return activateAt >= 0 && activateAt < typeAt;
-  };
-  for (const [name, prog] of branches) {
-    assert.ok(activatesBeforeType(prog.code), name + "：缺 activate，或 activate 不在 typeText 之前");
-  }
-  // 反向必红：把 activate 去掉后**同一条判据**必须判假（不是只断言 replace 生效了）。
-  for (const [name, prog] of branches) {
-    const without = prog.code.replace("await app.activate();\n", "").replace('await app.activate(); ', "");
-    assert.notEqual(without, prog.code, name + "：变异必须真的打上（activate 与别的语句同行时上面两条替换都命中不到）");
-    assert.equal(activatesBeforeType(without), false, name + "：去掉 activate 后判据必须判假");
-  }
+test("后台投递：type_text 需要指针点击才能聚焦时如实拒发（不假装投递）；已聚焦目标照常", async () => {
+  const { driver, calls } = driverWith((program) => {
+    if (program.description.startsWith("Read window")) return { texts: [JSON.stringify(statePayload("full"))], images: [{ data: "AA", mimeType: "image/webp" }] };
+    return { texts: [JSON.stringify({ ok: true, landed: true })], images: [] };
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "full" });
+  const before = calls.length;
+  // index 9（AXComboBox）在夹具里未聚焦 ⇒ 要点击才能聚焦 ⇒ 后台拒发
+  const refused = await driver.callTool("type_text", { pid: 4321, text: "x", index: 9, delivery: "background" });
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /后台投递不能用指针点击建立焦点/);
+  const coord = await driver.callTool("type_text", { pid: 4321, text: "x", x: 10, y: 10, delivery: "background" });
+  assert.equal(coord.isError, true);
+  assert.equal(calls.length, before, "拒发时一个程序都不能跑");
+  // 无 index / 无坐标（当前焦点）：后台照常投递
+  const ok = await driver.callTool("type_text", { pid: 4321, text: "x", delivery: "background" });
+  assert.equal(ok.isError, undefined);
+  assert.equal(calls.length, before + 1);
+});
+
+test("info：驱动名与工具版本取自 --version；读不到版本如实失败", async () => {
+  const { driverInfo } = await import("./info.mjs");
+  assert.deepEqual(driverInfo({ bin: "x", run: () => "0.3.0-rc.4\n" }), { driver: "dsh", toolVersion: "0.3.0-rc.4" });
+  assert.deepEqual(driverInfo({ bin: "x", run: () => "dsh 1.2.3\n" }), { driver: "dsh", toolVersion: "1.2.3" });
+  assert.throws(() => driverInfo({ bin: "x", run: () => "unknown" }), /读不到 dsh 版本/);
 });
 
 test("type_text 落地自验：注入前后比对目标控件 value，纹丝不动回 ok:false（纪律 ③）", () => {
