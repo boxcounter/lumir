@@ -751,39 +751,29 @@ export function imageQuoteButtonPlacement(
  *  pushImageRef 把它挂在原文上；表格全屏快照的克隆清理（src/table-fullscreen.ts 的 cleanSnapshot）据此摘掉原文，快照里只留图片。 */
 export const IMAGE_SOURCE_CLASS = "cm-lp-image-source";
 
-const widgetViews = new WeakMap<Element, EditorView>();
-let widgetResize: ResizeObserver | null = null;
-function observeWidgetSize(dom: HTMLElement, view: EditorView): void {
-  if (typeof ResizeObserver === "undefined") return;
-  widgetResize ??= new ResizeObserver((entries) => {
-    const views = new Set<EditorView>();
-    for (const entry of entries) {
-      const owner = widgetViews.get(entry.target);
-      if (owner !== undefined) views.add(owner);
-    }
-    for (const owner of views) owner.requestMeasure();
-  });
-  widgetViews.set(dom, view);
-  widgetResize.observe(dom);
-}
 /**
- * 测量之后的变矮（fix-image-click-offset-dec20）：CM 只在 contentDOM 高度变化或装饰变化时重量行高，而 contentDOM 的 min-height
- * 钉在高度表总高上——widget 变矮时 contentDOM 高度不变，requestMeasure 也量不到（@codemirror/view 6.43.15 ViewState.measure）。
- * 仍可能变矮的路径（重建时按缓存预留、终态却是失败占位或更矮的图）在终态后比较前后高度：变矮时给该引用记一代，派发
- * previewRefresh 让装饰重建；新一代 widget 与旧的不 eq，CM 把该行当变化范围原地更新（updateDOM），随后必然重量该行。
+ * 图片 widget 的尺寸回报（fix-image-click-offset-dec20）：widget 根元素的高度在 CM 量过行高之后仍会异步改变——字节到达后
+ * 加载中状态 / 预留块换成终态图片、按缓存预留而终态更矮、解码失败落占位。CM 看不到这类变化：它不观察 widget 内部 DOM，
+ * `requestMeasure` 也只在 contentDOM 高度变化或装饰变化时重量行高（@codemirror/view 6.43.15 ViewState.measure 的
+ * `measureContent` 判定），而 contentDOM 的 min-height 钉在高度表总高上、短文档还被 `min-height: 100%` 撑满，
+ * widget 变高 / 变矮都可能不改变 contentDOM 高度。不回报，高度表就停在旧值，之后每一行的 posAtCoords 都错位
+ *（修前读数：块高 143 / DOM 125，差的正是冷启动时在流内的加载中状态行）。
+ *
+ * 公有回报口：终态处置前后比较根元素高度，变了就给该引用记一代、派发 previewRefresh 让装饰重建；新一代 widget 与旧的
+ * 不 eq，CM 把该行当变化范围原地更新（updateDOM 只差代数时原样保留 DOM），随后必然重量该行。同一视图的多次回报合并成一次派发。
  */
-const shrinkGeneration = new Map<string, number>();
-function reportShrink(view: EditorView | undefined, key: string, before: number, wrap: HTMLElement): void {
+const resizeGeneration = new Map<string, number>();
+const pendingRefresh = new WeakSet<EditorView>();
+function reportResize(view: EditorView | undefined, key: string, before: number, wrap: HTMLElement): void {
   if (view === undefined || !wrap.isConnected) return;
-  if (wrap.getBoundingClientRect().height >= before - 0.5) return;
-  shrinkGeneration.set(key, (shrinkGeneration.get(key) ?? 0) + 1);
+  if (Math.abs(wrap.getBoundingClientRect().height - before) <= 0.5) return;
+  resizeGeneration.set(key, (resizeGeneration.get(key) ?? 0) + 1);
+  if (pendingRefresh.has(view)) return;
+  pendingRefresh.add(view);
   setTimeout(() => {
+    pendingRefresh.delete(view);
     if (view.dom.isConnected) view.dispatch({ effects: previewRefresh.of(null) });
   }, 0);
-}
-function unobserveWidgetSize(dom: HTMLElement): void {
-  widgetViews.delete(dom);
-  widgetResize?.unobserve(dom);
 }
 
 /** 内联图片 widget：异步读字节，成功渲染 <img>，读取失败 / 解码失败 / 渲染不出可见像素时
@@ -806,7 +796,7 @@ export class ImageWidget extends WidgetType {
    * 带尾标的图片给尾标让出宽度（theme.ts 的 `.cm-lp-image-linked`），宽度公式因此是 min(固有宽, 栏宽 − 尾标宽)。
    */
   readonly link: ImageLink | undefined;
-  /** 测量后变矮的代数（见 reportShrink）：只用于让 CM 把变矮的那一行当变化范围重量。 */
+  /** 测量后尺寸变化的代数（见 reportResize）：只用于让 CM 把该行当变化范围重量。 */
   readonly generation: number;
 
   constructor(
@@ -824,7 +814,7 @@ export class ImageWidget extends WidgetType {
     this.onOpen = onOpen;
     this.onQuote = onQuote;
     this.link = link;
-    this.generation = shrinkGeneration.get(this.geometryKey) ?? 0;
+    this.generation = resizeGeneration.get(this.geometryKey) ?? 0;
   }
 
   /** 几何缓存的键：带尾标的图片可用宽度少一个尾标宽，与不带尾标的同一张图分开记，互不拿对方的几何预留。 */
@@ -855,7 +845,7 @@ export class ImageWidget extends WidgetType {
    * 那两种形态照旧重建（返回 false）。
    */
   updateDOM(dom: HTMLElement): boolean {
-    // 只差变矮代数（其余渲染输入全同）：原地保留，任何形态都不重建——重建会重读字节、再走一遍变矮。
+    // 只差尺寸代数（其余渲染输入全同）：原地保留，任何形态都不重建——重建会重读字节、再走一遍尺寸变化。
     if (
       dom.dataset.imageKey === this.key &&
       dom.dataset.rawRef === this.rawRef &&
@@ -875,14 +865,9 @@ export class ImageWidget extends WidgetType {
     return true;
   }
 
-  destroy(dom: HTMLElement): void {
-    unobserveWidgetSize(dom);
-  }
-
   toDOM(view?: EditorView): HTMLElement {
     // 内联 replace widget（块级 widget 不允许由插件装饰提供），根元素用 span。
     const wrap = document.createElement("span");
-    if (view !== undefined) observeWidgetSize(wrap, view);
     wrap.className = "cm-lp-image";
     // updateDOM 的判据：同一目标才原地更新；rawRef 跟着原地更新走（引用钮回调读它，不读构造时的 this.rawRef）。
     wrap.dataset.imageKey = this.key;
@@ -933,7 +918,7 @@ export class ImageWidget extends WidgetType {
       const before = wrap.getBoundingClientRect().height;
       forgetGeometry(this.geometryKey);
       wrap.replaceChildren(errorChip(imageFallbackText(this.rawRef)), ...(linkMark === null ? [] : [linkMark]));
-      reportShrink(view, this.geometryKey, before, wrap);
+      reportResize(view, this.geometryKey, before, wrap);
     };
 
     this.load().then(
@@ -1016,7 +1001,7 @@ export class ImageWidget extends WidgetType {
           try {
             settleInner();
           } finally {
-            reportShrink(view, this.geometryKey, before, wrap);
+            reportResize(view, this.geometryKey, before, wrap);
           }
         };
         const settleInner = () => {
@@ -1045,9 +1030,8 @@ export class ImageWidget extends WidgetType {
         };
         img.onload = settle;
         // 挂载盒在 settle 前不进布局（fix-image-click-offset-dec20）：此时加载中状态行（冷启动）或预留块（重建）仍在流内，挂载盒
-        // 一旦先入流，图片解码那一拍行高就是「图 + 状态行 / 预留块」，CM 若在这一拍量了高度表，随后 settle 撤状态让行变矮——
-        // 而 CM 看不到测量之后的变矮（contentDOM 的 min-height 钉在高度表总高上，内容变矮不改变它的高度，不触发重量行高）。
-        // 改为 settle 在同一任务里撤状态、放出挂载盒：行高只经历「状态 / 预留 → 终态」一次变化，冷启动方向只增不减。
+        // 先入流时，图片解码到 settle 之间会有一帧「图 + 状态行 / 预留块」的双份行高（修前 CM 恰好量到这一帧：143 = 125 + 18）。
+        // settle 在同一任务里撤状态、放出挂载盒，行高只变一次，那一次由 reportResize 回报给高度表。
         boxEl.style.display = "none";
         wrap.append(boxEl);
         img.src = src;
@@ -1064,7 +1048,7 @@ export class ImageWidget extends WidgetType {
         const before = wrap.getBoundingClientRect().height;
         forgetGeometry(this.geometryKey);
         wrap.replaceChildren(errorChip(imageReadErrorText(this.rawRef, errorMessage(e))), ...(linkMark === null ? [] : [linkMark]));
-        reportShrink(view, this.geometryKey, before, wrap);
+        reportResize(view, this.geometryKey, before, wrap);
       },
     );
     return wrap;
