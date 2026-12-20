@@ -1,25 +1,40 @@
 # Tasks: background-acceptance-lanes-dec20
 
-## 1. 归类
+## 1. 原则与需求层
 
-- [ ] 1.1 写动作表 → 跑道的纯函数（`lib/lanes.mjs`）与单测：每个 `do:` 动作归「后台可投递 / 必须前台」，未知动作一律前台（反向必红：新增未归类动作时单测判红）。
-- [ ] 1.2 生成每个场景的 `lane` 声明并写入场景文件；`node scripts/acceptance/run.mjs --check` 校验声明与动作表推导一致。
+- [ ] 1.1 `scripts/acceptance/README.md` 新增「输入投递」节：打扰最少原则、后台不变量、能力类闭集合定义。
+- [ ] 1.2 动作 → 能力类推导（纯函数）与单测；未知动作推导为「需要前台」，新增未归类动作时单测判红。
+- [ ] 1.3 `run.mjs --list` 显示每个场景推导出的能力类集合。
 
-## 2. 后台跑道实现
+## 2. 能力清单层
 
-- [ ] 2.1 `launchApp` 支持后台启动（窗口 `focus: false`、不抢前台），`background` 场景跳过 `tryForeground`。
-- [ ] 2.2 DSH 驱动声明后台能力位；后台分支不调 `app.activate()`，聚焦走无障碍按下。KimiCU 等不声明的驱动照旧前台。
-- [ ] 2.3 每步记录前台 app；后台跑道中前台变成 Lumir 即判 INVALID 并写明步骤（单测：模拟前台变化必须判 INVALID）。
-- [ ] 2.4 `run.mjs --lane background|foreground|all`，缺省 `all` 先后台后前台；README 写用法。
+- [ ] 2.1 能力自检探针脚本：每个驱动 × 投递方式 × 能力类跑最小实验，判据是界面状态变化 + 前台是否变化；输出能力清单（含驱动名与工具版本）。
+- [ ] 2.2 探针自测：用模拟驱动钉住「自报已发送但状态未变」必须记为不可用（反向必红）。
+- [ ] 2.3 漂移门禁：起跑时比对本机工具版本与清单记录，不一致即拒跑并提示重跑探针（单测钉住）。
+- [ ] 2.4 在本机 DSH 0.3.0-rc.4 上跑探针，提交首份清单，并与 2026-12-20 手工探针读数对账。
 
-## 3. 验证
+## 3. 驱动层
 
-- [ ] 3.1 全部 `background` 场景在「Lumir 前台」「Lumir 后台」两种条件下各跑一次，逐场景读数一致；不一致的退回 `foreground` 并记录原因。
-- [ ] 3.2 core 批复跑，与 master 基线相比不新增 FAIL / INVALID。
-- [ ] 3.3 轻量校验：`node --test scripts/acceptance/**/*.test.mjs`、`bash scripts/acceptance/check-suite.sh`、`run.mjs --check`、`openspec validate --all --strict`、`docs-check.sh`。
+- [ ] 3.1 驱动接口改为「按指定投递方式投递 + 如实报告是否生效」；去掉 DSH 驱动里版本特定的 `app.activate()` 绕法，前台投递时由调度层负责前台。
+- [ ] 3.2 驱动单测全部更新并通过；KimiCU 等其他驱动未跑探针时清单视为「全部仅前台」，行为与现状一致。
 
-## 4. 文档与规则
+## 4. 调度与守卫层
 
-- [ ] 4.1 `docs/process/harness/dsh.md` 的 computer use 节更新到 0.3.0-rc.4 实测口径（后台生效 / 不生效的动作表，引用探针证据）。
-- [ ] 4.2 实测后台跑道运行时安装版在场是否影响读数；据此提议是否放宽「后台跑道也须暂停安装版」，送 Alex 裁决。
-- [ ] 4.3 节点 2 记录按 workflow 五态表填写。
+- [ ] 4.1 跑道推导：所需能力全部「后台可用」⇒ 后台跑道；`run.mjs --lane`（缺省 `all`，先后台再前台）。
+- [ ] 4.2 后台启动：测试实例不抢焦点，后台跑道跳过 `tryForeground`。
+- [ ] 4.3 前台守卫：后台跑道每步记录前台 app，变成 Lumir 即判 INVALID 并写明步骤（单测钉住）。
+- [ ] 4.4 双条件对照：后台场景首次须前台 / 后台各跑一次，读数不一致自动降回前台并在报告点名。
+
+## 5. 流程层
+
+- [ ] 5.1 `docs/process/harness/dsh.md` 新增「升级后必做」：重跑能力探针并提交清单；收纳子代理路由守卫的升级检查；computer use 节改为引用能力清单，不再手写能力口径。
+- [ ] 5.2 `docs/process/harness/kimi-code.md` 加同名指针。
+
+## 6. 验证
+
+- [ ] 6.1 全部推导为后台的场景完成双条件对照，记录降回前台的场景与原因。
+- [ ] 6.2 core 批复跑，与 master 基线相比不新增 FAIL / INVALID。
+- [ ] 6.3 在 Alex 正常使用电脑期间跑一次后台跑道，前台守卫零触发。
+- [ ] 6.4 轻量校验：`node --test` 套件自测、`bash scripts/acceptance/check-suite.sh`、`run.mjs --check`、`openspec validate --all --strict`、`docs-check.sh`。
+- [ ] 6.5 实测后台跑道运行时安装版在场是否影响读数，结论送 Alex 裁决是否放宽安装版暂停。
+- [ ] 6.6 节点 2 记录按 workflow 五态表填写。
