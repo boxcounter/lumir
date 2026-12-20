@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：407
-- 验收项（不同 item 编号）：338
-- 分档：core 39 / full 351 / bundle 5 / evidence 12（full 批 = 全部 407 个，含其余各档）
+- 场景：408
+- 验收项（不同 item 编号）：339
+- 分档：core 39 / full 352 / bundle 5 / evidence 12（full 批 = 全部 408 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -356,3 +356,4 @@
 | 1309 | `1309-slim-chrome-tips-modeline-dec19` | 精简 chrome：tips 四条含查看快捷键 / modeline 只留总行数与图片读数 / 设置页界面语言 / 上下文标签去前缀与功能说明 | full |
 | 1310 | `1310-blank-line-whitespace-markers-dec19` | 光标所在纯空白行的空格 / Tab 淡色标记（md 与 code、Backspace 3→2→1→0、非空选区、只读外部 code、light 主题字形色） | full |
 | 1318 | `1318-pinned-tabs-dec19` | pin 标签——固定在最左、菜单 Pin/Unpin、批量关闭跳过 pin、单击树文件不替换 pin、⌘1 按显示顺序、重启恢复 pin 顺序（change add-pinned-tabs-dec19） | full |
+| 1320 | `1320-readonly-click-after-image-probe-dec20` | 回归守卫：徽章图片行之后的点击落点（vault 内可编辑 + vault 外只读对照） | full |

@@ -24,7 +24,7 @@
 // 只影响将来扩展：文件名是比扩展名**更具体**的信号，必须优先（spec 的判定顺序条款）。
 
 import { invoke } from "@tauri-apps/api/core";
-import { WidgetType } from "@codemirror/view";
+import { WidgetType, type EditorView } from "@codemirror/view";
 import { GFM, parser as markdownParser } from "@lezer/markdown";
 import { footnoteSyntax } from "./footnote-syntax";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
@@ -38,6 +38,7 @@ import { codeContextAt } from "./code-context";
 import { detectFrontmatter } from "./frontmatter";
 import { createLinkMarkElement, IMAGE_LINK_MARK_CLASS } from "./link-mark";
 import { standardImageTarget } from "./links";
+import { previewRefresh } from "./preview-refresh";
 import { findTables, tableAt } from "./table";
 import { findWikilinkSpans } from "./wikilinks";
 import type { WikilinkResolver } from "./livePreview";
@@ -750,6 +751,31 @@ export function imageQuoteButtonPlacement(
  *  pushImageRef 把它挂在原文上；表格全屏快照的克隆清理（src/table-fullscreen.ts 的 cleanSnapshot）据此摘掉原文，快照里只留图片。 */
 export const IMAGE_SOURCE_CLASS = "cm-lp-image-source";
 
+/**
+ * 图片 widget 的尺寸回报（fix-image-click-offset-dec20）：widget 根元素的高度在 CM 量过行高之后仍会异步改变——字节到达后
+ * 加载中状态 / 预留块换成终态图片、按缓存预留而终态更矮、解码失败落占位。CM 看不到这类变化：它不观察 widget 内部 DOM，
+ * `requestMeasure` 也只在 contentDOM 高度变化或装饰变化时重量行高（@codemirror/view 6.43.15 ViewState.measure 的
+ * `measureContent` 判定），而 contentDOM 的 min-height 钉在高度表总高上、短文档还被 `min-height: 100%` 撑满，
+ * widget 变高 / 变矮都可能不改变 contentDOM 高度。不回报，高度表就停在旧值，之后每一行的 posAtCoords 都错位
+ *（修前读数：块高 143 / DOM 125，差的正是冷启动时在流内的加载中状态行）。
+ *
+ * 公有回报口：终态处置前后比较根元素高度，变了就给该引用记一代、派发 previewRefresh 让装饰重建；新一代 widget 与旧的
+ * 不 eq，CM 把该行当变化范围原地更新（updateDOM 只差代数时原样保留 DOM），随后必然重量该行。同一视图的多次回报合并成一次派发。
+ */
+const resizeGeneration = new Map<string, number>();
+const pendingRefresh = new WeakSet<EditorView>();
+function reportResize(view: EditorView | undefined, key: string, before: number, wrap: HTMLElement): void {
+  if (view === undefined || !wrap.isConnected) return;
+  if (Math.abs(wrap.getBoundingClientRect().height - before) <= 0.5) return;
+  resizeGeneration.set(key, (resizeGeneration.get(key) ?? 0) + 1);
+  if (pendingRefresh.has(view)) return;
+  pendingRefresh.add(view);
+  setTimeout(() => {
+    pendingRefresh.delete(view);
+    if (view.dom.isConnected) view.dispatch({ effects: previewRefresh.of(null) });
+  }, 0);
+}
+
 /** 内联图片 widget：异步读字节，成功渲染 <img>，读取失败 / 解码失败 / 渲染不出可见像素时
  *  原地换可见占位（不抛错、不破图、不留零高度空白）。
  *
@@ -770,6 +796,8 @@ export class ImageWidget extends WidgetType {
    * 带尾标的图片给尾标让出宽度（theme.ts 的 `.cm-lp-image-linked`），宽度公式因此是 min(固有宽, 栏宽 − 尾标宽)。
    */
   readonly link: ImageLink | undefined;
+  /** 测量后尺寸变化的代数（见 reportResize）：只用于让 CM 把该行当变化范围重量。 */
+  readonly generation: number;
 
   constructor(
     key: string,
@@ -786,6 +814,7 @@ export class ImageWidget extends WidgetType {
     this.onOpen = onOpen;
     this.onQuote = onQuote;
     this.link = link;
+    this.generation = resizeGeneration.get(this.geometryKey) ?? 0;
   }
 
   /** 几何缓存的键：带尾标的图片可用宽度少一个尾标宽，与不带尾标的同一张图分开记，互不拿对方的几何预留。 */
@@ -804,7 +833,8 @@ export class ImageWidget extends WidgetType {
       other.rawRef === this.rawRef &&
       (other.onQuote === undefined) === (this.onQuote === undefined) &&
       (other.link?.mark ?? null) === (this.link?.mark ?? null) &&
-      (other.link?.active ?? false) === (this.link?.active ?? false)
+      (other.link?.active ?? false) === (this.link?.active ?? false) &&
+      other.generation === this.generation
     );
   }
 
@@ -815,6 +845,13 @@ export class ImageWidget extends WidgetType {
    * 那两种形态照旧重建（返回 false）。
    */
   updateDOM(dom: HTMLElement): boolean {
+    // 只差尺寸代数（其余渲染输入全同）：原地保留，任何形态都不重建——重建会重读字节、再走一遍尺寸变化。
+    if (
+      dom.dataset.imageKey === this.key &&
+      dom.dataset.rawRef === this.rawRef &&
+      dom.dataset.linkSig === linkSig(this.link) &&
+      dom.dataset.quote === String(this.onQuote !== undefined)
+    ) return true;
     if (dom.dataset.imageKey !== this.key) return false;
     if ((dom.querySelector(`.${IMAGE_QUOTE_TRIGGER_CLASS}`) !== null) !== (this.onQuote !== undefined)) return false;
     const img = dom.querySelector<HTMLImageElement>(`.${IMAGE_BOX_CLASS} > img`);
@@ -825,16 +862,19 @@ export class ImageWidget extends WidgetType {
     // 外层链接进出显露态（change fix-linked-image-arrow-wrap-dec13）：渲染态带尾标、显露态不带，两态是同一个 <img>——原地增删尾标，
     // 不重建、不重读（与「进出显露态不重建」同一口径）。挂载盒的钉宽不动：窄图两态宽度相同，宽图本就没钉。
     syncLinkMark(dom, img.parentElement as HTMLElement, this.link);
+    dom.dataset.linkSig = linkSig(this.link);
     return true;
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view?: EditorView): HTMLElement {
     // 内联 replace widget（块级 widget 不允许由插件装饰提供），根元素用 span。
     const wrap = document.createElement("span");
     wrap.className = "cm-lp-image";
     // updateDOM 的判据：同一目标才原地更新；rawRef 跟着原地更新走（引用钮回调读它，不读构造时的 this.rawRef）。
     wrap.dataset.imageKey = this.key;
     wrap.dataset.rawRef = this.rawRef;
+    wrap.dataset.linkSig = linkSig(this.link);
+    wrap.dataset.quote = String(this.onQuote !== undefined);
     // M187：本引用若已渲染过（几何在会话缓存里），先用一个空的占位元素把空间撑到终态尺寸，
     // 再落加载中状态。重建瞬间的行高因此与终态一致，CM 的高度图不会突变、滚动锚定也就不会
     // 推移正文（机制与现场见本文件「替换区尺寸的记忆与预留」节与 docs/specs/image-reading.md §5）。
@@ -876,8 +916,10 @@ export class ImageWidget extends WidgetType {
     // 终态不是图片（读取失败 / 解码不可见 / 零尺寸）时，预留随之作废：预留元素与状态块一并
     // 撤掉（占位块要紧凑），并失效缓存（那张图可能已被换掉，留着会按旧尺寸预留）。
     const fallback = () => {
+      const before = wrap.getBoundingClientRect().height;
       forgetGeometry(this.geometryKey);
       wrap.replaceChildren(errorChip(imageFallbackText(this.rawRef)), ...(linkMark === null ? [] : [linkMark]));
+      reportResize(view, this.geometryKey, before, wrap);
     };
 
     this.load().then(
@@ -956,8 +998,17 @@ export class ImageWidget extends WidgetType {
           // **把已缓存的几何误删**，下一次重建退回冷启动那条位移（M187 属性测试实测 532px：
           // 正向滚过的图片在字节到达前就被淘汰，settle 对脱离文档的 DOM 判成「不可见」）。
           if (!wrap.isConnected) return;
+          const before = wrap.getBoundingClientRect().height;
+          try {
+            settleInner();
+          } finally {
+            reportResize(view, this.geometryKey, before, wrap);
+          }
+        };
+        const settleInner = () => {
           status.remove();
           placeholder.remove();
+          boxEl.style.removeProperty("display");
           const box = boxOf(img);
           if (imageVisible(box)) {
             // 记下这次渲染的几何（含当时的栏宽），供本次会话内后续重建预留空间（M187）。带尾标的图片的「栏宽」是让出尾标后的
@@ -979,6 +1030,10 @@ export class ImageWidget extends WidgetType {
           if (!imageVisible(boxOf(img))) fallback();
         };
         img.onload = settle;
+        // 挂载盒在 settle 前不进布局（fix-image-click-offset-dec20）：此时加载中状态行（冷启动）或预留块（重建）仍在流内，挂载盒
+        // 先入流时，图片解码到 settle 之间会有一帧「图 + 状态行 / 预留块」的双份行高（修前 CM 恰好量到这一帧：143 = 125 + 18）。
+        // settle 在同一任务里撤状态、放出挂载盒，行高只变一次，那一次由 reportResize 回报给高度表。
+        boxEl.style.display = "none";
         wrap.append(boxEl);
         img.src = src;
         // data: URL 常在赋 src 后**同步** complete：不补一次探测就等不到 load 事件的终态处置。
@@ -991,8 +1046,10 @@ export class ImageWidget extends WidgetType {
         }
       },
       (e: unknown) => {
+        const before = wrap.getBoundingClientRect().height;
         forgetGeometry(this.geometryKey);
         wrap.replaceChildren(errorChip(imageReadErrorText(this.rawRef, errorMessage(e))), ...(linkMark === null ? [] : [linkMark]));
+        reportResize(view, this.geometryKey, before, wrap);
       },
     );
     return wrap;
@@ -1005,6 +1062,10 @@ function applyReserve(placeholder: HTMLElement, reserve: ImageReserve): void {
   placeholder.style.display = "block";
   placeholder.style.aspectRatio = String(reserve.aspectRatio);
   if (reserve.maxWidth !== null) placeholder.style.maxWidth = `${reserve.maxWidth}px`;
+}
+
+function linkSig(link: ImageLink | undefined): string {
+  return (link?.mark ?? "") + "|" + String(link?.active === true);
 }
 
 /** 正文栏宽 = 替换区所在行的宽度（包装盒自己是 `width: 100%`，量不出比它更外层的栏宽）；

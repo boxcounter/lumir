@@ -94,8 +94,8 @@ import { t } from "../copy";
 // @lezer/common 不是直接依赖（callout.ts 同口径），SyntaxNode 类型从 syntaxTree 推导。
 type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
 
-/** 附件 provider 注入/变更时派发，强制重建装饰。 */
-export const previewRefresh = StateEffect.define<null>();
+export { previewRefresh } from "./preview-refresh";
+import { previewRefresh } from "./preview-refresh";
 
 /**
  * wikilink 语义解析的查询口（唯一实现是 Rust link_graph，经 invoke 到达）。

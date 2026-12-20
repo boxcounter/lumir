@@ -213,7 +213,7 @@ class LinkMenu implements LinkMenuHandle {
 
     const rows: Array<{ label: string; hint?: string; snippet?: boolean; run(): void }> =
       list !== undefined
-        ? list.items.map((item) => ({ label: item.label, hint: item.hint, snippet: true, run: () => this.execute(item.run) }))
+        ? list.items.map((item) => ({ label: item.label, hint: item.hint, snippet: true, run: () => this.executeHandingFocus(item.run) }))
         : [
             { label: openLabel(request.openKind), hint: t("D1182"), run: () => this.execute(request.open) },
             { label: t("D1177"), run: () => this.execute(() => this.deps.copyText(request.target)) },
@@ -303,6 +303,14 @@ class LinkMenu implements LinkMenuHandle {
     this.cursor = 0;
     // 先摘掉再 remove：移除持焦元素会触发 focusout，此时 this.menu 已空，不会重入 close。
     menu?.remove();
+  }
+
+  /** 引用列表的项：动作自己负责把焦点交回并放下新选区（跳转），所以这里只关闭、不走 restoreFocus。
+   *  restoreFocus 是「保住阅读位置」的交还（focusPreservingReadingPosition 会在下一帧再写回一次旧视口）：
+   *  紧接着的跳转若先于那次写回，视口会被拽回出发处、光标却在目标处（2026-12-20 门禁偶发超时的根因）。 */
+  private executeHandingFocus(action: () => void): void {
+    this.close(false);
+    action();
   }
 
   /** 执行项：先主动关闭（归还焦点）再执行动作——动作（编辑 = 把光标放进源码）要落在已归还焦点的编辑器上。 */
