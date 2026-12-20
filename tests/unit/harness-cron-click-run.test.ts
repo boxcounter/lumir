@@ -146,7 +146,12 @@ test("done 收尾：cron 切屏态下按后端快照只重建内容（专用会�
 // 点击无接收方（新合同，未在本 mission 解决）。这里的三个缺陷是同一条链路上另行发现的
 // 合同内问题——一旦点击真的到达，它们就会各自吃掉这次点击。
 
-const ENSURE_CRON_VAULT = functionBodyOf(MAIN_SOURCE, "ensureCronVault");
+// 2026-12-20（场景 170 竞态）起判据与顺序下沉到 src/cron-vault.ts 的 `ensureCronVaultWith`，
+// main.ts 的 `ensureCronVault` 只注入依赖（dirty 门 `vaultSwitchBlock()` 与 D109 文案留在这里）。
+// 两段按「装配层 → 判据层」拼接后对账；恢复晚到的行为判据在 tests/unit/cron-vault.test.ts。
+const CRON_VAULT_SOURCE = readFileSync(new URL("../../src/cron-vault.ts", import.meta.url), "utf8");
+const ENSURE_CRON_VAULT =
+  functionBodyOf(MAIN_SOURCE, "ensureCronVault") + "\n" + functionBodyOf(CRON_VAULT_SOURCE, "ensureCronVaultWith");
 
 /** 切换**之后**再判一次「打开成功了吗」的形态。判据只看 `switchToVault(` 之后的部分：
  *  切换前的前置判定不在这个判据里。 */

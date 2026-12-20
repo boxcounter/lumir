@@ -180,6 +180,7 @@ import {
 } from "./copy";
 import type { Language } from "./copy";
 import { cronNoticeText, cronNoticeTone } from "./copy";
+import { ensureCronVaultWith } from "./cron-vault";
 import type { CronNoticePayload } from "./copy";
 import { invalidateMermaidTheme } from "./preview/mermaid";
 import { logEvent, sampleCallback } from "./diagnostics";
@@ -4271,8 +4272,8 @@ type CronRunPayload = RunSpecPayload & {
  *  `switchToVault`（内部的 `vaultOpenPath` + 唯一装载实现 `applyVault`）。
  *
  *  三条判据都在这里：
- *   - 同一 vault（`samePath`，与切换链路同一份路径对比）直接返回：不重装树、不作废标签，
- *     当前 TAB 状态原样保留；
+ *   - 同一 vault（`samePath`，与切换链路同一份路径对比）不切换：不重装树、不作废标签，
+ *     当前 TAB 状态原样保留（只等当前那份恢复 Promise，已收尾时零等待）；
  *   - 有未保存修改时**不切换**：`applyVault` 会 `editor.reset()` 掉全部标签，而点击通知是
  *     无人值守意图，不能拿用户的未保存内容当代价。判据与提示复用既有守卫
  *     （`vaultSwitchBlock` + D109 文案），本文件不写第二份；
@@ -4281,12 +4282,21 @@ type CronRunPayload = RunSpecPayload & {
  *     会在尾斜杠 / 软链下把一次成功的切换判成失败——配置里存的是绝对路径原值，而 vault 根是
  *     后端规范化后的路径。 */
 async function ensureCronVault(root: string): Promise<void> {
-  if (loadedRoot !== undefined && samePath(loadedRoot, root)) return;
-  const blocked = save.vaultSwitchBlock();
-  if (blocked !== null) {
-    throw new Error(vaultGuardText(vaultName, blocked.dirtyCount));
-  }
-  await switchToVault(root);
+  // 返回前等目标 vault 的会话 / 布局恢复收尾（场景 170 竞态，见 src/cron-vault.ts）：否则晚到的
+  // `applyStoredLayout` 会按存储布局把调用方随后打开的 harness pane 收起。
+  await ensureCronVaultWith(
+    {
+      loadedRoot: () => loadedRoot,
+      samePath,
+      blockedText: () => {
+        const blocked = save.vaultSwitchBlock();
+        return blocked === null ? null : vaultGuardText(vaultName, blocked.dirtyCount);
+      },
+      switchToVault,
+      restoreDone: () => vaultRestoreDone,
+    },
+    root,
+  );
 }
 
 /** `cron:run` 处理器：点击发起 → 交互槽位（用户看得见）；定时 / 拉取 → 运行槽位（独立
