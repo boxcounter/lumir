@@ -803,7 +803,7 @@ node scripts/acceptance/run.mjs --lane all          # 缺省：先后台、再�
 
 ### 驱动接口
 
-驱动只负责「按指定方式投递」与「如实报告是否生效」，不替调度层抢前台。套件对驱动的调用在后台跑道里带 `delivery: "background"`；驱动回执带 `delivery` 与 `verified`（驱动自己验过落地为 true，只能报「已发送」为 false）。前台投递由调度层负责：先 `tryForeground`，再调驱动。DSH 驱动细节见 [drivers/dsh/README.md](drivers/dsh/README.md)。
+驱动只负责「按指定方式投递」与「如实报告是否生效」，不替调度层抢前台。套件对驱动的调用在后台跑道里带 `delivery: "background"`；驱动回执带 `delivery` 与 `verified`（驱动自己验过落地为 true，只能报「已发送」为 false）。前台投递由调度层负责：先 `tryForeground`，再调驱动。各驱动自己的翻译细节与已知边界见 `scripts/acceptance/drivers/<驱动>/README.md`。
 
 ## 场景格式
 

@@ -70,6 +70,24 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 
   驱动固定设 `DSH_CUA_CONSENT=allow`（无人值守放行）。翻译细节、快照重排规则与已知 fidelity 缺口见
   [scripts/acceptance/drivers/dsh/README.md](../../../scripts/acceptance/drivers/dsh/README.md)。
+- **能力口径不在这里手写**：哪类输入在后台 / 前台可用，以探针实测的
+  [scripts/acceptance/capabilities/dsh.json](../../../scripts/acceptance/capabilities/dsh.json) 为准（记录了工具版本），
+  口径与跑道推导见 [scripts/acceptance/README.md](../../../scripts/acceptance/README.md)「输入投递」节。
+  驱动 `bin.mjs info` 报告驱动名与 `dsh --version`，起跑时与清单比对（不一致拒跑）。
+
+## 升级后必做
+
+DSH 升级（`dsh --version` 变了）后依次做，缺一项都不算升级完成：
+
+1. **重跑能力探针并提交新清单**：`LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" node scripts/acceptance/capability-probe.mjs`
+   （缺省只测后台条件，不抢前台；要测前台条件加 `--modes both`，会把被测实例提到前台，先向 Alex 申报机器窗口）。
+   产出 `scripts/acceptance/capabilities/dsh.json`，提交进仓库。不重跑的后果：起跑自检报「能力清单过期」并拒跑。
+   清单变化后能进后台跑道的场景会自动增减，台账（`dsh.lane-ledger.json`）里的对照结论随工具版本作废，
+   下一次 `--lane all` 会重新做双条件对照。
+2. **子代理路由守卫**：升级后拿一个 `minimax-cn` 主会话派一次**不带路由**的子代理，看到「补写路由」的拒绝才算守卫还在
+   （守卫依赖 `ctx.subagents.startActivation` 的方法名与 `agentOptions` 的「未传即继承」语义，细节见下文「路由守卫（本机插件）」）。
+3. **其余已知的版本敏感点**：沙箱档位观察（「沙箱档位与提权」节）里与版本相关的结论需要时复测；
+   能力入口的 profile manifest 与 bridge 路径（「computer use 能力入口」节）确认仍成立。
 
 ## 可用模型与分档
 
@@ -118,8 +136,8 @@ desktop profile 装了一个 Host 级插件 `~/.dsh/profiles/desktop/plugins/sub
 - `subagent_fork` 豁免：该工具不开放路由字段，只能继承父模型，拦住等于禁用 fork。
 - 审计：每次判定写一行进 `~/.dsh/subagent-route-guard.log`（`allow` / `reject` + provider + 是否显式）。
 - 升级风险：插件依赖 `ctx.subagents.startActivation` 这个方法名与 `agentOptions` 的「未传即继承」语义。
-  DSH 升级后若方法改名，插件会在加载时抛错（fail loud）；若语义变了而方法名没变，则可能静默失效——
-  升级后拿一个 M4 会话派一次不带路由的子代理，看到报错才算守卫还在。
+  DSH 升级后若方法改名，插件会在加载时抛错（fail loud）；若语义变了而方法名没变，则可能静默失效。
+  升级后的检查步骤收在上面的「升级后必做」第 2 项，不在这里重复。
 - 自测：`node --test .local/dsh-guard/guard.test.mjs`（拒绝 / 放行 / fork 豁免 / 显式放行 / 幂等 / 热更新，共 6 项）。
 
 主干「子代理模型调度」按这里读到的可用模型映射，不照抄别的 harness 的 alias。

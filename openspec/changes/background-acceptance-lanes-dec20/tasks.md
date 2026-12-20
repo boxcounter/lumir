@@ -27,8 +27,8 @@
 
 ## 5. 流程层
 
-- [ ] 5.1 `docs/process/harness/dsh.md` 新增「升级后必做」：重跑能力探针并提交清单；收纳子代理路由守卫的升级检查；computer use 节改为引用能力清单，不再手写能力口径。
-- [ ] 5.2 `docs/process/harness/kimi-code.md` 加同名指针。
+- [x] 5.1 `docs/process/harness/dsh.md` 新增「升级后必做」：重跑能力探针并提交清单；收纳子代理路由守卫的升级检查；computer use 节改为引用能力清单，不再手写能力口径。
+- [x] 5.2 `docs/process/harness/kimi-code.md` 加同名指针。
 
 ## 6. 验证
 
