@@ -9,7 +9,7 @@ const OTHER = 7;
 const INFO = { driver: "mock", toolVersion: "1.0" };
 
 /** 模拟驱动 + 界面：lies 里列出的能力类「自报已发送但界面不变」；steals 里的会把前台抢给被测实例。 */
-function mockEnv({ lies = [], steals = [], throws = [], blockReset = false } = {}) {
+function mockEnv({ lies = [], steals = [], throws = [], blockReset = false, noFocus = false } = {}) {
   const s = { editor: blockReset ? "bravo-1\n" : "alpha-1\nalpha-2\n", y: 50, front: OTHER, caret: 0 };
   const insert = (text) => {
     s.editor = s.editor.slice(0, s.caret) + text + s.editor.slice(s.caret);
@@ -40,6 +40,9 @@ function mockEnv({ lies = [], steals = [], throws = [], blockReset = false } = {
       s.caret = 0;
       s.front = OTHER;
       return s.editor.includes(marker);
+    },
+    async focusEditor() {
+      return !noFocus;
     },
     async keyboardWorks() {
       return !lies.includes("keyboard") && !throws.includes("keyboard");
@@ -123,4 +126,11 @@ test("judgeCell：前台条件下界面变了即可用；读不到前台的后�
 
 test("每个能力类要么有实验要么声明无投递面（新增能力类漏配时判红）", () => {
   for (const c of CAPABILITY_CLASSES) assert.ok(EXPERIMENTS[c] || NO_SURFACE[c], c);
+});
+
+test("探针自测：建立不了编辑器焦点 ⇒ 键盘与指针实验都是 untested，不记成不可用", async () => {
+  const m = await runProbe({ env: mockEnv({ noFocus: true }), info: INFO, modes: ["background"] });
+  assert.equal(m.classes.keyboard.background.status, "untested");
+  assert.equal(m.classes["pointer-click"].background.status, "untested");
+  assert.equal(m.classes.press.background.status, "available");
 });

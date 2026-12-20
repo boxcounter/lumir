@@ -119,7 +119,7 @@ pub fn run() {
             let _ = wake_tx.send(CronMessage::DrainClicks);
         }));
     }
-    tauri::Builder::default()
+    with_startup_activation(tauri::Builder::default())
         // 外链打开（M144）：插件注册后 `app.opener()` 可用（Rust 侧调用不经 ACL）。
         // `open_js_links_on_click(false)`：插件默认会往 webview 注入一段脚本，把
         // `<a target=_blank>` 的点击直接开成浏览器——那是绕开本仓 scheme 校验的第二条
@@ -466,6 +466,20 @@ fn apply_startup_size(app: &tauri::AppHandle) {
             eprintln!("lumir: 启动激活前台失败：{e}");
         }
     }
+}
+
+/// 启动期的 app 级激活（tao 在 did_finish_launching 里 `activateIgnoringOtherApps`）：缺省 true = 照旧抢前台；
+/// 验收后台启动标记存在时改 false = 仅当没有别的 app 在前台才激活（Alex 2026-12-20 裁决，同上；
+/// 与 `apply_startup_size` 里跳过那次 `set_focus` 是同一个目的的两半，缺一半后台启动就仍会抢前台）。
+#[cfg(target_os = "macos")]
+fn with_startup_activation<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    let marker = std::env::var(NO_STARTUP_FOCUS_ENV).ok();
+    builder.activate_ignoring_other_apps(should_focus_on_startup(marker.as_deref()))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn with_startup_activation<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    builder
 }
 
 /// 验收后台跑道的启动标记变量名（只由验收套件设置，见 `apply_startup_size` 的注释）。

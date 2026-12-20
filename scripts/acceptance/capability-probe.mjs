@@ -143,6 +143,18 @@ async function main() {
       const ok = (await readAx(cu, pid)).editor?.includes(marker) === true;
       return ok;
     },
+    async focusEditor() {
+      const ax = await readAx(cu, pid);
+      if (!ax.textarea) return false;
+      try {
+        await cu.click(pid, { index: ax.textarea.index });
+      } catch {
+        return false;
+      }
+      await sleep(500);
+      const after = await readAx(cu, pid);
+      return after.nodes.some((n) => n.focused && n.role === "AXTextArea");
+    },
     keyboardWorks() {
       return this.results?.keyboard?.[this.mode]?.status === "available";
     },

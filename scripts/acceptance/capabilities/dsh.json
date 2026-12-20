@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "driver": "dsh",
+  "toolVersion": "0.3.0-rc.4",
+  "probedAt": "2026-12-20T13:41:01.330Z",
+  "probeVersion": 1,
+  "classes": {
+    "keyboard": {
+      "background": {
+        "status": "available",
+        "evidence": "界面真变了：KBD1 出现 0→1 次，z 出现 0→1 次；前台 1326 → 1326"
+      },
+      "foreground": {
+        "status": "untested",
+        "evidence": "本次探针没跑 foreground 条件"
+      }
+    },
+    "press": {
+      "background": {
+        "status": "available",
+        "evidence": "界面真变了：编辑器内容 \"alpha-1\\nalph\" → \"bravo-1\\nbrav\"；前台 1326 → 1326"
+      },
+      "foreground": {
+        "status": "untested",
+        "evidence": "本次探针没跑 foreground 条件"
+      }
+    },
+    "set-value": {
+      "background": {
+        "status": "available",
+        "evidence": "界面真变了：SETV-1 出现 0→1 次；前台 1326 → 1326"
+      },
+      "foreground": {
+        "status": "untested",
+        "evidence": "本次探针没跑 foreground 条件"
+      }
+    },
+    "text-locate": {
+      "background": {
+        "status": "unavailable",
+        "evidence": "驱动的 8 个工具里没有选区 / 光标定位工具（手工读数：直接写选区后台无效）"
+      },
+      "foreground": {
+        "status": "untested",
+        "evidence": "本次探针没跑 foreground 条件"
+      }
+    },
+    "pointer-click": {
+      "background": {
+        "status": "unavailable",
+        "evidence": "界面未变：基线标记 B0 在偏移 15，点击后键入的 PCK 在偏移 17（紧跟 B0 = 17 说明光标没动）（工具自报 {\"ok\":true,\"path\":\"pointer\",\"point\":[1202,740],\"result\":{\"dispatched\":true},\"delivery\":\"background\",\"verified\":false}）"
+      },
+      "foreground": {
+        "status": "untested",
+        "evidence": "本次探针没跑 foreground 条件"
+      }
+    },
+    "pointer-drag": {
+      "background": {
+        "status": "unavailable",
+        "evidence": "驱动的 8 个工具里没有拖拽工具（套件的拖拽走自带的系统级通道，与清单无关）"
+      },
+      "foreground": {
+        "status": "untested",
+        "evidence": "本次探针没跑 foreground 条件"
+      }
+    },
+    "scroll": {
+      "background": {
+        "status": "available",
+        "evidence": "界面真变了：编辑器节点 y 229 → -72；前台 1326 → 1326"
+      },
+      "foreground": {
+        "status": "untested",
+        "evidence": "本次探针没跑 foreground 条件"
+      }
+    },
+    "ime": {
+      "background": {
+        "status": "unavailable",
+        "evidence": "驱动没有输入法投递面"
+      },
+      "foreground": {
+        "status": "untested",
+        "evidence": "本次探针没跑 foreground 条件"
+      }
+    }
+  }
+}

@@ -64,7 +64,9 @@ export const EXPERIMENTS = {
     }),
   },
   keyboard: {
-    prepare: (env) => env.reset("probe-a.md", "alpha-1"),
+    // 打开文件后焦点留在文件树按钮上（真机读数），键盘要先有编辑器焦点：用「按下」把焦点交给编辑器。
+    // 建立不了编辑器焦点 ⇒ 前置不成立（untested），不把它记成「键盘不可用」。
+    prepare: async (env) => (await env.reset("probe-a.md", "alpha-1")) && (await env.focusEditor()),
     act: async (env) => ({ type: await env.typeText("KBD1"), key: await env.pressKey("z") }),
     verdict: (b, a) => ({
       changed: count(a.editor, "KBD1") === count(b.editor, "KBD1") + 1 && count(a.editor, "z") === count(b.editor, "z") + 1,
@@ -80,17 +82,23 @@ export const EXPERIMENTS = {
     }),
   },
   "pointer-click": {
-    // 起点：新开的编辑器光标在文首。点末行再键入标记：标记落在文首之外 ⇒ 点击真的移动了光标。
-    // 键入走键盘（前置：键盘在该模式可用，否则 untested）。
-    prepare: async (env) => (await env.reset("probe-a.md", "alpha-1")) && (await env.keyboardWorks()),
+    // 先键入基线标记 B0 量出点击前的光标位置（聚焦后光标不一定在文首），点击后再键入 PCK：
+    // PCK 不紧跟在 B0 后面 ⇒ 点击真的移动了光标。键入走键盘（前置：键盘在该模式可用，否则 untested）。
+    prepare: async (env) =>
+      (await env.reset("probe-a.md", "alpha-1")) && (await env.focusEditor()) && (await env.keyboardWorks()),
     act: async (env) => {
+      await env.typeText("B0");
       const report = await env.clickEditorBottom();
       await env.typeText("PCK");
       return report;
     },
     verdict: (b, a) => {
+      const base = a.editor.indexOf("B0");
       const at = a.editor.indexOf("PCK");
-      return { changed: at > 0, detail: `标记 PCK 落在偏移 ${at}（基线光标在文首 = 0；> 0 说明点击移动了光标）` };
+      return {
+        changed: base >= 0 && at >= 0 && at !== base + 2,
+        detail: `基线标记 B0 在偏移 ${base}，点击后键入的 PCK 在偏移 ${at}（紧跟 B0 = ${base + 2} 说明光标没动）`,
+      };
     },
   },
   scroll: {
