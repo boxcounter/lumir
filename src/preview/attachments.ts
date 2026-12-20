@@ -862,6 +862,7 @@ export class ImageWidget extends WidgetType {
     // 外层链接进出显露态（change fix-linked-image-arrow-wrap-dec13）：渲染态带尾标、显露态不带，两态是同一个 <img>——原地增删尾标，
     // 不重建、不重读（与「进出显露态不重建」同一口径）。挂载盒的钉宽不动：窄图两态宽度相同，宽图本就没钉。
     syncLinkMark(dom, img.parentElement as HTMLElement, this.link);
+    dom.dataset.linkSig = linkSig(this.link);
     return true;
   }
 
