@@ -33,11 +33,13 @@ import { carriesLinkSyntaxStyle } from "./links";
 
 type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
 
-export const LINK_SYNTAX_CLASS = "cm-lp-link-syntax";
+// 类名不带 `cm-lp-` 前缀：这是高亮层的级联复刻，不是 live preview 的语义装饰（逐字符场景按 `cm-lp-*` 读装饰语义，
+// 删除线 / 标题下的修饰类若带该前缀会被当成新装饰，emphasis-nested-inline-dec12 判红即此）。
+export const LINK_SYNTAX_CLASS = "cm-link-syntax";
 /** 只给链接色、不加下划线：删除线区间（见头注释第 2 条）。 */
-export const LINK_SYNTAX_PLAIN_CLASS = "cm-lp-link-syntax-plain";
+export const LINK_SYNTAX_PLAIN_CLASS = "cm-link-syntax-plain";
 /** 颜色继承外层：标题里的链接（见头注释第 3 条）。 */
-export const LINK_SYNTAX_INHERIT_CLASS = "cm-lp-link-syntax-inherit";
+export const LINK_SYNTAX_INHERIT_CLASS = "cm-link-syntax-inherit";
 const marks = new Map<string, Decoration>();
 function markOf(plain: boolean, inherit: boolean): Decoration {
   const cls = [LINK_SYNTAX_CLASS, plain ? LINK_SYNTAX_PLAIN_CLASS : "", inherit ? LINK_SYNTAX_INHERIT_CLASS : ""].filter((c) => c !== "").join(" ");
