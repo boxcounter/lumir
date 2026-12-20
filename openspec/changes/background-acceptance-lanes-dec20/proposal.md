@@ -67,7 +67,7 @@
 
 ## Non-goals
 
-- **不改产品代码**（`src/**`、`src-tauri/**`），不改任何场景的断言内容。
+- **不改产品代码**（`src/**`、`src-tauri/**`），不改任何场景的断言内容。**唯一例外**（Alex 2026-12-20 裁决，原话：「允许：只在验收模式跳过启动切前台」）：`src-tauri/src/lib.rs` 的 `apply_startup_size` 在验收套件设置的后台启动标记（环境变量 `LUMIR_ACCEPTANCE_NO_STARTUP_FOCUS=1`）存在时跳过那一次启动 `set_focus`；无标记的正常启动行为逐字不变（2026-10-13 的无条件激活裁决保持有效），由 Rust 单测钉住。原因：产品启动时无条件激活会让每个场景的实例重启都抢走 Alex 正在用的前台，后台跑道无法成立。
 - **不绕过工具不支持的能力**：后台不可用的能力就走前台，不引入系统鼠标、不用脚本合成输入。
 - **不做细粒度能力模型**：能力类保持小闭集；遇到清单判断过宽的个案，先加探针实验，再考虑拆类，拆类须在报告里说明理由。
 - **不在本 change 改安装版暂停规则**：后台跑道运行时安装版在场是否影响读数，实测后另行送裁。
@@ -76,7 +76,7 @@
 ## Impact
 
 - 影响的 specs：无产品行为变更（与此前驱动类 change 同口径，`skip_specs: true`）；AI 入口：豁免，理由是只改验收工具链、与 Lumir 用户可见功能无关。
-- 影响的文件：`scripts/acceptance/run.mjs`、`scripts/acceptance/lib/**`（能力类推导、调度、前台守卫、启动方式）、`scripts/acceptance/drivers/**`（按指定方式投递、去掉版本绕法）、新增探针脚本与能力清单文件、`scripts/acceptance/README.md`、`docs/process/harness/dsh.md`、`docs/process/harness/kimi-code.md`（只加「升级后必做」指针）。
+- 影响的文件：`src-tauri/src/lib.rs`（仅上述启动标记例外）、`scripts/acceptance/run.mjs`、`scripts/acceptance/lib/**`（能力类推导、调度、前台守卫、启动方式）、`scripts/acceptance/drivers/**`（按指定方式投递、去掉版本绕法）、新增探针脚本与能力清单文件、`scripts/acceptance/README.md`、`docs/process/harness/dsh.md`、`docs/process/harness/kimi-code.md`（只加「升级后必做」指针）。
 - 主要风险：探针判据不够严，把实际不可靠的能力记成可用 ⇒ 由第 5 层双条件对照兜住，并自动降回前台。
 - 真机：探针一次约 10 分钟（只在工具升级时跑）；实现期的前后台对照需要申报机器窗口，后台段落按设计不占前台。
 

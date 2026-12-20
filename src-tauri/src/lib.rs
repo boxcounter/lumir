@@ -455,9 +455,25 @@ fn apply_startup_size(app: &tauri::AppHandle) {
     // activateIgnoringOtherApps，重复激活无害（Dock/LaunchServices 启动本就会激活）。
     // 只发生在启动落窗这一次；tao 的 set_focus 对已最小化/不可见窗口自行跳过，
     // 后续恢复路径不再调用本函数，不会重复抢前台。
-    if let Err(e) = window.set_focus() {
-        eprintln!("lumir: 启动激活前台失败：{e}");
+    // 验收后台跑道的启动标记（Alex 2026-12-20 裁决：「允许：只在验收模式跳过启动切前台」）：
+    // 与上面 10-13 的无条件激活裁决的关系——10-13 管的是正常启动，那条行为逐字不变；
+    // 这一条只给验收套件的后台跑道开一个窄口：套件设置 `LUMIR_ACCEPTANCE_NO_STARTUP_FOCUS=1`
+    // 才跳过这一次 set_focus，让后台跑道不抢 Alex 正在用的前台。变量只由验收套件设置，
+    // 不是用户可见配置；缺省 / 其它取值一律照旧激活。
+    let marker = std::env::var(NO_STARTUP_FOCUS_ENV).ok();
+    if should_focus_on_startup(marker.as_deref()) {
+        if let Err(e) = window.set_focus() {
+            eprintln!("lumir: 启动激活前台失败：{e}");
+        }
     }
+}
+
+/// 验收后台跑道的启动标记变量名（只由验收套件设置，见 `apply_startup_size` 的注释）。
+const NO_STARTUP_FOCUS_ENV: &str = "LUMIR_ACCEPTANCE_NO_STARTUP_FOCUS";
+
+/// 启动落窗后要不要 `set_focus`：仅当标记恰为 `1` 时跳过，其余（含未设置）照旧激活。
+fn should_focus_on_startup(marker: Option<&str>) -> bool {
+    marker != Some("1")
 }
 
 /// 窗口所在显示器的工作区尺寸（物理像素，macOS 上即 `NSScreen.visibleFrame`——已排除菜单栏
@@ -2690,6 +2706,15 @@ fn notice_code(app: &tauri::AppHandle, code: &str, params: serde_json::Value) {
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
+    #[test]
+    fn startup_focus_skipped_only_with_acceptance_marker() {
+        assert!(super::should_focus_on_startup(None), "无标记照旧 set_focus");
+        assert!(super::should_focus_on_startup(Some("")));
+        assert!(super::should_focus_on_startup(Some("0")));
+        assert!(super::should_focus_on_startup(Some("true")));
+        assert!(!super::should_focus_on_startup(Some("1")), "有标记跳过 set_focus");
+    }
+
     use super::{
         edit_items_are_predefined_undo_redo, is_close_item_text, is_quit_item_text,
         is_select_all_item_text, menu_command_of,
