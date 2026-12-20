@@ -11,9 +11,11 @@
 //   1. --unit 变异让单测失败 → 1；变异后仍全绿 → 0（「变异没抓到」）；
 //   2. 同时 --unit / --spec：后一个绿 runner 不覆盖前一个红；
 //   3. --spec 假 runner 输出 Playwright 风格 `  2 failed` 且 exit 1 → 1；
-//   4. 单测文件不存在 / 单测文件 import 失败 → 3（不是「抓到」）；
-//   5. 绿的假视觉 runner 输出 >40 条匹配行 → 0（head 提前退出不能经 SIGPIPE 变成 141「抓到」）；
-//   6. 假 runner 非零但没有失败行（含 runner 自己 exit 2，不与脚本中止码 2 相撞）→ 3；
+//   4. 单测文件不存在 / 单测文件 import 失败（N 全部是加载失败）→ 3（不是「抓到」）；
+//   5. 混合文件：一个加载失败 + 真实断言失败 → 1（`ℹ fail 6` 不被一个 `'test failed'` 吞成 3）；
+//   6. 绿的假视觉 runner 输出 >40 条匹配行 → 0（head 提前退出不能经 SIGPIPE 变成 141「抓到」）；
+//   7. 假 runner 非零但没有失败 summary 行（含 runner 自己 exit 2，不与脚本中止码 2 相撞）→ 3；
+//   8. 测试输出行以 `2 failed …` 开头（不是 Playwright summary 行）不得读作 1 → 0；
 //   全部跑法都核对源码恢复：恢复行未恢复文件数 0、工作区干净、源文件回到原文。
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -142,6 +144,14 @@ const MANY_LINES_GREEN_RUNNER = [
   "",
 ].join("\n");
 const CRASHING_VISUAL_RUNNER = "#!/usr/bin/env bash\necho \"Error: No tests found.\"\nexit 2\n";
+// 测试输出（不是 Playwright summary 行）：以 `2 failed …` 开头但行尾还有文字，不得判成抓到。
+const FAILED_TEXT_VISUAL_RUNNER = [
+  "#!/usr/bin/env bash",
+  'echo "2 failed attempts before retry succeeded"',
+  'echo "  2 passed (1.0s)"',
+  "exit 0",
+  "",
+].join("\n");
 
 test("--unit + --spec：单测红、假视觉 runner 绿时仍须 exit 1（后一个 runner 不能覆盖前一个失败）", () => {
   const r = runCase("unit-red-spec-green", RED_MUTATION, {
@@ -162,6 +172,16 @@ test("--spec：Playwright 风格假 runner 输出 `  2 failed` 且 exit 1 → ex
   assert.match(r.out, /ℹ fail 0\b/, `单测必须真的全绿：\n${r.out}`);
   assert.match(r.out, /2 failed/, `假视觉 runner 必须真的判红：\n${r.out}`);
   assert.equal(r.status, 1, `真实失败行必须判为抓到变异 exit 1（实际 ${r.status}）：\n${r.out}`);
+  assertRestored(r, r.out);
+});
+
+test("--spec：测试输出行以 `2 failed …` 开头（不是 summary 行）→ exit 0，不得读作 1", () => {
+  const r = runCase("spec-stdout-failed-text", GREEN_MUTATION, {
+    files: { "scripts/visual/run.sh": FAILED_TEXT_VISUAL_RUNNER },
+    args: ["--spec", "scenes/fake.spec.ts"],
+  });
+  assert.match(r.out, /2 failed attempts/, `假视觉 runner 的测试输出必须被展示：\n${r.out}`);
+  assert.equal(r.status, 0, `只有 summary 行才能读作抓到；输出行不得被读作 1（实际 ${r.status}）：\n${r.out}`);
   assertRestored(r, r.out);
 });
 
@@ -200,6 +220,30 @@ test("--unit：单测文件 import 失败（node:test 记为 fail，但不是真
     unit: "tests/unit/broken-import.test.mjs",
   });
   assert.equal(r.status, 3, `测试文件加载失败必须 exit 3（实际 ${r.status}）：\n${r.out}`);
+  assert.match(r.out, /runner 出错/, `runner 出错必须打诊断：\n${r.out}`);
+  assertRestored(r, r.out);
+});
+
+test("--unit：混合文件（一个加载失败 + 真实断言失败）→ exit 1（真实抓到不被吞成无效 3）", () => {
+  const r = runCase("unit-mixed-load-and-assert", RED_MUTATION, {
+    files: { "tests/unit/broken-import.test.mjs": BROKEN_IMPORT_TEST },
+    unit: "tests/unit/*.test.mjs",
+  });
+  assert.match(r.out, /ℹ fail 2\b/, `混合文件必须是一个加载失败 + 一个断言失败（fail 2）：\n${r.out}`);
+  assert.equal(r.status, 1, `混合文件有真实断言失败必须 exit 1（实际 ${r.status}）：\n${r.out}`);
+  assertRestored(r, r.out);
+});
+
+test("--unit：全部为加载失败（两个坏文件）→ exit 3", () => {
+  const r = runCase("unit-all-load-failures", RED_MUTATION, {
+    files: {
+      "tests/unit/broken-a.test.mjs": 'import { nope } from "./missing-a.mjs";\n',
+      "tests/unit/broken-b.test.mjs": 'import { nope } from "./missing-b.mjs";\n',
+    },
+    unit: "tests/unit/broken-*.test.mjs",
+  });
+  assert.match(r.out, /ℹ fail 2\b/, `两个坏文件必须都计入 fail（fail 2）：\n${r.out}`);
+  assert.equal(r.status, 3, `全部是加载失败必须 exit 3（实际 ${r.status}）：\n${r.out}`);
   assert.match(r.out, /runner 出错/, `runner 出错必须打诊断：\n${r.out}`);
   assertRestored(r, r.out);
 });

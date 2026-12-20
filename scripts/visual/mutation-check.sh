@@ -11,13 +11,17 @@
 #   1   抓到变异：runner 日志里有真实测试失败行（node:test `ℹ fail N` N≥1；Playwright `N failed` N≥1）。
 #        同时给 --unit 与 --spec 时：任一 runner 为 3 即 3，否则任一为 1 即 1，否则 0；
 #   3   runner 出错，读数无效：runner 退出码非零，但日志里没有真实测试失败行（单测文件不存在 /
-#       import 加载失败 / Playwright「No tests found」/ run.sh 启动或端口失败等）。runner 自己的
-#       2 / 64 不直接透传，不会与脚本自身的中止码相撞；
+#       import 加载失败 / Playwright「No tests found」/ run.sh 启动或端口失败等）；--unit 的
+#       `ℹ fail N` 若 N 全部是测试文件加载失败（N 等于 `'test failed'` 条目数）也归这一类，
+#       混合文件里只要还有任一真实断言失败仍判 1。runner 自己的 2 / 64 不直接透传，不会与脚本
+#       自身的中止码相撞；
 #   脚本自身的中止码：2 = 变异命令失败 / 变异没改文件 / 构建失败（读数无效，已恢复源码）；
 #                    64 = 参数错误或 --files 里有不干净的文件，拒绝开始。
 #   runner 原始输出先落 $logdir/mutation-<label>-{unit,spec}.log（退出码用 $? 直接取），展示时才
 #   grep|head 读日志：不能把 runner 接进 head 管道——匹配行超过上限时 head 提前退出，runner 会吃
 #   SIGPIPE 得 141，把绿的 run.sh 误读成「抓到」（评审 r1 P1）。
+#   注意：删 export 等导致加载期 SyntaxError 的变异读作 3（无效，tsc 层能抓）——加载失败不会
+#   跑到任何断言，没有可判「抓到」的真实测试失败行。
 #
 # 为什么要有这个脚本（REVIEW.md「断言等价于子串，没有区分度」条的现场）：变异让 tsc 失败 → build 失败 → vite preview 照旧服务**旧 dist**，
 # 判据跑在未变异的产物上得到「绿」，看上去像「变异没被抓到」或「判据恒绿」，其实是变异根本没进产物（add-activatable-registry-gate-dec11 第一次
@@ -75,13 +79,21 @@ if [ "$no_build" -eq 0 ] && [ "$after" = "$before" ]; then echo "[$label] 变异
 
 # runner 日志 / 退出码 → 读数分类：1=抓到（日志有真实测试失败行）；3=runner 出错（非零但没有真实
 # 失败行）；0=没抓到（退出码 0 且没有失败行）。真实失败只看日志里的汇总行；测试文件加载失败在
-# node:test 的 spec reporter 里也会有一行 `ℹ fail 1`，但失败明细是通用的 'test failed'（真实断言 /
-# 抛错有 AssertionError 或具体错误栈），按 runner 出错处理（评审 r1 P2 的 import 错）。
+# node:test 的 spec reporter 里也会记进 `ℹ fail N`，失败明细是通用的 'test failed' 行（真实断言 /
+# 抛错有 AssertionError 或具体错误栈）。只有 N 全部是加载失败（N 等于 'test failed' 条目数）才判
+# runner 出错；混合文件（一个加载失败 + 若干真实断言失败）时 N > 加载失败数，仍判 1（评审 r2 P2）。
 classify_unit_result() { # $1=runner 退出码 $2=runner 日志
-  if grep -Eq "^[[:space:]]*'test failed'[[:space:]]*$" "$2"; then
-    echo 3
-  elif grep -Eq '^ℹ fail [1-9][0-9]*([[:space:]]|$)' "$2"; then
-    echo 1
+  local fail_n load_n
+  fail_n="$(grep -E '^ℹ fail [0-9]+([[:space:]]|$)' "$2" | tail -n 1 | awk '{print $3}' || true)"
+  fail_n="${fail_n:-0}"
+  load_n="$(grep -cE "^[[:space:]]*'test failed'[[:space:]]*$" "$2" || true)"
+  load_n="${load_n:-0}"
+  if [ "$fail_n" -gt 0 ]; then
+    if [ "$fail_n" -gt "$load_n" ]; then
+      echo 1
+    else
+      echo 3
+    fi
   elif [ "$1" -ne 0 ]; then
     echo 3
   else
@@ -89,8 +101,10 @@ classify_unit_result() { # $1=runner 退出码 $2=runner 日志
   fi
 }
 
+# Playwright 的失败 summary 行是「行首仅空白 + 数字 + ' failed' 且行尾无其他文本」（实测 list
+# reporter 形如 `  2 failed`）；测试输出里以 `2 failed …` 开头的普通行不算 summary（评审 r2 P3）。
 classify_spec_result() { # $1=runner 退出码 $2=runner 日志
-  if grep -Eq '^[[:space:]]*[1-9][0-9]* failed([[:space:]]|$)' "$2"; then
+  if grep -Eq '^[[:space:]]*[1-9][0-9]* failed[[:space:]]*$' "$2"; then
     echo 1
   elif [ "$1" -ne 0 ]; then
     echo 3
