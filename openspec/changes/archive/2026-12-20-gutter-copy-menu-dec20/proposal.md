@@ -56,4 +56,10 @@ Alex 需求（2026-12-20）：在行号 gutter 上右键时弹出菜单，可选
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | quick `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）` exit 0；visual `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）` exit 0 |
 | native PASS | 是 | 707、722 `status.txt` = PASS（路径见上） |
-| archived | 否 | 否：待归档 |
+| archived | 是 | 归档提交 `1f2df00d`；`--archived` PASS（见下） |
+
+### 归档后（2026-12-20）
+
+- 归档提交：`1f2df00d`（归档目录 + `openspec/specs/keymap-commands/spec.md` + `docs/backlog.md` 队列条目核销）。
+- 包装器输出：`Task status: ✓ Complete` / `keymap-commands: update` / `~ 1 modified` / `Totals: + 0, ~ 1, - 0, → 0` / `Specs updated successfully.`；`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 787 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`。
+- 归档后审计：`node scripts/openspec-archive-check.mjs --archived gutter-copy-menu-dec20` 退出码 0 → `PASS（openspec/changes/archive/2026-12-20-gutter-copy-menu-dec20：1 条 MODIFIED，对比 26 段；人工恢复 0 段，声明认领 0 段）`。
