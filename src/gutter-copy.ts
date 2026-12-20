@@ -76,6 +76,9 @@ export function gutterCopyItems(source: GutterCopySource, absolutePath: GutterAb
     return [{ id: "absolute", label: t("D1373"), text: pathLineText(path, line) }];
   }
   const items: GutterCopyItem[] = [{ id: "relative", label: t("D1372"), text: pathLineText(path, line) }];
+  // vault 根缺席时的降级：正常产品路径不可达——`loadedRoot` 只在 applyVault 里写一次（在恢复标签 /
+  // 打开文档之前），全仓没有把它清回 undefined 的写入点；外部只读会话走上面的 external 分支、
+  // 不依赖 root。这里只是防编造的兜底：不拼假根，宁可不给绝对项（仍保留相对项）。
   if (root !== undefined) {
     items.push({ id: "absolute", label: t("D1373"), text: pathLineText(absolutePath(root, path), line) });
   }
