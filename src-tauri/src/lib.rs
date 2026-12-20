@@ -2712,7 +2712,10 @@ mod tests {
         assert!(super::should_focus_on_startup(Some("")));
         assert!(super::should_focus_on_startup(Some("0")));
         assert!(super::should_focus_on_startup(Some("true")));
-        assert!(!super::should_focus_on_startup(Some("1")), "有标记跳过 set_focus");
+        assert!(
+            !super::should_focus_on_startup(Some("1")),
+            "有标记跳过 set_focus"
+        );
     }
 
     use super::{
