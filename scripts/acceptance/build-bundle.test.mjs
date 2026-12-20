@@ -273,6 +273,12 @@ test("签名序列：先给 lumir-bin 钉验收 id，再不带 --deep 签整包"
   assert.ok(!cmds[1].includes("--deep"), "--deep 会把内层 identifier 冲回 lumir-bin-<hash>");
 });
 
+test("签名后登记 LaunchServices：lsregister -f <app>（退出后点击要靠它找到副本）", async () => {
+  const { registerCommand, LSREGISTER } = await import("./build-bundle.mjs");
+  assert.deepEqual(registerCommand("/x/Lumir.app"), [LSREGISTER, ["-f", "/x/Lumir.app"]]);
+  assert.ok(existsSync(LSREGISTER), `系统 lsregister 不在固定路径：${LSREGISTER}`);
+});
+
 test("重复装包装幂等：lumir-bin 里的真二进制原样保留", () => {
   const bundle = makeBundle("idempotent");
   try {

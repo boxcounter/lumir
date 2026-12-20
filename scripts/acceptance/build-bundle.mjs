@@ -125,6 +125,23 @@ exec "$(dirname "$0")/lumir-bin" "$@"
  * `--deep` 会按缺省规则重签内层，把刚钉的 identifier 冲回 `lumir-bin-<hash>`。顺序不能反：
  * 整包签名要封进改过签名的内层。
  */
+/** LaunchServices 登记工具（系统自带，路径固定）。 */
+export const LSREGISTER =
+  "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+
+/**
+ * 签名后把产物登记进 LaunchServices（`lsregister -f <app>`）。
+ *
+ * app 在场时点通知由进程内 delegate 接住，不经 LaunchServices；**app 退出后**点通知，usernoted
+ * 要按 bundle id 找能拉起的 app。tauri 构建的 `.app` 不会自动登记——2026-12-20 真机现场：
+ * usernoted 收到点击后报 `Failed to find appropriate application to launch for
+ * com.lumir.app.acceptance`，`lsregister -dump` 里该 id 记录数为 0，零 `cron_click`、无新进程；
+ * 手动 `lsregister -f` 后记录数为 4。`-f` 强制重登记：重建后签名 / 内容变了也按当前产物记账。
+ */
+export function registerCommand(appPath) {
+  return [LSREGISTER, ["-f", appPath]];
+}
+
 export function signCommands({ appPath, binaryPath, bundleId }) {
   const realBinary = path.join(path.dirname(binaryPath), "lumir-bin");
   return [
@@ -232,6 +249,9 @@ function main() {
     installIsolationWrapper(binaryPath);
     // 签名在改动之后：换过 bundle 内容再签，否则 UN 授权会把这份副本当成未签名身份（M636）。
     for (const args of signCommands({ appPath, binaryPath, bundleId })) run("codesign", args);
+    // 签名后登记 LaunchServices：否则「app 退出后点通知」系统找不到能拉起的副本（见 registerCommand）。
+    const [lsBin, lsArgs] = registerCommand(appPath);
+    run(lsBin, lsArgs);
   } catch (e) {
     fail(e.message);
   }

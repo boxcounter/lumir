@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, manualClickConfig, pickMenuBarClock, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { copyFixture, fixturesDir, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
@@ -4277,6 +4277,63 @@ test("isStaleIndexError：只认「索引失效 + 动作未发送」，其余一
     false,
     "坐标类错误与快照无关，重试无意义",
   );
+});
+
+// 2026-12-20 macOS 27.3 场景 171 现场原文：读到 stacked 条目到按下之间元素失效。
+const INVALID_ELEMENT_ERROR = "click 失败：error: AXUIElementPerformAction(`AXPress`) returned -25202 (available: )";
+
+test("isInvalidElementError：只认 AXPress 的 -25202（元素失效、动作未执行），其它 AX 码不重试", () => {
+  assert.equal(isInvalidElementError(new Error(INVALID_ELEMENT_ERROR)), true);
+  assert.equal(isRetryableNotificationClickError(new Error(INVALID_ELEMENT_ERROR)), true);
+  assert.equal(isRetryableNotificationClickError(new Error(STALE_INDEX_ERROR)), true);
+  assert.equal(
+    isRetryableNotificationClickError(new Error("click 失败：error: AXUIElementPerformAction(`AXPress`) returned -25205")),
+    false,
+    "-25205（不支持该动作）不是「元素失效」，重试无意义",
+  );
+  assert.equal(isInvalidElementError(new Error("returned -252020")), false, "码要整词匹配");
+});
+
+test("pickMenuBarClock：macOS 27.3 MenuBarAgent 的真实 extras 片段里认出 Clock，不误认 Control Center", () => {
+  // 2026-12-20 只读探查原文（KimiCU get_app_state，MenuBarAgent pid 1112），截取 Menu Extras 段。
+  const text = [
+    "- [1] AXMenuBar (Menu Extras) (disabled)",
+    "  - [11] AXMenuBarItem (Wi‑Fi, connected, 3 bars) @1270,6 22×22 actions=[AXPress, Remove from Menu Bar]",
+    "  - [13] AXMenuBarItem (Battery) @1308,6 26×22 actions=[AXPress, Remove from Menu Bar]",
+    "  - [15] AXMenuBarItem (Control Center) @1382,6 26×22 actions=[AXPress]",
+    "  - [17] AXMenuBarItem (Clock) @1424,6 68×22 actions=[AXPress]",
+  ].join("\n");
+  const node = pickMenuBarClock(parseNodes(text));
+  assert.equal(node?.index, 17);
+  assert.equal(pickMenuBarClock(parseNodes("- [0] AXApplication \"Control Center\"")), null, "27.3 的 ControlCenter 只剩 AXApplication");
+});
+
+test("manualClickConfig：未开启为 null；开启后带缺省标记与超时；非法超时报错", () => {
+  assert.equal(manualClickConfig({}), null);
+  assert.deepEqual(manualClickConfig({ LUMIR_ACCEPTANCE_MANUAL_CLICK: "1" }), {
+    marker: "/tmp/lumir-acceptance-manual-click.done",
+    timeoutMs: 180000,
+  });
+  assert.throws(() => manualClickConfig({ LUMIR_ACCEPTANCE_MANUAL_CLICK: "1", LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS: "abc" }));
+});
+
+test("waitManualClick：旧标记先删；标记出现即返回；超时判 InfraError（INVALID）", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manual-click-"));
+  const marker = path.join(dir, "done");
+  const notes = [];
+  const evidence = { record: (e) => notes.push(e.text) };
+  const printed = [];
+  fs.writeFileSync(marker, "stale");
+  await assert.rejects(
+    waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 600, evidence, print: (s) => printed.push(s) }),
+    (e) => e instanceof InfraError,
+    "旧标记不得被当成本次确认",
+  );
+  assert.match(printed.join(""), /acc-x[\s\S]*到点[\s\S]*touch /);
+  setTimeout(() => fs.writeFileSync(marker, ""), 300);
+  await waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 5000, evidence, print: () => {} });
+  assert.equal(fs.existsSync(marker), false, "用掉即删");
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("do: clickNotification（动作级）：索引失效被拒发后重读再点一次，证据留痕", async (t) => {

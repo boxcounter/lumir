@@ -4439,21 +4439,42 @@ function notificationCenterPid() {
   );
 }
 
-/** Control Center 进程（菜单栏的时钟项属于它）：打开 / 关闭通知中心面板的点击入口。 */
-function controlCenterPid() {
-  // 进程 comm 是 `ControlCenter`（无空格，macOS 15+）；`Control Center` 是 Accessibility 里的
-  // 显示名。两个名字都试，避免不同系统版本上 pgrep -x 落空（M620 实测前者命中）。
-  for (const name of ["ControlCenter", "Control Center"]) {
+/**
+ * 菜单栏时钟项的候选宿主进程（按序）。macOS 27.3（26C62）起菜单栏右侧的 extras（Wi‑Fi / 电池 /
+ * Control Center / Clock）由 `MenuBarAgent`（`com.apple.MenuBarAgent`）承载，`ControlCenter`
+ * 进程的 AX 树只剩一个 `AXApplication`（2026-12-20 只读探查：KimiCU 与原生 AX 读数一致，
+ * `AXExtrasMenuBar` 只挂在 MenuBarAgent 上，时钟项是 `AXMenuBarItem (Clock)`、
+ * identifier `com.apple.menuextra.clock`）。旧系统上它在 ControlCenter，两处都试。
+ */
+const MENU_BAR_CLOCK_HOSTS = ["MenuBarAgent", "ControlCenter", "Control Center"];
+
+/** 时钟项的定位判据（纯函数，自测共用）：`AXMenuBarItem` 且名字是 Clock / 时钟 / Date & Time。 */
+export function pickMenuBarClock(nodes) {
+  return nodes.find((node) => node.role === "AXMenuBarItem" && /\(Clock\)|时钟|Date & Time/.test(node.raw)) ?? null;
+}
+
+/**
+ * 在候选宿主里找菜单栏时钟项，返回 `{ pid, host, node }`。读树用原始 `cu.state` + `parseNodes`：
+ * MenuBarAgent 的窗口是两扇 `AXDialog`，`readAx` 的主窗判定会拒读（它只为 app 主窗设计）。
+ */
+async function findMenuBarClock(cu) {
+  const tried = [];
+  for (const host of MENU_BAR_CLOCK_HOSTS) {
+    let pid;
     try {
-      const out = execFileSync("/usr/bin/pgrep", ["-x", name], { encoding: "utf8" }).trim();
-      const pid = Number(out.split("\n")[0]);
-      if (Number.isInteger(pid) && pid > 0) return pid;
+      pid = Number(execFileSync("/usr/bin/pgrep", ["-x", host], { encoding: "utf8" }).trim().split("\n")[0]);
     } catch {
-      /* 试下一个名字 */
+      tried.push(`${host}（不在场）`);
+      continue;
     }
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    const snap = await cu.state(pid, { mode: "ax" });
+    const node = pickMenuBarClock(parseNodes(snap.text));
+    if (node) return { pid, host, node };
+    tried.push(`${host}（pid ${pid}，无时钟项）`);
   }
   throw new InfraError(
-    "Control Center 进程不在场：无法点开通知中心面板（菜单栏时钟项的宿主）——环境项，不是产品缺陷",
+    `菜单栏里找不到时钟项（Clock）——无法切换通知中心面板（环境项，不是产品缺陷）；已试：${tried.join("、")}`,
   );
 }
 
@@ -4486,18 +4507,10 @@ async function toggleNotificationCenter(cu, { want, evidence, action }) {
     });
     return want ? "notification-center-open" : "notification-center-closed";
   }
-  const ccPid = controlCenterPid();
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const ccAx = await readAx(cu, ccPid);
-    const clock = ccAx.nodes.find(
-      (node) => node.role === "AXMenuBarItem" && /\(Clock\)|时钟|Date & Time/.test(node.raw),
-    );
-    if (!clock) {
-      throw new InfraError(
-        "Control Center 的菜单栏里找不到时钟项（Clock）——无法切换通知中心面板（环境项，不是产品缺陷）",
-      );
-    }
-    await cu.click(ccPid, { index: clock.index });
+    const clock = await findMenuBarClock(cu);
+    evidence.record({ kind: "note", text: `${action}：时钟项宿主 ${clock.host}（pid ${clock.pid}）：${clock.node.raw}` });
+    await cu.click(clock.pid, { index: clock.node.index });
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
       if ((await isOpen()) === want) {
@@ -4555,6 +4568,57 @@ const CLICK_NOTIFICATION_ATTEMPTS = 3;
 export function isStaleIndexError(error) {
   const text = String(error?.message ?? error);
   return /AX target index/i.test(text) && /no action was sent/i.test(text);
+}
+
+/** 系统 AX 对已失效元素的拒绝：`AXUIElementPerformAction(AXPress)` 返回 **-25202**
+ *  （`kAXErrorInvalidUIElement`）。2026-12-20 macOS 27.3 场景 171 现场：读到 stacked 条目到按下之间
+ *  元素已失效（推测与 Summarize / 分组重排有关，未核实），动作没有执行。元素失效时系统不执行动作，
+ *  因此与「未发送」同族、可以重读再点；其它 AX 错误码（例如 -25205 不支持该动作）一律不重试。 */
+export function isInvalidElementError(error) {
+  const text = String(error?.message ?? error);
+  return /AXUIElementPerformAction/.test(text) && /returned -25202\b/.test(text);
+}
+
+/** `clickNotification` 可重读重试的错误族：只有「动作确定没执行」的两类。 */
+export function isRetryableNotificationClickError(error) {
+  return isStaleIndexError(error) || isInvalidElementError(error);
+}
+
+/**
+ * 「暂停等人点击」模式（`LUMIR_ACCEPTANCE_MANUAL_CLICK=1`）：`clickNotification` 不发 AXPress，
+ * 打印要点的标题 / 正文，等人点完后创建标记文件。标记文件路径与超时：
+ * `LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER`（缺省 `/tmp/lumir-acceptance-manual-click.done`）、
+ * `LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS`（缺省 180000）。超时判 INVALID（人没到场是环境项）。
+ * 判据不变：点击后的 `cron_click` / 运行断言照旧，人点了但没有 `cron_click` 照样 FAIL。
+ */
+export function manualClickConfig(env = process.env) {
+  if (env.LUMIR_ACCEPTANCE_MANUAL_CLICK !== "1") return null;
+  const timeoutMs = Number(env.LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS ?? 180_000);
+  if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
+    throw new InfraError(`LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS 不是正整数：${env.LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS}`);
+  }
+  return { marker: env.LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER || "/tmp/lumir-acceptance-manual-click.done", timeoutMs };
+}
+
+/** 人工点击的等待：先删旧标记，打印提示，等标记文件出现；超时抛 InfraError（INVALID）。 */
+export async function waitManualClick({ title, body, marker, timeoutMs, evidence, print = (t) => process.stderr.write(t) }) {
+  await rm(marker, { force: true });
+  const what = `标题「${title}」${body ? `、正文「${body}」` : ""}`;
+  print(
+    `\n>>> 人工点击：请在通知中心 / 横幅上点 Lumir 的通知 ${what}（点正文，不要点清除）。\n` +
+      `>>> 点完后执行：touch ${marker}（${Math.round(timeoutMs / 1000)}s 内）\n`,
+  );
+  evidence.record({ kind: "note", text: `clickNotification 人工模式：等人点击 ${what}，标记文件 ${marker}` });
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (existsSync(marker)) {
+      await rm(marker, { force: true });
+      evidence.record({ kind: "note", text: "clickNotification 人工模式：收到人工点击确认（标记文件出现）" });
+      return;
+    }
+    await sleep(500);
+  }
+  throw new InfraError(`人工点击 ${timeoutMs}ms 内没有确认（标记文件 ${marker} 未出现）——环境项，不是产品缺陷`);
 }
 
 /**
@@ -5574,8 +5638,9 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
           baseline: reuse ? reuse.baseline : null,
           fallbackToExisting: true,
         });
-      let found = await findClickTarget();
-      const { pid: ncPid } = found;
+      const manual = manualClickConfig();
+      let found = manual ? null : await findClickTarget();
+      const ncPid = found?.pid;
       // 点击窗口起点先记下：M619 的游离实例清退只认「这个时刻之后新起的」`.app` 实例——跑批
       // 开始时 M478 起跑自检已确认场上零实例，因此点击窗口内新起的只可能是这次点击拉起的。
       // 点击**前**若场上已有别的 bundle 实例（用户在跑批期间自己打开了 Lumir），归因前提不成立：
@@ -5586,28 +5651,35 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // 读到的 index 到按下时可能已失效——KimiCU 此时**拒发**并在错误里说明「动作未发送」
       // （M752 现场）。这类失败可以安全地重读再点：每轮重新定位同一 title/body 的条目，
       // 定位不到照旧判 FAIL。判据只认「未发送动作」那一族（见 [`isStaleIndexError`]）。
-      let node = found.node;
-      let out;
-      for (let attempt = 1; ; attempt += 1) {
-        try {
-          out = await cu.click(ncPid, { index: node.index });
-          break;
-        } catch (error) {
-          if (!isStaleIndexError(error) || attempt >= CLICK_NOTIFICATION_ATTEMPTS) throw error;
-          evidence.record({
-            kind: "note",
-            text:
-              `clickNotification 第 ${attempt} 次按下的索引已失效（KimiCU 未发送动作，横幅重排）：` +
-              "重读通知中心后重试",
-          });
-          found = await findClickTarget();
-          node = found.node;
+      let node = found?.node ?? null;
+      if (manual) {
+        await waitManualClick({ title: spec.title, body: spec.body, ...manual, evidence });
+      } else {
+        let out;
+        for (let attempt = 1; ; attempt += 1) {
+          try {
+            out = await cu.click(ncPid, { index: node.index });
+            break;
+          } catch (error) {
+            if (!isRetryableNotificationClickError(error) || attempt >= CLICK_NOTIFICATION_ATTEMPTS) throw error;
+            evidence.record({
+              kind: "note",
+              text:
+                `clickNotification 第 ${attempt} 次按下未执行（${
+                  isInvalidElementError(error) ? "AX -25202 元素已失效" : "索引已失效，KimiCU 未发送动作"
+                }，横幅重排）：重读通知中心后重试`,
+            });
+            found = await findClickTarget();
+            node = found.node;
+          }
         }
+        evidence.record({
+          kind: "note",
+          text:
+            `点击通知横幅 AXPress 已送达：${node.raw}（KimiCU 自报 ${JSON.stringify(out.json ?? out.text).slice(0, 200)}）` +
+            "——是否唤起由随后的 cron_click 断言判定；送达但无 cron_click = 只清除了通知，判 FAIL",
+        });
       }
-      evidence.record({
-        kind: "note",
-        text: `点击通知横幅 AXPress：${node.raw}（KimiCU 自报 ${JSON.stringify(out.json ?? out.text).slice(0, 200)}）`,
-      });
       // M619 / M622：UN 点击的系统侧动作是「按 bundle id 激活 app」，走 LaunchServices。M619 真机
       // 实测（2026-10-21）两个副本同 id 时点击落到安装版的注册 URL（/Applications/Lumir.app）；
       // M622 起验收副本构建期带独立 id，点击应激活本副本。清退保留作**纵深防御**——若仍有点击
@@ -5632,7 +5704,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       }
       // 用掉即清：下一次 clickNotification 不该沿用一条早已翻篇的基线。
       delete vars[NOTIFICATION_FRESHNESS_KEY];
-      return node.raw;
+      return node ? node.raw : `manual:${spec.title}`;
     }
     // 正常退出应用（change add-cron-notification-relaunch §8.2 判据 1 的前置）：走 app 自己的
     // 退出路径（AppleEvent quit），不是 SIGTERM——「应用退出后点击通知」要的正是这条路径。
