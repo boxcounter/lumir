@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, MANUAL_CLICK_GRACE_MS, manualClickConfig, pickMenuBarClock, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { adoptRelaunchedPid, channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, MANUAL_CLICK_GRACE_MS, manualClickConfig, pickMenuBarClock, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { copyFixture, fixturesDir, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
@@ -5816,3 +5816,22 @@ test("closeNotificationCenter：面板确实打开 ⇒ 点时钟并核实关闭"
   assert.equal(r, "notification-center-closed");
   assert.deepEqual(h.clicks, [[2, 9]]);
 });
+
+test("adoptRelaunchedPid：重新附着后 ctx.pid 切到新实例（AX/截图读新 pid）", () => {
+  const ctx = { pid: 24171 };
+  const vars = {};
+  adoptRelaunchedPid(ctx, vars, 24261);
+  assert.equal(ctx.pid, 24261);
+  assert.equal(vars.cronRelaunchPid, 24261);
+});
+
+test("252：count 判据里含 .* 的模式必须是 /正则/ 形态（子串形态永不命中，exact:0 还会空过）", () => {
+  const md = fs.readFileSync(path.join(repoRoot(), "scripts/acceptance/scenarios/252-cron-click-after-exit.md"), "utf8");
+  for (const m of md.matchAll(/pattern:\s*'([^']*\.\*[^']*)'/g)) {
+    assert.equal(parsePatternString(m[1]).kind, "regex", m[1]);
+  }
+  const line = '{"action":"run","event":"cron_click","level":"info","ok":"true","source":"relaunch","task":"t"}';
+  assert.ok(matcher('/"action":"run","event":"cron_click".*"ok":"true".*"source":"relaunch"/').test(line));
+  assert.ok(!matcher('"action":"run","event":"cron_click".*"ok":"true"').test(line));
+});
+

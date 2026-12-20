@@ -4725,6 +4725,16 @@ export function manualClickConfig(env = process.env, { pid = process.pid } = {})
   return { marker: env.LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER || `/tmp/lumir-acceptance-manual-click-${pid}.done`, timeoutMs };
 }
 
+/**
+ * 重新附着后把 runner 的「当前实例」切到新 pid：之后的 AX 读取、截图、expectAppGone 都读 `ctx.pid`，
+ * 只记 `vars.cronRelaunchPid` 而不改 `ctx.pid` 时，断言仍读已退出的旧实例（252 现场：重新附着到
+ * pid 24261 后 AX 仍报 pid 24171、截图未取到）。唯一写入点，单测钉住。
+ */
+export function adoptRelaunchedPid(ctx, vars, pid) {
+  ctx.pid = pid;
+  vars.cronRelaunchPid = pid;
+}
+
 /** 人工点击标记的宽限（毫秒）：进入等待前这么久之内的 touch 仍算本次确认。 */
 export const MANUAL_CLICK_GRACE_MS = 3_000;
 
@@ -6188,7 +6198,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       }
       const previousPid = vars.cronQuitPid ?? null;
       const out = await attachRelaunchedBundle({ previousPid });
-      vars.cronRelaunchPid = out.pid;
+      adoptRelaunchedPid(ctx, vars, out.pid);
       evidence.record({
         kind: "note",
         text: `重新附着到被系统拉起的实例：pid ${out.pid}（上一实例 pid ${previousPid ?? "无"}；二进制路径与 bundle id 已核）`,

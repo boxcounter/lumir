@@ -178,7 +178,7 @@ steps:
       - label: 仅拉起应用不产生点击触发的运行（判据 4）
         file:
           path: "env:logs/*.jsonl"
-          count: { pattern: '"event":"cron_run_started".*"trigger":"click"', exact: 0 }
+          count: { pattern: '/"event":"cron_run_started".*"trigger":"click"/', exact: 0 }
 
   - name: 再次正常退出（把它留给「点击拉起」这一轮）
     do: quitApp
@@ -197,7 +197,7 @@ steps:
         file:
           path: "env:logs/*.jsonl"
           count:
-            { pattern: '"action":"run","event":"cron_click".*"ok":"true".*"source":"relaunch"', exact: 1 }
+            { pattern: '/"action":"run","event":"cron_click".*"ok":"true".*"source":"relaunch"/', exact: 1 }
       - label: 点击发起的运行已开始（判据 2：trigger=click）
         file:
           path: "env:logs/*.jsonl"
@@ -238,13 +238,13 @@ steps:
           path: "env:logs/*.jsonl"
           count:
             {
-              pattern: '"action":"open-session","event":"cron_click".*"ok":"true".*"source":"relaunch"',
+              pattern: '/"action":"open-session","event":"cron_click".*"ok":"true".*"source":"relaunch"/',
               exact: 1,
             }
       - label: 点击不重跑（点击触发的运行仍为一条）
         file:
           path: "env:logs/*.jsonl"
-          count: { pattern: '"event":"cron_run_started".*"trigger":"click"', exact: 1 }
+          count: { pattern: '/"event":"cron_run_started".*"trigger":"click"/', exact: 1 }
       # 区分度：恢复的是结果通知那次运行（-RESULT 后缀），不是被改成「最新」的那场会话。
       - label: 面板显示的是结果通知那次运行的内容（判据 9 的区分度）
         ax: { has: "CRON-PROBE-RELAUNCH-RESULT" }
@@ -278,7 +278,7 @@ steps:
       - label: 不发起运行
         file:
           path: "env:logs/*.jsonl"
-          count: { pattern: '"event":"cron_run_started".*"trigger":"click"', exact: 1 }
+          count: { pattern: '/"event":"cron_run_started".*"trigger":"click"/', exact: 1 }
 
   # ---- 判据 7：跨天点击不补跑 -------------------------------------------------------------
   - name: 退出后把台账的派发日期改成昨天
@@ -303,7 +303,7 @@ steps:
       - label: 跨天点击不发起运行
         file:
           path: "env:logs/*.jsonl"
-          count: { pattern: '"event":"cron_run_started".*"trigger":"click"', exact: 1 }
+          count: { pattern: '/"event":"cron_run_started".*"trigger":"click"/', exact: 1 }
 
   # ---- 判据 8：台账外 request id ----------------------------------------------------------
   - name: 退出后清空台账
@@ -328,7 +328,7 @@ steps:
       - label: 不发起运行
         file:
           path: "env:logs/*.jsonl"
-          count: { pattern: '"event":"cron_run_started".*"trigger":"click"', exact: 1 }
+          count: { pattern: '/"event":"cron_run_started".*"trigger":"click"/', exact: 1 }
       # notice_unknown 刻意不上屏（旧版本遗留 / 被裁剪的通知属正常噪声）：两条点击提示都不该出现。
       - label: 台账外点击不上屏提示（判据 8）
         ax: { not: "这条提醒对应的任务已删除" }
