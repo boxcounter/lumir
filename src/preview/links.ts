@@ -27,6 +27,7 @@
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { codeContextAt } from "./code-context";
+import { touchesSource } from "./reveal-gate";
 import { findWikilinkSpans, withinWikilinkSpan } from "./wikilinks";
 
 type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
@@ -221,12 +222,16 @@ export function standardLinkParts(node: SyntaxNode, doc: DocText): StandardLinkP
 
 /**
  * 这个 `Link` / `Image` 节点是否带链接的语法样式（链接色 + 下划线，src/preview/link-syntax-style.ts；change fix-bracket-link-highlight-dec20）。
- * 判据与装饰层同一份：标准链接（standardLinkParts 非空，含 blocked 形态——它的源码原样可见，样式与旧高亮一致）、标准图片
+ * 判据与装饰层同一份：标准链接（standardLinkParts 非空且分类不是 blocked）、标准图片
  * （standardImageTarget 非空）、wikilink 词法区间里的节点（`[[x]]` 的内层，wikilink 的外观归 wikilink 层，这里只保住旧样式）。
  * 其余都是方括号文本（`[S]`、引用点、`[S] (x)`、`![S]`）：MUST NOT 带链接样式，S 与它不在方括号里时渲染相同。
  */
 export function carriesLinkSyntaxStyle(node: SyntaxNode, doc: DocText): boolean {
-  if (node.name === "Link" && standardLinkParts(node, doc) !== null) return true;
+  if (node.name === "Link") {
+    // blocked 形态（白名单外 scheme / 空目标 / 不可信目标）保持原文、没有任何装饰（change fix-url-link-style-dec20）。
+    const parts = standardLinkParts(node, doc);
+    if (parts !== null) return classifyLinkTarget(parts.target).kind !== "blocked";
+  }
   if (node.name === "Image" && standardImageTarget(node, (from, to) => doc.sliceString(from, to)) !== null) return true;
   return (node.name === "Link" || node.name === "Image") && withinWikilinkSpan(doc, node.from, node.to);
 }
@@ -432,6 +437,14 @@ export function literalLinkOfNode(node: SyntaxNode, doc: DocText): LiteralLink |
     revealTo: definition === null ? to : definition.to,
     angleMarks: [],
   };
+}
+
+/**
+ * 字面 URL 是否处在显露态（选区严格触及 revealFrom..revealTo）：显露即撤下链接样式与尾标。装饰层（livePreview 的 URL 分支）与
+ * 语法样式层（link-syntax-style.ts）共用这一处判据（change fix-url-link-style-dec20）。
+ */
+export function literalLinkRevealed(state: EditorState, literal: LiteralLink): boolean {
+  return touchesSource(state, literal.revealFrom, literal.revealTo);
 }
 
 /**

@@ -35,7 +35,7 @@ import type { AttachmentProvider, ImageOpenHandler, ImageQuoteHandler, ImageLink
 import type { ImageLightbox } from "../lightbox";
 import { findWikilinkSpans } from "./wikilinks";
 import { createLinkMarkElement } from "./link-mark";
-import { classifyLinkTarget, imageRevealAnchorOfNode, literalLinkOfNode, soleImageOfLink, standardImageTarget, standardLinkParts } from "./links";
+import { classifyLinkTarget, imageRevealAnchorOfNode, literalLinkOfNode, literalLinkRevealed, soleImageOfLink, standardImageTarget, standardLinkParts } from "./links";
 import { collectInlineMath, mathBlockSet } from "./math";
 import { footnoteIndexOf, footnoteIndexPlugin, footnoteIndexReady, footnoteMatched, footnotesIn } from "./footnotes";
 import { codeContextAt } from "./code-context";
@@ -1978,7 +1978,7 @@ function collectSyntaxDecorations(
         if (!literal) return false;
         // 编辑态撤下装饰（D6）：与标准链接同一条「选区触及即整条显露」判据，不另立一套
         // 编辑态语义。表现为链接色与尾标撤下，URL 原文在场（它从来没有被隐藏）。
-        if (touchesSelection(literal.revealFrom, literal.revealTo)) return false;
+        if (literalLinkRevealed(view.state, literal)) return false;
         // 跨槽的装饰会吞并相邻 cell（同 Link 分支的防御性收窄，见那里的说明）。
         if (table) {
           const slot = tableRowsInRange(table, ref.from, ref.from)[0]?.slots.find(

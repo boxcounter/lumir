@@ -296,7 +296,8 @@ const NESTED: Array<{ id: string; src: string; reveal: boolean; want: Array<[str
   { id: "删除线在内", src: "前 [链~~删~~接](https://example.invalid/x) 后", reveal: false, want: [["前 ", "T"], ["链", "L"], ["删", "S"], ["接", "L"], [" 后", "T"]] },
   { id: "删除线在外", src: "前 ~~[链接](https://example.invalid/x)~~ 后", reveal: false, want: [["前 ", "T"], ["链接", "S"], [" 后", "T"]] },
   { id: "行内HTML", src: "前 [链<b>标</b>接](https://example.invalid/x) 后", reveal: false, want: [["前 ", "T"], ["链", "L"], ["<", "T"], ["b", "A"], [">", "T"], ["标", "L"], ["</", "T"], ["b", "A"], [">", "T"], ["接", "L"], [" 后", "T"]] },
-  { id: "blocked", src: "前 [链接](javascript:void) 后", reveal: false, want: [["前 ", "T"], ["[链接](javascript:void)", "L"], [" 后", "T"]] },
+  // blocked 形态保持原文、没有链接样式（change fix-url-link-style-dec20 起；此前与旧高亮一致带样式）。
+  { id: "blocked", src: "前 [链接](javascript:void) 后", reveal: false, want: [["前 ", "T"], ["[链接](javascript:void)", "T"], [" 后", "T"]] },
   { id: "标题·显露", src: "## 前 [链*接*](https://example.invalid/x) 后", reveal: true, want: [["前 ", "T"], ["[链*接*](https://example.invalid/x)", "H"], [" 后", "T"]] },
 ];
 
