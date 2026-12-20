@@ -360,7 +360,7 @@ steps:
 | 2 `cron_run_started{trigger: click}` 与 `cron_run_finished{ok: true}` 各一条 | 同上两步 |
 | 3 目标 vault 被打开、面板出现 prompt、会话落在 per-vault 目录 | `ax:` 与 `env:harness/sessions/*/*.jsonl` |
 | 4 负向控制：只启动不点击 ⇒ 零点击、零点击触发的运行 | 「只启动应用（不点通知）」步 |
-| 5 第二次点击：`cron_click` 增加但运行仍一条 | 真机上放弃（见下「判据 5 为什么不在真机上判」），由单测 `first_click_runs_and_repeat_click_only_opens` 守 |
+| 5 第二次点击：`cron_click` 增加但运行仍一条 | 真机上放弃（见下「判据 5 为什么不在真机上判」），由 `cron.rs` 的纯函数单测与重启装配单测覆盖（跨进程链路不覆盖） |
 | 6 任务已删除：`task_unknown` + 人话提示 | 「删掉任务 acc-cron-deleted」之后，点它的专属通知 |
 | 7 跨天：`notice_stale` | 「台账日期改成昨天」之后，点 `acc-cron-stale` 的专属通知 |
 | 8 台账外 request id：`notice_unknown` 且不上屏 | 「删掉全部台账条目」之后，点 `acc-cron-unknown` 的专属通知 |
@@ -389,8 +389,11 @@ macOS 27.3 上点击通知的默认动作后，系统把该条从通知中心移
 「第二次点击同一条通知」在 macOS 27.3 上不可构造：第一次点击后系统就把这条通知移除了，
 同一个 request id 不会再有第二次响应。也没有等价替身：重复点击的幂等分支按「任务 + 当天」判
 （`clicked_today` / 今日会话），要再投一条同任务的「到点」只能等到下一次定时，同一场景里做不到。
-这条分支的行为由 `src-tauri/src/cron.rs` 的单测 `first_click_runs_and_repeat_click_only_opens`
-（首次 = 运行；运行中 = 只聚焦；已跑过 = 只打开那次会话）守住；真机只判其余八条。
+这条分支改由 `src-tauri/src/cron.rs` 的两条单测覆盖：`first_click_runs_and_repeat_click_only_opens`
+判定纯函数（首次 = 运行；运行中 = 只聚焦；已跑过 = 只打开那次会话），
+`restart_click_plan_is_assembled_from_the_state_file` 判重启后的装配层（从磁盘 `cron-state.json` 读回、经
+`state_session_today` 装配：今天的会话 ⇒ 只打开，昨天的会话 ⇒ 照常运行）。没有覆盖到的是真实的跨进程链路
+（系统投递第二次响应 → 新进程处理），这一段在 macOS 27.3 上无法构造，真机只判其余八条。
 
 ## 判据 4 的口径
 

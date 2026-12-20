@@ -1418,6 +1418,16 @@ pub fn session_started_today(session_id: &str, now: &LocalNow) -> bool {
         .unwrap_or(false)
 }
 
+/// 点击判定的「今日会话」输入（`ClickInput::state_session_today`）的唯一装配处：从持久状态
+/// （`cron-state.json` 的 `tasks.<id>.session_id`）取该任务的会话，只保留**今天开始**的那条。
+/// 进程重启后 `clicked_today` 丢失，同日再点能否只打开会话、不重跑，全靠这一步。
+pub fn state_session_today(state: &CronState, task: &str, now: &LocalNow) -> Option<String> {
+    state
+        .session_id(task)
+        .filter(|session_id| session_started_today(session_id, now))
+        .map(str::to_string)
+}
+
 // ---------------------------------------------------------------------------
 // 调度工具（cron_task_create / list / remove）的领域面
 // ---------------------------------------------------------------------------
@@ -2396,6 +2406,56 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// 判据 5 的装配层（重启后同日再点）：从磁盘上的 cron-state.json 读回状态，经
+    /// `state_session_today` 装配 `ClickInput`——今天开始的会话 ⇒ 只打开不运行；昨天的会话 ⇒
+    /// 不压制今天的运行。`clicked_today` 置空，模拟进程重启后内存去重已丢。
+    #[test]
+    fn restart_click_plan_is_assembled_from_the_state_file() {
+        let now = LocalNow::now();
+        let now_millis = chrono::Local::now().timestamp_millis();
+        let today = format!("s{now_millis}-aaaa");
+        let yesterday = format!("s{}-bbbb", now_millis - 24 * 60 * 60 * 1000);
+        let dir = TempDir::new();
+        let path = state_path(dir.path());
+        std::fs::write(
+            &path,
+            serde_json::json!({
+                "version": STATE_VERSION,
+                "tasks": {
+                    "t-today": { "session_id": today },
+                    "t-yesterday": { "session_id": yesterday },
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let (state, warnings) = load_state(&path);
+        assert!(warnings.is_empty(), "{warnings:?}");
+
+        let plan_for = |task: &str| {
+            let session = state_session_today(&state, task, &now);
+            plan_click(&ClickInput {
+                state_session_today: session.as_deref(),
+                ..click_input(DeliveryPolicy::NotifyThenRun)
+            })
+        };
+        assert_eq!(
+            plan_for("t-today"),
+            ClickPlan::OpenSession(today.clone()),
+            "重启后同日再点：只打开今天那次会话，不重跑"
+        );
+        assert_eq!(
+            plan_for("t-yesterday"),
+            ClickPlan::Run,
+            "昨天的会话不压制今天的运行"
+        );
+        assert_eq!(
+            plan_for("t-absent"),
+            ClickPlan::Run,
+            "状态里没有会话 ⇒ 照常运行"
+        );
     }
 
     #[test]

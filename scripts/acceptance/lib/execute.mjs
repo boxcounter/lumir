@@ -4549,18 +4549,38 @@ export function parseNotificationCenterPanelFacts(raw) {
   }
 }
 
+/** `ax-nc-panel.swift` 单次读取的上限（毫秒）。冷启动解释执行实测约 1–3s；超时即按读取失败退回。 */
+export const NC_PANEL_PROBE_TIMEOUT_MS = 15_000;
+
+/** 探针失败的原文（落进证据）：超时 / 退出码 / stderr 前 300 字。 */
+export function describeProbeFailure(error) {
+  const stderr = String(error?.stderr ?? "").trim().slice(0, 300);
+  const head = error?.signal === "SIGTERM" || error?.code === "ETIMEDOUT" ? "超时" : `退出码 ${error?.status ?? "?"}`;
+  return [head, error?.message ? String(error.message).split("\n")[0] : "", stderr].filter(Boolean).join("；");
+}
+
 /** 只读判定面板是否打开（不发任何动作）。swift 读不到时退回旧判据（NC 的 AX 树里有没有 AXWindow）。 */
 async function notificationCenterPanelState(cu, pid) {
   const script = new URL("./ax-nc-panel.swift", import.meta.url).pathname;
+  let failure;
   try {
-    const raw = execFileSync("/usr/bin/swift", [script, String(pid)], { encoding: "utf8" });
+    // timeout：swift 解释执行偶发卡住（编译缓存锁 / AX 无响应）时不让收起步骤挂死；超时按读取失败退回。
+    const raw = execFileSync("/usr/bin/swift", [script, String(pid)], {
+      encoding: "utf8",
+      timeout: NC_PANEL_PROBE_TIMEOUT_MS,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     const verdict = classifyNotificationCenterPanel(parseNotificationCenterPanelFacts(raw));
     if (verdict.open !== null) return verdict;
-  } catch {
-    /* 退回旧判据 */
+    failure = `${verdict.why}：${JSON.stringify(String(raw).slice(0, 300))}`;
+  } catch (error) {
+    failure = describeProbeFailure(error);
   }
   const ax = await readAx(cu, pid);
-  return { open: ax.nodes.some((node) => node.role === "AXWindow"), why: "ax-nc-panel 读取失败，退回 AXWindow 判据" };
+  return {
+    open: ax.nodes.some((node) => node.role === "AXWindow"),
+    why: `ax-nc-panel 读取失败（${failure}），退回 AXWindow 判据`,
+  };
 }
 
 /**

@@ -5750,7 +5750,15 @@ import {
   classifyNotificationCenterPanel,
   parseNotificationCenterPanelFacts,
   toggleNotificationCenter,
+  describeProbeFailure,
 } from "./execute.mjs";
+
+test("describeProbeFailure：超时与非零退出都留错误原文（swift 探针回退时进证据）", () => {
+  assert.match(describeProbeFailure({ signal: "SIGTERM", message: "spawnSync /usr/bin/swift ETIMEDOUT", stderr: "" }), /^超时/);
+  const t = describeProbeFailure({ status: 1, message: "Command failed", stderr: "读 AXWindows 失败：-25204" });
+  assert.match(t, /退出码 1/);
+  assert.match(t, /-25204/);
+});
 
 // 2026-12-20 macOS 27.3 面板关闭态的只读探查原样（ax-nc-panel.swift 输出）：常驻全屏窗 + 在屏提醒条目。
 const NC_CLOSED_27_3 = '{"subrole":"AXSystemDialog","w":1512,"h":982,"overlayW":0,"overlayH":0,"scrollItems":3}';

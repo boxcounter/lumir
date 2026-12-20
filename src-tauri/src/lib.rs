@@ -1932,11 +1932,7 @@ impl CronRunner {
             .get(&task.id)
             .filter(|clicked| clicked.date == now.date)
             .map(|clicked| clicked.session_id.clone());
-        let state_session_today = self
-            .state
-            .session_id(&task.id)
-            .filter(|session_id| cron::session_started_today(session_id, &now))
-            .map(str::to_string);
+        let state_session_today = cron::state_session_today(&self.state, &task.id, &now);
         let plan = cron::plan_click(&cron::ClickInput {
             delivery: task.delivery,
             kind: context.kind,
