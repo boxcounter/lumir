@@ -170,6 +170,9 @@ export const ACTIONS = new Set([
   "vaultWrite", "vaultAppend", "vaultRm", "vaultSparse", "resizeWindow", "clipboardRead",
   "clipboardImage", "clipboardText", "note", "migrateHarnessSessions", "invalidate", "envWrite", "envChmod", "mockFill",
   "waitForNotification", "clickNotification", "openNotificationCenter", "closeNotificationCenter",
+  // 预取通知新鲜度基线（2026-12-20 场景 252 现场）：同一 tick 触发的两条通知相隔约 0.25s 投递，
+  // 第二条等待若在第一条等完（~90s）之后才取基线，就把本次投递当成旧条目、永远等不到。
+  "snapshotNotification",
   // 退出后点击（change add-cron-notification-relaunch）：正常退出 + 按 bundle id 重新附着 +
   // 改 cron-state.json 的现场（跨天 / 台账外 id / 快照会话三条判据都要它）。
   "quitApp", "attachRelaunched", "cronStateEdit", "cronTaskEdit", "realConfigStat",
@@ -777,6 +780,8 @@ export function nodeBboxRelationOk(relation, nodeBox, refBox) {
 export function checkScenario(scenario) {
   const problems = [];
   const push = (m) => problems.push(`${scenario.id}: ${m}`);
+  /** `snapshotNotification` 的 `as` → { title, body }：按步骤顺序登记，供后续 `baseline:` 引用校验。 */
+  const notificationSnapshots = new Map();
   /** 走 `matcher()` 的判据值形态检查（M556）：`where` 是给人看的字段路径（`steps[2](名字) expect[0] ax.has`）。 */
   const pushBare = (where, value) => {
     const flagProblem = patternFlagProblem(value);
@@ -1478,10 +1483,32 @@ export function checkScenario(scenario) {
       if (step.do === "clickNotification" && step.fresh !== undefined)
         push(`${at} do=clickNotification 不接受 fresh（新鲜度判据只属于 waitForNotification）`);
       const allowed = ["do", "name", "title", "body", "timeoutMs", "expect"];
-      if (step.do === "waitForNotification") allowed.push("fresh");
+      if (step.do === "waitForNotification") allowed.push("fresh", "baseline");
       for (const k of Object.keys(step)) {
         if (!allowed.includes(k))
           push(`${at} do=${step.do} 未知键 ${k}（拼错即静默不生效，允许：${allowed.join(" / ")}）`);
+      }
+      if (step.do === "waitForNotification" && step.baseline !== undefined) {
+        const ref = notificationSnapshots.get(step.baseline);
+        if (typeof step.baseline !== "string" || !ref)
+          push(`${at} do=waitForNotification 的 baseline 必须引用此前某个 snapshotNotification 步骤的 as，实际 ${JSON.stringify(step.baseline)}`);
+        else if (ref.title !== step.title || ref.body !== step.body)
+          push(`${at} do=waitForNotification 的 baseline ${JSON.stringify(step.baseline)} 记的是 title/body ${JSON.stringify([ref.title, ref.body])}，与本步 ${JSON.stringify([step.title, step.body])} 不一致`);
+        if (step.fresh === false) push(`${at} do=waitForNotification 的 baseline 与 fresh: false 互斥（后者不判新鲜度）`);
+      }
+    }
+    if (step.do === "snapshotNotification") {
+      if (typeof step.title !== "string" || step.title.trim() === "")
+        push(`${at} do=snapshotNotification 需要非空字符串 title`);
+      if (step.body !== undefined && typeof step.body !== "string")
+        push(`${at} do=snapshotNotification 的 body 需要字符串`);
+      if (typeof step.as !== "string" || step.as.trim() === "")
+        push(`${at} do=snapshotNotification 需要非空字符串 as（供 waitForNotification 的 baseline 引用）`);
+      else if (notificationSnapshots.has(step.as)) push(`${at} do=snapshotNotification 的 as ${JSON.stringify(step.as)} 重复`);
+      else notificationSnapshots.set(step.as, { title: step.title, body: step.body });
+      for (const k of Object.keys(step)) {
+        if (!["do", "name", "title", "body", "as", "expect"].includes(k))
+          push(`${at} do=snapshotNotification 未知键 ${k}（允许：do / name / title / body / as / expect）`);
       }
     }
     // `do: waitForFile`（M616）：轮询磁盘事实。形状写错会静默等到超时（或恒真）——按本套件
@@ -4557,6 +4584,10 @@ async function toggleNotificationCenter(cu, { want, evidence, action }) {
  */
 const NOTIFICATION_FRESHNESS_KEY = "__notificationFreshness";
 
+/** `snapshotNotification` 预取的命名基线（`as` → { title, body, baseline }），供
+ *  `waitForNotification` 的 `baseline:` 引用。 */
+const NOTIFICATION_SNAPSHOTS_KEY = "__notificationSnapshots";
+
 /** 点击通知横幅的「重读再点」上限（M752）：读树到按下之间横幅会重排（堆叠组尤其明显），
  *  KimiCU 对失效索引**拒发**（错误文本自己就要求先 `get_app_state` 重读）。上限 3 次：
  *  每次重试前都重新定位同 title/body 的条目，定位不到照旧判 FAIL——不伪造成功。 */
@@ -5619,8 +5650,42 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       return await toggleNotificationCenter(cu, { want: true, evidence, action: step.do });
     case "closeNotificationCenter":
       return await toggleNotificationCenter(cu, { want: false, evidence, action: step.do });
+    case "snapshotNotification": {
+      // 只读一次通知中心作基线，不等待：此刻已在场的匹配条目（更早 run 的同标题通知）记为旧条目。
+      const spec = notificationSpec(step, "snapshotNotification");
+      if (typeof step.as !== "string" || step.as.trim() === "") throw new Error("do=snapshotNotification 需要非空的 as");
+      const pid = notificationCenterPid();
+      const ax = await readAx(cu, pid);
+      const baseline = notificationBaseline(ax.nodes, spec);
+      vars[NOTIFICATION_SNAPSHOTS_KEY] = {
+        ...(vars[NOTIFICATION_SNAPSHOTS_KEY] ?? {}),
+        [step.as]: { title: spec.title, body: spec.body ?? null, baseline },
+      };
+      evidence.record({
+        kind: "note",
+        text:
+          `snapshotNotification ${JSON.stringify(step.as)}（pid ${pid}）：匹配 title=${JSON.stringify(spec.title)}` +
+          `${spec.body === undefined ? "" : `、body=${JSON.stringify(spec.body)}`} 的条目 ${describeNotificationSet(notificationMatches(ax.nodes, spec))}`,
+      });
+      return `${step.as}: ${baseline.size} 个签名`;
+    }
     case "waitForNotification": {
       const spec = notificationSpec(step, "waitForNotification");
+      let preset = null;
+      if (step.baseline !== undefined) {
+        // 引用先前预取的基线：基线取在任务触发之前，等待开始前已到达的本次投递也算新条目；
+        // 预取时已在场的条目（更早 run 的同标题通知）仍是旧条目——判据不放宽。
+        const snap = vars[NOTIFICATION_SNAPSHOTS_KEY]?.[step.baseline];
+        if (!snap) throw new Error(`do=waitForNotification 的 baseline ${JSON.stringify(step.baseline)} 没有对应的 snapshotNotification（须在本步之前执行）`);
+        if (snap.title !== spec.title || snap.body !== (spec.body ?? null))
+          throw new Error(`do=waitForNotification 的 baseline ${JSON.stringify(step.baseline)} 的 title/body 与本步不一致`);
+        if (!spec.fresh) throw new Error("do=waitForNotification 的 baseline 与 fresh: false 互斥");
+        preset = snap.baseline;
+        evidence.record({
+          kind: "note",
+          text: `waitForNotification 沿用预取基线 ${JSON.stringify(step.baseline)}（${[...preset.values()].reduce((a, b) => a + b, 0)} 条旧条目）：等待开始前、预取之后到达的匹配条目也算新投递`,
+        });
+      }
       if (!spec.fresh) {
         // `fresh: false`（M620）：接受**动作开始前就已送达**的匹配条目。只给「投递早于步骤」
         // 的冷启动场景用——那类通知在套件开始轮询之前就已上屏，基线会把唯一的那条当旧条目挡掉。
@@ -5637,7 +5702,8 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         ...spec,
         evidence,
         action: "waitForNotification",
-        snapshotBaseline: spec.fresh,
+        baseline: preset,
+        snapshotBaseline: spec.fresh && preset === null,
       });
       // 基线留给紧随其后的 clickNotification：点击要落在**本次等到**的那条上，不是更早一次
       // run 的旧条目（点旧通知会被系统路由到已退出的实例，cron_click 日志不出现）。

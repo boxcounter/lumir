@@ -2252,6 +2252,75 @@ test("do: waitForNotification（动作级，M620）：fresh=false 接受动作�
   assert.match(notes, /fresh=false：接受动作开始前已在场的匹配条目/, `证据应记明这一档的口径，实际：${notes}`);
 });
 
+test("snapshotNotification / baseline 引用：静态校验挡住未定义、title/body 不一致与 fresh:false 混用", () => {
+  const errs = (steps) => checkScenario({ id: "notif-snap", item: 0, steps });
+  const snap = { name: "预取", do: "snapshotNotification", title: "t", body: "到点", as: "b1" };
+  assert.deepEqual(errs([snap, { name: "等", do: "waitForNotification", title: "t", body: "到点", baseline: "b1" }]), []);
+  assert.ok(
+    errs([{ name: "等", do: "waitForNotification", title: "t", body: "到点", baseline: "b1" }]).some((p) => p.includes("必须引用此前")),
+    "引用未定义（或定义在后面）的基线应报 problem",
+  );
+  assert.ok(
+    errs([snap, { name: "等", do: "waitForNotification", title: "t", body: "已完成", baseline: "b1" }]).some((p) => p.includes("不一致")),
+    "基线记的 title/body 与等待不一致应报 problem（否则基线形同空集）",
+  );
+  assert.ok(
+    errs([snap, { name: "等", do: "waitForNotification", title: "t", body: "到点", baseline: "b1", fresh: false }]).some((p) =>
+      p.includes("互斥"),
+    ),
+    "baseline 与 fresh:false 互斥",
+  );
+  assert.ok(errs([{ ...snap, as: undefined }]).some((p) => p.includes("需要非空字符串 as")), "snapshot 缺 as 应报 problem");
+  assert.ok(errs([snap, snap]).some((p) => p.includes("重复")), "as 重复应报 problem");
+});
+
+test("do: waitForNotification baseline（2026-12-20 场景 252）：目标通知在基线之后、等待开始之前到达仍命中；预取时已在场的旧条目仍不算", async (t) => {
+  try {
+    execFileSync("/usr/bin/pgrep", ["-x", "NotificationCenter"], { encoding: "utf8" });
+  } catch {
+    t.skip("NotificationCenter 不在场（无桌面环境）：本用例只验动作接线，跳过");
+    return;
+  }
+  const root = tmpRoot("notify-preset-baseline");
+  useTmpEnv(root);
+  const entry = "- [10] AXGroup (Lumir, acc-cron-run, 已完成) actions=[AXPress, Show Details, Close]";
+  const other = "- [11] AXGroup (Lumir, acc-cron-relaunch, 到点) actions=[AXPress, Show Details, Close]";
+  const tree = (entries) =>
+    ["# Notification Center App State", "```text", '- [0] AXApplication "Notification Center"', ...entries, "```"].join("\n");
+  const steps = (wait) => [
+    { name: "预取", do: "snapshotNotification", title: "acc-cron-run", body: "已完成", as: "runResult" },
+    { name: "等别的通知（期间目标已到达）", do: "waitForNotification", title: "acc-cron-relaunch", body: "到点", timeoutMs: 2000 },
+    { name: "等目标通知", do: "waitForNotification", title: "acc-cron-run", body: "已完成", timeoutMs: 300, ...wait },
+  ];
+  // 读数序列：第 1 次（预取）与第 2 次（「到点」等待的基线）只有一条更早 run 的同文旧条目；
+  // 第 3 次起「到点」与 later（本次「已完成」，或没有投递时为空）同时到达——目标在第二个等待开始前就已在场。
+  const make = (later) => {
+    let reads = 0;
+    return {
+      state: async () => {
+        reads += 1;
+        return { text: tree(reads <= 2 ? [entry] : [other, ...later, entry]), image: null };
+      },
+    };
+  };
+  const run = (ctx, id, wait) => runScenario(ctx, { id, item: 0, title: id, file: path.join(root, id + ".md"), steps: steps(wait) });
+  // ① 引用预取基线：本次投递（第 2 条同文条目）在等待开始前已在场，仍判新投递 ⇒ PASS。
+  const ctx = stubCtx(root);
+  ctx.cu = make([entry]);
+  const ok = await run(ctx, "notify-preset", { baseline: "runResult" });
+  assert.equal(ok.status, "PASS", "引用预取基线应 PASS，实际：" + JSON.stringify(ctx.evidence.records));
+  const notes = ctx.evidence.records.filter((r) => r.kind === "note").map((r) => r.text).join("\n");
+  assert.match(notes, /沿用预取基线 "runResult"（1 条旧条目）/, "证据应记明沿用了预取基线，实际：" + notes);
+  // ② 不引用（旧行为）：等待开始时才取基线，本次投递被当成旧条目 ⇒ 超时 FAIL（复现 252 现场）。
+  const legacy = stubCtx(root);
+  legacy.cu = make([entry]);
+  assert.equal((await run(legacy, "notify-late", {})).status, "FAIL", "等待开始时才取基线会把已到达的本次投递当旧条目（252 现场）");
+  // ③ 判据不放宽：预取后只剩那条旧条目（本次没有投递）⇒ 引用预取基线仍 FAIL。
+  const stale = stubCtx(root);
+  stale.cu = make([]);
+  assert.equal((await run(stale, "notify-stale-preset", { baseline: "runResult" })).status, "FAIL", "预取时已在场的更早 run 条目不得被当成新投递");
+});
+
 test("do: clickNotification（动作级）：沿用等待基线，点新条目而不是更早一次 run 的同任务旧条目（M617）", async (t) => {
   // 两个同名条目的**原文不同**时（系统给旧条目补了时间后缀），基线能让点击绕开旧条目；
   // 不沿用基线的话 clickNotification 会命中列表里的第一条（这里是旧条目），点到已退出的实例。

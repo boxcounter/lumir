@@ -36,11 +36,28 @@ steps:
     do: realConfigStat
     realConfigStat: baseline
 
+  # ---- 两类通知的新鲜度基线：在任务触发之前一次性取 ---------------------------------------
+  # 两条任务同一 tick 触发，「到点」与「已完成」实测相隔约 0.25s 投递（2026-12-20 现场）。若第二个
+  # waitForNotification 在第一个等完（~90s）之后才取基线，本次的「已完成」已在通知中心、被当成旧条目，
+  # 永远等不到。这里在 `$nextMinute` 之前取基线，两个等待都引用它：预取时已在场的同标题条目（更早 run
+  # 的残留）仍是旧条目，判据不放宽。
+  - name: 预取「到点」通知的新鲜度基线
+    do: snapshotNotification
+    title: "acc-cron-relaunch"
+    body: "到点"
+    as: relaunchTrigger
+  - name: 预取「已完成」通知的新鲜度基线
+    do: snapshotNotification
+    title: "acc-cron-run"
+    body: "已完成"
+    as: runResult
+
   # ---- 判据 4 的前半：通知到场但未点击 ⇒ 零点击、零点击触发的运行 -------------------------
   - name: 等「到点」通知横幅出现（到点后 30s tick 内投递；未点击前不运行）
     do: waitForNotification
     title: "acc-cron-relaunch"
     body: "到点"
+    baseline: relaunchTrigger
     timeoutMs: 180000
     expect:
       - label: 未点击 ⇒ 没有任何点击事件（判据 4 的前半）
@@ -82,6 +99,7 @@ steps:
     do: waitForNotification
     title: "acc-cron-run"
     body: "已完成"
+    baseline: runResult
     timeoutMs: 60000
 
   # ---- 判据 4 的后半：正常退出 → 只重启不点击 ⇒ 仍然零点击 -------------------------------
