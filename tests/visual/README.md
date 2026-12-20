@@ -396,7 +396,7 @@ macOS 上真正拦住 Safe Storage 弹窗的是 `--use-mock-keychain`（Apple-on
    `expectStartupScreenshot`（启动态在场时截图，只有 `m645-startup-surface` 用它）；
 3. 跑 `scripts/visual/run.sh --update scenes/<该 spec>` 生成基线（自带构建与端口防线；
    `pnpm --dir tests/visual run update-baselines` 是绕过构建的等价旧路径，手动迭代时才用）；
-4. 截图人工过目后连同代码一起提交；
+4. 截图核对后连同代码一起提交：有已裁决原型 / demo 在前的照章落地由 agent 核对、报告附前后截图路径；没有原型核对过的变化须 Alex 过目（AGENTS.md 硬规则「基线更新分两种」）；
 5. 新增低于整页容差预算（1200×800 × 0.001 ≈ 960 像素）的 UI 元素时，「在场」守卫必须落在结构断言
    （存在性 / 文案 / 可见性），不能指望整页像素——新增元素整体被吞的现场见
    REVIEW.md「容差吞掉真实变化」条（M322 空 pane 引导水印，835px）。
@@ -490,7 +490,7 @@ change `app-splash-screen` 把入口换成启动层（`src/boot.ts`）：先读�
 `LUMIR_VISUAL_STRUCTURAL=1` 时本脚本会拒绝 `--update`：那种模式下像素断言整个不执行，
 `--update` 会「成功」却什么都不刷新——静默空跑比报错更难发现。
 
-### 容差内的过期基线：`--update-all <spec...>`（仍是 Alex 过目后的动作）
+### 容差内的过期基线：`--update-all <spec...>`（按「基线更新分两种」核对后的动作）
 
 `--update` 用的是 Playwright 的 `changed` 语义：只重写**按容差判定失败**的快照。变化落在
 容差以内时（`playwright.config.ts` 的 `threshold` 0.2 / `maxDiffPixelRatio` 0.001），
@@ -517,8 +517,8 @@ scripts/visual/run.sh --update-all scenes/m734-settings-panel.spec.ts
 - Playwright 的 all 语义按截图**字节**比较：像素相同但 PNG 编码不同的基线也可能出现在清单里
   （写回的仍是当前渲染）。清单是给人核对的，不是「变了 = 视觉回归」的自动判据。
 
-`--update-all` 只是给「Alex 过目后刷新」一条带防线的标准路径；**主干不变：基线更新仍是人肉
-裁决点**（AGENTS.md 硬规则），不要因为命令能跑就机械执行。
+`--update-all` 只是给「核对后刷新」一条带防线的标准路径；**谁来核对按 AGENTS.md 硬规则「基线更新分两种」**：
+有已裁决原型在前的照章落地由 agent 核对，没有原型核对过的变化仍须 Alex 过目；不要因为命令能跑就机械执行。
 
 ### 只读零容差检查：`--stale-check <spec...>`
 

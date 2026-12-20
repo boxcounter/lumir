@@ -46,7 +46,7 @@ scripts/openspec-archive.mjs <id>（并入 living spec + 修链） ◄───�
 **必须找 Alex 的例外类别**（命中任一即停，不得自行归档）：
 
 - **价值 / 行为裁决未决**：新增行为、取舍、产品语义、范围变化需要 Alex 表态；节点 1 已批准不等于实现期新增的行为一并批准。
-- **审美手感**：观感、交互手感、视觉基线 `--update`（基线更新本就是人肉裁决点，见 [tests/visual/README.md](../../tests/visual/README.md)）。
+- **审美手感**：观感、交互手感、视觉基线 `--update`（没有已裁决原型核对过的基线变化须 Alex 过目；有原型在前的照章落地由 agent 核对，见 AGENTS.md 硬规则「基线更新分两种」与 [tests/visual/README.md](../../tests/visual/README.md)）。
 - **影响面升级**：对既有产品设定 / 逻辑 / 实现有重大影响乃至推倒重来（[AGENTS.md](../../AGENTS.md)「影响面升级线」）。
 - **评审异常**：reviewer 结论不是 clean / merge 且无法按常规返修收口（结论自相矛盾、多轮反复翻转、越界或漏审关键面）、评审 tip 与实际分支不符、评审本身可信度有疑点。
 - **证据缺口**：该 change 要求的门禁 / 真机证据拿不出来、已过期或与声明不符——声称「已验」却给不出 PASS 指针即属此类。
