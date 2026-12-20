@@ -5744,3 +5744,59 @@ test("checkScenario：ax.notInValue 的 /…/flags 写错在 --check 报 problem
   const p = checkScenario(mk({ scope: {}, order: ["a"], notInValue: "/x/g" }));
   assert.ok(p.some((x) => /notInValue.*无法解析/.test(x)), JSON.stringify(p));
 });
+
+// ── 通知中心面板开合的只读判定（2026-12-20 场景 170 人工模式 INVALID） ─────────────────
+import {
+  classifyNotificationCenterPanel,
+  parseNotificationCenterPanelFacts,
+  toggleNotificationCenter,
+} from "./execute.mjs";
+
+// 2026-12-20 macOS 27.3 面板关闭态的只读探查原样（ax-nc-panel.swift 输出）：常驻全屏窗 + 在屏提醒条目。
+const NC_CLOSED_27_3 = '{"subrole":"AXSystemDialog","w":1512,"h":982,"overlayW":0,"overlayH":0,"scrollItems":3}';
+
+test("classifyNotificationCenterPanel：27.3 常驻窗 + 0×0 overlay 判关闭，条目在场也不算打开", () => {
+  const v = classifyNotificationCenterPanel(parseNotificationCenterPanelFacts(NC_CLOSED_27_3));
+  assert.equal(v.open, false);
+  assert.match(v.why, /0×0/);
+  assert.equal(
+    classifyNotificationCenterPanel(parseNotificationCenterPanelFacts(NC_CLOSED_27_3.replace('"overlayW":0,"overlayH":0', '"overlayW":360,"overlayH":700'))).open,
+    true,
+  );
+  assert.equal(classifyNotificationCenterPanel([]).open, false, "无窗口 = 关闭");
+  assert.equal(classifyNotificationCenterPanel([{ w: 400, h: 900, overlayW: -1, overlayH: -1, scrollItems: 0 }]).open, true, "无 overlay 元素沿用旧判据");
+  assert.equal(classifyNotificationCenterPanel(parseNotificationCenterPanelFacts("{坏")).open, null);
+});
+
+function ncHarness(states) {
+  const notes = [];
+  const clicks = [];
+  let i = 0;
+  return {
+    notes,
+    clicks,
+    opts: {
+      evidence: { record: (e) => notes.push(e.text ?? "") },
+      ncPid: 1,
+      pollMs: 1,
+      readPanel: async () => ({ open: states[Math.min(i++, states.length - 1)], why: "fake" }),
+      findClock: async () => ({ pid: 2, host: "MenuBarAgent", node: { index: 9, raw: "Clock" } }),
+    },
+    cu: { click: async (pid, o) => clicks.push([pid, o.index]), pressKey: async () => {} },
+  };
+}
+
+test("closeNotificationCenter：面板本就关闭（人工点完横幅）⇒ 只读判定后跳过，不点时钟", async () => {
+  const h = ncHarness([false]);
+  const r = await toggleNotificationCenter(h.cu, { want: false, action: "closeNotificationCenter", ...h.opts });
+  assert.equal(r, "notification-center-closed");
+  assert.deepEqual(h.clicks, [], "面板已关时点时钟会反把它打开");
+  assert.ok(h.notes.some((n) => n.includes("无需点击")));
+});
+
+test("closeNotificationCenter：面板确实打开 ⇒ 点时钟并核实关闭", async () => {
+  const h = ncHarness([true, true, false]);
+  const r = await toggleNotificationCenter(h.cu, { want: false, action: "closeNotificationCenter", ...h.opts });
+  assert.equal(r, "notification-center-closed");
+  assert.deepEqual(h.clicks, [[2, 9]]);
+});

@@ -4505,10 +4505,62 @@ async function findMenuBarClock(cu) {
   );
 }
 
-/** 通知中心面板是否在场（NC 的 AX 树里有没有 AXWindow）。面板关着时 NC 只剩菜单栏，读不到任何通知条目。 */
-async function notificationCenterPanelOpen(cu, pid) {
+/**
+ * 通知中心面板开合态的纯判定（2026-12-20 场景 170 人工模式 INVALID 的修复）。
+ *
+ * `facts` 是 `ax-nc-panel.swift` 每扇窗一行的读数数组（`{ subrole, w, h, overlayW, overlayH, scrollItems }`，
+ * overlay 为 -1 = 没找到 `widgets-overlay-view`）。返回 `{ open: true|false|null, why }`，null = 判不了。
+ *
+ * - 没有窗口 ⇒ 关闭（旧系统面板收起后 NC 只剩菜单栏）。
+ * - 有 `widgets-overlay-view` ⇒ 以它的尺寸为准：非零 = 打开，0×0 = 关闭。macOS 27.3 面板收起后
+ *   NC 仍常驻一扇全屏 AXWindow，里面还可能挂着在屏的提醒条目（2026-12-20 关闭态只读探查），
+ *   所以「有 AXWindow」与「有条目」都不能当「打开」。打开态 overlay 铺开是推断，待真机首跑核实
+ *   （见 README「openNotificationCenter」条）。
+ * - 有窗口但没有 overlay 元素（旧系统形态）⇒ 沿用旧判据：有 AXWindow = 打开。
+ */
+export function classifyNotificationCenterPanel(facts) {
+  if (!Array.isArray(facts)) return { open: null, why: "读数不可解析" };
+  if (facts.length === 0) return { open: false, why: "NC 无窗口" };
+  const withOverlay = facts.filter((f) => Number(f.overlayW) >= 0 && Number(f.overlayH) >= 0);
+  if (withOverlay.length > 0) {
+    const spread = withOverlay.find((f) => f.overlayW > 0 && f.overlayH > 0);
+    return spread
+      ? { open: true, why: `widgets-overlay-view ${spread.overlayW}×${spread.overlayH}` }
+      : {
+          open: false,
+          why: `NC 常驻窗在场但 widgets-overlay-view 为 0×0（面板收起态；窗内条目 ${withOverlay
+            .map((f) => f.scrollItems)
+            .join("/")} 个不算打开）`,
+        };
+  }
+  return { open: true, why: `NC 有 ${facts.length} 扇窗、无 widgets-overlay-view（旧判据：有 AXWindow = 打开）` };
+}
+
+/** 解析 `ax-nc-panel.swift` 的输出（每行一个 JSON）；坏行 ⇒ null。 */
+export function parseNotificationCenterPanelFacts(raw) {
+  const lines = String(raw ?? "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  try {
+    return lines.map((l) => JSON.parse(l));
+  } catch {
+    return null;
+  }
+}
+
+/** 只读判定面板是否打开（不发任何动作）。swift 读不到时退回旧判据（NC 的 AX 树里有没有 AXWindow）。 */
+async function notificationCenterPanelState(cu, pid) {
+  const script = new URL("./ax-nc-panel.swift", import.meta.url).pathname;
+  try {
+    const raw = execFileSync("/usr/bin/swift", [script, String(pid)], { encoding: "utf8" });
+    const verdict = classifyNotificationCenterPanel(parseNotificationCenterPanelFacts(raw));
+    if (verdict.open !== null) return verdict;
+  } catch {
+    /* 退回旧判据 */
+  }
   const ax = await readAx(cu, pid);
-  return ax.nodes.some((node) => node.role === "AXWindow");
+  return { open: ax.nodes.some((node) => node.role === "AXWindow"), why: "ax-nc-panel 读取失败，退回 AXWindow 判据" };
 }
 
 /**
@@ -4524,18 +4576,31 @@ async function notificationCenterPanelOpen(cu, pid) {
  * 对策：点击前后都以 NC 的 AX 树为准，最多点两次（每次 5s 验证）——第一次被竞态翻转掉，第二次
  * 会把状态拨回目标；收起方向最后再用 Escape 兜底（macOS 面板的默认收起键，2026-10-21 实测有效）。
  */
-async function toggleNotificationCenter(cu, { want, evidence, action }) {
-  const ncPid = notificationCenterPid();
-  const isOpen = () => notificationCenterPanelOpen(cu, ncPid);
-  if ((await isOpen()) === want) {
+export async function toggleNotificationCenter(
+  cu,
+  {
+    want,
+    evidence,
+    action,
+    ncPid = notificationCenterPid(),
+    readPanel = notificationCenterPanelState,
+    findClock = findMenuBarClock,
+    pollMs = 200,
+  },
+) {
+  const isOpen = async () => (await readPanel(cu, ncPid)).open;
+  // 先只读判一次（2026-12-20 场景 170）：macOS 27.3 上点横幅不会打开面板，点面板里的条目会收起它；
+  // 人工模式点完通知后面板通常本就关闭——此时不点时钟，否则这一点反而把面板打开、再判「没关上」。
+  const first = await readPanel(cu, ncPid);
+  if (first.open === want) {
     evidence.record({
       kind: "note",
-      text: `${action}：通知中心面板已在${want ? "打开" : "关闭"}态，无需点击`,
+      text: `${action}：通知中心面板已在${want ? "打开" : "关闭"}态（只读判定：${first.why}），无需点击`,
     });
     return want ? "notification-center-open" : "notification-center-closed";
   }
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const clock = await findMenuBarClock(cu);
+    const clock = await findClock(cu);
     evidence.record({ kind: "note", text: `${action}：时钟项宿主 ${clock.host}（pid ${clock.pid}）：${clock.node.raw}` });
     await cu.click(clock.pid, { index: clock.node.index });
     const deadline = Date.now() + 5000;
@@ -4549,7 +4614,7 @@ async function toggleNotificationCenter(cu, { want, evidence, action }) {
         });
         return want ? "notification-center-open" : "notification-center-closed";
       }
-      await sleep(200);
+      await sleep(pollMs);
     }
     evidence.record({
       kind: "note",
