@@ -351,9 +351,16 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
         items: target.targets.map((ref) => ({
           label: footnoteRefSnippet(doc, ref),
           hint: t("D1371", { line: String(doc.lineAt(ref.from).number) }),
-          // 菜单开着期间文档被改动：位置已过期，MUST NOT 跳（与链接菜单「同一个」判据同一份文档身份）。
+          // 菜单开着期间文档被改动：位置已过期，MUST NOT 跳（与链接菜单「同一个」判据同一份文档身份），只按阅读位置交还焦点。
+          // 跳转时先放下新选区再聚焦：编辑器此刻失焦，CM 不写 DOM 选区，聚焦后写进去的就是目标处的选区，
+          // WebKit 不会为揭示旧光标拽动视口（REVIEW.md「浮层 / 菜单关闭后交还焦点」条）。
           run: () => {
-            if (view.state.doc === doc) jumpFootnote(view, target.site, ref);
+            if (view.state.doc !== doc) {
+              focusPreservingReadingPosition(view);
+              return;
+            }
+            jumpFootnote(view, target.site, ref);
+            view.focus();
           },
         })),
         initial: footnoteListInitial(view, target, before),

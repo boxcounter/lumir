@@ -238,6 +238,10 @@ test("引用列表：从第二处跳来后点定义标签，三项按文档序�
   await page.keyboard.press("Enter");
   await expect(menu).toHaveCount(0);
   await headAt(page, nth("[^src-a]", 1));
+  // 落点留在视口里：等几帧再读（关闭菜单交还焦点时排了一帧后的阅读位置写回；若晚于跳转，视口会被拽回定义处，
+  // 光标在引用而屏幕停在文末——2026-12-20 门禁偶发超时的根因）。
+  await page.evaluate(() => new Promise<void>((done) => { let n = 0; const tick = () => (++n >= 4 ? done() : requestAnimationFrame(tick)); requestAnimationFrame(tick); }));
+  expect((await editorState(page)).headVisible, "选中引用列表项后，落点所在行应仍在视口内").toBe(true);
   expect(await sideEffects(page)).toEqual(before);
   // Esc：选区与点击前相同。
   await caretAt(page, 0);
