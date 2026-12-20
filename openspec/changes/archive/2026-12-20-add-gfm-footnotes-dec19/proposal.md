@@ -91,7 +91,7 @@ Alex 在阅读一个 LLM 生成的 vault 时发现：脚注引用点显示成链
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | `scripts/gate.sh all` at `ed56e019`：`GATE RESULT: 25/26 PASS（SKIP 0，沿用 0）` 退出码 1，唯一 FAIL 为 perf-thresholds：resident-memory max=266.64MB > 250MB（master 既有问题，1.8.1 vs 1.8.3 构建同机 A/B 实测相等，Alex 2026-12-19 裁决不处理；归类 环境/既有，非本 change 产物）；quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0。远端 CI（`ed56e019`）全 success：perf https://github.com/boxcounter/lumir/actions/runs/50560166217 、docs-check https://github.com/boxcounter/lumir/actions/runs/50560166330 、visual https://github.com/boxcounter/lumir/actions/runs/50560166271 、rust https://github.com/boxcounter/lumir/actions/runs/50560166350 。日志副本 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/add-gfm-footnotes-dec19-evidence/gate-all-ed56e019.log` |
 | native PASS | 是 | `12f-gfm-footnotes-dec19` PASS、`12-links` PASS：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/add-gfm-footnotes-dec19-evidence/12f-gfm-footnotes-dec19/status.txt`、`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/add-gfm-footnotes-dec19-evidence/12-links/status.txt` |
-| archived | 否：待归档 | 归档后填 |
+| archived | 是 | 归档提交 `f6e33cfa`；`--archived` PASS（0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）；见「归档后」 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
@@ -105,4 +105,8 @@ Alex 在阅读一个 LLM 生成的 vault 时发现：脚注引用点显示成链
 
 ### 归档后
 
-- 〔待归档后填写〕
+- 归档提交 `f6e33cfa579e436c62601eec41ebb629565e88fa`（短 `f6e33cfa`），提交内容：归档目录 `openspec/changes/archive/2026-12-20-add-gfm-footnotes-dec19/`、并入 living `openspec/specs/{activatable-elements,editor-live-preview,keymap-commands}/spec.md`（各 +1 ADDED）、移除 `docs/backlog.md` 归档跟踪条目；`src-tauri/src/harness/skills/lumir/` 无变化（无 diff）。
+- 包装器输出：`Task status: ✓ Complete`；`Specs to update:` `activatable-elements: update` / `editor-live-preview: update` / `keymap-commands: update`；各 `+ 1 added`；`Totals: + 3, ~ 0, - 0, → 0`；`Specs updated successfully.`；`Change 'add-gfm-footnotes-dec19' archived as '2026-12-20-add-gfm-footnotes-dec19'.`；`openspec-archive: 已归档到 openspec/changes/archive/2026-12-20-add-gfm-footnotes-dec19/`；`openspec-links: PASS（校验 786 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 归档后修链 0 处：`openspec-archive: 归档后修链 0 处（扫过 6 篇 Markdown / 0 条相对链接）`（无逐条 from → to）。
+- lumir skill 读数：`openspec-archive: lumir skill 无变化`。
+- `--archived` 读数：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-20-add-gfm-footnotes-dec19：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`，退出码 0（2026-12-20 08:44:47 CST）。
