@@ -35,6 +35,6 @@
 - [ ] 6.1 全部推导为后台的场景完成双条件对照，记录降回前台的场景与原因。
 - [ ] 6.2 core 批复跑，与 master 基线相比不新增 FAIL / INVALID。
 - [ ] 6.3 在 Alex 正常使用电脑期间跑一次后台跑道，前台守卫零触发。
-- [ ] 6.4 轻量校验：`node --test` 套件自测、`bash scripts/acceptance/check-suite.sh`、`run.mjs --check`、`openspec validate --all --strict`、`docs-check.sh`。
+- [x] 6.4 轻量校验：`node --test` 套件自测、`bash scripts/acceptance/check-suite.sh`、`run.mjs --check`、`openspec validate --all --strict`、`docs-check.sh`。
 - [ ] 6.5 实测后台跑道运行时安装版在场是否影响读数，结论送 Alex 裁决是否放宽安装版暂停。
 - [ ] 6.6 节点 2 记录按 workflow 五态表填写。
