@@ -64,7 +64,7 @@ async function readRows(page: Page): Promise<Row[]> {
   });
 }
 
-function fixtureOf(doc: string, images: Record<string, string>, theme: string) {
+function fixtureOf(doc: string, images: Record<string, string>, theme: "light" | "dark") {
   return {
     entries: [
       { path: "doc.md", kind: "file" as const, size: doc.length, mtime_ms: 0 },
