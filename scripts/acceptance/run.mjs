@@ -93,7 +93,7 @@ import {
 } from "./lib/display.mjs";
 import { DEFAULT_BATCH, parseBatchArgs, selectBatch, selectScenarios, summarizeTiers, TIERS } from "./lib/batches.mjs";
 import { checkCoverage } from "./coverage.mjs";
-import { assertNoForeignLumir } from "./lib/foreign-lumir.mjs";
+import { assertNoForeignLumir, foreignDrift, foreignLines, foreignPolicyFor, snapshotForeign } from "./lib/foreign-lumir.mjs";
 import {
   acquireRmachineLock,
   LockBusyError,
@@ -346,8 +346,29 @@ log(`本次选中 ${selected.length} 个场景：${selected.map((s) => s.id).joi
  */
 process.env.LUMIR_ACCEPTANCE_PORT ??= String(acceptPort());
 
+/**
+ * 跑批计划（README「输入投递」节）：跑道由能力清单推导，没有手标字段；先后台、再前台。
+ * preflight（决定外来实例要不要拒跑）与 main（真排队）共用这一份，且只算一次。
+ */
+function planRun() {
+  if (laneContext.plan) return laneContext.plan;
+  const ledger = laneContext.info ? loadLedger(laneContext.info) : null;
+  const ledgerStateOf = (s) =>
+    ledger
+      ? ledgerState(ledger, {
+          driver: laneContext.info.driver,
+          toolVersion: laneContext.info.toolVersion,
+          scenarioId: s.id,
+          fingerprint: scenarioFingerprint(s.file),
+        })
+      : "unverified";
+  const { runs, skipped } = buildPlan({ scenarios: selected, lane, manifest: laneContext.manifest, ledgerStateOf });
+  laneContext.plan = { runs, skipped, ledger };
+  return laneContext.plan;
+}
+
 /** 本次跑批的驱动身份与能力清单（preflight 里读、过漂移门禁；main 据此排计划）。 */
-const laneContext = { info: null, manifest: null };
+const laneContext = { info: null, manifest: null, plan: null, foreignBefore: null };
 
 const root = resultsRoot();
 const evidence = new Evidence(root);
@@ -407,7 +428,17 @@ async function preflight() {
         "点击通知按验收 id 回到本副本）",
     );
   }
-  assertNoForeignLumir();
+  // 外来实例按计划的跑道推导（README「输入投递」节；Alex 2026-12-20）：含前台跑道 ⇒ 照旧拒跑；
+  // 只含后台跑道 ⇒ 放行并记录（只记 pid 与路径，不读界面），跑前跑后核对。
+  if (foreignPolicyFor(planRun().runs) === "refuse") {
+    assertNoForeignLumir();
+  } else {
+    laneContext.foreignBefore = snapshotForeign();
+    for (const line of foreignLines(laneContext.foreignBefore, "跑前")) {
+      log(line);
+      await appendRunLog(root, `${new Date().toISOString()} ${line}`);
+    }
+  }
   let on1420 = "";
   try {
     on1420 = execFileSync("/usr/sbin/lsof", ["-nP", "-iTCP:1420", "-sTCP:LISTEN"], { encoding: "utf8" }).trim();
@@ -686,18 +717,7 @@ async function main() {
     log(`合成 Web 桩：http://127.0.0.1:${webStub.port}（web: synthetic 场景专用；日志 ${stubLog}）\n`);
   }
 
-  // 跑批计划（README「输入投递」节）：跑道由能力清单推导，没有手标字段；先后台、再前台。
-  const ledger = laneContext.info ? loadLedger(laneContext.info) : null;
-  const ledgerStateOf = (s) =>
-    ledger
-      ? ledgerState(ledger, {
-          driver: laneContext.info.driver,
-          toolVersion: laneContext.info.toolVersion,
-          scenarioId: s.id,
-          fingerprint: scenarioFingerprint(s.file),
-        })
-      : "unverified";
-  const { runs: plan, skipped } = buildPlan({ scenarios: selected, lane, manifest: laneContext.manifest, ledgerStateOf });
+  const { runs: plan, skipped, ledger } = planRun();
   log(`跑道 --lane ${lane}：后台 ${plan.filter((r) => r.lane === "background").length} 次 / 前台 ${plan.filter((r) => r.lane === "foreground").length} 次`);
   for (const r of plan) log(`  ${r.scenario.id} → ${r.lane}${r.control ? "（对照）" : ""}：${r.note}`);
   if (skipped.length) log(`  本次 --lane ${lane} 不跑：${skipped.map((r) => r.scenario.id).join(", ")}`);
@@ -908,6 +928,8 @@ async function main() {
       markPhase();
       phaseName = "launch";
       handle = await launchApp({ logFile: appLogFile, features: webSynthetic ? ["acceptance-web"] : [] });
+      // 后台跑道只允许对本次起的实例投递 / 读取（外来实例在场时的结构性保证）；前台跑道不限定（既有行为）。
+      cu.restrictTo(bgLane ? [handle.pid] : null);
       markPhase();
       phaseName = "ready";
       await waitAppReady(cu, handle.pid); // 前端就绪门：左栏文件树 + 编辑器节点就位再开跑
@@ -966,6 +988,7 @@ async function main() {
           // 预置会被那次 flush 覆盖（`do: restart` 的 `windowState:` 参数走这条钩子）。
           if (beforeLaunch) await beforeLaunch();
           handle = await launchApp({ logFile: appLogFile, features: webSynthetic ? ["acceptance-web"] : [] });
+          cu.restrictTo(bgLane ? [handle.pid] : null);
           // requireVault: false = 本步期待「未打开空态」（如 last_vault 失效）或首启模式，
           // 就绪门放宽为「树 pane 任一形态 / 首启唯一按钮 + 编辑器在位（首启以按钮为正观测）」。
           // 默认仍是严格门（树里有 .md 行；首启终态不认——落到那里说明 last_vault 意外丢失）。
@@ -1066,6 +1089,14 @@ async function main() {
         await appendRunLog(root, `${new Date().toISOString()} ${scenario.id} LANE-CONTROL ${line}`);
       }
     }
+  }
+  if (laneContext.foreignBefore) {
+    const after = snapshotForeign();
+    for (const line of foreignLines(after, "跑后")) await appendRunLog(root, `${new Date().toISOString()} ${line}`);
+    const drift = foreignDrift(laneContext.foreignBefore, after);
+    const line = drift.length ? `⚠ 外来实例核对：${drift.join("；")}` : `外来实例核对：跑前 ${laneContext.foreignBefore.length} 个，跑后仍存活且 pid / 路径不变`;
+    log(line);
+    await appendRunLog(root, `${new Date().toISOString()} ${line}`);
   }
   if (ledgerChanged) {
     saveLedger(ledger);

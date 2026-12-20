@@ -26,6 +26,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { CuClient } from "./cu.mjs";
+import { InfraError } from "./util.mjs";
 
 /** 假 MCP server：只实现 initialize / notifications/initialized / tools/call。
  *  tools/call 的 `{ name, arguments }` 原样回显成 text，测试据此断言线上帧。 */
@@ -274,4 +275,26 @@ test("驱动层源码不含旧环境变量名与旧安装路径（含反向必�
   tainted.set("cu.mjs", `${sources.get("cu.mjs")}\nconst DEFAULT_BIN = "/Applications/KimiCU.app/Contents/MacOS/kimi-cu";\n`);
   const taintedHits = [...tainted.entries()].filter(([, src]) => banned.test(src)).map(([name]) => name);
   assert.deepEqual(taintedHits, ["cu.mjs"], "把旧安装路径放回去必须被扫到（扫不到就等于放行）");
+});
+
+test("restrictTo：限定目标集合后，对外来 pid 的 state / click / type_text 都在发出前被拒（InfraError），本次实例照常", async (t) => {
+  const cu = await startedClient(t);
+  cu.restrictTo([4321]);
+  assert.equal((await cu.state(4321)).json.ok, true);
+  const foreign = (e) => e instanceof InfraError && /不是本次套件起的实例/.test(e.message);
+  await assert.rejects(cu.state(3633), foreign);
+  await assert.rejects(cu.click(3633, { index: 1 }), foreign);
+  await assert.rejects(cu.typeText(3633, "x"), foreign);
+  await assert.rejects(cu.pressKey(3633, "a"), foreign);
+  // 反向：解除限定后同一 pid 放行（前台跑道的既有行为）
+  cu.restrictTo(null);
+  assert.equal((await cu.state(3633)).json.ok, true);
+});
+
+test("delivery：后台跑道的动作工具带 delivery:background，读类工具与前台缺省不带", async (t) => {
+  const cu = await startedClient(t);
+  assert.equal((await cu.pressKey(1, "a")).json.arguments.delivery, undefined);
+  cu.delivery = "background";
+  assert.equal((await cu.pressKey(1, "a")).json.arguments.delivery, "background");
+  assert.equal((await cu.state(1)).json.arguments.delivery, undefined);
 });

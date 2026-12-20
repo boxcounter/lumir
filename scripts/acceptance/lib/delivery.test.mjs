@@ -22,6 +22,9 @@ import {
   stepCapabilities,
 } from "./delivery.mjs";
 import { ACTIONS } from "./execute.mjs";
+import { foreignDrift, foreignPolicyFor, snapshotForeign } from "./foreign-lumir.mjs";
+import { assertTargetAllowed } from "./cu.mjs";
+import { InfraError } from "./util.mjs";
 import { injectChordCGEvent, injectWheel, tryForeground } from "./drive.mjs";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -202,5 +205,30 @@ test("后台策略的闸口真的接在套件的注入函数与 tryForeground �
     assert.deepEqual(fg.attempts, []);
   } finally {
     setDeliveryMode("foreground");
+  }
+});
+
+test("外来实例处置按跑道推导：含前台 ⇒ 拒跑；只含后台（含探针）⇒ 放行并记录", () => {
+  assert.equal(foreignPolicyFor([{ lane: "background" }, { lane: "foreground" }]), "refuse");
+  assert.equal(foreignPolicyFor([{ lane: "foreground" }]), "refuse");
+  assert.equal(foreignPolicyFor([{ lane: "background" }, { lane: "background" }]), "record");
+  assert.equal(foreignPolicyFor([]), "record");
+});
+
+test("外来实例快照只留 pid / 路径 / 类别；跑后消失或路径变了都报问题", () => {
+  const snap = snapshotForeign([{ pid: 9, cmd: "/Applications/X.app/Contents/MacOS/lumir", kind: "bundle", startedAt: 1, etc: "不进快照" }]);
+  assert.deepEqual(snap, [{ pid: 9, cmd: "/Applications/X.app/Contents/MacOS/lumir", kind: "bundle" }]);
+  assert.deepEqual(foreignDrift(snap, snap), []);
+  assert.match(foreignDrift(snap, [])[0], /跑后已不在/);
+  assert.match(foreignDrift(snap, [{ ...snap[0], cmd: "/other" }])[0], /二进制路径变了/);
+});
+
+test("目标 pid 校验：集合外的 pid 拒发并按环境项（InfraError）报；集合内 / 不限定 / 无 pid 放行（反向必红）", () => {
+  const allowed = new Set([100]);
+  assert.doesNotThrow(() => assertTargetAllowed("click", 100, allowed));
+  assert.doesNotThrow(() => assertTargetAllowed("click", 999, null));
+  assert.doesNotThrow(() => assertTargetAllowed("list_apps", undefined, allowed));
+  for (const tool of ["get_app_state", "click", "press_key", "type_text", "set_value", "scroll", "perform_secondary_action"]) {
+    assert.throws(() => assertTargetAllowed(tool, 3633, allowed), (e) => e instanceof InfraError && /不是本次套件起的实例/.test(e.message), tool);
   }
 });

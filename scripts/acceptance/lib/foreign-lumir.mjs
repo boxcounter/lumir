@@ -58,3 +58,37 @@ export function assertNoForeignLumir() {
     ].join("\n"),
   );
 }
+
+// ───────── 外来实例按跑道处置（change background-acceptance-lanes-dec20 §5b；Alex 2026-12-20「同意」）─────────
+
+/**
+ * 起跑自检的判据由计划的跑道推导：含前台跑道 ⇒ "refuse"（照旧 assertNoForeignLumir / --pause-installed）；
+ * 只含后台跑道（含能力探针）⇒ "record"（放行，但记录外来实例并在跑前跑后核对）。
+ * 外来实例 = 同机已在场、不是本次套件起的 Lumir 实例（安装版或别的 worktree 的 dev 实例）。
+ */
+export function foreignPolicyFor(runs) {
+  return runs.some((r) => r.lane === "foreground") ? "refuse" : "record";
+}
+
+/** 外来实例快照：只留 pid / 二进制路径 / 类别。**不读它的界面**（可能是真实 vault，信息卫生）。 */
+export function snapshotForeign(list = listLumirInstances()) {
+  return list.map((p) => ({ pid: p.pid, cmd: p.cmd, kind: p.kind })).sort((a, b) => a.pid - b.pid);
+}
+
+/** 跑前 / 跑后核对：每个外来实例都还活着、pid 与路径不变。返回问题数组（空 = 一切如前）。 */
+export function foreignDrift(before, after) {
+  const problems = [];
+  for (const b of before) {
+    const a = after.find((x) => x.pid === b.pid);
+    if (!a) problems.push(`外来实例 pid ${b.pid}（${b.cmd}）跑后已不在`);
+    else if (a.cmd !== b.cmd) problems.push(`外来实例 pid ${b.pid} 的二进制路径变了：${b.cmd} → ${a.cmd}`);
+  }
+  return problems;
+}
+
+export function foreignLines(snapshot, phase) {
+  if (snapshot.length === 0) return [`外来实例（${phase}）：无`];
+  return snapshot.map(
+    (p) => `外来实例（${phase}）：pid ${p.pid}，${p.kind === "bundle" ? "安装版 / .app" : "dev"}，${p.cmd}（只记 pid 与路径，不读其界面）`,
+  );
+}

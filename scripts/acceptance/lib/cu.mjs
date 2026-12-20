@@ -10,6 +10,7 @@
 // 不改前台、不动真实鼠标。
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { InfraError } from "./util.mjs";
 
 /** 驱动命令的环境变量名（2026-12-06 起；旧名直接切断，不留别名——零外部消费者）。 */
 export const DRIVER_ENV = "LUMIR_CU_BIN";
@@ -112,6 +113,20 @@ export function keyDsl(keys) {
 
 export class CuError extends Error {}
 
+/**
+ * 目标 pid 校验（结构性保证，取代「别碰外来实例」的约定）：限定了目标集合时，对不在集合里的 pid
+ * 一律拒发并按环境项（InfraError ⇒ 整场 INVALID）报。集合为 null = 不限定（前台跑道的既有行为）。
+ */
+export function assertTargetAllowed(tool, pid, allowed) {
+  if (allowed === null || allowed === undefined || pid === undefined) return;
+  if (!allowed.has(pid)) {
+    throw new InfraError(
+      `${tool} 的目标 pid ${pid} 不是本次套件起的实例（允许：${[...allowed].join(", ") || "无"}）——拒发，` +
+        "不对外来实例投递任何输入，也不读取它的界面",
+    );
+  }
+}
+
 /** 接受 `delivery` 参数的动作类工具（读类工具 list_apps / get_app_state 与投递方式无关）。 */
 const DELIVERY_TOOLS = new Set(["press_key", "click", "type_text", "set_value", "scroll", "perform_secondary_action"]);
 
@@ -125,6 +140,12 @@ export class CuClient {
   #spawnError = null;
   /** 投递方式：后台跑道设成 "background"，动作类工具的参数随之带 `delivery`；前台缺省不带（驱动缺省前台）。 */
   delivery = "foreground";
+  /** 允许投递 / 读取的目标 pid 集合；null = 不限定。后台跑道与探针只放行本次起的实例。 */
+  #allowedPids = null;
+
+  restrictTo(pids) {
+    this.#allowedPids = pids === null ? null : new Set(pids);
+  }
 
   static async start({ bin } = {}) {
     const client = new CuClient();
@@ -229,6 +250,7 @@ export class CuClient {
 
   /** 调一个驱动工具；返回 { text, image, json }。工具自报 ok:false 时抛 CuError。 */
   async call(name, args = {}, { timeoutMs = 30_000 } = {}) {
+    assertTargetAllowed(name, args.pid, this.#allowedPids);
     // 只在后台跑道才带 delivery：没实现该参数的驱动不会在前台路径上看到多出来的字段。
     if (this.delivery === "background" && DELIVERY_TOOLS.has(name)) args = { ...args, delivery: "background" };
     const res = await this.#request("tools/call", { name, arguments: args }, timeoutMs);

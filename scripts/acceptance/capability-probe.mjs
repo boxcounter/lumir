@@ -6,7 +6,9 @@
 // 缺省只测 background：前台条件要把被测实例提到前台，会打断正在用电脑的人，须显式 --modes both|foreground
 // 并事先申报机器窗口。没测的条件记 untested（沿用同驱动、同工具版本的既有读数；不冒充可用）。
 // 判据与清单格式见 scripts/acceptance/README.md「输入投递」节；实验与判据本体在 lib/capability-probe.mjs。
-// 同机已有 Lumir 实例在场时按起跑自检拒跑（与 run.mjs 同一份判据）。
+// 外来实例（安装版 / 别的 worktree 的 dev 实例）按跑道推导：只测后台 ⇒ 放行并记录 pid 与路径、跑前跑后核对、
+// 不读其界面；含前台条件 ⇒ 按起跑自检拒跑（与 run.mjs 同一份判据，README「输入投递」节）。
+// 驱动客户端限定只对本次起的实例投递 / 读取。
 
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -35,7 +37,7 @@ import { findNode } from "./lib/ax.mjs";
 import { CuClient, resolveDriverBin } from "./lib/cu.mjs";
 import { DELIVERY_MODES, manifestProblems, setDeliveryMode } from "./lib/delivery.mjs";
 import { clickNode, frontmostPid, readAx, tryForeground, waitAppReady, waitUntil } from "./lib/drive.mjs";
-import { assertNoForeignLumir } from "./lib/foreign-lumir.mjs";
+import { assertNoForeignLumir, foreignDrift, foreignLines, foreignPolicyFor, snapshotForeign } from "./lib/foreign-lumir.mjs";
 import { loadManifest, readDriverInfo, writeManifest } from "./lib/lanes.mjs";
 import { PROBE_FILES, runProbe } from "./lib/capability-probe.mjs";
 import { acquireRmachineLock, LockBusyError, needsRmachineLock, releaseRmachineLock } from "./lib/rmachine-lock.mjs";
@@ -72,7 +74,14 @@ async function main() {
 
   assertSafeTargets();
   if (needsRmachineLock()) await acquireRmachineLock();
-  assertNoForeignLumir();
+  const foreignRuns = modes.map((m) => ({ lane: m }));
+  let foreignBefore = null;
+  if (foreignPolicyFor(foreignRuns) === "refuse") {
+    assertNoForeignLumir();
+  } else {
+    foreignBefore = snapshotForeign();
+    for (const line of foreignLines(foreignBefore, "跑前")) say(line);
+  }
   process.env.LUMIR_ACCEPTANCE_PORT ??= String(acceptPort());
 
   // 起点：隔离配置 + 合成 vault + 探针专用的三份文档（只写进合成 vault，不碰真实 vault）。
@@ -99,6 +108,7 @@ async function main() {
   const frontBeforeLaunch = frontmostPid();
   handle = await launchApp({ logFile: path.join(resultsRoot(), "app.log") });
   cu = await CuClient.start();
+  cu.restrictTo([handle.pid]);
   await waitAppReady(cu, handle.pid);
   const frontAfterLaunch = frontmostPid();
   const stole = frontAfterLaunch === handle.pid;
@@ -166,6 +176,13 @@ async function main() {
     },
   };
 
+  const foreignCheck = async () => {
+    if (!foreignBefore) return;
+    const after = snapshotForeign();
+    for (const line of foreignLines(after, "跑后")) say(line);
+    const drift = foreignDrift(foreignBefore, after);
+    say(drift.length ? `⚠ 外来实例核对：${drift.join("；")}` : `外来实例核对：跑前 ${foreignBefore.length} 个，跑后仍存活且 pid / 路径不变`);
+  };
   const fresh = await runProbe({ env, info, modes, log: say });
   // 没测的条件沿用同驱动、同工具版本的既有读数；版本不同的旧读数一概不沿用。
   const prev = (() => {
@@ -184,6 +201,7 @@ async function main() {
       }
     }
   }
+  await foreignCheck();
   const problems = manifestProblems(fresh);
   if (problems.length) throw new Error(`探针产出的清单不合法：${problems.join("；")}`);
   say(JSON.stringify(fresh, null, 2));

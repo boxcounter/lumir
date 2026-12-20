@@ -402,7 +402,7 @@ runner 在启动前做预检，不满足直接退出且不产生半截证据：
 |---|---|---|
 | 驱动可用（GUI 通道） | 未配 `LUMIR_CU_BIN`、或它指向的驱动不存在 / 起不来，即报错并给出下一步（退出码 2；判据与文案见 `lib/cu.mjs` 的 `resolveDriverBin` / `missingDriverMessage`） | 驱动通道缺失时跑也是白跑；文案 MUST 中性（不含任何 harness 专有名词或安装脚本） |
 | 磁盘水位 | `< 2G` 拒绝启动（可选显式绕过，见下） | 真机实例触发 cargo/vite 时 ENOSPC 硬失败（批次四实证） |
-| 同机已有 Lumir 实例 | 检出**安装版**（`*.app/Contents/MacOS/lumir`）或**残留的开发实例**（`target/debug/lumir`）即拒绝启动，消息给出 pid 与清除指引（退出码 2）；挡住之后怎么处理按「被挡住的非在途实例：可代为正常退出」判归属，不要一律 `kill` | 在场的第二个实例会与套件实例共用同一份 AX / 前台归属（bundle flavour 的 bundle id 自 M622 起已独立，但前台 / AX 归属仍是全机共享资源），**静默**改变「前台焦点归谁」这个所有键盘 / 鼠标动作的前提，产出一串与产品缺陷无法区分的假 FAIL（REVIEW.md 「键盘注入丢键」条；2026-10-13 的复跑就是在这样的现场上跑的） |
+| 同机已有 Lumir 实例（**前台跑道**；后台跑道与能力探针不拒跑，见「输入投递」节「外来实例」一段） | 检出**安装版**（`*.app/Contents/MacOS/lumir`）或**残留的开发实例**（`target/debug/lumir`）即拒绝启动，消息给出 pid 与清除指引（退出码 2）；挡住之后怎么处理按「被挡住的非在途实例：可代为正常退出」判归属，不要一律 `kill` | 在场的第二个实例会与套件实例共用同一份 AX / 前台归属（bundle flavour 的 bundle id 自 M622 起已独立，但前台 / AX 归属仍是全机共享资源），**静默**改变「前台焦点归谁」这个所有键盘 / 鼠标动作的前提，产出一串与产品缺陷无法区分的假 FAIL（REVIEW.md 「键盘注入丢键」条；2026-10-13 的复跑就是在这样的现场上跑的） |
 | 打包实例身份 | bundle flavour 下从产物 `Contents/Info.plist` 读 `CFBundleIdentifier`，必须等于 `com.lumir.app.acceptance`（≠ 产品 id `com.lumir.app`），否则拒绝启动（退出码 2） | 同 bundle id 的验收副本点通知会被 LaunchServices 解析到安装版（M619 的根因）；漏了构建期 `--config` 的产物在这里就红，不留假绿（见「实例 flavour」） |
 | 副屏放置变量 | `LUMIR_ACCEPTANCE_DISPLAY` 只接受未设 / 空串 / `primary` / `secondary`；其它值退出码 2。`secondary` 在少于 2 块屏时**启动前**退出码 2 | opt-in 的写动作：变量拼错或单屏静默落回主屏，会让人以为副屏生效了（判据见「副屏放置」） |
 | 1420 端口 | 只报告占用情况 | 全机同一时刻只能有一个 `pnpm tauri dev`（vite strictPort 1420）；本套件走独立端口，但仍先看一眼同机负载 |
@@ -611,7 +611,9 @@ runner、或读不出 pid 的登记，暂停拒绝；普通跑批启动时若暂
 实例」行）；清掉之后 `reclaimPort` 仍按老口径回收**本 worktree** 的残留、对别的 worktree 的按错因
 报错（不静默）。⇒ `--keep-app` 之后想再跑批，得先自己退出那个实例。
 
-### 被挡住的非在途实例：可代为正常退出（M689，Alex 2026-10-24 裁决）
+### 被挡住的非在途实例：可代为正常退出（M689，Alex 2026-10-24 裁决；仅前台跑道）
+
+> 本节只适用于**前台跑道**。计划里只含后台跑道（含能力探针）时起跑自检不拒跑，也就没有「被挡住」这回事，口径见「输入投递」节「外来实例」一段。
 
 起跑自检（`assertNoForeignLumir`）会把同机任何 Lumir 实例都挡住（见上表「同机已有 Lumir 实例」行）。
 挡住之后按**实例归属**分三档处理，不要一律 `kill`：
@@ -662,7 +664,7 @@ bundle 身份，按名字解析会落到安装版（激活一律用按 pid 的
 
 **安装版实例不在本节授权内**：`/Applications/Lumir.app` 这类打包实例只在空闲 ≥10 分钟且前台是别的 app 时才可优雅退出（Apple Event quit）并登记；活跃使用时先问编排方。它同样受「不得丢数据」约束：Apple Event 不经过退出守卫，拿不准 dirty 状态就先停手问 Alex，别把「空闲」当成「没有未保存修改」。**唯一的例外是显式 `--pause-installed` 通道**（下一节）：那是一条 opt-in、有保存屏障与身份复核的机器流程，不是「代退出」的通用授权。
 
-### 安装版显式暂停（`--pause-installed`，change add-acceptance-installed-app-pause）
+### 安装版显式暂停（`--pause-installed`，change add-acceptance-installed-app-pause；仅前台跑道需要）
 
 ```bash
 node scripts/acceptance/run.mjs --pause-installed --batch core
@@ -796,6 +798,16 @@ node scripts/acceptance/run.mjs --lane all          # 缺省：先后台、再�
 ```
 
 后台跑道的实例以验收后台启动标记（`LUMIR_ACCEPTANCE_NO_STARTUP_FOCUS=1`，只由套件设置；Alex 2026-12-20 裁决，产品侧仅此一处跳过启动 `set_focus`）启动，并跳过 `tryForeground`。每个场景证据里单列「启动抢焦点：是 / 否」。
+
+### 外来实例（安装版或别的 worktree 的实例在场）
+
+起跑自检的判据由计划的跑道推导（Alex 2026-12-20 裁决，change background-acceptance-lanes-dec20）：
+
+- 计划里含**前台跑道**：照旧拒跑，处置按下文「被挡住的非在途实例」与「安装版显式暂停」，口径不变。
+- 计划里只含**后台跑道**（含能力探针）：放行。这不是绕过开关，是同一份判据的输入变了。
+- 「不碰外来实例」靠结构保证而不是约定：驱动客户端（`lib/cu.mjs` 的 `restrictTo`）在后台跑道里只放行本次套件起的实例 pid，对别的 pid 拒发并判 INVALID；外来实例的 pid 与二进制路径写进 `run.log`（探针写 `capability-probe.log`），跑前跑后各核对一次它仍存活、pid 与路径不变；**不读取外来实例的界面内容**（它可能挂着真实 vault）。
+
+外来实例在场是否影响后台读数，仍由实测判（tasks 6.5），结论决定是否放宽前台跑道的规则。
 
 ### 双条件对照
 
