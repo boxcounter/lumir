@@ -8,7 +8,7 @@
 //      用户真实 vault（真实路径按信息卫生纪律不落库）永不写入。
 //   3. 端口隔离：dev server 走独立端口，绝不与 Alex 手头的 `pnpm tauri dev` 抢 1420。
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { createConnection } from "node:net";
 import { cp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -32,18 +32,13 @@ import { generateFixture } from "./generated-fixtures.mjs";
 export const ACCEPTANCE_BUNDLE_ID = "com.lumir.app.acceptance";
 
 /**
- * 打包实例在 `Contents/MacOS/` 下的两个可执行名（change add-cron-notification-relaunch §8.2 的
- * fail-closed 包装）：`CFBundleExecutable` 仍然是入口名 `lumir`，但它是**包装脚本**，`exec`
- * 之后真正跑的是 `lumir-bin`。
- *
- * 因此 `ps` 的 `command` / `comm` 在进程生命周期里会看到**两种**名字：包装 exec 之前的几毫秒是
- * `lumir`，之后一直是 `lumir-bin`。扫描（`listLumirInstances`）、按路径精确匹配
- * （`findBundleAppPid`）与 comm 判据都必须接受这两个名字——只认其中一个会让套件在
- * 「首次 launch 等 pid」这一步直接空转到超时（170/171/213/252 全红）。
+ * 打包实例在 `Contents/MacOS/` 下的可执行名：`CFBundleExecutable` 就是应用真二进制本身
+ * （change fix-acceptance-bundle-main-binary-dec20 起；此前的 shell 包装 + `lumir-bin` 已整体删除——
+ * 包装让「申请通知权限的进程」与 bundle 主程序不是同一个，app 退出后点通知 usernoted 找不到可拉起
+ * 的应用）。扫描（`listLumirInstances`）、按路径精确匹配（`findBundleAppPid`）与 comm 判据共用这一份。
  */
 export const BUNDLE_ENTRY_NAME = "lumir";
-export const BUNDLE_REAL_NAME = "lumir-bin";
-export const BUNDLE_EXEC_NAMES = [BUNDLE_ENTRY_NAME, BUNDLE_REAL_NAME];
+export const BUNDLE_EXEC_NAMES = [BUNDLE_ENTRY_NAME];
 
 /** LaunchServices 注册表工具（M619）：打包实例经 `open` 启动会登记进 LS 数据库，收尾时按本副本
  *  路径撤销这条记录——只撤销指定路径，同 bundle id 的其他副本不受影响（实测两副本同 bundle id
@@ -1369,8 +1364,8 @@ export async function launchApp({ port = acceptPort(), timeoutMs = 300_000, logF
     // 每次起实例都核一遍身份（M622）：预检已经拦过一次，这里保证「实际被拉起的这份 .app」就是
     // 带验收 id 的那份——不留「预检过了、但环境变量中途指向别的产物」的缝。
     assertAcceptanceBundleIdentity({ appPath });
-    // 隔离前置门（change add-cron-notification-relaunch §8.2）：先写本次 run 的隔离根，再核
-    // 包装脚本与 token 一致——**任何一次 LaunchServices 拉起之前**必须成立，否则判 INVALID
+    // 隔离前置门（change fix-acceptance-bundle-main-binary-dec20）：先写本次 run 的隔离根，再核
+    // 主程序是带隔离入口的真二进制、token 与本次 run 一致——**任何一次 LaunchServices 拉起之前**必须成立，否则判 INVALID
     // 且不发起拉起（拉起之后再查等于已经碰过真实配置）。
     await writeBundleIsolation();
     await assertBundleIsolation({ appPath });
@@ -1555,11 +1550,11 @@ export function parseElapsedSeconds(text) {
  * 「同一语义两处真源」条）。
  *
  * 两类目标都按「这个进程自己就是要跑的那个二进制」判定，不做宽松子串匹配：
- *   - `bundle`：命令行以 `<某个>.app/Contents/MacOS/lumir` 或 `…/lumir-bin` 结尾（安装版 /
- *     套件自己的打包实例；后者是隔离包装 `exec` 之后的真二进制，见 `BUNDLE_EXEC_NAMES`）；
+ *   - `bundle`：命令行以 `<某个>.app/Contents/MacOS/lumir` 结尾（安装版 / 套件自己的打包实例，
+ *     见 `BUNDLE_EXEC_NAMES`）；
  *   - `dev`：命令行以 `target/debug/lumir` 结尾（残留的开发实例）。
  * 再叠一条「可执行文件名必须是这个实例的可执行名」（`ps -o comm=` 的 basename：bundle 认
- * `lumir` / `lumir-bin` 两个名字，dev 只认 `lumir`）——命令行里**提到**路径的进程不算实例
+ * `BUNDLE_EXEC_NAMES`，dev 只认 `lumir`）——命令行里**提到**路径的进程不算实例
  * （watchdog shell / `pkill -f …` 这类）。
  *
  * `startedAt` 由 `etime` 反推（毫秒；秒级精度），供清退时判「是不是本次点击拉起的」。
@@ -1584,8 +1579,7 @@ export function listLumirInstances(exec = spawnSyncText) {
     } catch {
       continue; // 进程在这一瞬退出了
     }
-    // comm 的 basename 必须就是这个实例的可执行名：bundle 认包装入口与 exec 后的真二进制两个
-    // 名字（同一份常量，见 BUNDLE_EXEC_NAMES），dev 仍只认 `lumir`。
+    // comm 的 basename 必须就是这个实例的可执行名：bundle 认 BUNDLE_EXEC_NAMES，dev 只认 `lumir`。
     const allowed = isBundle ? BUNDLE_EXEC_NAMES : [BUNDLE_ENTRY_NAME];
     if (!allowed.includes(comm.split("/").pop())) continue;
     const elapsed = parseElapsedSeconds(m[2]);
@@ -1602,11 +1596,10 @@ export function listLumirInstances(exec = spawnSyncText) {
 /**
  * 本副本实例在 `ps` 里可能出现的**全部**字面路径。
  *
- * 两个维度的组合：① 名字——包装入口（`lumir`）与 exec 之后的真二进制（`lumir-bin`）都算本副本
- * （同一份 `BUNDLE_EXEC_NAMES` 常量）；② 路径——`open` 经 launchd 启动时 `ps` 里可能是
+ * 两个维度的组合：① 名字——`BUNDLE_EXEC_NAMES`；② 路径——`open` 经 launchd 启动时 `ps` 里可能是
  * canonicalize 后的路径（macOS 的 `/tmp` → `/private/tmp`）。
  *
- * 只收同一个 `Contents/MacOS/` 目录下的这两个名字：结构上碰不到安装版（路径不同），也不做
+ * 只收同一个 `Contents/MacOS/` 目录下的这些名字：结构上碰不到安装版（路径不同），也不做
  * 宽松子串匹配（watchdog shell 里「提到」路径的进程不算实例）。
  */
 function binaryPaths(binPath) {
@@ -1631,8 +1624,8 @@ function binaryPaths(binPath) {
 
 /** 按**精确二进制路径**找本次跑批的打包实例 pid；找不到返回 null。
  *
- * `binPath` 可以是入口（`…/Contents/MacOS/lumir`）——`binaryPaths` 会把同目录下的真二进制名
- * （`lumir-bin`）一并算成本副本，包装 exec 之后的进程因此照样认得出。`exec` 可注入（自测用）。 */
+ * `binPath` 可以是 `.app` 根或入口（`…/Contents/MacOS/lumir`），先经 `bundleEntryPath` 归一。
+ * `exec` 可注入（自测用）。 */
 export function findBundleAppPid(binPath, exec = spawnSyncText) {
   const wanted = binaryPaths(binPath);
   const hits = listLumirInstances(exec).filter((i) => i.kind === "bundle" && wanted.has(i.cmd));
@@ -1912,21 +1905,26 @@ export async function cuSeesApp(cu, pid, { retries = 20, bundleId = acceptanceBu
 }
 
 // ---------------------------------------------------------------------------
-// 退出后的通知点击（change add-cron-notification-relaunch §8.2）的验收隔离
+// 退出后的通知点击的验收隔离（change add-cron-notification-relaunch §8.2；主程序形状由
+// change fix-acceptance-bundle-main-binary-dec20 改为「带隔离入口的真二进制」）
 // ---------------------------------------------------------------------------
 
 /**
- * 隔离根的 token 文件（固定路径）：包装脚本从它读本次 run 的隔离根。
+ * 隔离根的 token 文件（固定路径）：验收构建（`--features acceptance-bundle`）的 `main()` 在
+ * `run()` 之前从它读本次 run 的隔离根（`src-tauri/src/acceptance_isolation.rs`）。
  *
  * 为什么必须走 token 而不是环境变量：**被 LaunchServices 重新拉起的进程不继承套件的环境
  * 变量**。`open --env XDG_CONFIG_HOME=…` 只覆盖「套件自己发起的那一次启动」，用户点通知后
  * 系统拉起的新进程只看得到 launchd 的默认环境。token 文件是唯一在两条拉起路径上都成立的
  * 传递方式。
+ *
+ * 该字面量同时是**隔离入口标记**：只有带 feature 的构建里有读它的代码，生产 release 产物里检索
+ * 不到（`scripts/acceptance/check-bundle-feature.sh` 的 K1），静态前置门据此确认主程序是验收构建。
  */
 export const BUNDLE_ISOLATION_TOKEN = "/tmp/lumir-acceptance-isolate";
 
-/** 包装脚本的两个变量出口（静态前置门逐条核这两个赋值）。 */
-export const BUNDLE_ISOLATION_VARS = ["XDG_CONFIG_HOME", "HOME"];
+/** Mach-O 文件头魔数（64 位 / 32 位 / fat 的两种字节序，按文件前 4 字节的十六进制）。 */
+const MACHO_MAGICS = ["cffaedfe", "cefaedfe", "cafebabe", "feedfacf", "feedface", "bebafeca"];
 
 /**
  * 写入本次 run 的隔离根（token 内容 = `envHome()`）。
@@ -1941,13 +1939,47 @@ export async function writeBundleIsolation({ env = envHome(), tokenFile = BUNDLE
 }
 
 /**
+ * 主程序形状核验（K4 的判据本体，构建脚本装后自检与拉起前置门共用一份）：
+ *   1. `Contents/Info.plist` 的 `CFBundleExecutable` 指向的文件是 **Mach-O**（不是 `#!/bin/sh` 包装）；
+ *   2. 该二进制含隔离入口标记（`BUNDLE_ISOLATION_TOKEN` 字面量）：漏了 `--features acceptance-bundle`
+ *      的构建没有隔离入口，被系统拉起时会直接读写真实 `~/.config`；
+ *   3. 旧包装的真二进制 `lumir-bin` 不在场（残留说明不是本方案的构建）。
+ */
+export function assertBundleExecutable({ appPath, exec = spawnSyncText, marker = BUNDLE_ISOLATION_TOKEN } = {}) {
+  const execName = readBundleExecutable(appPath, exec);
+  if (!execName) {
+    throw new InfraError(`${appPath} 的 Info.plist 没有 CFBundleExecutable：无法确认启动入口。`);
+  }
+  const executablePath = path.join(appPath, "Contents", "MacOS", execName);
+  let bytes;
+  try {
+    bytes = readFileSync(executablePath);
+  } catch {
+    throw new InfraError(`打包实例的主程序 ${executablePath} 不可读：重跑 node scripts/acceptance/build-bundle.mjs。`);
+  }
+  if (!MACHO_MAGICS.includes(bytes.subarray(0, 4).toString("hex"))) {
+    throw new InfraError(
+      `打包实例的主程序不是 Mach-O（${executablePath}，开头 ${JSON.stringify(bytes.subarray(0, 9).toString("latin1"))}）：` +
+        "shell 包装会让 app 退出后的通知点击拉不起应用。重跑 node scripts/acceptance/build-bundle.mjs 重建。",
+    );
+  }
+  if (!bytes.includes(Buffer.from(marker))) {
+    throw new InfraError(
+      `打包实例的主程序不含隔离入口（检索不到「${marker}」，${executablePath}）：构建没带 ` +
+        "--features acceptance-bundle，被系统拉起的进程会读写真实 ~/.config。重跑 node scripts/acceptance/build-bundle.mjs。",
+    );
+  }
+  const legacy = path.join(path.dirname(executablePath), "lumir-bin");
+  if (existsSync(legacy)) {
+    throw new InfraError(`打包实例里残留旧包装的 ${legacy}：不是当前方案的构建产物，重跑 node scripts/acceptance/build-bundle.mjs。`);
+  }
+  return { execName, executablePath };
+}
+
+/**
  * **静态前置门**（任何一次 LaunchServices 拉起之前跑）：不成立即判 INVALID 且**不发起拉起**。
  *
- * 判据三件（design §8.2「静态前置门」）：
- *   1. `Contents/Info.plist` 的 `CFBundleExecutable` 指向**包装脚本**（不是真二进制）；
- *   2. 包装脚本在 `exec` 之前导出 `XDG_CONFIG_HOME` 与 `HOME`，且隔离根来自 token 文件——
- *      缺 token / token 非法时**失败关闭**（拒绝启动），绝不回落真实 `~/.config`；
- *   3. token 内容等于本次 run 的 `envHome()`。
+ * 判据：主程序形状（`assertBundleExecutable`）+ token 内容等于本次 run 的 `envHome()`。
  *
  * 为什么必须前置：拉起之后再检查目录等于「已经碰过真实配置」——`logging::init`、vault 恢复与
  * cron 装载都跑在进程启动的前几百毫秒里，事后断言只能发现污染，不能防污染。
@@ -1959,43 +1991,7 @@ export async function assertBundleIsolation({
   exec = spawnSyncText,
 } = {}) {
   if (!appPath) return null;
-  const execName = readBundleExecutable(appPath, exec);
-  if (!execName) {
-    throw new InfraError(`${appPath} 的 Info.plist 没有 CFBundleExecutable：无法确认启动入口。`);
-  }
-  const scriptPath = path.join(appPath, "Contents", "MacOS", execName);
-  let script;
-  try {
-    script = await readText(scriptPath);
-  } catch {
-    throw new InfraError(
-      `打包实例的启动入口 ${scriptPath} 不可读：构建产物没装隔离包装（重跑 node scripts/acceptance/build-bundle.mjs）。`,
-    );
-  }
-  if (!script.startsWith("#!/bin/sh")) {
-    throw new InfraError(
-      `打包实例的启动入口不是隔离包装脚本（${scriptPath} 的开头不是 #!/bin/sh）：被系统拉起的进程会回落真实 ~/.config。` +
-        "重跑 node scripts/acceptance/build-bundle.mjs 重建。",
-    );
-  }
-  for (const name of BUNDLE_ISOLATION_VARS) {
-    // 逐变量精确匹配赋值（`XDG_CONFIG_HOME=` 里含有子串 `HOME=`，直接 `includes` 会让「缺 HOME」
-    // 的脚本混过这道门——那条路径正是会悄悄回落到真实 `$HOME/.config` 的形态）。
-    const assignment = new RegExp(`(^|[\\s;])(export\\s+)?${name}=`, "m");
-    if (!assignment.test(script)) {
-      throw new InfraError(
-        `隔离包装脚本没有导出 ${name}（${scriptPath}）：拉起后的进程会读 / 写真实配置。重建 bundle。`,
-      );
-    }
-  }
-  if (!script.includes(tokenFile)) {
-    throw new InfraError(
-      `隔离包装脚本不读 token（${tokenFile}）：无法确认它用的是本次 run 的隔离根。重建 bundle。`,
-    );
-  }
-  if (!script.includes("exec ")) {
-    throw new InfraError(`隔离包装脚本没有 exec 真二进制（${scriptPath}）：拉起的不是 Lumir 本体。`);
-  }
+  const { execName, executablePath } = assertBundleExecutable({ appPath, exec });
   let token = "";
   try {
     token = (await readText(tokenFile)).trim();
@@ -2009,7 +2005,7 @@ export async function assertBundleIsolation({
       `隔离 token 指向 ${token || "(空)"}，与本次 run 的配置目录 ${env} 不一致：跨进程点击会读错目录。`,
     );
   }
-  return { appPath, execName, scriptPath, tokenFile };
+  return { appPath, execName, executablePath, tokenFile };
 }
 
 /** `Contents/Info.plist` 的 `CFBundleExecutable`（读不到返回空串）。 */
@@ -2023,8 +2019,8 @@ function readBundleExecutable(appPath, exec = spawnSyncText) {
  * 折算成**入口可执行路径**（`Contents/MacOS/lumir`，即 `CFBundleExecutable` 的位置）。
  *
  * 为什么必须有这一层：`bundleAppPath()` 明确接受 `.app` 根（并有单测声明它是合法输入），而按
- * 进程找 pid 只能按可执行路径匹配。少了归一，传 `.app` 根会组出 `.<app>/lumir-bin` 这种不存在的
- * 字面——初次 launch 等 pid 超时、收尾也收不到（r1-2 P2-1 的现场）。
+ * 进程找 pid 只能按可执行路径匹配。少了归一，传 `.app` 根会拿 `.app` 目录本身去比进程路径，永远匹配不上
+ * ——初次 launch 等 pid 超时、收尾也收不到（r1-2 P2-1 的现场）。
  *
  * 收尸 / 退出 / 重新附着 / 扫描**全部**经这里或经 [`binaryPaths`]（它也先归一）拿到同一个输入口径。
  */

@@ -5,7 +5,7 @@
 // 一条断言失败不阻断后续步骤，好让一次运行把该场景的问题一次暴露齐。
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { appendFile, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os, { tmpdir } from "node:os";
 import path from "node:path";
@@ -4587,22 +4587,48 @@ export function isRetryableNotificationClickError(error) {
 /**
  * 「暂停等人点击」模式（`LUMIR_ACCEPTANCE_MANUAL_CLICK=1`）：`clickNotification` 不发 AXPress，
  * 打印要点的标题 / 正文，等人点完后创建标记文件。标记文件路径与超时：
- * `LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER`（缺省 `/tmp/lumir-acceptance-manual-click.done`）、
+ * `LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER`（缺省 `/tmp/lumir-acceptance-manual-click-<runner pid>.done`——
+ * 带 pid，并行或残留的另一条跑批的标记不会被认成本次）、
  * `LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS`（缺省 180000）。超时判 INVALID（人没到场是环境项）。
  * 判据不变：点击后的 `cron_click` / 运行断言照旧，人点了但没有 `cron_click` 照样 FAIL。
  */
-export function manualClickConfig(env = process.env) {
+export function manualClickConfig(env = process.env, { pid = process.pid } = {}) {
   if (env.LUMIR_ACCEPTANCE_MANUAL_CLICK !== "1") return null;
   const timeoutMs = Number(env.LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS ?? 180_000);
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
     throw new InfraError(`LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS 不是正整数：${env.LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS}`);
   }
-  return { marker: env.LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER || "/tmp/lumir-acceptance-manual-click.done", timeoutMs };
+  return { marker: env.LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER || `/tmp/lumir-acceptance-manual-click-${pid}.done`, timeoutMs };
 }
 
-/** 人工点击的等待：先删旧标记，打印提示，等标记文件出现；超时抛 InfraError（INVALID）。 */
-export async function waitManualClick({ title, body, marker, timeoutMs, evidence, print = (t) => process.stderr.write(t) }) {
-  await rm(marker, { force: true });
+/** 本 runner 进程的启动时刻（毫秒）：人工点击标记的新旧分界。 */
+const RUNNER_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
+
+/**
+ * 人工点击的等待：等标记文件出现；超时抛 InfraError（INVALID）。
+ *
+ * 新旧判据按 **mtime** 而不是「进入时先删」：人点得快、在提示打印出来之前就 touch 了（陪同的
+ * agent 按口头确认代为 touch 时尤其常见），「先删」会把这次确认吞掉、干等到超时。因此 mtime 不早于
+ * `since`（缺省 = 本 runner 启动时刻）的标记即算本次确认；更早的是上一条跑批的残留，删掉再等。
+ * 用掉即删。
+ */
+export async function waitManualClick({
+  title,
+  body,
+  marker,
+  timeoutMs,
+  evidence,
+  since = RUNNER_STARTED_AT,
+  print = (t) => process.stderr.write(t),
+}) {
+  const fresh = () => {
+    try {
+      return statSync(marker).mtimeMs >= since;
+    } catch {
+      return false;
+    }
+  };
+  if (existsSync(marker) && !fresh()) await rm(marker, { force: true });
   const what = `标题「${title}」${body ? `、正文「${body}」` : ""}`;
   print(
     `\n>>> 人工点击：请在通知中心 / 横幅上点 Lumir 的通知 ${what}（点正文，不要点清除）。\n` +
@@ -4611,7 +4637,7 @@ export async function waitManualClick({ title, body, marker, timeoutMs, evidence
   evidence.record({ kind: "note", text: `clickNotification 人工模式：等人点击 ${what}，标记文件 ${marker}` });
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (existsSync(marker)) {
+    if (fresh()) {
       await rm(marker, { force: true });
       evidence.record({ kind: "note", text: "clickNotification 人工模式：收到人工点击确认（标记文件出现）" });
       return;

@@ -29,8 +29,8 @@ config:
         session: "new"
 steps:
   # ---- 正向证据：真实配置目录的只读 stat 基线（design §8.2 最后一条；r1 P2-1） -------------
-  # 防线是包装脚本 + 拉起前的静态前置门；这里是「拉起之后真实 `~/.config/lumir` 没有被写过」的
-  # 正向证据（mtime / size / inode）。基线取在首个步骤：套件自己的那次启动已经由同一份包装拉起，
+  # 防线是验收构建的隔离入口 + 拉起前的静态前置门；这里是「拉起之后真实 `~/.config/lumir` 没有被写过」的
+  # 正向证据（mtime / size / inode）。基线取在首个步骤：套件自己的那次启动已经过同一个隔离入口，
   # 本场景真正要盯的是**系统按通知点击拉起的新进程**。
   - name: 记录真实配置目录的只读 stat 基线
     do: realConfigStat
@@ -319,21 +319,23 @@ prompt）。「读最新会话」的实现会命中后一条 `ax: { not: … }`�
 
 ## 验收隔离（fail-closed，不是事后探测）
 
-拉起的实例不继承套件的环境变量，因此隔离必须发生在**任何 Lumir 代码运行之前**：
-`node scripts/acceptance/build-bundle.mjs` 把真二进制改名为 `lumir-bin`，并在
-`CFBundleExecutable` 的位置装一份 shell 包装；包装从固定路径的 token
-（`/tmp/lumir-acceptance-isolate`，套件每次拉起前写入本次 run 的 `env/`）读隔离根，`exec` 之前
-导出 `XDG_CONFIG_HOME` 与 `HOME`。token 缺失 / 不可读，或内容不是验收布局（`…/acceptance/env`
-与 `…/acceptance/<run>/env` 两种放行，其余路径 fail-closed）时包装**拒绝启动**（退出码 78，
-原因写 stderr），绝不回落真实 `~/.config`。
+拉起的实例不继承套件的环境变量，因此隔离必须发生在**任何 Lumir 代码运行之前**
+（change fix-acceptance-bundle-main-binary-dec20）：`node scripts/acceptance/build-bundle.mjs` 以
+`--features acceptance-bundle` 构建，验收二进制的 `main()` 在 `run()` 之前读固定路径 token
+（`/tmp/lumir-acceptance-isolate`，套件每次拉起前写入本次 run 的 `env/`），先核本进程 bundle id 等于
+构建期写定的验收 id，再核 token 是绝对路径、规范化后落在 `…/acceptance/env` 或 `…/acceptance/<run>/env`，
+通过后设 `XDG_CONFIG_HOME` 与 `HOME`；任一不成立即**拒绝启动**（退出码 78，原因写 stderr），绝不回落
+真实 `~/.config`。主程序因此就是真二进制：此前的 shell 包装让「申请通知权限的进程」不是 bundle 主程序，
+app 退出后点通知 usernoted 报 `Failed to find appropriate application to launch`、拉不起副本。
 
-静态前置门在**任何一次拉起之前**跑（`app.mjs` 的 `assertBundleIsolation`）：核 `CFBundleExecutable`
-指向包装、脚本导出两个变量、token 等于本次 run 的 `envHome()`。不成立即判 INVALID 且不发起拉起
-——拉起之后再查目录只能发现污染，不能防污染。
+前置条件：`LUMIR_ACCEPTANCE_BUNDLE` 指向用当前 `build-bundle.mjs` 重建的产物（旧的带包装产物会被静态前置门
+拒跑）。静态前置门在**任何一次拉起之前**跑（`app.mjs` 的 `assertBundleIsolation`）：核 `CFBundleExecutable`
+是含隔离入口标记的 Mach-O、无残留 `lumir-bin`、token 等于本次 run 的 `envHome()`。不成立即判 INVALID 且
+不发起拉起——拉起之后再查目录只能发现污染，不能防污染。
 
 ## 真实配置目录的正向验证（不是防线）
 
-防线是「包装脚本在 exec 前导出 `XDG_CONFIG_HOME` + `HOME`」与「拉起前的静态前置门」——两者都在
+防线是「验收构建在 `run()` 之前设好 `XDG_CONFIG_HOME` + `HOME`」与「拉起前的静态前置门」——两者都在
 任何 Lumir 代码运行之前生效。拉起之后再查目录只能**发现**污染，防不住污染，因此这里的
 `do: realConfigStat baseline / compare` 只作正向证据：整场结束时对真实 `~/.config/lumir` 做只读
 stat（目录与直接子项的 inode / size / mtime），出现任何变化即判**环境项失败（INVALID）**——那说明

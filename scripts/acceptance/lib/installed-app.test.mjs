@@ -177,7 +177,6 @@ test("发现：realpath 归一（/private/tmp 与 /tmp）后仍认作同一个 .
 
 test("appPathOfInstance：从 Contents/MacOS/ 截 .app 根；不含该段的命令回 null", () => {
   assert.equal(appPathOfInstance(`${APP}/Contents/MacOS/lumir`), APP);
-  assert.equal(appPathOfInstance(`${APP}/Contents/MacOS/lumir-bin`), APP);
   assert.equal(appPathOfInstance("/usr/bin/ps"), null);
   assert.equal(canonicalAppPath(APP, { realpath: (p) => p }), APP);
   // 「命令行里**提到**这个路径的 shell 不算实例」是 listLumirInstances 的 comm 判据（M478），

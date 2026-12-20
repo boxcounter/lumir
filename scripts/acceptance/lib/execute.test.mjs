@@ -4308,31 +4308,52 @@ test("pickMenuBarClock：macOS 27.3 MenuBarAgent 的真实 extras 片段里认�
   assert.equal(pickMenuBarClock(parseNodes("- [0] AXApplication \"Control Center\"")), null, "27.3 的 ControlCenter 只剩 AXApplication");
 });
 
-test("manualClickConfig：未开启为 null；开启后带缺省标记与超时；非法超时报错", () => {
+test("manualClickConfig：未开启为 null；开启后缺省标记带 runner pid、带缺省超时；非法超时报错", () => {
   assert.equal(manualClickConfig({}), null);
-  assert.deepEqual(manualClickConfig({ LUMIR_ACCEPTANCE_MANUAL_CLICK: "1" }), {
-    marker: "/tmp/lumir-acceptance-manual-click.done",
+  assert.deepEqual(manualClickConfig({ LUMIR_ACCEPTANCE_MANUAL_CLICK: "1" }, { pid: 4242 }), {
+    marker: "/tmp/lumir-acceptance-manual-click-4242.done",
     timeoutMs: 180000,
   });
+  assert.equal(
+    manualClickConfig({ LUMIR_ACCEPTANCE_MANUAL_CLICK: "1" }).marker,
+    `/tmp/lumir-acceptance-manual-click-${process.pid}.done`,
+    "缺省取本 runner 的 pid：并行 / 残留跑批的标记不会被认成本次",
+  );
+  assert.equal(
+    manualClickConfig({ LUMIR_ACCEPTANCE_MANUAL_CLICK: "1", LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER: "/tmp/m" }).marker,
+    "/tmp/m",
+  );
   assert.throws(() => manualClickConfig({ LUMIR_ACCEPTANCE_MANUAL_CLICK: "1", LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS: "abc" }));
 });
 
-test("waitManualClick：旧标记先删；标记出现即返回；超时判 InfraError（INVALID）", async () => {
+test("waitManualClick：早于 since 的旧标记删掉不算；提示前就 touch 的新标记不被吞；用掉即删；超时判 InfraError", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manual-click-"));
   const marker = path.join(dir, "done");
   const notes = [];
   const evidence = { record: (e) => notes.push(e.text) };
   const printed = [];
+  const since = Date.now();
+  // 旧标记：mtime 早于 since（上一条跑批的残留）。
   fs.writeFileSync(marker, "stale");
+  const old = new Date(since - 60_000);
+  fs.utimesSync(marker, old, old);
   await assert.rejects(
-    waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 600, evidence, print: (s) => printed.push(s) }),
+    waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 600, evidence, since, print: (s) => printed.push(s) }),
     (e) => e instanceof InfraError,
     "旧标记不得被当成本次确认",
   );
+  assert.equal(fs.existsSync(marker), false, "旧标记被清掉");
   assert.match(printed.join(""), /acc-x[\s\S]*到点[\s\S]*touch /);
-  setTimeout(() => fs.writeFileSync(marker, ""), 300);
-  await waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 5000, evidence, print: () => {} });
+  // 提示打印之前就 touch（mtime 晚于 since）：必须立即认作本次确认，不能先删再干等。
+  fs.writeFileSync(marker, "");
+  const t0 = Date.now();
+  await waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 5000, evidence, since, print: () => {} });
+  assert.ok(Date.now() - t0 < 400, "提前 touch 不得被吞掉");
   assert.equal(fs.existsSync(marker), false, "用掉即删");
+  // 提示之后才出现的标记照样认。
+  setTimeout(() => fs.writeFileSync(marker, ""), 300);
+  await waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 5000, evidence, since, print: () => {} });
+  assert.equal(fs.existsSync(marker), false);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

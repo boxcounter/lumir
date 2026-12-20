@@ -15,6 +15,7 @@ import {
   assertBundleIsolation,
   assertVaultPathAllowed,
   BUNDLE_EXEC_NAMES,
+  BUNDLE_ISOLATION_TOKEN,
   bundleAppPath,
   bundleEntryPath,
   findBundleAppPid,
@@ -225,21 +226,17 @@ test("listLumirInstances：只认 .app/Contents/MacOS/lumir 与 target/debug/lum
   );
 });
 
-test("listLumirInstances：隔离包装 exec 之后的 `lumir-bin` 现场也算本副本的 bundle 实例（P1-1）", () => {
-  // change add-cron-notification-relaunch §8.2：`CFBundleExecutable` 是包装脚本 `lumir`，它
-  // exec 的是 `lumir-bin`。进程活着的绝大多时间里 `ps` 的 command 与 comm 都是 `lumir-bin`——
-  // 只认 `lumir` 的扫描会让套件在「首次 launch 等 pid」一步空转到超时（170/171/213/252 全红）。
+test("listLumirInstances：bundle 实例只认主程序 `lumir`（真二进制即 CFBundleExecutable）", () => {
+  // change fix-acceptance-bundle-main-binary-dec20：shell 包装与 `lumir-bin` 已删除，主程序就是真二进制。
   const psRows = [
-    "  201 00:00:03 /tmp/wt/Lumir.app/Contents/MacOS/lumir-bin",
     "  202 00:00:02 /tmp/wt/Lumir.app/Contents/MacOS/lumir",
-    "  203 00:00:01 sh -c tail -f /tmp/wt/Lumir.app/Contents/MacOS/lumir-bin",
-    "  204 00:00:01 /tmp/wt/Lumir.app/Contents/MacOS/lumir-bin-helper",
+    "  203 00:00:01 sh -c tail -f /tmp/wt/Lumir.app/Contents/MacOS/lumir",
+    "  204 00:00:01 /tmp/wt/Lumir.app/Contents/MacOS/lumir-bin",
   ].join("\n");
   const comm = {
-    201: "/tmp/wt/Lumir.app/Contents/MacOS/lumir-bin",
     202: "/tmp/wt/Lumir.app/Contents/MacOS/lumir",
     203: "/bin/sh",
-    204: "/tmp/wt/Lumir.app/Contents/MacOS/lumir-bin-helper",
+    204: "/tmp/wt/Lumir.app/Contents/MacOS/lumir-bin",
   };
   const exec = (_cmd, args) => {
     if (args[0] === "-axo") return psRows;
@@ -248,45 +245,28 @@ test("listLumirInstances：隔离包装 exec 之后的 `lumir-bin` 现场也算�
   };
   assert.deepEqual(
     listLumirInstances(exec).map((i) => [i.pid, i.kind]),
-    [
-      [201, "bundle"],
-      [202, "bundle"],
-    ],
-    "包装 exec 后的 lumir-bin 与包装瞬间的 lumir 都是本副本；命令行提到路径的 shell 与名字相近的进程都不算",
+    [[202, "bundle"]],
+    "命令行提到路径的 shell 与名字相近的进程（含旧包装名 lumir-bin）都不算",
   );
-  // 常量是单一来源：扫描判据里出现的就是这两个名字。
-  assert.deepEqual(BUNDLE_EXEC_NAMES, ["lumir", "lumir-bin"]);
+  assert.deepEqual(BUNDLE_EXEC_NAMES, ["lumir"]);
 });
 
-test("findBundleAppPid：按入口路径找得到 exec 之后的真二进制进程（同一份名字常量）", () => {
+test("findBundleAppPid：按入口路径精确匹配本副本，安装版不算", () => {
   const root = mkdtempSync(path.join(tmpdir(), "lumir-acceptance-pid-"));
   const appPath = path.join(root, "Lumir.app");
   const macos = path.join(appPath, "Contents", "MacOS");
   mkdirSync(macos, { recursive: true });
   const entry = path.join(macos, "lumir");
-  writeFileSync(entry, "#!/bin/sh\nexec ...\n");
-  writeFileSync(path.join(macos, "lumir-bin"), "binary");
+  writeFileSync(entry, "binary");
 
-  const psRows = [
-    `  301 00:00:05 ${path.join(macos, "lumir-bin")}`,
-    "  302 00:00:05 /Applications/Lumir.app/Contents/MacOS/lumir-bin",
-  ].join("\n");
-  const comm = {
-    301: path.join(macos, "lumir-bin"),
-    302: "/Applications/Lumir.app/Contents/MacOS/lumir-bin",
-  };
+  const psRows = [`  301 00:00:05 ${entry}`, "  302 00:00:05 /Applications/Lumir.app/Contents/MacOS/lumir"].join("\n");
+  const comm = { 301: entry, 302: "/Applications/Lumir.app/Contents/MacOS/lumir" };
   const exec = (_cmd, args) => {
     if (args[0] === "-axo") return psRows;
     if (args[0] === "-o" && args[1] === "comm=") return comm[Number(args.at(-1))] ?? "";
     throw new Error(`unexpected ps args: ${JSON.stringify(args)}`);
   };
-  assert.equal(
-    findBundleAppPid(entry, exec),
-    301,
-    "`bundleBinary()` 给的是入口路径，实际进程是 lumir-bin——精确匹配必须跨这两个名字",
-  );
-  // 安装版（另一个 .app）不能被认成本副本。
-  assert.equal(findBundleAppPid(entry, exec), 301);
+  assert.equal(findBundleAppPid(entry, exec), 301, "安装版（另一个 .app）不能被认成本副本");
 });
 
 test("straysInClickWindow：只挑点击窗口内新起、且不是本次跑批自己的 bundle 实例", () => {
@@ -463,22 +443,19 @@ test("stopApp：bundle 已退出仍撤销本副本 LaunchServices 记录", async
   assert.deepEqual(unregistered[0][1], ["-u", "/tmp/Lumir.app"]);
 });
 
-// ── 隔离包装的静态前置门（change add-cron-notification-relaunch task 5.2）─────────────
+// ── 隔离静态前置门（change fix-acceptance-bundle-main-binary-dec20）────────────────────
 //
-// 判据是「拉起**之前**能不能证明隔离成立」：包装脚本在 exec 真二进制之前导出 XDG_CONFIG_HOME
-// 与 HOME，隔离根来自 token 文件，token 必须等于本次 run 的 env。三条各有一个必须判红的反例
-// （脚本缺 HOME / token 指别处 / 入口还是真二进制），否则这道门只是形式。
+// 判据是「拉起**之前**能不能证明隔离成立」：主程序是带隔离入口（token 字面量）的 Mach-O，
+// token 必须等于本次 run 的 env。每条都有一个必须判红的反例（shell 包装 / 无隔离入口 / 残留
+// lumir-bin / token 指别处 / token 缺失），否则这道门只是形式。
 //
 // 这里每个用例都经 `assertBundleIsolation` 的 `exec` 注入缝读 `CFBundleExecutable`：
 // 默认实现真跑 `/usr/libexec/PlistBuddy`，而 Linux CI 上没有这个二进制（spawnSync ENOENT），
-// 只在本机 macOS 绿——本地假绿、远端 docs-check 红。注入缝是生产代码既有的参数（app.mjs 的
-// `assertBundleIsolation({ exec })`），不是为测试新开的口子。
+// 只在本机 macOS 绿——本地假绿、远端 docs-check 红。注入缝是生产代码既有的参数。
 
 /**
  * 读 `CFBundleExecutable` 的 `exec` 桩：断言生产代码仍在读**本 .app 的 Info.plist**，
  * 并把 fixture 里写进 plist 的入口名原样交回，平台工具一次都不真跑。
- *
- * `calls` 记调用次数，供用例断言「走的是这条缝」——桩没被调用时纯返回值断言仍可能过。
  */
 function plistBuddyStub(appPath, execName) {
   const plist = path.join(appPath, "Contents", "Info.plist");
@@ -486,90 +463,54 @@ function plistBuddyStub(appPath, execName) {
   const exec = (cmd, args) => {
     calls.push([cmd, args]);
     assert.equal(cmd, "/usr/libexec/PlistBuddy", "生产代码必须仍经由 PlistBuddy 读 Info.plist");
-    assert.deepEqual(
-      args,
-      ["-c", "Print :CFBundleExecutable", plist],
-      "读的必须是本 fixture 的 Contents/Info.plist，且只取 CFBundleExecutable",
-    );
+    assert.deepEqual(args, ["-c", "Print :CFBundleExecutable", plist]);
     return `${execName}\n`;
   };
   exec.calls = calls;
   return exec;
 }
 
-/** 造一份「已正确包装」的最小 .app：Info.plist + 包装脚本 + 真二进制占位。 */
-function wrappedBundle({ script, execName = "lumir", tokenFile } = {}) {
+const MACHO64 = Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00, 0x00, 0x01]);
+const isolatedBinary = () => Buffer.concat([MACHO64, Buffer.from(`\0${BUNDLE_ISOLATION_TOKEN}\0`)]);
+
+/** 造一份最小 .app：Info.plist + 主程序字节（缺省为带隔离入口的 Mach-O）。 */
+function isolatedBundle({ binary = isolatedBinary(), execName = "lumir", extra = {} } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "lumir-acceptance-isolation-"));
   const appPath = path.join(root, "Lumir.app");
   const macos = path.join(appPath, "Contents", "MacOS");
   mkdirSync(macos, { recursive: true });
-  writeFileSync(
-    path.join(appPath, "Contents", "Info.plist"),
-    `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.lumir.app.acceptance</string>
-<key>CFBundleExecutable</key><string>${execName}</string>
-</dict></plist>`,
-  );
-  writeFileSync(
-    path.join(macos, execName),
-    script ??
-      `#!/bin/sh
-set -eu
-iso="$(cat ${tokenFile} 2>/dev/null || true)"
-XDG_CONFIG_HOME="\${iso}"
-HOME="\${iso}/home"
-export XDG_CONFIG_HOME
-export HOME
-exec "$(dirname "$0")/lumir-bin" "$@"
-`,
-  );
+  writeFileSync(path.join(appPath, "Contents", "Info.plist"), "<plist/>");
+  writeFileSync(path.join(macos, execName), binary);
+  for (const [name, body] of Object.entries(extra)) writeFileSync(path.join(macos, name), body);
   return { root, appPath, exec: plistBuddyStub(appPath, execName) };
 }
 
-test("assertBundleIsolation：包装齐备 + token 指向本次 run 的 env ⇒ 通过", async () => {
-  const root = mkdtempSync(path.join(tmpdir(), "lumir-acceptance-isolation-env-"));
+test("assertBundleIsolation：带隔离入口的 Mach-O + token 指向本次 run 的 env ⇒ 通过", async () => {
+  const { root, appPath, exec } = isolatedBundle();
   const tokenFile = path.join(root, "isolate");
   const env = path.join(root, "acceptance", "2026-10-28", "env");
-  const { appPath, exec } = wrappedBundle({ root, tokenFile });
   writeFileSync(tokenFile, `${env}\n`);
   const out = await assertBundleIsolation({ appPath, env, tokenFile, exec });
   assert.equal(out.execName, "lumir");
   assert.equal(exec.calls.length, 1, "CFBundleExecutable 恰经注入的 exec 读一次——没读到就说明这道门没读 plist");
 });
 
-test("assertBundleIsolation：入口还是真二进制 ⇒ 拒跑（隔离根本没建立）", async () => {
-  const { root, appPath, exec } = wrappedBundle({ script: "\u0007ELF-binary-placeholder" });
-  const tokenFile = path.join(root, "isolate");
-  writeFileSync(tokenFile, path.join(root, "env"));
-  await assert.rejects(
-    () => assertBundleIsolation({ appPath, env: path.join(root, "env"), tokenFile, exec }),
-    /不是隔离包装脚本/,
-  );
-});
-
-test("assertBundleIsolation：脚本缺 HOME ⇒ 拒跑（缺 XDG 时会回落 $HOME/.config）", async () => {
-  const root = mkdtempSync(path.join(tmpdir(), "lumir-acceptance-isolation-nohome-"));
-  const tokenFile = path.join(root, "isolate");
-  const { appPath, exec } = wrappedBundle({
-    tokenFile,
-    script: `#!/bin/sh
-XDG_CONFIG_HOME="$ISO"
-exec "$(dirname "$0")/lumir-bin" "$@"
-`,
+for (const [label, opts, pattern] of [
+  ["主程序还是 shell 包装 ⇒ 拒跑（点击拉不起应用）", { binary: `#!/bin/sh\ncat ${BUNDLE_ISOLATION_TOKEN}\nexec lumir-bin\n` }, /不是 Mach-O/],
+  ["Mach-O 但没有隔离入口 ⇒ 拒跑（漏了 feature，会读写真实配置）", { binary: Buffer.concat([MACHO64, Buffer.from("x")]) }, /不含隔离入口/],
+  ["残留旧包装的 lumir-bin ⇒ 拒跑", { extra: { "lumir-bin": "old" } }, /残留旧包装/],
+]) {
+  test(`assertBundleIsolation：${label}`, async () => {
+    const { root, appPath, exec } = isolatedBundle(opts);
+    const tokenFile = path.join(root, "isolate");
+    writeFileSync(tokenFile, path.join(root, "env"));
+    await assert.rejects(() => assertBundleIsolation({ appPath, env: path.join(root, "env"), tokenFile, exec }), pattern);
   });
-  writeFileSync(tokenFile, path.join(root, "env"));
-  await assert.rejects(
-    () => assertBundleIsolation({ appPath, env: path.join(root, "env"), tokenFile, exec }),
-    /没有导出 HOME/,
-  );
-});
+}
 
 test("assertBundleIsolation：token 指向别的目录 ⇒ 拒跑（跨进程点击会读错目录）", async () => {
-  const root = mkdtempSync(path.join(tmpdir(), "lumir-acceptance-isolation-other-"));
+  const { root, appPath, exec } = isolatedBundle();
   const tokenFile = path.join(root, "isolate");
-  const { appPath, exec } = wrappedBundle({ tokenFile });
   writeFileSync(tokenFile, path.join(root, "some-other-env"));
   await assert.rejects(
     () => assertBundleIsolation({ appPath, env: path.join(root, "env"), tokenFile, exec }),
@@ -578,9 +519,8 @@ test("assertBundleIsolation：token 指向别的目录 ⇒ 拒跑（跨进程点
 });
 
 test("assertBundleIsolation：token 缺失 ⇒ 拒跑（不回落真实配置）", async () => {
-  const root = mkdtempSync(path.join(tmpdir(), "lumir-acceptance-isolation-missing-"));
+  const { root, appPath, exec } = isolatedBundle();
   const missingToken = path.join(root, "missing-token");
-  const { appPath, exec } = wrappedBundle({ tokenFile: missingToken });
   await assert.rejects(
     () => assertBundleIsolation({ appPath, env: path.join(root, "env"), tokenFile: missingToken, exec }),
     /隔离 token.*缺失/,
@@ -591,21 +531,20 @@ test("assertBundleIsolation：token 缺失 ⇒ 拒跑（不回落真实配置）
 //
 // `LUMIR_ACCEPTANCE_BUNDLE` 有两种合法写法（`.app` 根 / `.app` 内二进制，`bundleAppPath` 与
 // 上面的单测都声明了这一点）。按进程找 pid 只能按可执行路径匹配，因此两种写法必须在**唯一
-// 归一点**折算成 `Contents/MacOS/lumir`——漏了它，传 `.app` 根会组出 `.<app>/lumir-bin` 这种
-// 不存在的字面：初次 launch 等 pid 超时、收尾也收不到。
+// 归一点**折算成 `Contents/MacOS/lumir`——漏了它，传 `.app` 根会拿目录本身去比进程路径：
+// 初次 launch 等 pid 超时、收尾也收不到。
 
-/** 造一棵真实存在的 `.app` 骨架：入口脚本 + exec 的真二进制。 */
+/** 造一棵真实存在的 `.app` 骨架：主程序即真二进制。 */
 function fakeBundleApp(prefix) {
   const root = mkdtempSync(path.join(tmpdir(), prefix));
   const appPath = path.join(root, "Lumir.app");
   const macos = path.join(appPath, "Contents", "MacOS");
   mkdirSync(macos, { recursive: true });
-  writeFileSync(path.join(macos, "lumir"), "#!/bin/sh\nexec lumir-bin\n");
-  writeFileSync(path.join(macos, "lumir-bin"), "binary");
-  return { root, appPath, entry: path.join(macos, "lumir"), real: path.join(macos, "lumir-bin") };
+  writeFileSync(path.join(macos, "lumir"), "binary");
+  return { root, appPath, entry: path.join(macos, "lumir"), real: path.join(macos, "lumir") };
 }
 
-/** `ps` 现场只含一条本副本的实例：command 与 comm 都是 exec 之后的 `lumir-bin`。 */
+/** `ps` 现场只含一条本副本的实例：command 与 comm 都是主程序。 */
 function psWithRealBinary(realPath, pid = 301) {
   const psRows = [`  ${pid} 00:00:07 ${realPath}`].join("\n");
   return (_cmd, args) => {
@@ -622,16 +561,16 @@ test("bundleEntryPath：`.app` 根与 `.app` 内二进制折算成同一个入�
   assert.equal(bundleEntryPath(null), null);
 });
 
-test("findBundleAppPid：`.app` 根输入也能发现 exec 之后的 lumir-bin 进程（初次 launch 用的就是这个入口）", () => {
+test("findBundleAppPid：`.app` 根输入也能发现本副本进程（初次 launch 用的就是这个入口）", () => {
   const { appPath, real } = fakeBundleApp("lumir-bundle-root-pid-");
   const exec = psWithRealBinary(real);
   // 初次 launch（`waitForBundlePid`）→ `findBundleAppPid`：传的是 `bundleBinary()` 的原值，
   // 也就是 `.app` 根这种受支持写法。r1-2 的现场就是这里返回 null。
-  assert.equal(findBundleAppPid(appPath, exec), 301, "`.app` 根必须归一后匹配到 lumir-bin");
+  assert.equal(findBundleAppPid(appPath, exec), 301, "`.app` 根必须归一后匹配到主程序");
   assert.equal(findBundleAppPid(bundleEntryPath(appPath), exec), 301, "入口路径同样匹配");
 });
 
-test("stopApp：handle.binary 是 `.app` 根时按同一归一点收到 exec 之后的进程（收尾不漏判）", async () => {
+test("stopApp：handle.binary 是 `.app` 根时按同一归一点收到本副本进程（收尾不漏判）", async () => {
   const { appPath, real } = fakeBundleApp("lumir-bundle-root-stop-");
   const exec = psWithRealBinary(real);
   const killed = [];
@@ -652,7 +591,7 @@ test("stopApp：handle.binary 是 `.app` 根时按同一归一点收到 exec 之
     wait: async () => true,
     unregister: () => {},
   });
-  assert.deepEqual(killed[0], [301, "SIGTERM"], "收尸的目标必须是 ps 里那条 lumir-bin 进程");
+  assert.deepEqual(killed[0], [301, "SIGTERM"], "收尸的目标必须是 ps 里那条本副本进程");
 });
 
 test("pidAlive：kill(pid, 0) 成功 / EPERM 算存活，ESRCH 与非法 pid 算退出", () => {

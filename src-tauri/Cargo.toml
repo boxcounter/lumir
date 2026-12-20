@@ -203,6 +203,11 @@ custom-protocol = ["tauri/custom-protocol"]
 # transport / resolver 的注入面。普通 dev / release / 单测构建都不带它，生产装配仍只有 official
 # endpoint；验收套件激活时还必须显式设 LUMIR_ACCEPTANCE_WEB_ENDPOINTS（见 web::acceptance）。
 acceptance-web = []
+# 验收 bundle 的配置隔离（change fix-acceptance-bundle-main-binary-dec20）：只有
+# scripts/acceptance/build-bundle.mjs 的 debug 验收构建打开它；`main()` 在 `run()` 之前读
+# /tmp/lumir-acceptance-isolate 并改写 XDG_CONFIG_HOME / HOME（fail-closed，退出码 78）。
+# 生产构建不得带：与非 debug 构建同时出现即 compile_error!（src-tauri/src/main.rs）。
+acceptance-bundle = []
 # lumir skill 评测（change add-lumir-skill-eval）：只在显式 `--features skill-eval` 的评测构建里编译
 # no-skill 对照臂用的内置 lumir 抑制开关（harness::context::EVAL_SUPPRESS_BUILTIN_LUMIR）。默认关，
 # 普通 dev / release / 单测构建不含它；真实 provider 评测本身不进 gate / CI。

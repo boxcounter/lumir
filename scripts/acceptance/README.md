@@ -269,16 +269,22 @@ LUMIR_ACCEPTANCE_BUNDLE="$PWD/src-tauri/target/debug/bundle/macos/Lumir.app/Cont
 构建脚本结尾会打印本机的绝对路径与现成的 `LUMIR_ACCEPTANCE_BUNDLE=…` 命令行，直接用它即可；
 上面的 `$PWD/src-tauri/target/...` 是缺省 target dir 的形态。
 
-构建脚本做三件事：`tauri build --debug --bundles app --config '{"identifier":"com.lumir.app.acceptance"}'`
+构建脚本做这几件事：`tauri build --debug --bundles app --features acceptance-bundle --config '{"identifier":"com.lumir.app.acceptance"}'`
 （构建期覆盖 identifier，`src-tauri/tauri.conf.json` 本体一字不动；`beforeBuildCommand` 会先跑
-`pnpm build`）、签名（先 `codesign --force --sign - --identifier <验收 id> <…/MacOS/lumir-bin>`，
-再不带 `--deep` 签整个 `.app`）、`lsregister -f <…/Lumir.app>` 登记 LaunchServices、回读产物 Info.plist 校验 id。
+`pnpm build`；本次 id 同时以 `LUMIR_ACCEPTANCE_BUNDLE_ID` 传给 cargo，二进制只认这个 id）、整包 ad-hoc
+签名（`codesign --force --sign - <…/Lumir.app>`）、`lsregister -f <…/Lumir.app>` 登记 LaunchServices、回读产物
+Info.plist 校验 id，最后核产物形状（主程序是含隔离入口的 Mach-O、无 `lumir-bin`、`codesign -dv` 的
+`Identifier` 等于本次 id 且 Info.plist 已绑定）。
 **登记这一步不能省**：app 退出后点通知，usernoted 要按 bundle id 找能拉起的 app，tauri 产物不会自动登记——
 2026-12-20 真机现场 usernoted 报 `Failed to find appropriate application to launch for com.lumir.app.acceptance`，
-`lsregister -dump` 里该 id 0 条记录，点击零 `cron_click`、无新进程（场景 252 的跨进程点击因此不可能成立）。给 `lumir-bin` 钉 identifier 是因为隔离包装
-让主可执行变成了 shell 脚本：真正请求通知授权的 `lumir-bin` 若只随整包签名，Identifier 会是
-`lumir-bin-<hash>`，授权申请直接报 `UNErrorDomain error 1`（change add-cron-notification-relaunch
-6.4 ② 的现场）。整包不带 `--deep`，否则内层 identifier 会被重签冲掉。
+`lsregister -dump` 里该 id 0 条记录，点击零 `cron_click`、无新进程（场景 252 的跨进程点击因此不可能成立）。
+**登记的副作用是持久的**：`lsregister -f` 把这份 `.app` 的路径写进本机 LaunchServices 数据库，进程退出、
+跑批结束都不会撤销——之后按验收 id 发来的点击、`open -b com.lumir.app.acceptance` 都可能解析到这份产物
+（产物还在磁盘上时会被拉起）；worktree 删掉后则留下一条指向不存在路径的死记录。套件收尾的
+`lsregister -u` 只撤销**本次跑批启动过的那份路径**（见下文 `stopApp` 收尾的 `lsregister -u` 段），构建了但没跑套件、或换了
+`CARGO_TARGET_DIR` 的产物不在其内。手动清理：`lsregister -u <…/Lumir.app>` 按路径撤销一份（`lsregister` 的完整路径见
+`build-bundle.mjs` 的 `LSREGISTER`）；核对残留用 `lsregister -dump | grep -B2 -A8 com.lumir.app.acceptance` 看还有哪些 `path:`。
+删 worktree 前先对其中的验收 `.app` 跑一次 `-u`。
 签名这一步不能省（M608 的已知约束，M612 实测复现）：tauri 的 debug bundle 只有 linker-signed，
 UN 通知授权会直接返回 denied（启动日志 `通知权限被拒绝`）——横幅根本不出现，场景在
 `waitForNotification` 就红，形态与「点击回调坏掉」无法区分。
@@ -289,27 +295,33 @@ UN 通知授权会直接返回 denied（启动日志 `通知权限被拒绝`）�
 接走（M619/M622 的路由问题）。该 id 是**通知授权身份**，必须固定不要每次变（换 id 等于换身份，系统
 要重新授权一次，需人工允许）；并且**同一份 `.app` 产物会被覆盖**，跑套件前请用默认 id 重建。
 
-**验收隔离是 fail-closed 的包装，不是事后探测**（change add-cron-notification-relaunch §8.2）：
-构建脚本把真二进制改名为 `Contents/MacOS/lumir-bin`，并在 `CFBundleExecutable` 的位置装一份
-`#!/bin/sh` 包装。包装在 `exec` 真二进制**之前**从固定路径的 token
-（`/tmp/lumir-acceptance-isolate`，套件每次拉起前写入本次 run 的 `env/`）读隔离根，导出隔离的
-`XDG_CONFIG_HOME` **与** `HOME`（缺 `XDG` 时 `config.rs` 会回落 `$HOME/.config`，两个都要）。
-隔离包装与上面的 opt-in 隔离 id 互不冲突：包装无条件装在产物上，id 只决定 Info.plist 的身份。
+**验收隔离由验收构建自己在启动最早期建立，不是事后探测**（change fix-acceptance-bundle-main-binary-dec20）：
+`build-bundle.mjs` 带 `--features acceptance-bundle` 构建，验收二进制的 `main()` 在 `run()` 之前（单线程、任何
+Lumir 代码运行之前）从固定路径的 token（`/tmp/lumir-acceptance-isolate`，套件每次拉起前写入本次 run 的
+`env/`）读隔离根，设好 `XDG_CONFIG_HOME` **与** `HOME`（缺 `XDG` 时 `config.rs` 会回落 `$HOME/.config`，两个都要）。
+判据在 `src-tauri/src/acceptance_isolation.rs`（纯函数 `decide`，单测覆盖每个拒绝分支）：本进程 bundle id
+（读 `Contents/Info.plist`）必须等于构建期写定的验收 id 且不是产品 id；token 必须存在、非空、是绝对路径，
+词法规范化（消掉 `.` / `..`）后落在 `…/acceptance/env` 或 `…/acceptance/<run>/env`。任一不成立即**拒绝启动**
+（退出码 78，原因一行写 stderr），绝不回落真实 `~/.config`。生产构建不含这段代码：不带 feature 的
+release 产物里检索不到 token 字面量，release 带上 feature 直接 `compile_error!`
+（产物级读数：`bash scripts/acceptance/check-bundle-feature.sh`，分钟级重构建，不进 quick）。
 
-为什么必须是包装：**被 LaunchServices 重新拉起的进程不继承套件的环境变量**——用户点通知时系统
-拉起的新进程只看得到 launchd 的默认环境，`open --env XDG_CONFIG_HOME=…` 覆盖不到它。token 缺失 / 不可读、
-或内容不是验收布局时包装**拒绝启动**（退出码 78，原因写 stderr），绝不回落真实 `~/.config`。
-放行**两种**验收布局：`…/acceptance/env`（默认形态——`resultsRoot()` 是 `…/acceptance/<日期>`，
-`envHome()` 因此与 `acceptance` 只隔一层）与 `…/acceptance/<run>/env`（`LUMIR_ACCEPTANCE_RESULTS`
-再多指一层时的形状）；其余路径一律 fail-closed（M781 之前 case 模式只认后者，真实隔离根每次都被判非法）。
+为什么隔离要在进程内、而不是 shell 包装：**被 LaunchServices 重新拉起的进程不继承套件的环境变量**——
+用户点通知时系统拉起的新进程只看得到 launchd 的默认环境，`open --env XDG_CONFIG_HOME=…` 覆盖不到它，
+所以隔离根只能从固定路径读。早先的做法是把真二进制改名为 `lumir-bin`、在 `CFBundleExecutable` 放一份
+`#!/bin/sh` 包装去读 token；但那样「申请通知权限的进程」（`lumir-bin`）不是 bundle 主程序，app 退出后点
+通知 usernoted 报 `Failed to find appropriate application to launch`，补登记 LaunchServices 后依旧拉不起
+（2026-12-20 真机现场）。包装与 `lumir-bin` 因此整体删除，主程序就是真二进制；旧产物不迁移，重跑
+`build-bundle.mjs` 覆盖即可（静态前置门会拒跑旧产物）。已知局限不变：只改进程环境变量，不改
+`NSHomeDirectory()`，WebKit 数据目录等按账户解析的路径不受隔离。
 
 `LUMIR_ACCEPTANCE_BUNDLE` 的两种写法（`.app` 根 / `.app` 内 `Contents/MacOS/lumir`）都受支持：
 套件在**唯一归一点** `bundleEntryPath`（`lib/app.mjs`）把它们折算成入口路径，再由 `binaryPaths`
-把「同目录下 `lumir` 与 `lumir-bin` 两个可执行名」一并算成本副本——初次 launch 的 pid 等待、收尸、
+按 `BUNDLE_EXEC_NAMES`（只有 `lumir`）匹配本副本——初次 launch 的 pid 等待、收尸、
 退出与重新附着因此共用同一输入口径，不会出现「传 `.app` 根就找不到进程」。
 
 静态前置门（`lib/app.mjs` 的 `assertBundleIsolation`）在**任何一次拉起之前**跑：核
-`CFBundleExecutable` 指向包装脚本、脚本导出两个变量、token 等于本次 run 的 `envHome()`。不成立即
+`CFBundleExecutable` 是含隔离入口标记（token 字面量）的 Mach-O、无残留 `lumir-bin`、token 等于本次 run 的 `envHome()`。不成立即
 判 INVALID 且不发起拉起——拉起之后再断言目录只能发现污染，不能防污染。
 
 配套的场景动作（`scripts/acceptance/scenarios/252-cron-click-after-exit.md` 用）：
@@ -1433,7 +1445,7 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
 
 - **暂停等人点击模式（`LUMIR_ACCEPTANCE_MANUAL_CLICK=1`）**：自动 AXPress 不可用时，让人在屏幕前点通知、套件照旧判后果。
   该模式下 `clickNotification` 不发 AXPress，在终端打印要点的标题 / 正文与一条 `touch <标记文件>` 命令，等标记文件出现后继续
-  （进入前先删旧标记，用掉即删）；超时判 INVALID（人没到场是环境项）。判据**不放宽**：点击之后的 `cron_click` / 运行 /
+  （mtime 早于本 runner 启动时刻的旧标记先删、不算数；提示打印之前就 touch 的新标记照样认，不会被吞；用掉即删）；超时判 INVALID（人没到场是环境项）。判据**不放宽**：点击之后的 `cron_click` / 运行 /
   `attachRelaunched` 断言原样执行，人点了但没有 `cron_click` 照样 FAIL。
 
   ```bash
@@ -1441,8 +1453,14 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
   # 终端出现「>>> 人工点击：…」时去点那条通知，点完在另一个终端执行它打印的 touch 命令
   ```
 
-  可选：`LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER`（标记文件，缺省 `/tmp/lumir-acceptance-manual-click.done`）、
+  可选：`LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER`（标记文件，缺省 `/tmp/lumir-acceptance-manual-click-<runner pid>.done`，
+  带 pid 是为了让并行或残留的另一条跑批的标记认不成本次；实际路径以终端提示为准）、
   `LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS`（缺省 180000）。`touch` 可以由陪同的 agent 代为执行（人口头确认已点之后）。
+
+  **人工模式不做通知新鲜度校验**：自动模式的 `clickNotification` 用基线多重集合确认点的是**本次投递**的那条
+  通知（同标题的旧通知在 AX 里逐字相同，见 `notificationMatches` / 基线快照），人工模式完全不读 AX 树，标记文件只证明
+  「有人说点过了」，证明不了点的是哪一条。同标题的旧通知还在通知中心时，人点到旧的那条照样会产生 `cron_click`，
+  场景可能因此假绿。用人工模式前先清空通知中心里 Lumir 的旧通知，点之前核对横幅 / 条目的时间是本次投递。
 
 - **cron 通知点击在当前 macOS 构建上不可自动驱动（M752，macOS 26.6.2 / 25G83，2026-10-28 实测）**：
   *2026-12-20 macOS 27.3 复测*：notify-then-run 条目在 app 退出后 85s 仍驻留通知中心列表、带 `AXPress`（面板开着时测；
@@ -2110,7 +2128,7 @@ STUB-OVERLOAD 计数）会串到下一场——915 的「缓存写读数非零�
 
 ## 改套件实现时的自测
 
-动过 `lib/` 的 loader / 静态校验 / 断言判定，或 `build-bundle.mjs` 的隔离包装文本之后，跑统一契约
+动过 `lib/` 的 loader / 静态校验 / 断言判定，或 `build-bundle.mjs` 的构建 / 签名 / 产物判据之后，跑统一契约
 检查（quick 与 docs CI 也调同一入口）：
 
 ```bash
@@ -2160,11 +2178,10 @@ INVALID 为 0 时整项省略（既有小样本头部逐字不变）。`cu.test.
 节点行、`element_count`、`truncated` 变化 ⇒ 仍判未稳定（证明剥的是快照产物 id，不是正文）；
 正文恒定但没有 `AXTextArea` ⇒ 编辑器门不放宽；返回的仍是原始快照（证据 dump / `ax.has` 看
 原文）。`settleEditorless` 的同类正反用例与动作级接线在 `execute.test.mjs`。
-`build-bundle.test.mjs`（M781）**执行**真实生成的隔离包装（不是自造 fixture）：两种验收布局
-（`…/acceptance/env` / `…/acceptance/<run>/env`）都放行并原样透传参数，token 缺失与越界路径一律
-**78 + stderr 给原因 + 不是 `set -u` 崩溃**（`$VAR` 紧跟多字节字符会被 bash 3.2 并进变量名，
-这条依 locale 而变，故 UTF-8 与无 locale 各跑一遍）；另钉「生产文本与自测注入版只差 token 字面量」
-「装后自检对三种坏脚本各自必红」。包装文本与判据直接取 `build-bundle.mjs` 的导出，自测与构建产物
-因此不会漂成两份（REVIEW.md「同一语义两处真源」条）。
+`build-bundle.test.mjs` 钉构建命令带 `--features acceptance-bundle`、整包 ad-hoc 签名、`lsregister -f` 登记，
+产物形状判据（K4）对「shell 包装 / 无隔离入口 / 残留 `lumir-bin` / Identifier 不符 / Info.plist 未绑定」各自必红，
+另做 K1 / K2 的源码级检查（token 字面量只在 feature 专属的 `enter()` 里、release 带开关即 `compile_error!`）。
+判据本体 `assertBundleExecutable` 在 `lib/app.mjs`，构建装后自检与拉起前置门共用一份（REVIEW.md「同一语义两处真源」条）。
+隔离入口本身的 fail-closed 分支由 `cargo test` 的 `acceptance_isolation::tests` 覆盖。
 上述自测经 `check-suite.sh` 进入 quick 与 docs CI；
 `scripts/migrate-harness-sessions.test.mjs` 仍是单独手跑的迁移脚本测试，不在本入口内。

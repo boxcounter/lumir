@@ -6,6 +6,9 @@
 //! 进程外 extension 隔离的可能性。本 crate 的模块均不依赖 `tauri` 类型，
 //! 唯一例外是 `run()` 里与 webview 生命周期的接线。
 
+// 验收构建的配置隔离（change fix-acceptance-bundle-main-binary-dec20）：生产构建不编译此模块。
+#[cfg(any(test, feature = "acceptance-bundle"))]
+pub mod acceptance_isolation;
 pub mod attachment_naming;
 pub mod commands;
 // 只在测试构建里存在：批次 1 的 IPC 响应性闸门与判据（不引入生产分支）。
