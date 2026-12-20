@@ -3351,8 +3351,8 @@ mod pending_notice_tests {
     #[test]
     fn held_notice_replays_exactly_once_after_ready() {
         let mut held = PendingNotices::default();
-        held.route(false, "cron_click_stale");
-        assert_eq!(held.take_all(), vec!["cron_click_stale"]);
+        held.route(false, "cron_click_notice_stale");
+        assert_eq!(held.take_all(), vec!["cron_click_notice_stale"]);
         assert!(held.take_all().is_empty(), "补发后不再保留");
     }
 
