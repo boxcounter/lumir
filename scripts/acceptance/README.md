@@ -271,7 +271,11 @@ LUMIR_ACCEPTANCE_BUNDLE="$PWD/src-tauri/target/debug/bundle/macos/Lumir.app/Cont
 
 构建脚本做三件事：`tauri build --debug --bundles app --config '{"identifier":"com.lumir.app.acceptance"}'`
 （构建期覆盖 identifier，`src-tauri/tauri.conf.json` 本体一字不动；`beforeBuildCommand` 会先跑
-`pnpm build`）、`codesign --force --deep --sign - <…/Lumir.app>`、回读产物 Info.plist 校验 id。
+`pnpm build`）、签名（先 `codesign --force --sign - --identifier <验收 id> <…/MacOS/lumir-bin>`，
+再不带 `--deep` 签整个 `.app`）、回读产物 Info.plist 校验 id。给 `lumir-bin` 钉 identifier 是因为隔离包装
+让主可执行变成了 shell 脚本：真正请求通知授权的 `lumir-bin` 若只随整包签名，Identifier 会是
+`lumir-bin-<hash>`，授权申请直接报 `UNErrorDomain error 1`（change add-cron-notification-relaunch
+6.4 ② 的现场）。整包不带 `--deep`，否则内层 identifier 会被重签冲掉。
 签名这一步不能省（M608 的已知约束，M612 实测复现）：tauri 的 debug bundle 只有 linker-signed，
 UN 通知授权会直接返回 denied（启动日志 `通知权限被拒绝`）——横幅根本不出现，场景在
 `waitForNotification` 就红，形态与「点击回调坏掉」无法区分。

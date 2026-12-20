@@ -115,6 +115,25 @@ exec "$(dirname "$0")/lumir-bin" "$@"
 }
 
 /**
+ * 验收副本的签名命令序列（按序执行）。
+ *
+ * 装了隔离包装后，`CFBundleExecutable` 是 `#!/bin/sh` 脚本，真正发起 UN 授权请求的是
+ * `exec` 出来的 `lumir-bin`。整包签名不把它当主可执行，只按独立 Mach-O 签，Identifier 落成
+ * 文件名派生的 `lumir-bin-<hash>`——系统按这个身份认人，授权申请直接报
+ * `UNErrorDomain error 1`（change add-cron-notification-relaunch 6.4 ② 的现场，与 M608 同型）。
+ * 因此先给 `lumir-bin` 显式钉上本次的验收 bundle id，再签整包。整包这一步不带 `--deep`：
+ * `--deep` 会按缺省规则重签内层，把刚钉的 identifier 冲回 `lumir-bin-<hash>`。顺序不能反：
+ * 整包签名要封进改过签名的内层。
+ */
+export function signCommands({ appPath, binaryPath, bundleId }) {
+  const realBinary = path.join(path.dirname(binaryPath), "lumir-bin");
+  return [
+    ["--force", "--sign", "-", "--identifier", bundleId, realBinary],
+    ["--force", "--sign", "-", appPath],
+  ];
+}
+
+/**
  * 把真二进制改成 `lumir-bin`，并在 `CFBundleExecutable` 的位置装隔离包装脚本。
  *
  * 幂等：重复构建时 `Contents/MacOS/lumir` 已经是包装（tauri 未重建 bundle）就复用结构、只重写
@@ -212,7 +231,7 @@ function main() {
     ]);
     installIsolationWrapper(binaryPath);
     // 签名在改动之后：换过 bundle 内容再签，否则 UN 授权会把这份副本当成未签名身份（M636）。
-    run("codesign", ["--force", "--deep", "--sign", "-", appPath]);
+    for (const args of signCommands({ appPath, binaryPath, bundleId })) run("codesign", args);
   } catch (e) {
     fail(e.message);
   }

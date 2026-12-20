@@ -263,6 +263,16 @@ test("装后自检对真实生成物通过；缺 token / 缺 HOME 赋值 / 缺 e
   }
 });
 
+test("签名序列：先给 lumir-bin 钉验收 id，再不带 --deep 签整包", async () => {
+  const { signCommands } = await import("./build-bundle.mjs");
+  const cmds = signCommands({ appPath: "/x/Lumir.app", binaryPath: "/x/Lumir.app/Contents/MacOS/lumir", bundleId: "com.lumir.app.acceptance" });
+  assert.deepEqual(cmds, [
+    ["--force", "--sign", "-", "--identifier", "com.lumir.app.acceptance", "/x/Lumir.app/Contents/MacOS/lumir-bin"],
+    ["--force", "--sign", "-", "/x/Lumir.app"],
+  ]);
+  assert.ok(!cmds[1].includes("--deep"), "--deep 会把内层 identifier 冲回 lumir-bin-<hash>");
+});
+
 test("重复装包装幂等：lumir-bin 里的真二进制原样保留", () => {
   const bundle = makeBundle("idempotent");
   try {
