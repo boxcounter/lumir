@@ -23,7 +23,7 @@ export const DELIVERY_MODES = Object.freeze(["background", "foreground"]);
 
 /** 无任何 GUI 输入的动作（读盘 / 写盘 / 等待 / 页内只读探针 / 复位）：任何跑道都能做。 */
 const NO_INPUT_ACTIONS = new Set([
-  "settle", "waitFor", "sleep", "note", "invalidate", "record", "recordEditor", "frontmost",
+  "settle", "waitFor", "sleep", "note", "invalidate", "record", "recordEditor",
   "vaultWrite", "vaultAppend", "vaultRm", "vaultSparse", "vaultOpenPath",
   "clipboardRead", "clipboardImage", "clipboardText", "envWrite", "envChmod", "mockFill", "waitForFile",
   "expectAppGone", "layoutProbe", "quoteProbe", "styleProbe", "editorWitness", "scrollProbe", "fsScrollOrigin",
@@ -44,6 +44,7 @@ const SYSTEM_CHANNEL_ACTIONS = new Map([
   ["resizeWindow", { classes: [], why: "窗口几何写入走原生 helper，窗口须在前台才可靠" }],
   ["clickMenuItem", { classes: [], why: "原生菜单 helper" }],
   ["focusWindow", { classes: [], why: "本动作的语义就是取得前台" }],
+  ["frontmost", { classes: [], why: "本动作读取并断言前台归属，后台跑道里没有意义" }],
   ["openNotificationCenter", { classes: [], why: "系统通知中心" }],
   ["closeNotificationCenter", { classes: [], why: "系统通知中心" }],
   ["snapshotNotification", { classes: [], why: "系统通知中心" }],
@@ -218,10 +219,12 @@ export function cellAvailable(manifest, cls, mode) {
 export function deriveLane(scenario, manifest) {
   const need = scenarioCapabilities(scenario);
   const blockers = [...need.reasons];
+  // 没有清单的驱动 = 全部仅前台（含零输入的场景）：后台跑道的前提是清单存在且漂移门禁通过。
+  if (manifest?.foregroundOnly) blockers.push("无能力清单：该驱动全部仅前台");
   for (const c of need.classes) {
     if (!cellAvailable(manifest, c, "background")) blockers.push(`${c}：清单里后台不可用`);
   }
-  // 没有任何输入需求的场景（纯读盘 / 等待）也走后台：它不依赖前台。
+  // 有清单时，没有任何输入需求的场景（纯读盘 / 等待）也走后台：它不依赖前台。
   return { lane: blockers.length === 0 ? "background" : "foreground", classes: need.classes, blockers };
 }
 

@@ -4277,6 +4277,27 @@ export async function runScenario(ctx, scenario) {
       evidence.record({ kind: "note", text: `已打开 ${scenario.open}` });
     }
 
+    // 后台跑道的前台守卫（README「输入投递」节）：起点是启动后的稳定点——这里先采一次基线并落证据，
+    // 之后每步动作前后各采一次；任何一次读到前台是被测实例（或读不到）即该场景 INVALID（环境项，不是产品 FAIL）。
+    const guardFront = (step, when) => {
+      if (ctx.lane !== "background") return null;
+      const frontPid = (ctx.readFrontmostPid ?? frontmostPid)();
+      const violation = foregroundGuardViolation({ frontPid, appPid: ctx.pid });
+      if (violation) {
+        throw new InfraError(
+          `后台跑道前台守卫触发：步骤「${step?.name ?? "基线"}」${when}${violation}——本场景读数不算数（环境项，非产品缺陷）；` +
+            "复跑或改前台跑道（--lane foreground）",
+        );
+      }
+      return frontPid;
+    };
+    if (ctx.lane === "background") {
+      const baseFront = guardFront(null, "（启动稳定后的基线采样）");
+      evidence.record({
+        kind: "note",
+        text: `前台守卫基线：前台 pid ${baseFront ?? "未知"}，被测实例 pid ${ctx.pid}（之后每步动作前后各采样一次）`,
+      });
+    }
     for (const step of scenario.steps ?? []) {
       evidence.record({ kind: "step", name: step.name });
       const state = {};
@@ -4285,21 +4306,11 @@ export async function runScenario(ctx, scenario) {
         if ((step.expect ?? []).some((e) => e.window?.moved !== undefined)) {
           state.boundsBefore = windowBounds((await readAx(cu, ctx.pid)).text);
         }
+        // 动作前采样：把「前台在这一步之前就已是被测实例」与「这一步把它变成前台」分开归因。
+        guardFront(step, "之前");
         await doAction(step, { ctx, scenario, vars, pid: () => ctx.pid, evidence, cu });
-        // 后台跑道的前台守卫（README「输入投递」节）：每步之后读前台，变成被测实例即该场景 INVALID
-        // （环境项，不是产品 FAIL），证据写明是哪一步。起点是启动后的稳定点（启动抢焦点另行记录）。
-        if (ctx.lane === "background") {
-          const violation = foregroundGuardViolation({
-            frontPid: (ctx.readFrontmostPid ?? frontmostPid)(),
-            appPid: ctx.pid,
-          });
-          if (violation) {
-            throw new InfraError(
-              `后台跑道前台守卫触发：步骤「${step.name}」之后${violation}——本场景读数不算数（环境项，非产品缺陷）；` +
-                "复跑或改前台跑道（--lane foreground）",
-            );
-          }
-        }
+        // 后台跑道的前台守卫（README「输入投递」节）：动作之后再采一次（动作前的采样在循环顶部）。
+        guardFront(step, "之后");
       } catch (e) {
         // 基建错误（app 起不来 / 重启后前端未就绪）不在这里吞成一条动作 FAIL：它说明**本次
         // 运行的读数整体不可用**，交回 runner 把整场判 INVALID（退出码 2，见 run.mjs 的退出码

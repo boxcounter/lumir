@@ -5758,9 +5758,28 @@ test("前台守卫：后台跑道里前台变成被测实例 ⇒ 整场 INVALID�
       file: path.join(root, "g.md"),
       steps: [{ name: "第一步", do: "sleep", ms: 1 }],
     }),
-    (e) => e instanceof InfraError && /后台跑道前台守卫触发：步骤「第一步」/.test(e.message),
+    (e) => e instanceof InfraError && /后台跑道前台守卫触发：步骤「基线」（启动稳定后的基线采样）前台变成了被测实例/.test(e.message),
   );
   assert.ok(ctx.evidence.records.some((r) => r.label === "[运行环境无效]"));
+});
+
+test("前台守卫：动作前后各采样一次，分开归因（之前 / 之后），基线落证据", async () => {
+  const mkScenario = (root) => ({ id: "guard3", item: 0, title: "守卫", file: path.join(root, "g.md"), steps: [{ name: "步", do: "sleep", ms: 1 }] });
+  const seq = (values) => {
+    let i = 0;
+    return () => values[Math.min(i++, values.length - 1)];
+  };
+  const root = tmpRoot("lane-guard-seq");
+  // 基线 5、动作前 5、动作后 77 ⇒ 「之后」
+  const after = stubCtx(root, { pid: 77, lane: "background", readFrontmostPid: seq([5, 5, 77]) });
+  await assert.rejects(runScenario(after, mkScenario(root)), /步骤「步」之后前台变成了被测实例/);
+  // 基线 5、动作前 77 ⇒ 「之前」（这一步之前前台就被别的原因抢了）
+  const before = stubCtx(root, { pid: 77, lane: "background", readFrontmostPid: seq([5, 77]) });
+  await assert.rejects(runScenario(before, mkScenario(root)), /步骤「步」之前前台变成了被测实例/);
+  // 全程别的 app：通过，且基线读数落了证据
+  const ok = stubCtx(root, { pid: 77, lane: "background", readFrontmostPid: () => 5 });
+  assert.equal((await runScenario(ok, mkScenario(root))).status, "PASS");
+  assert.ok(ok.evidence.records.some((r) => r.kind === "note" && /前台守卫基线：前台 pid 5/.test(r.text)));
 });
 
 test("前台守卫：前台是别的 app 放行；读不到前台算触发；前台跑道不设守卫（反向对照）", async () => {

@@ -112,7 +112,13 @@ test("跑道推导：全部后台可用 ⇒ 后台；任一不可用 / 系统通
   assert.match(r.blockers.join("|"), /pointer-click/);
   assert.equal(deriveLane({ steps: [{ do: "doubleClick" }] }, m).lane, "foreground");
   assert.equal(deriveLane(kb, foregroundOnlyManifest("d")).lane, "foreground");
-  assert.equal(deriveLane({ steps: [{ do: "waitFor" }] }, foregroundOnlyManifest("d")).lane, "background");
+  // 无清单 ⇒ 一律前台，零输入场景也不例外（后台跑道的前提是清单存在）
+  const zero = deriveLane({ steps: [{ do: "waitFor" }] }, foregroundOnlyManifest("d"));
+  assert.equal(zero.lane, "foreground");
+  assert.match(zero.blockers.join("|"), /无能力清单/);
+  // 反向：有清单时零输入场景走后台；frontmost 需要前台
+  assert.equal(deriveLane({ steps: [{ do: "waitFor" }] }, m).lane, "background");
+  assert.equal(deriveLane({ steps: [{ do: "frontmost" }] }, m).lane, "foreground");
   assert.equal(cellAvailable(m, "keyboard", "background"), true);
   assert.equal(cellAvailable(m, "scroll", "background"), false);
   assert.equal(cellAvailable(m, "nope", "background"), false);
@@ -208,6 +214,14 @@ test("后台策略的闸口真的接在套件的注入函数与 tryForeground �
   }
 });
 
+test("含 clickNotification 的计划 ⇒ 前台跑道 ⇒ 起跑自检拒跑（游离实例清退依赖「场上零外来实例」）", () => {
+  const m = manifest({ keyboard: true, press: true });
+  const sc = { id: "notif", steps: [{ do: "clickNotification" }] };
+  const { runs } = buildPlan({ scenarios: [sc], lane: "all", manifest: m, ledgerStateOf: () => "verified" });
+  assert.equal(runs[0].lane, "foreground");
+  assert.equal(foreignPolicyFor(runs), "refuse");
+});
+
 test("外来实例处置按跑道推导：含前台 ⇒ 拒跑；只含后台（含探针）⇒ 放行并记录", () => {
   assert.equal(foreignPolicyFor([{ lane: "background" }, { lane: "foreground" }]), "refuse");
   assert.equal(foreignPolicyFor([{ lane: "foreground" }]), "refuse");
@@ -228,6 +242,10 @@ test("目标 pid 校验：集合外的 pid 拒发并按环境项（InfraError）
   assert.doesNotThrow(() => assertTargetAllowed("click", 100, allowed));
   assert.doesNotThrow(() => assertTargetAllowed("click", 999, null));
   assert.doesNotThrow(() => assertTargetAllowed("list_apps", undefined, allowed));
+  assert.doesNotThrow(() => assertTargetAllowed("click", undefined, null), "不限定时缺 pid 照旧放行");
+  for (const tool of ["get_app_state", "click", "press_key", "type_text", "set_value", "scroll", "perform_secondary_action"]) {
+    assert.throws(() => assertTargetAllowed(tool, undefined, allowed), (e) => e instanceof InfraError && /没有给目标 pid/.test(e.message), tool + " 缺 pid");
+  }
   for (const tool of ["get_app_state", "click", "press_key", "type_text", "set_value", "scroll", "perform_secondary_action"]) {
     assert.throws(() => assertTargetAllowed(tool, 3633, allowed), (e) => e instanceof InfraError && /不是本次套件起的实例/.test(e.message), tool);
   }

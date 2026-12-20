@@ -2,7 +2,7 @@
   "schema": 1,
   "driver": "dsh",
   "toolVersion": "0.3.0-rc.4",
-  "probedAt": "2026-12-20T13:41:01.330Z",
+  "probedAt": "2026-12-20T13:51:54.193Z",
   "probeVersion": 1,
   "classes": {
     "keyboard": {
@@ -38,7 +38,7 @@
     "text-locate": {
       "background": {
         "status": "unavailable",
-        "evidence": "驱动的 8 个工具里没有选区 / 光标定位工具（手工读数：直接写选区后台无效）"
+        "evidence": "DSH 驱动的 8 个工具里没有选区 / 光标定位工具（手工读数：直接写选区后台无效）"
       },
       "foreground": {
         "status": "untested",
@@ -58,7 +58,7 @@
     "pointer-drag": {
       "background": {
         "status": "unavailable",
-        "evidence": "驱动的 8 个工具里没有拖拽工具（套件的拖拽走自带的系统级通道，与清单无关）"
+        "evidence": "DSH 驱动的 8 个工具里没有拖拽工具（套件的拖拽走自带的系统级通道，与清单无关）"
       },
       "foreground": {
         "status": "untested",
@@ -78,7 +78,7 @@
     "ime": {
       "background": {
         "status": "unavailable",
-        "evidence": "驱动没有输入法投递面"
+        "evidence": "DSH 驱动没有输入法投递面"
       },
       "foreground": {
         "status": "untested",

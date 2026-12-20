@@ -117,8 +117,15 @@ export class CuError extends Error {}
  * 目标 pid 校验（结构性保证，取代「别碰外来实例」的约定）：限定了目标集合时，对不在集合里的 pid
  * 一律拒发并按环境项（InfraError ⇒ 整场 INVALID）报。集合为 null = 不限定（前台跑道的既有行为）。
  */
+/** 带目标 pid 的工具：限定目标集合时必须给 pid（缺 pid 的调用无从校验目标，一律拒发）。 */
+const PID_TOOLS = new Set(["get_app_state", "press_key", "click", "type_text", "set_value", "scroll", "perform_secondary_action"]);
+
 export function assertTargetAllowed(tool, pid, allowed) {
-  if (allowed === null || allowed === undefined || pid === undefined) return;
+  if (allowed === null || allowed === undefined) return;
+  if (pid === undefined) {
+    if (!PID_TOOLS.has(tool)) return;
+    throw new InfraError(`${tool} 没有给目标 pid，限定目标集合时无法校验它指向本次起的实例——拒发`);
+  }
   if (!allowed.has(pid)) {
     throw new InfraError(
       `${tool} 的目标 pid ${pid} 不是本次套件起的实例（允许：${[...allowed].join(", ") || "无"}）——拒发，` +

@@ -194,6 +194,8 @@ async function main() {
     for (const line of foreignLines(after, "跑后")) say(line);
     const drift = foreignDrift(foreignBefore, after);
     say(drift.length ? `⚠ 外来实例核对：${drift.join("；")}` : `外来实例核对：跑前 ${foreignBefore.length} 个，跑后仍存活且 pid / 路径不变`);
+    // 外来实例在探针期间消失 / 变了：环境前提不成立，整次探针 INVALID（退出码 2），不写清单。
+    if (drift.length) throw new Error(`探针 INVALID：外来实例核对不一致（${drift.join("；")}）——不写清单，请复跑`);
   };
   const fresh = await runProbe({ env, info, modes, log: say });
   // 没测的条件沿用同驱动、同工具版本的既有读数；版本不同的旧读数一概不沿用。

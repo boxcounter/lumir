@@ -35,6 +35,10 @@ test("--lane 解析：缺省 all，非法值报问题", () => {
 test("驱动身份：合法 JSON 读到；不支持 / 垃圾输出 / 缺字段都是 null", () => {
   assert.deepEqual(readDriverInfo("x", { run: () => '{"driver":"d","toolVersion":"1"}\n' }), { driver: "d", toolVersion: "1" });
   assert.equal(readDriverInfo("x", { run: () => { throw new Error("usage"); } }), null);
+  assert.deepEqual(
+    readDriverInfo("x", { run: () => '{"driver":"d","toolVersion":"1","surfaces":["press",3],"noSurfaceReasons":{"ime":"r"}}' }),
+    { driver: "d", toolVersion: "1", surfaces: ["press"], noSurfaceReasons: { ime: "r" } },
+  );
   assert.equal(readDriverInfo("x", { run: () => "hello" }), null);
   assert.equal(readDriverInfo("x", { run: () => '{"driver":"d"}' }), null);
   assert.equal(readDriverInfo(undefined), null);

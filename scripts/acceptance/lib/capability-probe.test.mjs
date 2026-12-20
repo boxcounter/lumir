@@ -2,11 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { CAPABILITY_CLASSES, manifestProblems } from "./delivery.mjs";
-import { EXPERIMENTS, NO_SURFACE, judgeCell, runProbe } from "./capability-probe.mjs";
+import { EXPERIMENTS, GENERIC_NO_SURFACE, judgeCell, runProbe } from "./capability-probe.mjs";
 
 const APP = 100;
 const OTHER = 7;
-const INFO = { driver: "mock", toolVersion: "1.0" };
+const REASONS = { "text-locate": "mock：没有选区工具", "pointer-drag": "mock：没有拖拽工具", ime: "mock：没有输入法" };
+const INFO = {
+  driver: "mock",
+  toolVersion: "1.0",
+  surfaces: ["keyboard", "press", "set-value", "pointer-click", "scroll"],
+  noSurfaceReasons: REASONS,
+};
 
 /** 模拟驱动 + 界面：lies 里列出的能力类「自报已发送但界面不变」；steals 里的会把前台抢给被测实例。 */
 function mockEnv({ lies = [], steals = [], throws = [], blockReset = false, noFocus = false } = {}) {
@@ -71,9 +77,9 @@ function mockEnv({ lies = [], steals = [], throws = [], blockReset = false, noFo
 test("探针自测：诚实的驱动 ⇒ 有投递面的类后台可用；无投递面的类不可用并写明原因", async () => {
   const m = await runProbe({ env: mockEnv(), info: INFO, modes: ["background"] });
   for (const c of Object.keys(EXPERIMENTS)) assert.equal(m.classes[c].background.status, "available", c);
-  for (const c of Object.keys(NO_SURFACE)) {
+  for (const c of Object.keys(REASONS)) {
     assert.equal(m.classes[c].background.status, "unavailable", c);
-    assert.match(m.classes[c].background.evidence, /没有/);
+    assert.equal(m.classes[c].background.evidence, REASONS[c], "原因文本由驱动提供，主干不替驱动写事实");
   }
   assert.equal(m.classes.press.foreground.status, "untested", "没跑的条件记 untested，不冒充");
   assert.deepEqual(manifestProblems(m), []);
@@ -124,8 +130,26 @@ test("judgeCell：前台条件下界面变了即可用；读不到前台的后�
   assert.equal(judgeCell({ mode: "background", changed: true, detail: "d", frontBefore: OTHER, frontAfter: OTHER, appPid: APP }).status, "available");
 });
 
-test("每个能力类要么有实验要么声明无投递面（新增能力类漏配时判红）", () => {
-  for (const c of CAPABILITY_CLASSES) assert.ok(EXPERIMENTS[c] || NO_SURFACE[c], c);
+test("驱动没报的能力类记不可用：有原因用驱动的原因，没原因用通用文案；surfaces 没上报则拒跑", async () => {
+  const info = { ...INFO, surfaces: ["press"], noSurfaceReasons: { keyboard: "驱动说：没有键盘" } };
+  const m = await runProbe({ env: mockEnv(), info, modes: ["background"] });
+  assert.equal(m.classes.keyboard.background.evidence, "驱动说：没有键盘");
+  assert.equal(m.classes.scroll.background.status, "unavailable");
+  assert.equal(m.classes.scroll.background.evidence, GENERIC_NO_SURFACE);
+  assert.equal(m.classes.press.background.status, "available");
+  await assert.rejects(runProbe({ env: mockEnv(), info: { driver: "d", toolVersion: "1" }, modes: ["background"] }), /没有上报 surfaces/);
+});
+
+test("驱动上报有投递面但探针没有对应实验 ⇒ untested（不冒充可用）", async () => {
+  const info = { ...INFO, surfaces: [...INFO.surfaces, "ime"] };
+  const m = await runProbe({ env: mockEnv(), info, modes: ["background"] });
+  assert.equal(m.classes.ime.background.status, "untested");
+});
+
+test("主干探针文件里没有任何 harness 专有名词（驱动事实由驱动自己上报）", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./capability-probe.mjs", import.meta.url), "utf8");
+  assert.ok(!/dsh|kimi|deepseek/i.test(src));
 });
 
 test("探针自测：建立不了编辑器焦点 ⇒ 键盘与指针实验都是 untested，不记成不可用", async () => {

@@ -1707,6 +1707,9 @@ async function waitForBundlePid(binPath, timeoutMs) {
  *      id 下点击应激活本副本，但同一个 `.app` 若被拉起第二份副本，路径分不出它与被测实例，pid 能；
  *   3. `etime` 反推的启动时刻不早于 `sinceMs`（调用方传「点击开始前」的时刻）——跑批开始时
  *      M478 起跑自检已确认场上零实例，因此点击窗口内新起的 `.app` 实例只可能是这次点击拉起的。
+ *      **这条依赖只在前台跑道成立**：后台跑道 / 探针放行时场上可能有外来实例（Alex 2026-12-20）。含通知点击的
+ *      动作（`clickNotification` 等）因此在 `lib/delivery.mjs` 里归「需要前台」，计划含它即走前台跑道、
+ *      起跑自检照旧拒跑（`foreignPolicyFor` 返回 refuse；`lib/delivery.test.mjs` 有测试钉住）。
  *
  * 对命中的实例先 SIGTERM、等 1s 仍在则 SIGKILL，并把 pid / 路径 / 启动时刻写进证据。**只动
  * 命中的这些 pid**，不按 `.app` 通配 kill——用户手头的安装版若在跑（跑批开始时已存在）不在窗口内，

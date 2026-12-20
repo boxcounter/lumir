@@ -724,6 +724,7 @@ async function main() {
   if (plan.length === 0) {
     throw new Error(`--lane ${lane} 下没有可跑的场景（用 --list 看每个场景的跑道）`);
   }
+  let foreignProblems = []; // 外来实例核对不一致的问题（非空 ⇒ 整批 INVALID）
   const readings = new Map(); // 后台对照读数：id → { reading, invalid }
   let ledgerChanged = false;
   const results = [];
@@ -1097,8 +1098,10 @@ async function main() {
     const line = drift.length ? `⚠ 外来实例核对：${drift.join("；")}` : `外来实例核对：跑前 ${laneContext.foreignBefore.length} 个，跑后仍存活且 pid / 路径不变`;
     log(line);
     await appendRunLog(root, `${new Date().toISOString()} ${line}`);
+    foreignProblems = drift;
   }
-  if (ledgerChanged) {
+  // 外来实例在跑批期间消失 / 变了：读数的环境前提不成立，整批 INVALID，也不写台账（对照读数不可信）。
+  if (ledgerChanged && foreignProblems.length === 0) {
     saveLedger(ledger);
     log("台账已更新：scripts/acceptance/capabilities/（记得提交）");
   }
@@ -1114,13 +1117,22 @@ async function main() {
   summary.pass = real.filter((r) => r.status === "PASS").length;
   summary.total = real.length;
   log(`\n结论：${summary.pass}/${summary.total} PASS。报告：${summary.summaryPath}`);
+  if (foreignProblems.length) {
+    const note = `⚠ 本批 INVALID：外来实例核对不一致（${foreignProblems.join("；")}）——后台跑道的环境前提不成立，本批读数不算数，请复跑`;
+    log(note);
+    appendFileSync(summary.summaryPath, `\n${note}\n`);
+    await appendRunLog(root, `${new Date().toISOString()} ${note}`);
+  }
   if (invalidCount) {
     log(
       `⚠ 本次运行有 ${invalidCount} 个场景属「运行环境无效」（status.txt = INVALID）：这些读数**不能**\n` +
         "  用于判产品缺陷，也不计入产品失败；请复跑这几个场景后再下结论。",
     );
   }
-  return { ...summary, invalidCount: results.filter((r) => !r.control && r.status === "INVALID").length };
+  return {
+    ...summary,
+    invalidCount: results.filter((r) => !r.control && r.status === "INVALID").length + (foreignProblems.length ? 1 : 0),
+  };
 }
 
 /**

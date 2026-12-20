@@ -15,12 +15,8 @@ export const PROBE_FILES = Object.freeze({
   "probe-long.md": Array.from({ length: 160 }, (_, i) => `long-${i + 1}`).join("\n") + "\n",
 });
 
-/** 驱动没有投递面的能力类：不跑实验，直接记不可用并写明原因（不是「没测」，是「这条路本来不存在」）。 */
-export const NO_SURFACE = Object.freeze({
-  "text-locate": "驱动的 8 个工具里没有选区 / 光标定位工具（手工读数：直接写选区后台无效）",
-  "pointer-drag": "驱动的 8 个工具里没有拖拽工具（套件的拖拽走自带的系统级通道，与清单无关）",
-  ime: "驱动没有输入法投递面",
-});
+/** 驱动没报告投递面、也没给原因时的通用文案（具体事实由驱动经 info 的 noSurfaceReasons 提供）。 */
+export const GENERIC_NO_SURFACE = "驱动未上报该能力类的投递面";
 
 /**
  * 判一格：
@@ -116,6 +112,9 @@ export const EXPERIMENTS = {
  * capability-probe.test.mjs（模拟）。modes 里没跑的投递方式记 untested（不冒充可用或不可用）。
  */
 export async function runProbe({ env, info, modes = DELIVERY_MODES, now = () => new Date().toISOString(), log = () => {} }) {
+  if (!Array.isArray(info.surfaces)) {
+    throw new Error("驱动的 info 没有上报 surfaces（它能投递哪些能力类）：探针无法区分「没有投递面」与「实验失败」，拒跑");
+  }
   const classes = {};
   for (const cls of CAPABILITY_CLASSES) classes[cls] = {};
   for (const mode of DELIVERY_MODES) {
@@ -124,18 +123,24 @@ export async function runProbe({ env, info, modes = DELIVERY_MODES, now = () => 
         classes[cls][mode] = { status: "untested", evidence: `本次探针没跑 ${mode} 条件` };
         continue;
       }
-      if (NO_SURFACE[cls]) {
-        classes[cls][mode] = { status: "unavailable", evidence: NO_SURFACE[cls] };
-        continue;
-      }
     }
     if (!modes.includes(mode)) continue;
     // 供 env 里依赖「前一个实验结论」的前置（如指针实验要先确认键盘可用）读取。
     env.results = classes;
     env.mode = mode;
     await env.enter(mode);
-    for (const cls of Object.keys(EXPERIMENTS)) {
+    // 驱动没有投递面的能力类：不跑实验，直接记不可用，原因由驱动提供。
+    for (const cls of CAPABILITY_CLASSES) {
+      if (info.surfaces.includes(cls)) continue;
+      classes[cls][mode] = { status: "unavailable", evidence: info.noSurfaceReasons?.[cls] ?? GENERIC_NO_SURFACE };
+    }
+    for (const cls of [...Object.keys(EXPERIMENTS), ...CAPABILITY_CLASSES.filter((c) => !EXPERIMENTS[c])]) {
+      if (!info.surfaces.includes(cls)) continue;
       const exp = EXPERIMENTS[cls];
+      if (!exp) {
+        classes[cls][mode] = { status: "untested", evidence: "驱动上报有该投递面，但探针还没有对应的实验" };
+        continue;
+      }
       const frontBefore = env.frontPid();
       if (mode === "background" && frontBefore === env.appPid) {
         classes[cls][mode] = { status: "untested", evidence: "后台条件不成立：被测实例已是前台，不能证明后台投递" };

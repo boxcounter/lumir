@@ -766,8 +766,14 @@ test("后台投递：type_text 需要指针点击才能聚焦时如实拒发（�
 
 test("info：驱动名与工具版本取自 --version；读不到版本如实失败", async () => {
   const { driverInfo } = await import("./info.mjs");
-  assert.deepEqual(driverInfo({ bin: "x", run: () => "0.3.0-rc.4\n" }), { driver: "dsh", toolVersion: "0.3.0-rc.4" });
-  assert.deepEqual(driverInfo({ bin: "x", run: () => "dsh 1.2.3\n" }), { driver: "dsh", toolVersion: "1.2.3" });
+  const a = driverInfo({ bin: "x", run: () => "0.3.0-rc.4\n" });
+  assert.equal(a.driver, "dsh");
+  assert.equal(a.toolVersion, "0.3.0-rc.4");
+  assert.equal(driverInfo({ bin: "x", run: () => "dsh 1.2.3\n" }).toolVersion, "1.2.3");
+  // 驱动自己上报投递面：有投递面的类与没有投递面的类（含原因）合起来恰好覆盖能力类闭集，互不重叠
+  const all = new Set([...a.surfaces, ...Object.keys(a.noSurfaceReasons)]);
+  assert.equal(all.size, a.surfaces.length + Object.keys(a.noSurfaceReasons).length);
+  assert.deepEqual([...all].sort(), ["ime", "keyboard", "pointer-click", "pointer-drag", "press", "scroll", "set-value", "text-locate"]);
   assert.throws(() => driverInfo({ bin: "x", run: () => "unknown" }), /读不到 dsh 版本/);
 });
 

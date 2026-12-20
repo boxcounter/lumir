@@ -30,7 +30,7 @@ export function parseLaneArgs(args) {
 }
 
 /**
- * 驱动身份：执行 `<命令> info`（一行 JSON：{driver, toolVersion}）。
+ * 驱动身份：执行 `<命令> info`（一行 JSON：{driver, toolVersion, surfaces?, noSurfaceReasons?}）。
  * 命令不支持 / 超时 / 输出不合法 ⇒ null（视为无清单，全部仅前台）。不抛错。
  */
 export function readDriverInfo(bin, { run = execFileSync } = {}) {
@@ -39,7 +39,11 @@ export function readDriverInfo(bin, { run = execFileSync } = {}) {
     const out = run(bin, ["info"], { encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "ignore"] });
     const info = JSON.parse(String(out).trim().split("\n").pop());
     if (typeof info?.driver === "string" && info.driver && typeof info?.toolVersion === "string" && info.toolVersion) {
-      return { driver: info.driver, toolVersion: info.toolVersion };
+      // surfaces / noSurfaceReasons 由驱动上报（探针据此判哪些能力类根本没有投递面）；缺省 = 驱动没报。
+      const out = { driver: info.driver, toolVersion: info.toolVersion };
+      if (Array.isArray(info.surfaces)) out.surfaces = info.surfaces.filter((s) => typeof s === "string");
+      if (info.noSurfaceReasons && typeof info.noSurfaceReasons === "object") out.noSurfaceReasons = info.noSurfaceReasons;
+      return out;
     }
   } catch {
     /* 不支持 info 的驱动：无清单 */
