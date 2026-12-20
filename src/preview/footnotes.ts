@@ -208,7 +208,23 @@ export function mapFootnoteIndex(prev: FootnoteIndex, changes: ChangeDesc, doc: 
 
 /** 插件 update 在 docChanged 时的索引（单测直接调用；与插件同一份实现）。 */
 export function indexAfterEdit(prev: FootnoteIndex, changes: ChangeDesc, state: EditorState): FootnoteIndex {
-  return completeIndexes.get(state.doc) ?? mapFootnoteIndex(prev, changes, state.doc);
+  const cached = completeIndexes.get(state.doc);
+  if (cached !== undefined) return cached;
+  // 整篇替换（打开 / 切换 / 外部重载把文档整体换掉）不是按键：旧索引映射后什么都不剩，若等后台步，新文档的脚注要晚
+  // 120ms 才出链接样式（普查「重新进入面后同一个手形元素」判红的现场）。这里按初次打开同一口径从当前树直接建索引。
+  if (replacesWholeDocument(changes)) return indexFromState(state);
+  return mapFootnoteIndex(prev, changes, state.doc);
+}
+
+/** 改动是否把旧文档整体替换掉（唯一一段改动覆盖旧文档全长）。 */
+function replacesWholeDocument(changes: ChangeDesc): boolean {
+  let whole = false;
+  let count = 0;
+  changes.iterChangedRanges((fromA, toA) => {
+    count++;
+    whole = fromA === 0 && toA === changes.length;
+  });
+  return count === 1 && whole;
 }
 
 class FootnoteIndexer {

@@ -205,3 +205,14 @@ test("按键路径不做全树遍历：docChanged 后的索引只经映射得到
   assert.equal(next.refs.get("SRC-B"), undefined);
   assert.equal(text.slice(next.defs.get("SRC-B")!.from, next.defs.get("SRC-B")!.to), "[^src-b]:");
 });
+
+test("整篇替换（打开 / 切换文档）不是按键：直接按新文档建索引，脚注立即可匹配", () => {
+  const { state, index } = indexOf("旧文档[^old]\n\n[^old]: 旧\n");
+  const next = "新文档[^src-a]\n\n[^src-a]: 新\n";
+  const tr = state.update({ changes: { from: 0, to: state.doc.length, insert: next } });
+  const fresh = completeTree(tr.state);
+  const got = indexAfterEdit(index, tr.changes, fresh);
+  assert.equal(got.doc, fresh.doc);
+  assert.ok(got.defs.has("SRC-A"), "整篇替换后新文档的定义应立即在索引里");
+  assert.equal(got.defs.has("OLD"), false);
+});

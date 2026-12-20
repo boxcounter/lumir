@@ -33,6 +33,7 @@
 - [x] 4.1 新增验收场景（合成 vault、合成标签）：点击引用跳到定义、点击定义标签跳回、无定义引用无动作（scripts/acceptance/scenarios/12f-gfm-footnotes-dec19.md（键盘路径；真机由编排方跑））
 - [x] 4.2 `node scripts/acceptance/coverage.mjs` 与 `node scripts/acceptance/run.mjs --check` 通过（run.mjs --check：407 个场景静态校验通过）
 - [x] 4.3 真机首跑 12f FAIL 的归因：**oracle 缺陷**（非产品缺陷 / 非环境 INVALID / 非 harness 能力缺口）。`open` 点左栏文件行后焦点留在文件树，`focusWindow` 只拿前台不聚焦编辑器，三个探测字符都没进文档（连不跳转的那步也没进，排除跳转失焦）。场景改为先 `clickEditor` 点首行行尾空白聚焦编辑器、⌃A 走 cgevent 通道、探测字符单独成步。复跑 `12f` 与 `12-links` 2/2 PASS（.local/acceptance/2026-12-19/12f-gfm-footnotes-dec19/status.txt）。产品侧另补视觉断言「⌘⏎ 跳转后焦点仍在 .cm-content 且可键入」作防线
+- [x] 4.4 gate all 普查 editor-body「重新进入面后同一个手形元素」4 例红的归因：**产品缺陷**（本 change 的 3c709435 引入，二分：换回 cc6ded01 的 footnotes.ts 即绿）。打开 / 切换文档是把空文档整篇替换成新正文的一次 docChanged，P1 修复后它走了「按键映射」分支，旧索引映射后为空、要等 120ms 后台步才出链接样式——用户可见为打开文档时脚注晚一拍才上色，普查在这个窗口里重扫即判红。判据合理（重新进入后同一位置的手形元素应立即在场），未放宽。修复：整篇替换（唯一一段改动覆盖旧文档全长，含旧文档为空）按初次打开同一口径直接建索引；普通编辑仍只映射。消融：去掉该分支普查即红（.local/missions/add-gfm-footnotes-dec19/census-regression-ablation.md）；单测「整篇替换…立即可匹配」去掉分支即红（unit-mutations-r1-p1.md 末节）
 
 ## 5. 视觉基线（须 Alex 过目）
 
