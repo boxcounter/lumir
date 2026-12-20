@@ -1,12 +1,13 @@
 ---
-# 真机复验探针（dec20）：vault 外只读文档里，徽章图片行之后的正文点击落点。
-# 与 vault 内同内容文档（可编辑，对照）在同一个窗口点一下，读 layoutProbe 的 head 判光标落在哪一行。
-# 只用合成文本与合成 SVG，不碰真实 vault；外部文件写在 $outside 下、场景末尾删掉。
+# 回归守卫（fix-image-click-offset-dec20）：徽章图片行之后的正文点击落点。
+# 修前（真实 WKWebView）：vault 内可编辑文档点第 5 行落到第 7 行——图片 widget 冷启动时加载中状态行在流内，高度表停在
+# 「图 + 状态行」，之后每一行 posAtCoords 下移；vault 外只读文档（几何已缓存、状态行出流）不复现，保留为对照。
+# 判据：两处点击都落在第 5 行（ALPHA 目标行）。只用合成文本与合成 SVG，不碰真实 vault；外部文件写在 $outside 下。
 # 判据读数只来自 WKWebView 真实运行（layoutProbe 只读 EditorView.state.selection，不 dispatch）。
 id: "1320-readonly-click-after-image-probe-dec20"
 item: 1320
 tier: full
-title: 探针：vault 外只读文档徽章图片行之后的点击落点（vault 内同文档对照）
+title: 回归守卫：徽章图片行之后的点击落点（vault 内可编辑 + vault 外只读对照）
 fixtures: [readonly-click-after-image.md, readonly-click-badge.svg]
 open: readonly-click-after-image.md
 marker: "ALPHA-TARGET-ROW"
