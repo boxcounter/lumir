@@ -220,6 +220,18 @@ export function standardLinkParts(node: SyntaxNode, doc: DocText): StandardLinkP
 }
 
 /**
+ * 这个 `Link` / `Image` 节点是否带链接的语法样式（链接色 + 下划线，src/preview/link-syntax-style.ts；change fix-bracket-link-highlight-dec20）。
+ * 判据与装饰层同一份：标准链接（standardLinkParts 非空，含 blocked 形态——它的源码原样可见，样式与旧高亮一致）、标准图片
+ * （standardImageTarget 非空）、wikilink 词法区间里的节点（`[[x]]` 的内层，wikilink 的外观归 wikilink 层，这里只保住旧样式）。
+ * 其余都是方括号文本（`[S]`、引用点、`[S] (x)`、`![S]`）：MUST NOT 带链接样式，S 与它不在方括号里时渲染相同。
+ */
+export function carriesLinkSyntaxStyle(node: SyntaxNode, doc: DocText): boolean {
+  if (node.name === "Link" && standardLinkParts(node, doc) !== null) return true;
+  if (node.name === "Image" && standardImageTarget(node, (from, to) => doc.sliceString(from, to)) !== null) return true;
+  return (node.name === "Link" || node.name === "Image") && withinWikilinkSpan(doc, node.from, node.to);
+}
+
+/**
  * 标准链接的显示内容是否**恰好**是一张标准图片（`[![徽章](b.svg)](https://…)`；change fix-linked-image-arrow-wrap-dec13）：
  * 返回那个 `Image` 子节点，否则 null。判据是语法事实——显示文本区间与某个直接子 `Image` 节点首尾逐位相同，且该节点是标准图片
  * （有 `(target)`，standardImageTarget 非空）；显示文本里另有文字、强调包着图片、多张图片时都不命中。装饰层据此把外层链接的尾标交给

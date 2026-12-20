@@ -38,6 +38,7 @@ import type { EditorSessionKind } from "./session-kind";
 import { livePreview, previewRefresh, widgetCommands } from "./preview/livePreview";
 import { blockCopyTarget, codeBlockSlotWrappers, codeBlockWrappers, focusBlockScroll } from "./preview/livePreview";
 import { endMarker } from "./preview/endMarker";
+import { linkSyntaxStyle } from "./preview/link-syntax-style";
 import { whitespaceMarkers } from "./preview/whitespace-markers";
 import type { PreviewContext, WikilinkResolver } from "./preview/livePreview";
 import type { BlockCopyRange } from "./preview/block-copy";
@@ -2700,7 +2701,9 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
               { tag: tags.comment, color: "var(--text-3)" },
               { tag: [tags.keyword, tags.operator, tags.punctuation], color: "var(--text)" },
               { tag: [tags.string, tags.regexp, tags.number], color: "var(--accent)" },
-              { tag: [tags.link, tags.url], color: "var(--accent)", textDecoration: "underline" },
+              // `tags.link` 不在这里上样式（change fix-bracket-link-highlight-dec20）：lezer 把所有 `Link` 子树都标成它，
+              // 方括号文本因此像链接；链接样式改由 linkSyntaxStyle 按链接层的判据补回（同一组样式值）。
+              { tag: tags.url, color: "var(--accent)", textDecoration: "underline" },
               { tag: tags.heading, color: "inherit", fontWeight: "inherit" },
               { tag: tags.strong, fontWeight: "700" },
               { tag: tags.emphasis, fontStyle: "italic" },
@@ -2708,6 +2711,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
             ]),
             { fallback: true },
           ),
+          linkSyntaxStyle(),
         ]
       : (() => {
           const language = codeLanguageFor(path);
