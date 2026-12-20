@@ -38,15 +38,22 @@ Alex 需求（2026-12-20）：在行号 gutter 上右键时弹出菜单，可选
 - 测试与验收：`tests/unit/gutter-copy.test.ts`、`tests/visual/scenes/gutter-copy-path-line.spec.ts`、真机场景 `scripts/acceptance/scenarios/707-gutter-copy.md` 按新手势改写。
 - 关联约束：仓库信息卫生（fixture 合成路径）；视觉基线若有变化走人肉裁决点。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
-口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；
-五要件与归档后强制完成步骤照 workflow 正文逐条填写。
+放行方式：机器 + 独立评审放行（`docs/process/openspec-workflow.md`「节点 2」五要件），未命中例外类别（无未决行为裁决、无视觉基线更新、无影响面升级、评审无异常、证据齐）。
+
+### 归档前（2026-12-20）
+
+1. **方案已批准**：节点 1 通过，Alex 原话「提案我看过了，没问题，请你安排」。实现期唯一连带改动是把真机场景 722 与视觉场景 toast-stack / focus-style 的旧「右键直接复制」oracle 同步为新手势，评审 r1 判定为 oracle 同步、未削弱断言，不属扩 scope。
+2. **独立 reviewer clean / merge**：gutter-reviewer（强档，非作者）。r1 not clean（P2-1 焦点交还缺 WebKit 覆盖、P3-1 注释）→ d7fd9dff 返修 → r2 clean/merge；合并 master 后 r3 clean/merge，绑定 tip `b3e925f9`。评审文件：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/gutter-copy-menu-dec20/review-r{1,2,3}.md`。tip 之后仅本节点 2 记录（文档）。
+3. **tasks 完成**：`tasks.md` 全勾，无放弃项。
+4. **门禁与真机证据**：合并后 `scripts/gate.sh quick` 退出码 0 → `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`；`scripts/gate.sh visual` 退出码 0 → `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）`（日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/gutter-copy-menu-dec20/merge-gate-{quick,visual}.log`）。真机 707 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-20-gutter-copy-menu-dec20-r2/707-gutter-copy/status.txt`）、722 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-20-gutter-copy-menu-dec20-722/722-line-numbers-toggle/status.txt`）。反向必红读数见 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/gutter-copy-menu-dec20/MUTATIONS.md`。无视觉基线变化。
+5. **规格对账**：随 `gate.sh quick` 的 docs-check（含 `openspec-archive-check.mjs` 门禁模式与 `validate --all --strict`）PASS；归档跟踪队列有本 change 唯一条目（`docs/backlog.md`）。delta 是 `keymap-commands` 的 1 条 MODIFIED（整条替换）。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 待实现 |
-| released | 否 | 待实现 |
-| machine PASS | 否 | 待实现 |
-| native PASS | 否 | 待实现 |
+| implemented | 是 | feature `5545f416`，返修 `d7fd9dff`，合并 master `b3e925f9` |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | quick `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）` exit 0；visual `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）` exit 0 |
+| native PASS | 是 | 707、722 `status.txt` = PASS（路径见上） |
 | archived | 否 | 否：待归档 |
