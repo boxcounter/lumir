@@ -16,6 +16,7 @@
 //   6. 绿的假视觉 runner 输出 >40 条匹配行 → 0（head 提前退出不能经 SIGPIPE 变成 141「抓到」）；
 //   7. 假 runner 非零但没有失败 summary 行（含 runner 自己 exit 2，不与脚本中止码 2 相撞）→ 3；
 //   8. 测试输出行以 `2 failed …` 开头（不是 Playwright summary 行）不得读作 1 → 0；
+//   9. --unit 的 glob 不匹配任何文件 / 文件存在但 0 条测试（`ℹ tests 0`，node exit 0）→ 3（读数无效）；
 //   全部跑法都核对源码恢复：恢复行未恢复文件数 0、工作区干净、源文件回到原文。
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -244,6 +245,29 @@ test("--unit：全部为加载失败（两个坏文件）→ exit 3", () => {
   });
   assert.match(r.out, /ℹ fail 2\b/, `两个坏文件必须都计入 fail（fail 2）：\n${r.out}`);
   assert.equal(r.status, 3, `全部是加载失败必须 exit 3（实际 ${r.status}）：\n${r.out}`);
+  assert.match(r.out, /runner 出错/, `runner 出错必须打诊断：\n${r.out}`);
+  assertRestored(r, r.out);
+});
+
+const ZERO_TESTS_FILE = [
+  'import { describe } from "node:test";',
+  'describe("empty", () => {});',
+  "",
+].join("\n");
+
+test("--unit：glob 不匹配任何文件（`ℹ tests 0`，node exit 0）→ exit 3（读数无效）", () => {
+  const r = runCase("unit-glob-no-match", RED_MUTATION, { unit: "tests/unit/no-such-*.test.mjs" });
+  assert.equal(r.status, 3, `匹配不到任何测试文件必须 exit 3（实际 ${r.status}）：\n${r.out}`);
+  assert.match(r.out, /runner 出错/, `runner 出错必须打诊断：\n${r.out}`);
+  assertRestored(r, r.out);
+});
+
+test("--unit：文件存在但 0 条测试（`ℹ tests 0`，node exit 0）→ exit 3（读数无效）", () => {
+  const r = runCase("unit-zero-tests", RED_MUTATION, {
+    files: { "tests/unit/zero-tests.test.mjs": ZERO_TESTS_FILE },
+    unit: "tests/unit/zero-tests.test.mjs",
+  });
+  assert.equal(r.status, 3, `0 条测试必须 exit 3（实际 ${r.status}）：\n${r.out}`);
   assert.match(r.out, /runner 出错/, `runner 出错必须打诊断：\n${r.out}`);
   assertRestored(r, r.out);
 });

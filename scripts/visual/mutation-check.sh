@@ -3,8 +3,10 @@
 #
 # 用法（在仓库根；--files 里的文件必须是干净的）：
 #   scripts/visual/mutation-check.sh --label <名> --files "<f1> [f2…]" --apply '<在仓库根执行的变异命令>' \
-#       [--spec scenes/<x>.spec.ts --grep <过滤> [--project chromium]] [--unit tests/unit/<x>.test.ts] [--no-build]
+#       [--spec scenes/<x>.spec.ts --grep <过滤> [--project chromium]] [--unit <单测路径或 glob>] [--no-build]
 #   --no-build：变异只落在单测 / 登记表这类不进产物的文件上时用（跳过构建与主包哈希核对；此时变异是否生效由「变异命令改动了文件」保证）。
+#   --unit 接受一个路径或 glob（如 tests/unit/<x>.test.ts 或 'tests/unit/*.test.ts'）；匹配不到任何文件或
+#   日志 `ℹ tests N` 的 N = 0（跑 0 条测试）读作 3（读数无效），不得读作 0「没抓到」。
 #
 # 退出码（--unit 与 --spec 同口径；反向必红读的是本脚本的退出码，不是日志里的字面）：
 #   0   变异没抓到：runner 退出码 0，且日志里没有真实测试失败行（mutation not caught）；
@@ -13,15 +15,16 @@
 #   3   runner 出错，读数无效：runner 退出码非零，但日志里没有真实测试失败行（单测文件不存在 /
 #       import 加载失败 / Playwright「No tests found」/ run.sh 启动或端口失败等）；--unit 的
 #       `ℹ fail N` 若 N 全部是测试文件加载失败（N 等于 `'test failed'` 条目数）也归这一类，
-#       混合文件里只要还有任一真实断言失败仍判 1。runner 自己的 2 / 64 不直接透传，不会与脚本
-#       自身的中止码相撞；
+#       混合文件里只要还有任一真实断言失败仍判 1。`--unit` 日志缺失 `ℹ tests N` 或 N < 1（0 条测试 /
+#       路径或 glob 匹配不到任何文件）同样读 3。runner 自己的 2 / 64 不直接透传，不会与脚本自身
+#       的中止码相撞；
 #   脚本自身的中止码：2 = 变异命令失败 / 变异没改文件 / 构建失败（读数无效，已恢复源码）；
 #                    64 = 参数错误或 --files 里有不干净的文件，拒绝开始。
 #   runner 原始输出先落 $logdir/mutation-<label>-{unit,spec}.log（退出码用 $? 直接取），展示时才
 #   grep|head 读日志：不能把 runner 接进 head 管道——匹配行超过上限时 head 提前退出，runner 会吃
 #   SIGPIPE 得 141，把绿的 run.sh 误读成「抓到」（评审 r1 P1）。
-#   注意：删 export 等导致加载期 SyntaxError 的变异读作 3（无效，tsc 层能抓）——加载失败不会
-#   跑到任何断言，没有可判「抓到」的真实测试失败行。
+#   注意：任何加载期抛错（含变异引起的顶层 throw）读作 3（无效；构建期可抓的错误由 tsc / 构建层抓）
+#   ——加载失败不会跑到任何断言，没有可判「抓到」的真实测试失败行。
 #
 # 为什么要有这个脚本（REVIEW.md「断言等价于子串，没有区分度」条的现场）：变异让 tsc 失败 → build 失败 → vite preview 照旧服务**旧 dist**，
 # 判据跑在未变异的产物上得到「绿」，看上去像「变异没被抓到」或「判据恒绿」，其实是变异根本没进产物（add-activatable-registry-gate-dec11 第一次
@@ -78,12 +81,20 @@ echo "[$label] 变异后主包：$after"
 if [ "$no_build" -eq 0 ] && [ "$after" = "$before" ]; then echo "[$label] 变异后主包哈希与变异前相同——变异没进产物，中止" >&2; exit 2; fi
 
 # runner 日志 / 退出码 → 读数分类：1=抓到（日志有真实测试失败行）；3=runner 出错（非零但没有真实
-# 失败行）；0=没抓到（退出码 0 且没有失败行）。真实失败只看日志里的汇总行；测试文件加载失败在
-# node:test 的 spec reporter 里也会记进 `ℹ fail N`，失败明细是通用的 'test failed' 行（真实断言 /
-# 抛错有 AssertionError 或具体错误栈）。只有 N 全部是加载失败（N 等于 'test failed' 条目数）才判
-# runner 出错；混合文件（一个加载失败 + 若干真实断言失败）时 N > 加载失败数，仍判 1（评审 r2 P2）。
+# 失败行）；0=没抓到（退出码 0 且没有失败行）。--unit 还要求日志 `ℹ tests N` 的 N≥1：匹配不到任何
+# 文件 / 0 条测试（`ℹ tests 0` 且 node exit 0）读 3（读数无效），不读 0（评审 r3 P3）。真实失败只看
+# 日志里的汇总行；测试文件加载失败在 node:test 的 spec reporter 里也会记进 `ℹ fail N`，失败明细是
+# 通用的 'test failed' 行（真实断言 / 抛错有 AssertionError 或具体错误栈）。只有 N 全部是加载失败
+# （N 等于 'test failed' 条目数）才判 runner 出错；混合文件（一个加载失败 + 若干真实断言失败）时
+# N > 加载失败数，仍判 1（评审 r2 P2）。
 classify_unit_result() { # $1=runner 退出码 $2=runner 日志
-  local fail_n load_n
+  local fail_n load_n tests_n
+  tests_n="$(grep -E '^ℹ tests [0-9]+([[:space:]]|$)' "$2" | tail -n 1 | awk '{print $3}' || true)"
+  tests_n="${tests_n:-0}"
+  if [ "$tests_n" -lt 1 ]; then
+    echo 3
+    return
+  fi
   fail_n="$(grep -E '^ℹ fail [0-9]+([[:space:]]|$)' "$2" | tail -n 1 | awk '{print $3}' || true)"
   fail_n="${fail_n:-0}"
   load_n="$(grep -cE "^[[:space:]]*'test failed'[[:space:]]*$" "$2" || true)"
