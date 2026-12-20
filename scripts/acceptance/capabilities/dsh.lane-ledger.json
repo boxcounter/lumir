@@ -1,0 +1,552 @@
+{
+  "schema": 1,
+  "driver": "dsh",
+  "toolVersion": "0.3.0-rc.4",
+  "scenarios": {
+    "01-mermaid-click": {
+      "fingerprint": "91e67f4f38db7598",
+      "verdict": "same",
+      "at": "2026-12-20T15:27:36.257Z"
+    },
+    "07-recovery-paths": {
+      "fingerprint": "6cd414e613ce3929",
+      "verdict": "differs",
+      "at": "2026-12-20T15:27:49.146Z",
+      "diff": "终态不同：FAIL ≠ PASS"
+    },
+    "07c-external-reload": {
+      "fingerprint": "ea88ff8c08edc77d",
+      "verdict": "same",
+      "at": "2026-12-20T15:28:00.837Z"
+    },
+    "101-harness-k2-chip-disabled": {
+      "fingerprint": "8271e7264e6fd053",
+      "verdict": "same",
+      "at": "2026-12-20T15:28:10.853Z"
+    },
+    "102-harness-model-dimension": {
+      "fingerprint": "434a9d496fa6eec6",
+      "verdict": "same",
+      "at": "2026-12-20T15:28:26.324Z"
+    },
+    "103-harness-tool-order": {
+      "fingerprint": "536dea7a54856bca",
+      "verdict": "same",
+      "at": "2026-12-20T15:28:37.626Z"
+    },
+    "104-harness-stop-immediacy": {
+      "fingerprint": "d8778dd2ab50e7e5",
+      "verdict": "same",
+      "at": "2026-12-20T15:28:53.010Z"
+    },
+    "104-harness-thinking-tool-order": {
+      "fingerprint": "f4ae4b58be92ecdf",
+      "verdict": "same",
+      "at": "2026-12-20T15:29:07.094Z"
+    },
+    "105-harness-wire-retention": {
+      "fingerprint": "411e9c5d8afe1f15",
+      "verdict": "same",
+      "at": "2026-12-20T15:29:18.459Z"
+    },
+    "109-harness-permission-chip": {
+      "fingerprint": "77e464325de80877",
+      "verdict": "same",
+      "at": "2026-12-20T15:29:38.108Z"
+    },
+    "109b-permission-pop-keyboard-dec11": {
+      "fingerprint": "fccf68d0f8b9263b",
+      "verdict": "same",
+      "at": "2026-12-20T15:29:48.917Z"
+    },
+    "119s-toast-stack-two-sticky": {
+      "fingerprint": "9c264c3274455d29",
+      "verdict": "differs",
+      "at": "2026-12-20T15:30:01.991Z",
+      "diff": "终态不同：FAIL ≠ PASS"
+    },
+    "124-harness-sessions-per-vault": {
+      "fingerprint": "f525a8cd0c57c3f4",
+      "verdict": "same",
+      "at": "2026-12-20T15:30:22.864Z"
+    },
+    "125-harness-sessions-migrate-script": {
+      "fingerprint": "1ede75c2fd30ea4c",
+      "verdict": "same",
+      "at": "2026-12-20T15:30:36.038Z"
+    },
+    "1302-harness-session-picker-key": {
+      "fingerprint": "13e51a2864a9ce8a",
+      "verdict": "same",
+      "at": "2026-12-20T15:30:50.714Z"
+    },
+    "1304-harness-message-action-row-dec16": {
+      "fingerprint": "9a6e274b750bb8ac",
+      "verdict": "same",
+      "at": "2026-12-20T15:31:34.484Z"
+    },
+    "1305-harness-composer-expand-chip-dec17": {
+      "fingerprint": "899fbf5c9e33aa4f",
+      "verdict": "same",
+      "at": "2026-12-20T15:31:49.129Z"
+    },
+    "1306-harness-round-single-block-dec17": {
+      "fingerprint": "14c56b01c7a63f60",
+      "verdict": "same",
+      "at": "2026-12-20T15:32:01.239Z"
+    },
+    "1307-workspace-tips-file-tree-dec17": {
+      "fingerprint": "2d577e23eb16faea",
+      "verdict": "same",
+      "at": "2026-12-20T15:32:13.691Z"
+    },
+    "1309-slim-chrome-tips-modeline-dec19": {
+      "fingerprint": "27d5703bba949436",
+      "verdict": "same",
+      "at": "2026-12-20T15:32:41.084Z"
+    },
+    "13b-toc-ctrl-g-dec11": {
+      "fingerprint": "f8c57e449d1fe042",
+      "verdict": "same",
+      "at": "2026-12-20T15:32:52.514Z"
+    },
+    "16-startup-restore": {
+      "fingerprint": "8f783a66d0ea408d",
+      "verdict": "same",
+      "at": "2026-12-20T15:33:07.873Z"
+    },
+    "163-harness-auto-title-first-turn": {
+      "fingerprint": "8e0aa8b244056d3c",
+      "verdict": "same",
+      "at": "2026-12-20T15:33:22.173Z"
+    },
+    "166-harness-auto-title-off": {
+      "fingerprint": "def076d67842ee29",
+      "verdict": "same",
+      "at": "2026-12-20T15:33:35.934Z"
+    },
+    "167-harness-auto-title-provider-fallback": {
+      "fingerprint": "b70affdb8951364d",
+      "verdict": "same",
+      "at": "2026-12-20T15:33:47.999Z"
+    },
+    "169-cron-notify-trigger": {
+      "fingerprint": "ee487ef0de880dc4",
+      "verdict": "same",
+      "at": "2026-12-20T15:35:28.598Z"
+    },
+    "172-cron-silent-run": {
+      "fingerprint": "e2b2566c50ebdef5",
+      "verdict": "same",
+      "at": "2026-12-20T15:36:25.967Z"
+    },
+    "173-cron-invalid-task": {
+      "fingerprint": "542644344faee889",
+      "verdict": "same",
+      "at": "2026-12-20T15:37:24.692Z"
+    },
+    "175-cron-approval-abort": {
+      "fingerprint": "656cd6996c4f5cda",
+      "verdict": "same",
+      "at": "2026-12-20T15:38:22.329Z"
+    },
+    "18-vault-session-restore": {
+      "fingerprint": "0dec49c95d4502e7",
+      "verdict": "same",
+      "at": "2026-12-20T15:38:37.890Z"
+    },
+    "180-subagent-delegate-discovery": {
+      "fingerprint": "f0c1b95a457feddc",
+      "verdict": "same",
+      "at": "2026-12-20T15:38:51.201Z"
+    },
+    "181-subagent-default-tools": {
+      "fingerprint": "b7a44b61c30fbe3c",
+      "verdict": "same",
+      "at": "2026-12-20T15:39:04.569Z"
+    },
+    "182-subagent-explicit-write-tool": {
+      "fingerprint": "2a6cf6744e54d65f",
+      "verdict": "same",
+      "at": "2026-12-20T15:39:17.280Z"
+    },
+    "183-subagent-approval-approve": {
+      "fingerprint": "982a26a96c017cb9",
+      "verdict": "same",
+      "at": "2026-12-20T15:39:32.994Z"
+    },
+    "184-subagent-approval-reject": {
+      "fingerprint": "8d322e2e3229522e",
+      "verdict": "same",
+      "at": "2026-12-20T15:39:47.127Z"
+    },
+    "185-subagent-definition-validation": {
+      "fingerprint": "cd01f6c1d51c1a30",
+      "verdict": "same",
+      "at": "2026-12-20T15:40:00.459Z"
+    },
+    "186-subagent-hot-reload": {
+      "fingerprint": "796d242ed771f0da",
+      "verdict": "same",
+      "at": "2026-12-20T15:40:17.902Z"
+    },
+    "187-subagent-catalog-large": {
+      "fingerprint": "0fd372ce50ab3313",
+      "verdict": "same",
+      "at": "2026-12-20T15:40:31.147Z"
+    },
+    "188-subagent-gates-and-quota": {
+      "fingerprint": "e3f38acf784499ac",
+      "verdict": "same",
+      "at": "2026-12-20T15:40:54.835Z"
+    },
+    "189-subagent-resume": {
+      "fingerprint": "7c40a0a01eacf82d",
+      "verdict": "same",
+      "at": "2026-12-20T15:41:12.284Z"
+    },
+    "19-vault-switch-guard": {
+      "fingerprint": "1810bcef1d587437",
+      "verdict": "differs",
+      "at": "2026-12-20T15:41:36.978Z",
+      "diff": "终态不同：FAIL ≠ PASS"
+    },
+    "190-subagent-run-busy": {
+      "fingerprint": "cbb960138f00a729",
+      "verdict": "same",
+      "at": "2026-12-20T15:41:54.363Z"
+    },
+    "191-subagent-resume-boundary": {
+      "fingerprint": "7e24a5ce3752ca8e",
+      "verdict": "same",
+      "at": "2026-12-20T15:42:17.749Z"
+    },
+    "193-subagent-model-resolution": {
+      "fingerprint": "bef96f4785a34f8a",
+      "verdict": "same",
+      "at": "2026-12-20T15:42:30.695Z"
+    },
+    "194-subagent-disabled": {
+      "fingerprint": "9c4e2912eab97643",
+      "verdict": "same",
+      "at": "2026-12-20T15:42:42.861Z"
+    },
+    "195-subagent-subrun-limit": {
+      "fingerprint": "fc06b017ac829f9e",
+      "verdict": "same",
+      "at": "2026-12-20T15:42:56.096Z"
+    },
+    "196-subagent-concurrency-limit": {
+      "fingerprint": "66dd9db4d2d39248",
+      "verdict": "same",
+      "at": "2026-12-20T15:43:09.472Z"
+    },
+    "197-subagent-api-partial": {
+      "fingerprint": "d2bff65436de4d1d",
+      "verdict": "same",
+      "at": "2026-12-20T15:43:22.822Z"
+    },
+    "198-subagent-parallel": {
+      "fingerprint": "ee7ee1cbe00b5a63",
+      "verdict": "same",
+      "at": "2026-12-20T15:43:37.859Z"
+    },
+    "199-subagent-background-wake": {
+      "fingerprint": "77c22b50cf224d78",
+      "verdict": "same",
+      "at": "2026-12-20T15:43:53.756Z"
+    },
+    "20-image-fallback": {
+      "fingerprint": "293399552016fa5e",
+      "verdict": "same",
+      "at": "2026-12-20T15:44:06.015Z"
+    },
+    "200-subagent-explore": {
+      "fingerprint": "fcfe8b0d75ccef4b",
+      "verdict": "same",
+      "at": "2026-12-20T15:44:23.323Z"
+    },
+    "201-subagent-panel-and-stop": {
+      "fingerprint": "b8203ee48b460aad",
+      "verdict": "same",
+      "at": "2026-12-20T15:45:01.664Z"
+    },
+    "202-subagent-busy-merge": {
+      "fingerprint": "7555532897c4536b",
+      "verdict": "same",
+      "at": "2026-12-20T15:45:31.181Z"
+    },
+    "203-subagent-chain-limit": {
+      "fingerprint": "377f2b057a346c7a",
+      "verdict": "differs",
+      "at": "2026-12-20T15:45:57.050Z",
+      "diff": "终态不同：PASS ≠ FAIL"
+    },
+    "204-subagent-stopped": {
+      "fingerprint": "2187a061db934a85",
+      "verdict": "same",
+      "at": "2026-12-20T15:46:20.330Z"
+    },
+    "205-subagent-auto-turn-loopmax": {
+      "fingerprint": "8dd33ea008a7f4ca",
+      "verdict": "same",
+      "at": "2026-12-20T15:46:35.000Z"
+    },
+    "218-harness-bubble-and-scrollbar": {
+      "fingerprint": "b9ee13fa762718ba",
+      "verdict": "same",
+      "at": "2026-12-20T15:46:49.987Z"
+    },
+    "22-wrap-toggle": {
+      "fingerprint": "b232157efe81d8d4",
+      "verdict": "same",
+      "at": "2026-12-20T15:47:03.607Z"
+    },
+    "225-app-splash-screen": {
+      "fingerprint": "60db39aa6afd0a18",
+      "verdict": "same",
+      "at": "2026-12-20T15:47:19.031Z"
+    },
+    "226-vault-remove": {
+      "fingerprint": "1b34360f40a099b3",
+      "verdict": "same",
+      "at": "2026-12-20T15:47:51.918Z"
+    },
+    "23-image-first-open-width": {
+      "fingerprint": "561b35ba6d5e02c3",
+      "verdict": "same",
+      "at": "2026-12-20T15:48:09.352Z"
+    },
+    "230b-lazy-and-external-readonly": {
+      "fingerprint": "7fce98fb62f2fddb",
+      "verdict": "same",
+      "at": "2026-12-20T15:48:57.838Z"
+    },
+    "240-harness-subagent-vault-switch": {
+      "fingerprint": "a0646b061c609abf",
+      "verdict": "same",
+      "at": "2026-12-20T15:49:10.186Z"
+    },
+    "251-settings-panel-legacy-preset-migration": {
+      "fingerprint": "de0be5982a37adc3",
+      "verdict": "same",
+      "at": "2026-12-20T15:49:27.647Z"
+    },
+    "252-harness-activity-presence": {
+      "fingerprint": "0f6b21821bca596d",
+      "verdict": "same",
+      "at": "2026-12-20T15:50:08.854Z"
+    },
+    "253-harness-vault-activity": {
+      "fingerprint": "95cd707cc0752a81",
+      "verdict": "same",
+      "at": "2026-12-20T15:51:25.364Z"
+    },
+    "256-settings-cancel-close-oct29": {
+      "fingerprint": "5a96746a4a9eadea",
+      "verdict": "same",
+      "at": "2026-12-20T15:51:40.616Z"
+    },
+    "257-harness-request-tool-names": {
+      "fingerprint": "df6a21f16bca3a06",
+      "verdict": "same",
+      "at": "2026-12-20T15:51:52.073Z"
+    },
+    "258-settings-provider-delete-active-oct30": {
+      "fingerprint": "dc162c8d7d593538",
+      "verdict": "same",
+      "at": "2026-12-20T15:52:11.098Z"
+    },
+    "266r-table-rect-ime-probe": {
+      "fingerprint": "b915e44ce2de0793",
+      "verdict": "same",
+      "at": "2026-12-20T15:52:41.871Z"
+    },
+    "271-ime-list-composition-wkwebview": {
+      "fingerprint": "3a1703ca904ed682",
+      "verdict": "same",
+      "at": "2026-12-20T15:52:57.541Z"
+    },
+    "30-code-outline": {
+      "fingerprint": "df00b2f3e3f9ee19",
+      "verdict": "same",
+      "at": "2026-12-20T15:53:37.543Z"
+    },
+    "34-restyle-theme-skeleton": {
+      "fingerprint": "196fa163239c364c",
+      "verdict": "same",
+      "at": "2026-12-20T15:53:54.936Z"
+    },
+    "35-restyle-three-themes": {
+      "fingerprint": "a64bbdbbf0817dca",
+      "verdict": "same",
+      "at": "2026-12-20T15:54:41.654Z"
+    },
+    "36-restyle-content": {
+      "fingerprint": "56624d7001ff3c47",
+      "verdict": "same",
+      "at": "2026-12-20T15:55:00.277Z"
+    },
+    "48-vault-registry-migration": {
+      "fingerprint": "b7791cb8102075b4",
+      "verdict": "same",
+      "at": "2026-12-20T15:55:15.301Z"
+    },
+    "49-vault-switch-feedback": {
+      "fingerprint": "c2459d2060eb8599",
+      "verdict": "same",
+      "at": "2026-12-20T15:55:36.384Z"
+    },
+    "60-vault-switch-restore": {
+      "fingerprint": "b300709c146014bd",
+      "verdict": "same",
+      "at": "2026-12-20T15:56:10.287Z"
+    },
+    "67-vault-open-ignore-set": {
+      "fingerprint": "f673673804f6ef83",
+      "verdict": "same",
+      "at": "2026-12-20T15:56:42.209Z"
+    },
+    "708-wikilink-create-lazy-duplicate": {
+      "fingerprint": "c1a992965fc4f39a",
+      "verdict": "same",
+      "at": "2026-12-20T15:56:57.912Z"
+    },
+    "709-persistence-health-healthy": {
+      "fingerprint": "01809517fda362d3",
+      "verdict": "same",
+      "at": "2026-12-20T15:57:08.502Z"
+    },
+    "71-harness-tool-loop-read": {
+      "fingerprint": "8a47f7644f8b1e80",
+      "verdict": "same",
+      "at": "2026-12-20T15:57:20.633Z"
+    },
+    "721-harness-vault-unread": {
+      "fingerprint": "39f684ec4fdcb977",
+      "verdict": "same",
+      "at": "2026-12-20T15:58:32.887Z"
+    },
+    "74-harness-create-oexcl": {
+      "fingerprint": "ec623295aaff62e8",
+      "verdict": "same",
+      "at": "2026-12-20T15:58:44.838Z"
+    },
+    "77-harness-skill-load": {
+      "fingerprint": "2dee4a63fb5a8ce8",
+      "verdict": "same",
+      "at": "2026-12-20T15:58:58.417Z"
+    },
+    "78-harness-vault-scope": {
+      "fingerprint": "b8b21906cbdd741b",
+      "verdict": "same",
+      "at": "2026-12-20T16:00:01.874Z"
+    },
+    "79-pane-split": {
+      "fingerprint": "1c482399a5e3fb70",
+      "verdict": "same",
+      "at": "2026-12-20T16:00:20.967Z"
+    },
+    "80-pane-session-restore": {
+      "fingerprint": "12c8cd230293eab9",
+      "verdict": "same",
+      "at": "2026-12-20T16:00:31.942Z"
+    },
+    "86-harness-pane-toggle": {
+      "fingerprint": "908452ad3a4e15a3",
+      "verdict": "same",
+      "at": "2026-12-20T16:00:49.967Z"
+    },
+    "875-harness-markdown-bold": {
+      "fingerprint": "f122bf5bfef5da9e",
+      "verdict": "same",
+      "at": "2026-12-20T16:01:11.829Z"
+    },
+    "877-first-run-onboarding": {
+      "fingerprint": "0b4ebe53c986b336",
+      "verdict": "differs",
+      "at": "2026-12-20T16:01:44.452Z",
+      "diff": "断言条数不同：29 ≠ 39"
+    },
+    "879-harness-stream-boundary-newline": {
+      "fingerprint": "07437e87551d1b45",
+      "verdict": "same",
+      "at": "2026-12-20T16:02:10.238Z"
+    },
+    "88-harness-turn-abort": {
+      "fingerprint": "928e9ddd681a24b3",
+      "verdict": "same",
+      "at": "2026-12-20T16:02:34.748Z"
+    },
+    "89-harness-copy-message": {
+      "fingerprint": "9bb8b12773b6eb9d",
+      "verdict": "same",
+      "at": "2026-12-20T16:02:49.143Z"
+    },
+    "90-harness-model-chip": {
+      "fingerprint": "fa2cc00996d9c44d",
+      "verdict": "same",
+      "at": "2026-12-20T16:03:01.310Z"
+    },
+    "91-harness-pane-restore": {
+      "fingerprint": "edca4572e589ec6a",
+      "verdict": "same",
+      "at": "2026-12-20T16:03:14.756Z"
+    },
+    "914-harness-anthropic-reasoning-roundtrip": {
+      "fingerprint": "a9cfe2a097814d45",
+      "verdict": "same",
+      "at": "2026-12-20T16:03:27.066Z"
+    },
+    "916-harness-cli-run-stop": {
+      "fingerprint": "664b27990654ba7d",
+      "verdict": "same",
+      "at": "2026-12-20T16:03:39.391Z"
+    },
+    "94-harness-thinking-absent": {
+      "fingerprint": "c7cbd9cca836645a",
+      "verdict": "same",
+      "at": "2026-12-20T16:03:52.618Z"
+    },
+    "944-skill-resources-dec16": {
+      "fingerprint": "c345d1590746bfed",
+      "verdict": "same",
+      "at": "2026-12-20T16:04:04.778Z"
+    },
+    "95-harness-thinking-effort": {
+      "fingerprint": "b7a14341312c6de8",
+      "verdict": "same",
+      "at": "2026-12-20T16:04:19.567Z"
+    },
+    "97-harness-stream-visible": {
+      "fingerprint": "0150b33bda248a3c",
+      "verdict": "same",
+      "at": "2026-12-20T16:04:33.332Z"
+    },
+    "99-harness-k3-thinking-chip": {
+      "fingerprint": "f23b881462a23214",
+      "verdict": "same",
+      "at": "2026-12-20T16:04:46.945Z"
+    },
+    "991-partial-tree-top-dec05": {
+      "fingerprint": "cd83a52e62e8af07",
+      "verdict": "same",
+      "at": "2026-12-20T16:04:56.923Z"
+    },
+    "993-harness-plan-progress-dec16": {
+      "fingerprint": "032c19d9032417bc",
+      "verdict": "same",
+      "at": "2026-12-20T16:05:09.518Z"
+    },
+    "render-markdown": {
+      "fingerprint": "98f3da10a72aa65a",
+      "verdict": "same",
+      "at": "2026-12-20T16:05:25.767Z"
+    },
+    "render-table-degrade": {
+      "fingerprint": "9e40b291b254667c",
+      "verdict": "same",
+      "at": "2026-12-20T16:05:37.061Z"
+    }
+  }
+}

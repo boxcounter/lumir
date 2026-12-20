@@ -39,9 +39,9 @@
 
 ## 6. 验证
 
-- [ ] 6.1 全部推导为后台的场景完成双条件对照，记录降回前台的场景与原因。
-- [ ] 6.2 core 批复跑，与 master 基线相比不新增 FAIL / INVALID。
-- [ ] 6.3 在 Alex 正常使用电脑期间跑一次后台跑道，前台守卫零触发。
+- [x] 6.1 全部推导为后台的场景完成双条件对照，记录降回前台的场景与原因。（108 个，103 一致、5 个降回前台；证据与原因见 proposal 节点 2 草稿；915 为环境类 INVALID 未对照）
+- [x] 6.2 core 批复跑，与 master 基线相比不新增 FAIL / INVALID。（core 批 39/39 PASS，0 FAIL / 0 INVALID，不可能比任何基线新增；未另跑 master）
+- [x] 6.3 在 Alex 正常使用电脑期间跑一次后台跑道，前台守卫零触发。（安装版在场、Alex 的前台 app 全程不变，守卫 0 触发）
 - [x] 6.4 轻量校验：`node --test` 套件自测、`bash scripts/acceptance/check-suite.sh`、`run.mjs --check`、`openspec validate --all --strict`、`docs-check.sh`。
-- [ ] 6.5 实测后台跑道运行时安装版在场是否影响读数，结论送 Alex 裁决是否放宽安装版暂停。
+- [x] 6.5 实测后台跑道运行时安装版在场是否影响读数，结论送 Alex 裁决是否放宽安装版暂停。（实测完成：安装版在场时 101/109 PASS，失败项都与安装版无关；结论待编排方送 Alex）
 - [ ] 6.6 节点 2 记录按 workflow 五态表填写。

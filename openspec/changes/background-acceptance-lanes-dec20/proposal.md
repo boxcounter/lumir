@@ -88,4 +88,18 @@
 
 ## 节点 2：归档记录（实现完成后填写）
 
-〔待实现〕
+> **草稿（实现与真机验证完成后、评审前，2026-12-21）**：五态分列如下，archived 留待编排方归档后补。
+
+| 状态 | 读数 |
+|---|---|
+| implemented | 分支 `impl-background-acceptance-lanes-dec20`，tip 见该分支最后一次提交（评审绑定的实现 tip 为 `6ce6b2f5`，其后只有台账 / 记录类提交）；未合并 |
+| released | 否：本批不打包 |
+| machine PASS | `bash scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual，依赖未装）；`check-suite.sh` 553 项全过；`run.mjs --check` 408 场景通过；`openspec validate --all --strict` 37 项全过 |
+| native PASS | 见下三组真机读数（DSH 0.3.0-rc.4）。后台跑道（安装版在场）：`${ev}2026-12-20-lanes-A-background/`，101/109 PASS；双条件对照：`${ev}2026-12-20-lanes-B-dual/`，108 个场景 103 个后台与前台读数一致、5 个降回前台；core 批：`${ev}2026-12-20-lanes-C-core-branch/`，39/39 PASS（后台 7 次 / 前台 32 次） |
+| archived | 否：待归档 |
+
+真机读数要点：
+- 启动抢焦点：后台跑道全部场景「否」（A 组 108 个已起实例的场景、B 组 108 个后台对照全为否，0 个为是）；前台守卫触发 0 次；外来实例（安装版 pid 77299）跑前跑后存活且 pid / 路径不变。
+- 双条件对照降回前台的场景：07-recovery-paths、119s-toast-stack-two-sticky、19-vault-switch-guard（后台下 `type_text` 需要指针点击才能聚焦，驱动如实拒发，属静态映射把 `type` 只记成键盘的缺口）；203-subagent-chain-limit（后台 / 前台各有 PASS 与 FAIL，读数不稳定）；877-first-run-onboarding（后台 29 条断言 / 前台 39 条，后台提前中止）。
+- 与跑道无关、两种条件下都稳定失败的 3 个场景：230b-lazy-and-external-readonly、240-harness-subagent-vault-switch、877-first-run-onboarding 的 AX 文本断言（modeline「vault 外 · 只读」/ 控制区行 / tips「知识链接」）；未在 master 对照，归因待定。915-harness-anthropic-wire-stub 是环境类 INVALID（本地桩没起）。
+- 能力清单中「后台可用」的 keyboard / press / set-value / scroll 与手工读数对账见 tasks 2.4；pointer-click 后台不可用与手工读数一致。
