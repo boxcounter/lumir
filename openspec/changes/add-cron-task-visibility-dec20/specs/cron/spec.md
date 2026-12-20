@@ -83,7 +83,7 @@ MUST NOT 触发系统通知，也 MUST NOT 新增全局键位。
 
 点击指示钮 SHALL 打开任务列表浮层，浮层语义与栏宽浮层相同：非模态，打开时焦点进入列表，Escape 关闭并交还入口，
 light dismiss 已把焦点交给其他控件时 MUST NOT 抢回；打开设置前 SHALL 关闭该浮层。列表 SHALL 列出全部有效任务，每行
-显示：名称（缺省为 `id`）、调度摘要（时刻 + 星期）、触达策略的人话标签、下一次触发时间（已暂停时显示已暂停）、
+显示：名称、调度摘要（时刻 + 星期）、触达策略的人话标签、下一次触发时间（已暂停时显示已暂停）、
 最近一次运行的时间与终态。每行 SHALL 提供暂停 / 恢复、立即运行与打开最近一次运行的会话；展开一行 SHALL 显示该
 任务的运行记录，每条可打开对应会话。打开会话 SHALL 沿用结果通知点击的会话恢复实现（展开 harness pane、恢复该会话，
 不改正文阅读位置）。
@@ -122,7 +122,7 @@ light dismiss 已把焦点交给其他控件时 MUST NOT 抢回；打开设置�
 
 ### Requirement: 通用定时任务机制
 
-系统 SHALL 提供通用定时任务机制：任务只以 `{id, name?, vault, at, days?, prompt, delivery?, session?,
+系统 SHALL 提供通用定时任务机制：任务只以 `{id, name, vault, at, days?, prompt, delivery?, session?,
 model?, paused?}` 声明「身份 + 给人看的名称 + 目标 vault + 调度 + 自然语言载荷 + 会话形态 + 触达策略 + 可选模型覆盖 + 暂停态」。
 机制 MUST NOT 内置任何具体任务知识——MUST NOT 解析或生成笔记路径、MUST NOT 探测「该建的文件是否
 已存在」、MUST NOT 提供占位符替换或模板实例化、MUST NOT 提供类型化动作枚举或条件表达式，实现代码
@@ -207,7 +207,7 @@ change）。
 ### Requirement: 任务定义与配置校验
 
 `[cron]` 配置节 SHALL 为配置即数据形态（ADR 0002 第 5 条）：`tasks` 数组，每项为
-`{id, name?, vault, at, days?, prompt, delivery?, session?, model?, paused?}`。校验 SHALL 逐项进行——非法项只丢弃
+`{id, name, vault, at, days?, prompt, delivery?, session?, model?, paused?}`。校验 SHALL 逐项进行——非法项只丢弃
 该项并给一条人话 warning，其余任务照常生效；`tasks` 整键形状非法（非数组）或 `[cron]` 整节形状
 非法 SHALL 走既有解析模型的整文件回落，MUST NOT 发明逐字段类型容忍。未知字段 SHALL 被忽略（与
 既有配置口径一致）。
@@ -217,9 +217,9 @@ change）。
 `thu`/`fri`/`sat`/`sun` 的非空数组，缺省为全周；`prompt` 必填且 trim 后非空；`delivery` 可选，
 闭集合 `notify-then-run` / `run-then-notify` / `silent-run`，缺省 `notify-then-run`，闭集合外取值
 回落缺省并保留任务 + warning；`session` 可选，闭集合 `new` / `dedicated`，缺省 `new`，闭集合外
-取值回落缺省并保留任务 + warning；`model` 可选，非空字符串，形状非法只丢 `model` 并保留任务；`name` 可选，trim 后非空、不含换行、
-不超过 40 个字符，形状非法只丢 `name` 并保留任务 + warning，缺省时一切显示面 SHALL 以 `id` 代替（理由见
-本 change proposal「存量任务」节：消费者是用户配置里已有的、没有名称的任务）；`paused` 可选，布尔，缺省 `false`，
+取值回落缺省并保留任务 + warning；`model` 可选，非空字符串，形状非法只丢 `model` 并保留任务；`name` 必填，trim 后非空、不含换行、
+不超过 40 个字符；缺失或形状非法时该任务按非法项丢弃 + 一条人话 warning（提示为该任务补上名称），
+MUST NOT 回落到 `id` 或任何替代显示；`paused` 可选，布尔，缺省 `false`，
 形状非法回落 `false` 并保留任务 + warning。
 
 任务集合 SHALL 在启动装载时读一次；运行期 SHALL 只经显式注册通道重载（工具写入配置后投递的
@@ -251,10 +251,11 @@ change）。
 - **WHEN** 某任务的 `delivery` 为 `"notify-me"`（闭集合外）
 - **THEN** 该任务保留并按 `notify-then-run` 处理，另给一条人话 warning
 
-#### Scenario: 名称缺省时以 id 代替
+#### Scenario: 缺名称的任务按非法项丢弃
 
 - **WHEN** 某任务没有 `name`，或 `name` 为空白 / 含换行 / 超过 40 个字符
-- **THEN** 该任务保留；非法时另给一条人话 warning；通知标题与任务列表标题都显示该任务的 `id`
+- **THEN** 该任务被丢弃并给出一条人话 warning（`cron_task_invalid`，`field = name`，提示补上名称）；其余任务照常生效；
+  该任务不派发、不出现在任务列表
 
 #### Scenario: 重复 id
 
@@ -287,7 +288,7 @@ change）。
 ### Requirement: 通知的投递与点击唤起
 
 系统 SHALL 经系统通知中心投递通知（macOS 上为通知中心；应用在后台、被遮挡或最小化时同样投递）。
-通知标题 SHALL 为任务的 `name`（缺省时为 `id`），正文 SHALL 是通用文案（「到点」/「已完成」/「运行失败」）；MUST NOT
+通知标题 SHALL 为任务的 `name`，正文 SHALL 是通用文案（「到点」/「已完成」/「运行失败」）；MUST NOT
 含任务 prompt 内容、文档正文或 vault 绝对路径。
 
 通知权限：存在至少一条有效任务时，系统 SHALL 在启动装载期检查通知权限；权限未决定 SHALL 申请
@@ -326,7 +327,7 @@ change）。
 #### Scenario: 到点通知内容
 
 - **WHEN** `notify-then-run` 任务到点，通知被投递
-- **THEN** 通知标题为任务 `name`（任务没有名称时为 `id`），正文为通用文案；不含 prompt、文档内容或绝对路径
+- **THEN** 通知标题为任务 `name`，正文为通用文案；不含 prompt、文档内容或绝对路径
 
 #### Scenario: 点击通知发起运行
 
@@ -393,10 +394,9 @@ change）。
 
 工具的参数 SHALL 与 `[cron].tasks` 的字段一一对应：`create` 取 `id` / `name` / `at` / `prompt`（必填）与
 `days` / `vault` / `delivery` / `session` / `model`（可选，缺省同配置口径）；`vault` 缺省时 SHALL
-取会话当前的 vault 根并落成绝对路径；`list` 不接受参数，回执每项 SHALL 含 `name`（缺省时为 `null`）、
+取会话当前的 vault 根并落成绝对路径；`list` 不接受参数，回执每项 SHALL 含 `name`、
 `paused` 与最近一次运行的摘要（见「运行记录」）；`remove` 取 `id`；`pause` 取 `id` 与布尔 `paused`，
-语义与界面上的暂停 / 恢复逐字相同（见「任务暂停」）。`name` 在工具侧是必填：经对话新建的任务
-MUST 带名称；配置侧的可选只服务手写与存量任务。
+语义与界面上的暂停 / 恢复逐字相同（见「任务暂停」）。`name` 在工具与配置两侧一律必填，校验同一实现。
 
 工具说明与「定时任务」固定段 SHALL 要求模型在调用 `create` 之前先起草 2–3 个候选名称交给用户选择
 （或由用户自拟），以用户选定的那个作为 `name`；名称 SHALL 让人在通知中心第一眼看懂是什么事，MUST NOT
