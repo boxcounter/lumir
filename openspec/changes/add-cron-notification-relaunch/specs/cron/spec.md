@@ -148,6 +148,12 @@ SHALL 落 `cron_click_deferred`（与 `cron_click` 共用任务与来源字段�
 - **THEN** 落 `cron_click_deferred`，接线层就绪后该点击被重放并落地（`cron_click(ok=true,
   source=relaunch)`）；MUST NOT 以「稍后重试」结束
 
+#### Scenario: 拒绝提示在前端就绪前暂存、就绪后补发并置前窗口
+
+- **WHEN** 冷启动重放的点击被拒绝（`task_unknown` / `notice_stale`，含接受后任务被删的竞态），而前端接线层尚未就绪
+- **THEN** 人话提示 SHALL 暂存（有界、同 code 去重），接线层就绪后恰好补发一次；已就绪时直接发；
+  拒绝时 SHALL 同时置前主窗口（与放行点击的聚焦一致）；MUST NOT 在监听器未装好时发出而被静默丢弃
+
 #### Scenario: 目标 vault 有未保存修改
 
 - **WHEN** 恢复的点击指向另一个 vault，而当前 vault 有未保存修改

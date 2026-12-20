@@ -74,6 +74,7 @@
       （任务、request_id、来源、闭集合 `reason`）；同步 `log_event` 字段白名单与
       `src/bindings/LogEventName.ts` 重导出（先 `git add` 重导出产物再跑门禁）
 - [x] 4.2 新增两条人话提示的 copy 条目（任务已删除 / 提醒已过期），后端只给 code + 参数
+- [x] 4.4 拒绝提示受 `bridge_ready` 约束：未就绪暂存、就绪后补发并置前窗口（`cron::PendingNotices` + `reject_notice`）；单测覆盖暂存 / 补发一次 / 就绪直发
 - [x] 4.3 单测：字段白名单与事件名一致性；提示 code 在 copy 表里登记
 
 ## 5. 验收套件与真机证据

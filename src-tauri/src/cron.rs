@@ -404,6 +404,39 @@ pub fn plan_click(input: &ClickInput<'_>) -> ClickPlan {
     }
 }
 
+/// 接线层未就绪期间被拒点击的人话提示（文案 code）：`app.emit` 在前端监听器未注册时静默丢弃，
+/// 冷启动重放的被拒点击（task_unknown / notice_stale）会因此无声消失，违反「MUST NOT 静默」。
+/// 未就绪时暂存、就绪后补发一次；有界、同 code 去重，进程退出即丢弃。
+#[derive(Debug, Default)]
+pub struct PendingNotices(Vec<&'static str>);
+
+impl PendingNotices {
+    pub const LIMIT: usize = 4;
+
+    /// 就绪时返回 `Some(code)` 交调用方直接发；未就绪时暂存并返回 `None`。
+    pub fn route(&mut self, ready: bool, code: &'static str) -> Option<&'static str> {
+        if ready {
+            return Some(code);
+        }
+        if !self.0.contains(&code) {
+            while self.0.len() >= Self::LIMIT {
+                self.0.remove(0);
+            }
+            self.0.push(code);
+        }
+        None
+    }
+
+    /// 取走全部暂存提示（一次性）。
+    pub fn take_all(&mut self) -> Vec<&'static str> {
+        std::mem::take(&mut self.0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 /// 接线层未就绪期间被保留的点击：通知点掉后系统不会再给一次点击，丢弃等于把用户意图丢掉
 /// （M752）；本 change 起存的是**整份已校验上下文**——重放要恢复「被点那条」的会话，只留任务 id
 /// 会让重放退化成「按最新会话重算」（§6）。
@@ -3301,6 +3334,48 @@ mod tests {
             ClickSource::Relaunch,
             "来源也一起保留（诊断用）"
         );
+    }
+}
+
+#[cfg(test)]
+mod pending_notice_tests {
+    use super::*;
+
+    #[test]
+    fn not_ready_notice_is_held_not_emitted() {
+        let mut held = PendingNotices::default();
+        assert_eq!(held.route(false, "cron_click_task_deleted"), None);
+        assert!(!held.is_empty());
+    }
+
+    #[test]
+    fn held_notice_replays_exactly_once_after_ready() {
+        let mut held = PendingNotices::default();
+        held.route(false, "cron_click_stale");
+        assert_eq!(held.take_all(), vec!["cron_click_stale"]);
+        assert!(held.take_all().is_empty(), "补发后不再保留");
+    }
+
+    #[test]
+    fn ready_notice_emits_directly_and_holds_nothing() {
+        let mut held = PendingNotices::default();
+        assert_eq!(
+            held.route(true, "cron_click_task_deleted"),
+            Some("cron_click_task_deleted")
+        );
+        assert!(held.is_empty());
+    }
+
+    #[test]
+    fn held_notices_are_bounded_and_deduped() {
+        let mut held = PendingNotices::default();
+        held.route(false, "a");
+        held.route(false, "a");
+        assert_eq!(held.take_all(), vec!["a"], "同 code 只留一条");
+        for code in ["a", "b", "c", "d", "e"] {
+            held.route(false, code);
+        }
+        assert_eq!(held.take_all(), vec!["b", "c", "d", "e"], "超上限丢最旧");
     }
 }
 

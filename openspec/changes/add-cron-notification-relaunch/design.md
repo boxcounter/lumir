@@ -244,6 +244,7 @@ not_ready_policy)`。`handle_click` 的数据来源按 `kind` 分开：
 | 台账外 request id | 拒绝 | `notice_unknown` | 无提示（不打扰；旧版本遗留通知属正常噪声） |
 | 任务已删除 | 拒绝 | `task_unknown` | 一句「这条提醒对应的任务已被删除」 |
 | 跨天 | 拒绝 | `notice_stale` | 一句「这条提醒已过期，今天到点会再提醒」 |
+| 拒绝时界面未就绪 | 拒绝提示**暂存**（上限 4、同 code 去重），`bridge_ready` 后补发一次并置前窗口；就绪时直接发。竞态提示（接受后任务被删）走同一函数。提示停留时长不变（窗口置前且必达，3.5s 足够） | 同上拒绝行的 `cron_click(ok=false)` | 补发后上屏同一句人话提示 |
 | 重复点击同一条 | 走既有同日幂等分支：只聚焦 + 打开已有会话 | `cron_click(ok=true, action=run, source=relaunch)` | 窗口聚焦、会话打开，不产生第二次模型请求 |
 | 同一任务两条通知并发 | 至多一次运行（`clicked_today` + 在途表）；后到者只聚焦 | 同上 | 同上 |
 | 界面未就绪 | **保留整份上下文**，`bridge_ready` 后重放 | `cron_click_deferred{task, request_id, source, reason: not_ready}`；真正放弃（保留被同任务新点击覆盖、或进程退出）时补一条 `cron_click(ok=false, error=not_ready)` | 无（用户已经看到窗口） |
