@@ -305,6 +305,8 @@ Lumir 代码运行之前）从固定路径的 token（`/tmp/lumir-acceptance-iso
 （退出码 78，原因一行写 stderr），绝不回落真实 `~/.config`。生产构建不含这段代码：不带 feature 的
 release 产物里检索不到 token 字面量，release 带上 feature 直接 `compile_error!`
 （产物级读数：`bash scripts/acceptance/check-bundle-feature.sh`，分钟级重构建，不进 quick）。
+该 feature **只用于打包产物**：裸跑 `target/debug/lumir` 或 `pnpm tauri dev` 时若带上它，进程不在验收 `.app` 里、
+读不到验收 bundle id，会以退出码 78 拒绝启动（fail-closed 的预期行为，不是故障）；dev flavour 不要带它。
 
 为什么隔离要在进程内、而不是 shell 包装：**被 LaunchServices 重新拉起的进程不继承套件的环境变量**——
 用户点通知时系统拉起的新进程只看得到 launchd 的默认环境，`open --env XDG_CONFIG_HOME=…` 覆盖不到它，
@@ -1445,7 +1447,8 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
 
 - **暂停等人点击模式（`LUMIR_ACCEPTANCE_MANUAL_CLICK=1`）**：自动 AXPress 不可用时，让人在屏幕前点通知、套件照旧判后果。
   该模式下 `clickNotification` 不发 AXPress，在终端打印要点的标题 / 正文与一条 `touch <标记文件>` 命令，等标记文件出现后继续
-  （mtime 早于本 runner 启动时刻的旧标记先删、不算数；提示打印之前就 touch 的新标记照样认，不会被吞；用掉即删）；超时判 INVALID（人没到场是环境项）。判据**不放宽**：点击之后的 `cron_click` / 运行 /
+  （每次进入等待时以「当下减 3s」为界：mtime 更早的旧标记——含前一次超时后迟到的 touch——先删、不算数；
+  提示打印前 3s 内就 touch 的标记照样认，不会被吞；用掉即删）；超时判 INVALID（人没到场是环境项）。判据**不放宽**：点击之后的 `cron_click` / 运行 /
   `attachRelaunched` 断言原样执行，人点了但没有 `cron_click` 照样 FAIL。
 
   ```bash
@@ -1454,7 +1457,8 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
   ```
 
   可选：`LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER`（标记文件，缺省 `/tmp/lumir-acceptance-manual-click-<runner pid>.done`，
-  带 pid 是为了让并行或残留的另一条跑批的标记认不成本次；实际路径以终端提示为准）、
+  带 pid 是为了让并行或残留的另一条跑批的标记认不成本次；实际路径以终端提示为准。**显式设了该变量后 pid 隔离即失效**：
+  两条并行跑批若指向同一路径，一边的 touch 会被另一边认成确认——并行时各给一个不同路径，或干脆不设）、
   `LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS`（缺省 180000）。`touch` 可以由陪同的 agent 代为执行（人口头确认已点之后）。
 
   **人工模式不做通知新鲜度校验**：自动模式的 `clickNotification` 用基线多重集合确认点的是**本次投递**的那条

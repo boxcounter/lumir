@@ -4601,15 +4601,17 @@ export function manualClickConfig(env = process.env, { pid = process.pid } = {})
   return { marker: env.LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER || `/tmp/lumir-acceptance-manual-click-${pid}.done`, timeoutMs };
 }
 
-/** 本 runner 进程的启动时刻（毫秒）：人工点击标记的新旧分界。 */
-const RUNNER_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
+/** 人工点击标记的宽限（毫秒）：进入等待前这么久之内的 touch 仍算本次确认。 */
+export const MANUAL_CLICK_GRACE_MS = 3_000;
 
 /**
  * 人工点击的等待：等标记文件出现；超时抛 InfraError（INVALID）。
  *
  * 新旧判据按 **mtime** 而不是「进入时先删」：人点得快、在提示打印出来之前就 touch 了（陪同的
  * agent 按口头确认代为 touch 时尤其常见），「先删」会把这次确认吞掉、干等到超时。因此 mtime 不早于
- * `since`（缺省 = 本 runner 启动时刻）的标记即算本次确认；更早的是上一条跑批的残留，删掉再等。
+ * `since`（缺省 = **本次进入**时刻减 `MANUAL_CLICK_GRACE_MS`）的标记即算本次确认；更早的是上一次
+ * 等待（含超时后迟到的 touch）或上一条跑批的残留，删掉再等。`since` 每次进入重取，不用 runner 启动
+ * 时刻——否则前一次超时后迟到的 touch 会被下一次等待当成确认。
  * 用掉即删。
  */
 export async function waitManualClick({
@@ -4618,7 +4620,7 @@ export async function waitManualClick({
   marker,
   timeoutMs,
   evidence,
-  since = RUNNER_STARTED_AT,
+  since = Date.now() - MANUAL_CLICK_GRACE_MS,
   print = (t) => process.stderr.write(t),
 }) {
   const fresh = () => {

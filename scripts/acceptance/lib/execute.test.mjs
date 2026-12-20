@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, manualClickConfig, pickMenuBarClock, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, MANUAL_CLICK_GRACE_MS, manualClickConfig, pickMenuBarClock, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { copyFixture, fixturesDir, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
@@ -4326,33 +4326,36 @@ test("manualClickConfig：未开启为 null；开启后缺省标记带 runner pi
   assert.throws(() => manualClickConfig({ LUMIR_ACCEPTANCE_MANUAL_CLICK: "1", LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS: "abc" }));
 });
 
-test("waitManualClick：早于 since 的旧标记删掉不算；提示前就 touch 的新标记不被吞；用掉即删；超时判 InfraError", async () => {
+test("waitManualClick：since 每次进入重取（缺省宽限 3s）：前次超时后的迟到标记不认；提示前几秒内的 touch 仍认；用掉即删", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manual-click-"));
   const marker = path.join(dir, "done");
-  const notes = [];
-  const evidence = { record: (e) => notes.push(e.text) };
+  const evidence = { record: () => {} };
   const printed = [];
-  const since = Date.now();
-  // 旧标记：mtime 早于 since（上一条跑批的残留）。
-  fs.writeFileSync(marker, "stale");
-  const old = new Date(since - 60_000);
-  fs.utimesSync(marker, old, old);
+  const setAge = (ms) => {
+    const t = new Date(Date.now() - ms);
+    fs.utimesSync(marker, t, t);
+  };
+  assert.equal(MANUAL_CLICK_GRACE_MS, 3000);
+  // 前一次等待超时之后才迟到的 touch：比本次进入早 10s ⇒ 不认、被删，本次照常超时。
+  fs.writeFileSync(marker, "late");
+  setAge(10_000);
   await assert.rejects(
-    waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 600, evidence, since, print: (s) => printed.push(s) }),
+    waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 600, evidence, print: (s) => printed.push(s) }),
     (e) => e instanceof InfraError,
-    "旧标记不得被当成本次确认",
+    "前次超时后的迟到标记不得被下一次当成确认",
   );
-  assert.equal(fs.existsSync(marker), false, "旧标记被清掉");
+  assert.equal(fs.existsSync(marker), false, "迟到标记被清掉");
   assert.match(printed.join(""), /acc-x[\s\S]*到点[\s\S]*touch /);
-  // 提示打印之前就 touch（mtime 晚于 since）：必须立即认作本次确认，不能先删再干等。
+  // 提示打印前 1s 就 touch（宽限内）：立即认作本次确认。
   fs.writeFileSync(marker, "");
+  setAge(1_000);
   const t0 = Date.now();
-  await waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 5000, evidence, since, print: () => {} });
-  assert.ok(Date.now() - t0 < 400, "提前 touch 不得被吞掉");
+  await waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 5000, evidence, print: () => {} });
+  assert.ok(Date.now() - t0 < 400, "提示前几秒内的 touch 不得被吞掉");
   assert.equal(fs.existsSync(marker), false, "用掉即删");
   // 提示之后才出现的标记照样认。
   setTimeout(() => fs.writeFileSync(marker, ""), 300);
-  await waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 5000, evidence, since, print: () => {} });
+  await waitManualClick({ title: "acc-x", body: "到点", marker, timeoutMs: 5000, evidence, print: () => {} });
   assert.equal(fs.existsSync(marker), false);
   fs.rmSync(dir, { recursive: true, force: true });
 });

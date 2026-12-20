@@ -207,6 +207,8 @@ acceptance-web = []
 # scripts/acceptance/build-bundle.mjs 的 debug 验收构建打开它；`main()` 在 `run()` 之前读
 # /tmp/lumir-acceptance-isolate 并改写 XDG_CONFIG_HOME / HOME（fail-closed，退出码 78）。
 # 生产构建不得带：与非 debug 构建同时出现即 compile_error!（src-tauri/src/main.rs）。
+# 只用于打包产物（.app）：裸跑 target/debug/lumir 或 `pnpm tauri dev` 带此 feature 时读不到验收 bundle
+# 的 Info.plist（bundle id 对不上），会以退出码 78 拒绝启动——这是 fail-closed 的预期行为。
 acceptance-bundle = []
 # lumir skill 评测（change add-lumir-skill-eval）：只在显式 `--features skill-eval` 的评测构建里编译
 # no-skill 对照臂用的内置 lumir 抑制开关（harness::context::EVAL_SUPPRESS_BUILTIN_LUMIR）。默认关，
