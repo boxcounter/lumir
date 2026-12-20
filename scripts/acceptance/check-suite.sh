@@ -9,6 +9,8 @@ node scripts/acceptance/run.mjs --check
 node --test \
   scripts/acceptance/lib/app.test.mjs \
   scripts/acceptance/lib/batches.test.mjs \
+  scripts/acceptance/lib/delivery.test.mjs \
+  scripts/acceptance/lib/lanes.test.mjs \
   scripts/acceptance/lib/cu.test.mjs \
   scripts/acceptance/drivers/dsh/dsh.test.mjs \
   scripts/acceptance/drivers/dsh/keys-coverage.test.mjs \

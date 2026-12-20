@@ -92,13 +92,40 @@ import {
 } from "./lib/display.mjs";
 import { DEFAULT_BATCH, parseBatchArgs, selectBatch, selectScenarios, summarizeTiers, TIERS } from "./lib/batches.mjs";
 import { checkCoverage } from "./coverage.mjs";
+import {
+  assertSystemInputAllowed,
+  compareReadings,
+  deriveLane,
+  driftProblem,
+  foregroundGuardViolation,
+  ledgerState,
+  readingOf,
+  scenarioCapabilities,
+  setDeliveryMode,
+} from "./lib/delivery.mjs";
+import {
+  loadLedger,
+  loadManifest,
+  parseLaneArgs,
+  readDriverInfo,
+  saveLedger,
+  scenarioFingerprint,
+} from "./lib/lanes.mjs";
 import { envHome, InfraError, infraNoticeLines, log, mkdirp, repoRoot, resultsRoot, sleep, vaultDir } from "./lib/util.mjs";
 import { startStub } from "./stubs/web-stub.mjs";
 // 本地桩的身份判据（P3-2）：只认桩自己导出的 id，不在 runner 里另抄一份字面量（REVIEW.md
 // 「同一语义两处真源」条）。将来新增本地桩时在这里补一条 import。
 import { STUB_ID as ANTHROPIC_STUB_ID } from "./stubs/anthropic-stub.mjs";
 
-const args = process.argv.slice(2);
+// `--lane background|foreground|all`（缺省 all：先后台、再前台）：先于批次参数解析剥掉，
+// 免得它的取值被当成场景筛选词（README「输入投递」节）。
+const laneArgs = parseLaneArgs(process.argv.slice(2));
+if (laneArgs.problems.length) {
+  for (const p of laneArgs.problems) log(`✗ ${p}`);
+  process.exit(2);
+}
+const lane = laneArgs.lane;
+const args = laneArgs.rest;
 const keepApp = args.includes("--keep-app");
 // 安装版显式暂停（change add-acceptance-installed-app-pause）：**只有显式给这个开关**才会
 // 触达 /Applications/Lumir.app（默认行为一字不变）。`--check` / `--list` 两个早退出口在
@@ -251,7 +278,26 @@ if (args.includes("--check")) {
 }
 if (args.includes("--list")) {
   if (filters.length) logFilters();
-  for (const s of selected) log(`${s.id}\t（验收项 ${s.item}）\t${s.tier}\t${s.title}`);
+  // 每行带推导出的能力类集合与跑道（README「输入投递」节）；跑道需要驱动身份 + 清单，读不到就按仅前台。
+  const listInfo = (() => {
+    try {
+      return readDriverInfo(resolveDriverBin().bin);
+    } catch {
+      return null;
+    }
+  })();
+  const listManifest = (() => {
+    try {
+      return loadManifest(listInfo?.driver ?? null);
+    } catch (e) {
+      log(`⚠ ${e.message}`);
+      return loadManifest(null);
+    }
+  })();
+  for (const s of selected) {
+    const d = deriveLane(s, listManifest);
+    log(`${s.id}\t（验收项 ${s.item}）\t${s.tier}\t${s.title}\t能力类[${d.classes.join(",") || "无输入"}]\t跑道 ${d.lane}`);
+  }
   log(
     filters.length
       ? `\n批次 ${batch}：${selected.length} 个（筛选自该批 ${pool.length} 个 / 全部 ${all.length} 个；--batch ${TIERS.join("|")}）`

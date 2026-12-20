@@ -747,6 +747,64 @@ LaunchServices 复原 / `--recover-installed` 之类出口；崩溃 / 断电同�
 app 进程的定位用**进程组**（`pnpm tauri dev` 以 detached 起，自成一组）：Tauri CLI 以相对路径
 `target/debug/lumir` 起子进程，命令行里没有 worktree 路径，按路径区分会误抓 Alex 手头那份实例。
 
+## 输入投递（跑道、能力类、能力清单）
+
+本节是真机输入投递的上位口径（change background-acceptance-lanes-dec20）。它把三件事分开，工具升级时只动第 2 件：
+
+| 层 | 回答什么 | 随工具变吗 | 居所 |
+|---|---|---|---|
+| 需求 | 场景需要什么输入 | 不变 | `lib/delivery.mjs` 的动作 → 能力类映射 |
+| 能力 | 当前工具实际能做什么 | 变，由探针实测 | `capabilities/<驱动>.json` |
+| 调度 | 哪些场景能与人并行 | 不变，由前两层推导 | `run.mjs --lane` |
+
+### 原则
+
+- **打扰最少**：能后台投递就不前台；能用无障碍动作就不用指针。
+- **后台不变量是机器可判定的**：后台跑道里被测实例不得成为前台；套件自己的系统级输入（CGEvent、抢前台）在后台跑道里直接抛错（`lib/delivery.mjs` 的 `assertSystemInputAllowed`，注入函数与 `tryForeground` 都过这个闸口）。守卫每步读前台，变成被测实例即该场景 INVALID（环境项，不是产品 FAIL），证据写明是哪一步。
+- **只认实测，不认自报**：工具回「已发送」不算数；探针判据是界面状态真的变了，加上前台是否变化。
+
+### 能力类（小闭集）
+
+`keyboard`（键盘输入到已聚焦控件）、`press`（按下控件，无障碍默认动作）、`set-value`（写控件值）、`text-locate`（文字定位：光标 / 选区落到指定文本）、`pointer-click`（指针点按，含双击 / 右键 / 修饰键 / 悬停）、`pointer-drag`（指针拖拽）、`scroll`（滚动）、`ime`（原生输入法输入；目前没有动作映射到它）。拆类须在报告里说明理由，遇到清单判断过宽的个案先加探针实验。
+
+场景**不手写声明**：`do:` 步骤按 `lib/delivery.mjs` 的 `stepCapabilities` 推导能力类。映射描述「动作是什么」，与工具无关。两条安全缺省：
+
+- **未知动作 = 需要前台**。新增动作没进映射表，`lib/delivery.test.mjs` 里的「每个已登记动作都已归类」判红。
+- 套件自带的系统级通道（`doubleClick` / `hover` / `drag` / `pointer` / `modifier` / `focusWindow` / 通知中心 / `channel: cgevent` 等）与工具无关，一律需要前台，即使清单里对应能力类后台可用。
+
+`node scripts/acceptance/run.mjs --list` 每行列出场景推导出的能力类集合与跑道。
+
+### 能力清单（探针实测）
+
+`node scripts/acceptance/capability-probe.mjs` 对每个驱动、每个投递方式（后台 / 前台）、每个能力类跑一个最小实验，写出 `capabilities/<驱动>.json`：每格 `available` / `unavailable` 加一句实测依据，并记录驱动名、工具版本与探针时间。清单**只能由探针产出**，不手改。判据：
+
+- 后台格：界面状态真的变了，**且**前台没有变成被测实例；
+- 前台格：界面状态真的变了（前台已由探针先交给被测实例）。
+
+探针自测用模拟驱动钉住「自报已发送但状态未变 ⇒ 不可用」（`lib/capability-probe.test.mjs`，反向必红）。没有清单的驱动视为「全部仅前台」，行为与引入本机制前一致。
+
+**漂移门禁**：起跑时驱动报告的名字与工具版本必须等于清单记录，否则拒跑（退出码 2），提示重跑探针。不静默沿用旧清单。驱动需要支持 `<命令> info`，输出一行 JSON：`{"driver":"<名>","toolVersion":"<版本>"}`；不支持的驱动视为无清单。
+
+### 跑道推导与 `--lane`
+
+场景所需能力类在清单里全部「后台可用」、且不含系统级通道 ⇒ 后台跑道，否则前台跑道。没有手标字段。纯读盘 / 等待类场景（无任何输入需求）也属后台。
+
+```bash
+node scripts/acceptance/run.mjs --lane background   # 只跑后台跑道场景；可与人用电脑并行
+node scripts/acceptance/run.mjs --lane foreground   # 只跑前台跑道场景（沿用机器窗口申报与锁）
+node scripts/acceptance/run.mjs --lane all          # 缺省：先后台、再前台
+```
+
+后台跑道的实例以验收后台启动标记（`LUMIR_ACCEPTANCE_NO_STARTUP_FOCUS=1`，只由套件设置；Alex 2026-12-20 裁决，产品侧仅此一处跳过启动 `set_focus`）启动，并跳过 `tryForeground`。每个场景证据里单列「启动抢焦点：是 / 否」。
+
+### 双条件对照
+
+后台跑道的场景，**首次**（工具版本或场景文件变了也算首次）须在后台与前台各跑一次：读数（终态 + 逐条断言成败）一致才记入台账 `capabilities/<驱动>.lane-ledger.json`，此后只跑后台；不一致说明清单对该场景用到的能力判断过宽，场景自动降回前台，报告点名差异。处理办法是补一个更细的探针实验，不在场景里打例外。对照里的后台那次证据目录带 `@bg` 后缀。
+
+### 驱动接口
+
+驱动只负责「按指定方式投递」与「如实报告是否生效」，不替调度层抢前台。套件对驱动的调用在后台跑道里带 `delivery: "background"`；驱动回执带 `delivery` 与 `verified`（驱动自己验过落地为 true，只能报「已发送」为 false）。前台投递由调度层负责：先 `tryForeground`，再调驱动。DSH 驱动细节见 [drivers/dsh/README.md](drivers/dsh/README.md)。
+
 ## 场景格式
 
 一个验收项一个 markdown，YAML front-matter 声明机器可执行部分，正文写人读说明。
