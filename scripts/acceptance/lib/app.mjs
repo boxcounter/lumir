@@ -7,6 +7,7 @@
 //   2. vault 重置：验收 vault 是合成 vault，每次运行重置为 fixtures 的精确副本。
 //      用户真实 vault（真实路径按信息卫生纪律不落库）永不写入。
 //   3. 端口隔离：dev server 走独立端口，绝不与 Alex 手头的 `pnpm tauri dev` 抢 1420。
+import { deliveryPolicy, launchOptionsFor } from "./delivery.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { createConnection } from "node:net";
@@ -1308,6 +1309,8 @@ function spawnSyncText(cmd, args) {
 export async function launchApp({ port = acceptPort(), timeoutMs = 300_000, logFile, features = [] } = {}) {
   const root = repoRoot();
   const bundle = bundleBinary();
+  // 跑道决定的启动参数（后台跑道：不抢前台，见 delivery.mjs 的 launchOptionsFor）；前台跑道全空 = 原行为。
+  const launch = launchOptionsFor(deliveryPolicy.mode);
   const conf = JSON.parse(await readText(path.join(root, "src-tauri", "tauri.conf.json")));
   const baseWindow = conf.app?.windows?.[0];
   if (!baseWindow) {
@@ -1333,7 +1336,7 @@ export async function launchApp({ port = acceptPort(), timeoutMs = 300_000, logF
       // 这里只改摆放 —— 比「把窗口挪一下再设尺寸」的重试逻辑简单，且对所有场景一致。
       // 已知边界：屏幕逻辑宽 < 1208 的机器上 1200 宽的窗口放不下，会如实被钳（这类机器上
       // 场景 39 的 `window.width` 断言会 FAIL —— 那是环境信号，不是产品缺陷）。
-      windows: [{ ...baseWindow, x: 8, y: 40, focus: true }],
+      windows: [{ ...baseWindow, x: 8, y: 40, focus: launch.windowFocus }],
     },
   };
   // 场景复位武装过的启动前清场（M494 / M490 finding）：会话状态（pane 几何在内）只许是
@@ -1382,6 +1385,7 @@ export async function launchApp({ port = acceptPort(), timeoutMs = 300_000, logF
       "/usr/bin/open",
       [
         "-n",
+        ...launch.openArgs,
         "-W",
         "--stdout",
         stdoutFile,
@@ -1389,6 +1393,7 @@ export async function launchApp({ port = acceptPort(), timeoutMs = 300_000, logF
         stderrFile,
         "--env",
         `XDG_CONFIG_HOME=${envHome()}`,
+        ...Object.entries(launch.env).flatMap(([k, v]) => ["--env", `${k}=${v}`]),
         appPath,
       ],
       {
@@ -1407,7 +1412,7 @@ export async function launchApp({ port = acceptPort(), timeoutMs = 300_000, logF
     child = spawn("pnpm", devArgs, {
       cwd: root,
       detached: true, // 自成进程组：vite/cargo/app 一并收尸
-      env: { ...process.env, XDG_CONFIG_HOME: envHome() },
+      env: { ...process.env, XDG_CONFIG_HOME: envHome(), ...launch.env },
       stdio: ["ignore", "pipe", "pipe"],
     });
   }

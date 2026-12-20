@@ -54,6 +54,7 @@ import {
 } from "./lib/app.mjs";
 import {
   foregroundNote,
+  frontmostPid,
   pinWindowSize,
   tryForeground,
   waitAppReady,
@@ -92,8 +93,16 @@ import {
 } from "./lib/display.mjs";
 import { DEFAULT_BATCH, parseBatchArgs, selectBatch, selectScenarios, summarizeTiers, TIERS } from "./lib/batches.mjs";
 import { checkCoverage } from "./coverage.mjs";
+import { assertNoForeignLumir } from "./lib/foreign-lumir.mjs";
 import {
-  assertSystemInputAllowed,
+  acquireRmachineLock,
+  LockBusyError,
+  needsRmachineLock,
+  releaseRmachineLock,
+  RMACHINE_LOCK,
+} from "./lib/rmachine-lock.mjs";
+import {
+  buildPlan,
   compareReadings,
   deriveLane,
   driftProblem,
@@ -337,6 +346,9 @@ log(`本次选中 ${selected.length} 个场景：${selected.map((s) => s.id).joi
  */
 process.env.LUMIR_ACCEPTANCE_PORT ??= String(acceptPort());
 
+/** 本次跑批的驱动身份与能力清单（preflight 里读、过漂移门禁；main 据此排计划）。 */
+const laneContext = { info: null, manifest: null };
+
 const root = resultsRoot();
 const evidence = new Evidence(root);
 let handle = null;
@@ -345,156 +357,7 @@ let cu = null;
 // 与 app 实例同生命周期，收尾在 finally 里 close。缺省 null ⇒ 普通 dev 跑批一行都不执行。
 let webStub = null;
 
-/**
- * 跑批独占锁（M357）：把「同机同一时刻只跑一个 runner」从人工约定升级成套件自 enforce。
- *
- * 为什么必须有：套件的隔离只做到「配置目录 + vault + 端口」这一层，而合成 vault（`$vault` /
- * `$vault2`）与 dev 端口是**全机共享**的。`reclaimPort()` 只在「两个 app 实例同时活着」时拦得住，
- * 于是两个 worktree 的跑批只要先后错开启动就都能过预检，随后互相 `resetVault()`，产出一串与真实
- * 产品缺陷无法区分的假 FAIL（2026-10-07 实证：两条跑批撞同一 vault，约 25 条假 FAIL 作废；
- * finding `.tower/comms/findings/20261007-worker-ftr1-bug-worktree-vault-1430-fail.md`）。
- *
- * 形态沿用既有的**人工 claim 约定**（`/tmp/lumir-acceptance-rmachine.lock`）：`mkdir` 原子建锁
- * （`EEXIST` 即已被占），随后写入 `pid` / `startedAt` / `cwd` 三个文件；读取方容忍 `pid` 缺失的
- * 那一瞬（建锁与写内容之间的窗口，轮询等一拍再判）。处置分三种：锁里 pid 仍存活 → 拒绝启动并在
- * stderr 打印持有人；pid 已死 → 视为崩溃残留回收重建；轮询后仍读不到 pid → 拒绝启动并提示手工确认
- * （宁可挡住，也不冒双跑风险）。（与 `reclaimPort` 同一条 fail-loud 取向。）
- */
-const RMACHINE_LOCK = "/tmp/lumir-acceptance-rmachine.lock";
-let rmachineLock = null; // 本进程持有时为 `{ dir, pid }`
 
-class LockBusyError extends Error {}
-
-/** 锁里记录的持有人；`pid` 读不到时回 null（容忍建锁与写内容之间的窗口）。 */
-function readLockHolder(dir) {
-  const field = (name) => {
-    try {
-      return readFileSync(path.join(dir, name), "utf8").trim();
-    } catch {
-      return "";
-    }
-  };
-  const pid = Number(field("pid"));
-  return {
-    pid: Number.isInteger(pid) && pid > 0 ? pid : null,
-    startedAt: field("startedAt"),
-    cwd: field("cwd"),
-  };
-}
-
-/** 存活判定：`kill(pid, 0)` 不抛即存在；`EPERM` 说明进程在、只是不归本用户（照样算存活）。 */
-function pidAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e.code === "EPERM";
-  }
-}
-
-function holderLine(holder) {
-  return [
-    holder.pid ? `pid ${holder.pid}` : "pid 未知",
-    holder.startedAt ? `起于 ${holder.startedAt}` : "启动时间未知",
-    holder.cwd ? `cwd ${holder.cwd}` : "cwd 未知",
-  ].join("，");
-}
-
-function busyMessage(holder) {
-  return [
-    `✗ 已有真机跑批在跑，拒绝启动（跑批独占锁 ${RMACHINE_LOCK}）`,
-    `  持有人：${holderLine(holder)}`,
-    "  同一时刻只允许一个 runner 真跑：两个 runner 共享合成 vault 与 dev 端口，会互相 resetVault，",
-    "  产出与产品缺陷无法区分的假 FAIL（2026-10-07 实证）。",
-    "  等它跑完再重试；确需并行就让两条跑批各自隔离——显式覆写 LUMIR_ACCEPTANCE_VAULT（vault）",
-    "  与 LUMIR_ACCEPTANCE_PORT（端口），锁即按「各自隔离」放行。",
-  ].join("\n");
-}
-
-function orphanMessage() {
-  return [
-    `✗ 跑批锁存在但读不到 pid（${RMACHINE_LOCK}）：不排除是崩溃残留，也可能有人正在建锁`,
-    `  确认没有 runner 在跑之后手工删除它：rm -rf ${RMACHINE_LOCK}`,
-  ].join("\n");
-}
-
-/** 申请跑批锁；拿不到抛 `LockBusyError`（调用方按「运行失败」退出，持有人信息走 stderr）。 */
-async function acquireRmachineLock() {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      mkdirSync(RMACHINE_LOCK);
-    } catch (e) {
-      if (e.code !== "EEXIST") throw new Error(`建锁失败（${RMACHINE_LOCK}）：${e.message}`);
-      let holder = readLockHolder(RMACHINE_LOCK);
-      for (let i = 0; i < 20 && holder.pid === null; i++) {
-        await sleep(50); // 对方可能刚 mkdir、pid 还没落盘
-        holder = readLockHolder(RMACHINE_LOCK);
-      }
-      if (holder.pid !== null && pidAlive(holder.pid)) throw new LockBusyError(busyMessage(holder));
-      if (holder.pid === null) throw new LockBusyError(orphanMessage());
-      log(`回收上次跑批残留的锁（${holderLine(holder)}，进程已退出）`);
-      rmSync(RMACHINE_LOCK, { recursive: true, force: true });
-      continue;
-    }
-    try {
-      // pid 先写：读取方靠它判存活。后两个文件读不到时按「未知」呈现，不阻塞任何人。
-      writeFileSync(path.join(RMACHINE_LOCK, "pid"), `${process.pid}\n`);
-      writeFileSync(path.join(RMACHINE_LOCK, "startedAt"), `${new Date().toISOString()}\n`);
-      writeFileSync(path.join(RMACHINE_LOCK, "cwd"), `${process.cwd()}\n`);
-    } catch (e) {
-      try {
-        rmSync(RMACHINE_LOCK, { recursive: true, force: true });
-      } catch {
-        /* 尽力而为 */
-      }
-      throw new Error(`写锁内容失败（${RMACHINE_LOCK}）：${e.message}`);
-    }
-    rmachineLock = { dir: RMACHINE_LOCK, pid: process.pid };
-    return;
-  }
-  throw new Error(`建锁反复失败（${RMACHINE_LOCK}）：锁被反复抢占或回收不干净，请手工检查`);
-}
-
-/**
- * 删锁；返回是否真的删了。只在锁里记的还是本进程 pid 时删——锁被别人接管（不该发生）时宁可留残留
- * 也不删别人的：残留锁会被下一次跑批按「pid 已死」回收，而误删活锁会直接造出两条并发跑批。
- */
-function releaseRmachineLock() {
-  const held = rmachineLock;
-  rmachineLock = null;
-  if (!held) return false;
-  try {
-    if (readLockHolder(held.dir).pid !== held.pid) return false;
-    rmSync(held.dir, { recursive: true, force: true });
-    return true;
-  } catch {
-    return false; // 退出路径尽力而为：删锁失败不改退出码（残留锁由下次跑批判死回收）
-  }
-}
-
-/**
- * 本次跑批是否需要持锁：只有**共享同一套机器资源**的跑批才需要串行。`LUMIR_ACCEPTANCE_VAULT` 被
- * 显式覆写成别的 vault 时，跑批声明了自己那套 vault，按并行放行（端口是另一份共享资源，要真并行
- * 还得同时覆写 `LUMIR_ACCEPTANCE_PORT`——README 已写明）。
- */
-function needsRmachineLock() {
-  return path.resolve(vaultDir()) === defaultVaultDir();
-}
-
-/**
- * 套件缺省的合成 vault（= `lib/util.mjs` 的 `vaultDir()` 在无覆写时的取值）。这里靠临时清空 env
- * 取值，不抄一份路径字面量——默认 vault 的真源只有一个（REVIEW.md 「同一语义两处真源」条）。
- */
-function defaultVaultDir() {
-  const saved = process.env.LUMIR_ACCEPTANCE_VAULT;
-  if (saved === undefined) return path.resolve(vaultDir());
-  delete process.env.LUMIR_ACCEPTANCE_VAULT;
-  try {
-    return path.resolve(vaultDir());
-  } finally {
-    process.env.LUMIR_ACCEPTANCE_VAULT = saved;
-  }
-}
 
 /**
  * 起实例前的环境预检（tower 纪律，2026-09-16）：
@@ -509,7 +372,13 @@ async function preflight() {
   // 驱动发现走 `resolveDriverBin`（单一真源，与 `CuClient.start` 同一份）：显式顺序、
   // 不静默降级、报错文案中性且可执行。这里提前跑一次，是为了让「没配驱动」在碰任何机器
   // 资源之前就退出码 2，而不是跑到一半才发现。
-  resolveDriverBin();
+  const driverBin = resolveDriverBin().bin;
+  // 能力清单漂移门禁（README「输入投递」节）：清单记录的驱动名 / 工具版本必须与本机一致，
+  // 否则拒跑——不静默沿用旧清单把场景分到错的跑道。没有清单的驱动全部走前台，不涉及漂移。
+  laneContext.info = readDriverInfo(driverBin);
+  laneContext.manifest = loadManifest(laneContext.info?.driver ?? null);
+  const drift = driftProblem(laneContext.manifest, laneContext.info);
+  if (drift) throw new Error(drift);
   const { statfsSync } = await import("node:fs");
   const fs = statfsSync(repoRoot());
   const freeGb = (fs.bavail * fs.bsize) / 1e9;
@@ -552,63 +421,6 @@ async function preflight() {
   );
 }
 
-/**
- * 起跑自检：同机已有 Lumir 实例在场即**拒跑**（M478）。
- *
- * 检出两类目标（都按「这个进程自己就是要跑的那个二进制」判定，不做宽松的子串匹配）：
- *   - **安装版实例**：命令行以 `<某个>.app/Contents/MacOS/lumir` 结尾（打包产物，通常来自
- *     /Applications）。它（以及任何别的副本）与套件实例共用同一份 AX / 前台归属，窗口还可能盖在
- *     套件实例上（键盘注入 `occluded` 的成因之一）——M622 起 bundle flavour 的 bundle id 已
- *     独立，但前台 / AX 归属仍是全机共享资源，这条判据因此不变；
- *   - **残留的开发实例**：命令行以 `target/debug/lumir` 结尾。上一次跑批没清干净、或**另一个
- *     worktree** 的实例——`reclaimPort` 只回收**本 worktree** 的残留，别的 worktree 的会与本次
- *     跑批争夺同一个前台归属。
- *
- * 为什么升成门禁而不是提醒：在场的第二个实例会**静默**改变「前台焦点归谁」这个所有键盘 / 鼠标
- * 动作的前提，产出一串与产品缺陷无法区分的假 FAIL（REVIEW.md 「键盘注入丢键」条：同机第二个实例显著加剧
- * 丢键）。2026-10-13 的复跑整轮前台焦点未取得（前台始终是别的 app），当时无从归因的干扰源之一
- * 就是场上的其他实例（M478）。
- *
- * 两条判据都是**路径行尾锚定**，且再叠一条「**可执行文件名必须是 `lumir`**」：命令行里「提到」
- * 这个路径的进程不算实例——按模式查进程的 watchdog shell 与 `pkill -f target/debug/lumir` 这类命令
- * 都会以该路径结尾（前者是 M478 现场的干扰源之一，后者正是下面明确禁止的清除方式）。
- *
- * 清除指引按**归属**分档（M689，Alex 2026-10-24 裁决）：自己的实例 ⌘Q 正常退出、退不掉才按自己的
- * 进程组 kill；确认不属于在途任务的 dev 实例可代为 ⌘Q 正常退出（禁止 SIGKILL）；`pkill -f` 这类
- * 模式匹配一律禁止——那条误伤过用户手头的实例（README「已知边界」的清理条，M164 实证）。
- *
- * 进程扫描的**单一实现**在 `lib/app.mjs` 的 `listLumirInstances()`（M619）：通知点击后的游离实例
- * 清退要用同一判据，两处各写一份就会漂（REVIEW.md 「同一语义两处真源」条）。
- */
-function assertNoForeignLumir() {
-  const found = listLumirInstances();
-  const installed = found.filter((p) => p.kind === "bundle");
-  const dev = found.filter((p) => p.kind === "dev");
-  if (installed.length === 0 && dev.length === 0) return;
-  throw new Error(
-    [
-      "✗ 起跑自检不过：同机已有 Lumir 实例在场，拒绝启动（M478）",
-      ...installed.map((p) => `  安装版实例：pid ${p.pid}（${p.cmd}）`),
-      ...dev.map((p) => `  开发实例：pid ${p.pid}（${p.cmd}）`),
-      "  为什么挡：第二份 Lumir 实例会与套件实例共用同一份 AX / 前台归属（bundle flavour 的 bundle id",
-      "  自 M622 起已独立，但前台 / AX 归属仍是全机共享的）——在场的第二个实例会静默改变「前台焦点归谁」",
-      "  这个所有键盘 / 鼠标动作的前提，产出一串与产品缺陷无法区分的假 FAIL（REVIEW.md 「键盘注入丢键」条：",
-      "  同机第二个实例显著加剧丢键）。",
-      "  清除前先判归属——三样证据：它在哪个 worktree（lsof -a -p <pid> -d cwd）、起于何时（ps 的 etime）、",
-      "  有没有人在用；拿不准就当归属不明，停手问 Alex（判据见 README「被挡住的非在途实例：可代为正常退出」）。",
-      "  · 安装版实例：重跑时加 `--pause-installed`（先完成保存全部屏障，再按 pid 正常 ⌘Q；见 README「安装版显式暂停」），",
-      "    不要请 Alex 手动退出；保存失败 / 身份不符 / 退出受阻时该通道自行停手并保留现场；",
-      "  · 自己的开发实例（本 worktree / 本任务起的，含 `--keep-app` 留下的）：⌘Q 正常退出并核实进程退出，",
-      "    退不掉再按自己的进程组 kill -- -<pgid>——kill 只用于自己起的进程组；",
-      "  · 确认不属于在途任务的 dev 实例：可代为 ⌘Q 正常退出（Alex 2026-10-24 裁决），禁止 SIGKILL；",
-      "    退出被未保存修改挡住 / 归属无法确认 / 正常退出失败，即停手问 Alex，不得选择丢弃更改。",
-      '  MUST NOT 用 pkill -f "target/debug/lumir" 这类模式匹配——它会连别人手头的实例一起打掉',
-      "  （README「已知边界」的清理条，M164 实证误伤过用户的实例）；MUST NOT 绕过本预检（改代码 / 环境变量）。",
-      "  退出后核实进程真的消失、再重跑。`--keep-app` 留下的实例同样会被这条挡住：",
-      "  留现场请自己在下次跑批前先退出它。",
-    ].join("\n"),
-  );
-}
 
 /**
  * 安装版暂停阶段（change add-acceptance-installed-app-pause）。只在 `--pause-installed` 时调用；
@@ -874,9 +686,35 @@ async function main() {
     log(`合成 Web 桩：http://127.0.0.1:${webStub.port}（web: synthetic 场景专用；日志 ${stubLog}）\n`);
   }
 
+  // 跑批计划（README「输入投递」节）：跑道由能力清单推导，没有手标字段；先后台、再前台。
+  const ledger = laneContext.info ? loadLedger(laneContext.info) : null;
+  const ledgerStateOf = (s) =>
+    ledger
+      ? ledgerState(ledger, {
+          driver: laneContext.info.driver,
+          toolVersion: laneContext.info.toolVersion,
+          scenarioId: s.id,
+          fingerprint: scenarioFingerprint(s.file),
+        })
+      : "unverified";
+  const { runs: plan, skipped } = buildPlan({ scenarios: selected, lane, manifest: laneContext.manifest, ledgerStateOf });
+  log(`跑道 --lane ${lane}：后台 ${plan.filter((r) => r.lane === "background").length} 次 / 前台 ${plan.filter((r) => r.lane === "foreground").length} 次`);
+  for (const r of plan) log(`  ${r.scenario.id} → ${r.lane}${r.control ? "（对照）" : ""}：${r.note}`);
+  if (skipped.length) log(`  本次 --lane ${lane} 不跑：${skipped.map((r) => r.scenario.id).join(", ")}`);
+  if (plan.length === 0) {
+    throw new Error(`--lane ${lane} 下没有可跑的场景（用 --list 看每个场景的跑道）`);
+  }
+  const readings = new Map(); // 后台对照读数：id → { reading, invalid }
+  let ledgerChanged = false;
   const results = [];
   let invalidCount = 0;
-  for (const scenario of selected) {
+  for (const planned of plan) {
+    const scenario = planned.control ? { ...planned.scenario, id: `${planned.scenario.id}@bg`, baseId: planned.scenario.id } : planned.scenario;
+    // 投递方式：策略（进程内闸口）与驱动参数两处同步设置；后台跑道里套件自己的系统级输入一律抛错。
+    setDeliveryMode(planned.lane);
+    if (cu) cu.delivery = planned.lane;
+    const bgLane = planned.lane === "background";
+    let startupStole = null;
     const t0 = Date.now();
     const phases = Object.fromEntries(Object.keys(PHASE_LABELS).map((key) => [key, 0]));
     let phaseName = "reset";
@@ -1090,7 +928,7 @@ async function main() {
       // M491：就绪后把窗口钉到构建配置的占位尺寸（产品侧 apply_startup_size 的首启 90% /
       // 存档恢复会盖过它，坐标/像素敏感场景需要确定几何）。豁免场景（目前是 126，其判据本体
       // 就是启动行为）走原始几何。钉尺寸的结果（回读生效宽高）经 fgNote 一并落进证据行。
-      const pinWindow = !NO_PIN_WINDOW_SCENARIOS.has(scenario.id);
+      const pinWindow = !NO_PIN_WINDOW_SCENARIOS.has(scenario.baseId ?? scenario.id);
       let pinNote = "";
       if (pinWindow) {
         pinNote = await pinWindowSize(cu, handle.pid, suiteWindowSize());
@@ -1104,12 +942,20 @@ async function main() {
       // 手段与失败原因由 `drive.mjs` 的 foregroundNote 统一成一行（M478）：用了 AXRaise 还是
       // System Events、失败时的 osascript stderr 全落进证据——此前只有「已取得 / 未取得」两个词，
       // 复盘时分不出「激活没投出去」与「投出去了没生效」。
-      const fg = await tryForeground(cu, handle.pid);
-      fgNote = [restoreNote, pinNote, displayNote, foregroundNote(fg)].filter(Boolean).join("\n");
-      log(`  ${foregroundNote(fg)}`);
+      let laneNote;
+      if (bgLane) {
+        // 后台跑道：不抢前台，起点读数如实记「启动抢焦点」，不判 INVALID（守卫从这个稳定点之后算）。
+        startupStole = frontmostPid() === handle.pid;
+        laneNote = `跑道：background｜启动抢焦点：${startupStole ? "是" : "否"}（前台 pid ${frontmostPid() ?? "未知"}，实例 pid ${handle.pid}）`;
+      } else {
+        laneNote = foregroundNote(await tryForeground(cu, handle.pid));
+      }
+      fgNote = [restoreNote, pinNote, displayNote, laneNote].filter(Boolean).join("\n");
+      log(`  ${laneNote}`);
       const ctx = {
         cu,
         foregroundNote: fgNote,
+        lane: planned.lane,
         pid: handle.pid,
         evidence,
         repoRoot: repoRoot(),
@@ -1145,10 +991,10 @@ async function main() {
           }
           // 重启同样落到本次跑批已选定的副屏（目标屏在第一次放置后固定，见 placeForSecondary）。
           const displayNote2 = displayState ? await placeForSecondary(displayState, handle.pid, pinWindow, scenario.id) : "";
-          const fg2 = await tryForeground(cu, handle.pid);
-          ctx.foregroundNote = [restoreNote2, pinNote2, displayNote2, foregroundNote(fg2, { prefix: "重启前台焦点" })]
-            .filter(Boolean)
-            .join("\n");
+          const laneNote2 = bgLane
+            ? `重启后启动抢焦点：${frontmostPid() === handle.pid ? "是" : "否"}（前台 pid ${frontmostPid() ?? "未知"}）`
+            : foregroundNote(await tryForeground(cu, handle.pid), { prefix: "重启前台焦点" });
+          ctx.foregroundNote = [restoreNote2, pinNote2, displayNote2, laneNote2].filter(Boolean).join("\n");
           ctx.pid = handle.pid;
         },
       };
@@ -1178,8 +1024,11 @@ async function main() {
     results.push({
       id: scenario.id,
       item: scenario.item,
-      title: scenario.title,
+      title: planned.control ? `${scenario.title}（对照：后台）` : scenario.title,
       status: out.status,
+      lane: planned.lane,
+      control: planned.control === true,
+      startupStole,
       asserts: out.records.filter((r) => r.kind === "assert").length,
       failed: out.records.filter((r) => r.kind === "assert" && !r.ok).length,
       seconds,
@@ -1190,6 +1039,37 @@ async function main() {
     log(`  分段 ${formatPhases(phases)}`);
     for (const f of out.records.filter((r) => r.kind === "assert" && !r.ok)) log(`    ✗ ${f.label}${f.detail ? ` — ${f.detail}` : ""}`);
     await appendRunLog(root, `${new Date().toISOString()} ${scenario.id} ${out.status} | ${formatPhases(phases)}`);
+    // 双条件对照（README「输入投递」节）：后台那次留读数，前台那次到手后比较；一致才记台账，不一致降回前台并点名。
+    if (planned.control) readings.set(planned.scenario.id, { reading: readingOf(out), invalid: out.status === "INVALID" });
+    if (planned.compareWithBackground && ledger) {
+      const bgRead = readings.get(planned.scenario.id);
+      const key = { driver: laneContext.info.driver, toolVersion: laneContext.info.toolVersion };
+      if (!bgRead || bgRead.invalid || out.status === "INVALID") {
+        const why = `双条件对照作废：${!bgRead ? "后台那次没有读数" : bgRead.invalid ? "后台那次 INVALID（环境项）" : "前台那次 INVALID（环境项）"}——不写台账，复跑`;
+        log(`  ${why}`);
+        await appendRunLog(root, `${new Date().toISOString()} ${scenario.id} LANE-CONTROL ${why}`);
+      } else {
+        const cmp = compareReadings(bgRead.reading, readingOf(out));
+        ledger.driver = key.driver;
+        ledger.toolVersion = key.toolVersion;
+        ledger.scenarios[scenario.id] = {
+          fingerprint: scenarioFingerprint(scenario.file),
+          verdict: cmp.same ? "same" : "differs",
+          at: new Date().toISOString(),
+          ...(cmp.same ? {} : { diff: cmp.diff }),
+        };
+        ledgerChanged = true;
+        const line = cmp.same
+          ? `双条件对照一致：${scenario.id} 此后只跑后台`
+          : `⚠ 双条件对照不一致：${scenario.id} 降回前台跑道——${cmp.diff}（清单对该场景用到的能力判断过宽，补探针实验，不在场景里打例外）`;
+        log(`  ${line}`);
+        await appendRunLog(root, `${new Date().toISOString()} ${scenario.id} LANE-CONTROL ${line}`);
+      }
+    }
+  }
+  if (ledgerChanged) {
+    saveLedger(ledger);
+    log("台账已更新：scripts/acceptance/capabilities/（记得提交）");
   }
 
   const phaseTotals = sumPhases(results);
@@ -1198,6 +1078,10 @@ async function main() {
   log(`\n${timing}`);
   await appendRunLog(root, `${new Date().toISOString()} ${timing}`);
   const summary = await writeSummary(root, results);
+  // 通过率与退出码只看正式读数：双条件对照里的后台那次（id 带 @bg）进索引，但不计入。
+  const real = results.filter((r) => !r.control);
+  summary.pass = real.filter((r) => r.status === "PASS").length;
+  summary.total = real.length;
   log(`\n结论：${summary.pass}/${summary.total} PASS。报告：${summary.summaryPath}`);
   if (invalidCount) {
     log(
@@ -1205,7 +1089,7 @@ async function main() {
         "  用于判产品缺陷，也不计入产品失败；请复跑这几个场景后再下结论。",
     );
   }
-  return { ...summary, invalidCount };
+  return { ...summary, invalidCount: results.filter((r) => !r.control && r.status === "INVALID").length };
 }
 
 /**

@@ -3,6 +3,7 @@
 // 场景格式（design: docs/process/real-machine-acceptance.md「形态」）用 YAML front-matter +
 // 人读正文；一个验收项一个文件。步骤是动作，`expect` 是断言列表，逐条独立记结果——
 // 一条断言失败不阻断后续步骤，好让一次运行把该场景的问题一次暴露齐。
+import { foregroundGuardViolation } from "./delivery.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -4285,6 +4286,20 @@ export async function runScenario(ctx, scenario) {
           state.boundsBefore = windowBounds((await readAx(cu, ctx.pid)).text);
         }
         await doAction(step, { ctx, scenario, vars, pid: () => ctx.pid, evidence, cu });
+        // 后台跑道的前台守卫（README「输入投递」节）：每步之后读前台，变成被测实例即该场景 INVALID
+        // （环境项，不是产品 FAIL），证据写明是哪一步。起点是启动后的稳定点（启动抢焦点另行记录）。
+        if (ctx.lane === "background") {
+          const violation = foregroundGuardViolation({
+            frontPid: (ctx.readFrontmostPid ?? frontmostPid)(),
+            appPid: ctx.pid,
+          });
+          if (violation) {
+            throw new InfraError(
+              `后台跑道前台守卫触发：步骤「${step.name}」之后${violation}——本场景读数不算数（环境项，非产品缺陷）；` +
+                "复跑或改前台跑道（--lane foreground）",
+            );
+          }
+        }
       } catch (e) {
         // 基建错误（app 起不来 / 重启后前端未就绪）不在这里吞成一条动作 FAIL：它说明**本次
         // 运行的读数整体不可用**，交回 runner 把整场判 INVALID（退出码 2，见 run.mjs 的退出码

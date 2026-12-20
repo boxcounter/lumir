@@ -8,6 +8,7 @@
 //   3. type_text 传 index 时的焦点语义由驱动决定：KimiCU 一律点节点 bbox 中心建立渲染层焦点；
 //      DSH 驱动在目标已 AX (focused) 时不点、未聚焦才点「元素 × 窗口可见交集」中心
 //      （drivers/dsh/README.md「已知边界」16/17）。本层仍统一带 index，注入是否点击取决于驱动。
+import { assertSystemInputAllowed, deliveryPolicy } from "./delivery.mjs";
 import { execFileSync } from "node:child_process";
 import { findNode, mainWindowPlan, parseNodes, windowDirectory, windowTitle } from "./ax.mjs";
 import { InfraError, sleep } from "./util.mjs";
@@ -507,6 +508,11 @@ export function foregroundNote(fg, { prefix = "前台焦点" } = {}) {
  * 键盘语义。 */
 export async function tryForeground(cu, pid, { retries = 2, systemEventsRetries = 2 } = {}) {
   const attempts = [];
+  // 后台跑道不抢前台：只如实报告现状，不做任何激活（README「输入投递」节的后台不变量）。
+  if (deliveryPolicy.mode === "background") {
+    const front = frontmostPid();
+    return { frontmost: front === pid, frontPid: front, method: "skipped-background-lane", attempts };
+  }
   const outcome = (frontmost, method) => ({
     frontmost,
     frontPid: frontmost ? pid : frontmostPid(),
@@ -606,6 +612,7 @@ export async function typeInEditor(cu, pid, text, { clear = false } = {}) {
  * verdict ∈ landed | unchanged | partial | duplicated | target-lost（结构错误抛 StepError）。
  */
 export function injectTextCGEvent(text) {
+  assertSystemInputAllowed("injectTextCGEvent");
   const script = new URL("./cgevent-key.swift", import.meta.url).pathname;
   try {
     return execFileSync("/usr/bin/swift", [script, text], { encoding: "utf8" }).trim();
@@ -734,6 +741,7 @@ function runKeySwiftOnce(args) {
  *  ——那会把「通道没投递」洗成产品假红，或把缺陷洗成假绿（README「cgevent chord 通道」条）。
  *  调用方要保证 Lumir 在前台：HID tap 的事件投给**前台** app，不是 pid 寻址的。 */
 export function injectChordCGEvent(spec, { run = runKeySwiftOnce } = {}) {
+  assertSystemInputAllowed("injectChordCGEvent");
   const { keycode, flags } = parseChordSpec(spec);
   const script = new URL("./cgevent-key.swift", import.meta.url).pathname;
   const raw = run(["/usr/bin/swift", script, "--key", String(keycode), String(flags)]);
@@ -755,6 +763,7 @@ export function injectChordCGEvent(spec, { run = runKeySwiftOnce } = {}) {
 }
 
 export function injectModifierCGEvent(side, phase, { run = runKeySwiftOnce } = {}) {
+  assertSystemInputAllowed("injectModifierCGEvent");
   if (side !== "left" && side !== "right") throw new StepError(`Meta side 只支持 left / right，实际 ${JSON.stringify(side)}`);
   if (phase !== "down" && phase !== "up") throw new StepError(`Meta phase 只支持 down / up，实际 ${JSON.stringify(phase)}`);
   const keycode = side === "left" ? 55 : 54;
@@ -895,6 +904,7 @@ export async function screenshot(cu, pid) {
  *  （mode=ax 是窗口局部点、mode=full 是截图像素），换算由调用方（execute.mjs 的 doubleClick）做。
  *  会移动真实光标，所以调用方应先 `focusWindow`；`mode` 默认 2（60ms 间隔的单击 + 双击）。 */
 export async function injectClickWithClickState(pid, point, { mode = 2 } = {}) {
+  assertSystemInputAllowed("injectClickWithClickState");
   const script = new URL("./cgevent-click.swift", import.meta.url).pathname;
   const args = ["/usr/bin/swift", script, String(Math.round(point.x)), String(Math.round(point.y)), String(mode)];
   if (mode === 4) args.push(String(pid));
@@ -920,6 +930,7 @@ export async function injectClickWithClickState(pid, point, { mode = 2 } = {}) {
  *  会移动真实光标、要求目标窗口在前台。`modifiers` 是别名集合（meta/cmd/control/ctrl/shift/
  *  alt/option），swift 侧统一翻译成 CGEventFlags。 */
 export async function injectClickWithModifiers(pid, point, { modifiers = [], count = 1 } = {}) {
+  assertSystemInputAllowed("injectClickWithModifiers");
   const script = new URL("./cgevent-click.swift", import.meta.url).pathname;
   const args = [
     "/usr/bin/swift", script,
@@ -949,6 +960,7 @@ export async function injectClickWithModifiers(pid, point, { modifiers = [], cou
  *  光标**恰好已在目标上**时单次 mouseMoved 不产生 mouseenter（hover 目标没变化），调用方
  *  （execute.mjs 的 hover 动作）因此先 park 到别处再移到目标。 */
 export async function injectHover(pid, point) {
+  assertSystemInputAllowed("injectHover");
   const script = new URL("./cgevent-click.swift", import.meta.url).pathname;
   const args = ["/usr/bin/swift", script, String(Math.round(point.x)), String(Math.round(point.y)), "0"];
   try {
@@ -975,6 +987,7 @@ export async function injectHover(pid, point) {
  *  代价与那条通道一致：要 /usr/bin/swift + 辅助功能权限、**会移动真实光标**、要求目标窗口
  *  在前台且未被遮挡（`focusWindow click: true` 作前置，M669）。 */
 export async function injectWheel(point, { dy = 0, dx = 0 } = {}) {
+  assertSystemInputAllowed("injectWheel");
   const script = new URL("./cgevent-click.swift", import.meta.url).pathname;
   const args = [
     "/usr/bin/swift", script,
@@ -996,6 +1009,7 @@ export async function injectWheel(point, { dy = 0, dx = 0 } = {}) {
  *  与 dblclick 同一类注入边界，因此走同一条 swift 通道。坐标是 Quartz 全局屏幕点（与
  *  injectClickWithClickState 同口径）。 */
 export async function injectDrag(from, to) {
+  assertSystemInputAllowed("injectDrag");
   const script = new URL("./cgevent-click.swift", import.meta.url).pathname;
   const args = [
     "/usr/bin/swift", script,
@@ -1016,6 +1030,7 @@ export async function injectDrag(from, to) {
  *  phase = down（在 from 按下并按住）/ move（按住状态下从 from 拖到 to）/ up（在 from 抬起）。
  *  与 `injectDrag`（mode 5，一气呵成）同一条 CGEvent 通道、同一坐标口径，区别只是三段之间 JS 侧可以读数。 */
 export async function injectPointer(phase, from, to) {
+  assertSystemInputAllowed("injectPointer");
   const mode = { down: "10", move: "11", up: "12" }[phase];
   if (!mode) throw new StepError(`pointer 的 phase 需要 down / move / up，实际 ${JSON.stringify(phase)}`);
   const script = new URL("./cgevent-click.swift", import.meta.url).pathname;

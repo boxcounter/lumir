@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   CAPABILITY_CLASSES,
   assertSystemInputAllowed,
+  buildPlan,
   cellAvailable,
   compareReadings,
   deriveLane,
@@ -12,6 +13,8 @@ import {
   foregroundGuardViolation,
   foregroundOnlyManifest,
   ledgerState,
+  launchOptionsFor,
+  NO_STARTUP_FOCUS_ENV,
   manifestProblems,
   readingOf,
   scenarioCapabilities,
@@ -19,6 +22,9 @@ import {
   stepCapabilities,
 } from "./delivery.mjs";
 import { ACTIONS } from "./execute.mjs";
+import { injectChordCGEvent, injectWheel, tryForeground } from "./drive.mjs";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const cell = (status) => ({ status, evidence: "x" });
 function manifest(bg = {}) {
@@ -148,4 +154,53 @@ test("系统输入闸口：后台策略下抛错，前台策略放行", () => {
     setDeliveryMode("foreground");
   }
   assert.throws(() => setDeliveryMode("sideways"), /投递方式只能是/);
+});
+
+test("启动参数：后台跑道带标记 / 不要焦点 / open -g；前台跑道全空（行为与原先逐字相同）", () => {
+  assert.deepEqual(launchOptionsFor("foreground"), { env: {}, windowFocus: true, openArgs: [] });
+  assert.deepEqual(launchOptionsFor("background"), { env: { [NO_STARTUP_FOCUS_ENV]: "1" }, windowFocus: false, openArgs: ["-g"] });
+  assert.equal(NO_STARTUP_FOCUS_ENV, "LUMIR_ACCEPTANCE_NO_STARTUP_FOCUS");
+});
+
+test("启动标记变量名与产品侧 lib.rs 读的那个是同一个（两处各写一遍会静默失效）", () => {
+  const rs = readFileSync(fileURLToPath(new URL("../../../src-tauri/src/lib.rs", import.meta.url)), "utf8");
+  assert.ok(rs.includes(`"${NO_STARTUP_FOCUS_ENV}"`), "src-tauri/src/lib.rs 里没有这个变量名");
+});
+
+test("跑批计划：台账状态决定后台 / 对照 / 前台；--lane 过滤；无清单全部前台", () => {
+  const m = manifest({ keyboard: true, press: true });
+  const mk = (id, steps) => ({ id, steps });
+  const kb = (id) => mk(id, [{ do: "key", key: "a" }]);
+  const ptr = mk("ptr", [{ do: "doubleClick" }]);
+  const states = { verified: "verified", demoted: "demoted" };
+  const stateOf = (s) => states[s.id] ?? "unverified";
+  const sc = [kb("verified"), kb("demoted"), kb("fresh"), ptr];
+  const all = buildPlan({ scenarios: sc, lane: "all", manifest: m, ledgerStateOf: stateOf }).runs;
+  assert.deepEqual(
+    all.map((r) => `${r.scenario.id}:${r.lane}${r.control ? ":control" : ""}${r.compareWithBackground ? ":compare" : ""}`),
+    ["verified:background", "fresh:background:control", "demoted:foreground", "fresh:foreground:compare", "ptr:foreground"],
+  );
+  const bgOnly = buildPlan({ scenarios: sc, lane: "background", manifest: m, ledgerStateOf: stateOf });
+  assert.deepEqual(bgOnly.runs.map((r) => r.scenario.id), ["verified", "fresh"]);
+  assert.ok(!bgOnly.runs.some((r) => r.control), "--lane background 不做对照");
+  assert.equal(bgOnly.skipped.length, 2);
+  const fgOnly = buildPlan({ scenarios: sc, lane: "foreground", manifest: m, ledgerStateOf: stateOf }).runs;
+  assert.deepEqual(fgOnly.map((r) => r.scenario.id), ["demoted", "ptr"]);
+  const none = buildPlan({ scenarios: [kb("x")], lane: "all", manifest: foregroundOnlyManifest("d"), ledgerStateOf: stateOf }).runs;
+  assert.deepEqual(none.map((r) => r.lane), ["foreground"]);
+});
+
+test("后台策略的闸口真的接在套件的注入函数与 tryForeground 上（不抢前台、不碰系统输入）", async () => {
+  setDeliveryMode("background");
+  try {
+    assert.throws(() => injectChordCGEvent("cmd+a"), /后台跑道禁止系统级输入/);
+    await assert.rejects(injectWheel({ x: 1, y: 1 }, { dy: 1 }), /后台跑道禁止系统级输入/);
+    // tryForeground 在后台跑道里不碰驱动（传一个一碰就炸的 cu），只如实报告现状。
+    const boom = new Proxy({}, { get() { throw new Error("后台跑道不应调用驱动去 AXRaise"); } });
+    const fg = await tryForeground(boom, 1);
+    assert.equal(fg.method, "skipped-background-lane");
+    assert.deepEqual(fg.attempts, []);
+  } finally {
+    setDeliveryMode("foreground");
+  }
 });

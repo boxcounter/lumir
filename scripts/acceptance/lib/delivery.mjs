@@ -150,8 +150,8 @@ export function scenarioCapabilities(scenario) {
 
 // ───────── 能力清单 ─────────
 
-/** 清单里单个（能力类 × 投递方式）的取值：available / unavailable。 */
-export const CELL_STATUSES = Object.freeze(["available", "unavailable"]);
+/** 清单里单个（能力类 × 投递方式）的取值：available / unavailable / untested（本次探针没测或前置不成立，不当可用）。 */
+export const CELL_STATUSES = Object.freeze(["available", "unavailable", "untested"]);
 
 /** 没有清单的驱动：全部仅前台（与现状一致）。 */
 export function foregroundOnlyManifest(driver = null) {
@@ -297,4 +297,55 @@ export function assertSystemInputAllowed(what) {
   if (deliveryPolicy.mode === "background") {
     throw new Error(`后台跑道禁止系统级输入 / 抢前台：${what}（场景被推导成后台，却走到了系统通道——清单或映射有缺口）`);
   }
+}
+
+// ───────── 后台启动 ─────────
+
+/** 验收后台启动标记（产品侧 apply_startup_size 读它：存在时跳过启动 set_focus；Alex 2026-12-20 裁决）。 */
+export const NO_STARTUP_FOCUS_ENV = "LUMIR_ACCEPTANCE_NO_STARTUP_FOCUS";
+
+/**
+ * 起实例时随跑道追加的启动参数（纯函数）：后台跑道 ⇒ 标记变量 + 窗口配置不要焦点 + bundle 用 `open -g`；
+ * 前台跑道 ⇒ 全空，启动行为与引入本机制前逐字相同。
+ */
+export function launchOptionsFor(mode) {
+  if (mode !== "background") return { env: {}, windowFocus: true, openArgs: [] };
+  return { env: { [NO_STARTUP_FOCUS_ENV]: "1" }, windowFocus: false, openArgs: ["-g"] };
+}
+
+// ───────── 跑批计划 ─────────
+
+/**
+ * 把选中的场景排成跑批计划（先后台、再前台）。每项 { scenario, lane, control?, compareWithBackground?, note }。
+ *   - 前台跑道场景（含台账里被降级的）⇒ 前台；
+ *   - 后台跑道且台账 verified ⇒ 只跑后台；
+ *   - 后台跑道且 unverified：`--lane all` ⇒ 后台跑一次作「对照」（证据 id 带 @bg，不计入通过率）+ 前台跑一次作正式读数，
+ *     两次读数一致才记入台账；`--lane background` ⇒ 只跑后台（记 unverified，不写台账）。
+ * lane 过滤：background 只留后台项，foreground 只留前台项，all 两者先后台再前台。
+ */
+export function buildPlan({ scenarios, lane, manifest, ledgerStateOf }) {
+  const bg = [];
+  const fg = [];
+  const skipped = [];
+  for (const scenario of scenarios) {
+    const d = deriveLane(scenario, manifest);
+    if (d.lane === "foreground") {
+      fg.push({ scenario, lane: "foreground", note: `前台跑道：${d.blockers.join("；")}` });
+      continue;
+    }
+    const state = ledgerStateOf(scenario);
+    if (state === "demoted") {
+      fg.push({ scenario, lane: "foreground", note: "前台跑道：双条件对照读数不一致，已降回前台（台账）" });
+    } else if (state === "verified") {
+      bg.push({ scenario, lane: "background", note: "后台跑道（台账已对照一致）" });
+    } else if (lane === "all") {
+      bg.push({ scenario, lane: "background", control: true, note: "后台跑道（首次：双条件对照的后台一次）" });
+      fg.push({ scenario, lane: "foreground", compareWithBackground: true, note: "前台一次（双条件对照）" });
+    } else {
+      bg.push({ scenario, lane: "background", note: "后台跑道（尚未对照，不写台账）" });
+    }
+  }
+  const runs = lane === "background" ? bg : lane === "foreground" ? fg : [...bg, ...fg];
+  for (const run of [...bg, ...fg]) if (!runs.includes(run)) skipped.push(run);
+  return { runs, skipped };
 }

@@ -52,6 +52,7 @@ function stubCtx(root, opts = {}) {
     injectPointer: opts.injectPointer,
     tryForeground: opts.tryForeground,
     readFrontmostPid: opts.readFrontmostPid,
+    lane: opts.lane,
     pid: opts.pid ?? 0,
     repoRoot: repoRoot(),
     foregroundNote: undefined,
@@ -5743,4 +5744,32 @@ test("checkScenario：ax.notInValue 的 /…/flags 写错在 --check 报 problem
   const mk = (ax) => ({ id: "t", item: 1, steps: [{ do: "settle", expect: [{ ax }] }] });
   const p = checkScenario(mk({ scope: {}, order: ["a"], notInValue: "/x/g" }));
   assert.ok(p.some((x) => /notInValue.*无法解析/.test(x)), JSON.stringify(p));
+});
+
+// ───── 后台跑道前台守卫（change background-acceptance-lanes-dec20 §4.3）─────
+test("前台守卫：后台跑道里前台变成被测实例 ⇒ 整场 INVALID（InfraError），并写明是哪一步", async () => {
+  const root = tmpRoot("lane-guard");
+  const ctx = stubCtx(root, { pid: 77, lane: "background", readFrontmostPid: () => 77 });
+  await assert.rejects(
+    runScenario(ctx, {
+      id: "guard",
+      item: 0,
+      title: "守卫",
+      file: path.join(root, "g.md"),
+      steps: [{ name: "第一步", do: "sleep", ms: 1 }],
+    }),
+    (e) => e instanceof InfraError && /后台跑道前台守卫触发：步骤「第一步」/.test(e.message),
+  );
+  assert.ok(ctx.evidence.records.some((r) => r.label === "[运行环境无效]"));
+});
+
+test("前台守卫：前台是别的 app 放行；读不到前台算触发；前台跑道不设守卫（反向对照）", async () => {
+  const root = tmpRoot("lane-guard-ok");
+  const scenario = { id: "guard2", item: 0, title: "守卫", file: path.join(root, "g.md"), steps: [{ name: "s", do: "sleep", ms: 1 }] };
+  const ok = stubCtx(root, { pid: 77, lane: "background", readFrontmostPid: () => 5 });
+  assert.equal((await runScenario(ok, scenario)).status, "PASS");
+  const unreadable = stubCtx(root, { pid: 77, lane: "background", readFrontmostPid: () => null });
+  await assert.rejects(runScenario(unreadable, scenario), /读不到前台/);
+  const fg = stubCtx(root, { pid: 77, lane: "foreground", readFrontmostPid: () => 77 });
+  assert.equal((await runScenario(fg, scenario)).status, "PASS", "前台跑道里被测实例本来就该在前台");
 });

@@ -1,0 +1,180 @@
+// 能力自检探针的实验与判据（纯逻辑 + 注入的 env；真机接线在 scripts/acceptance/capability-probe.mjs）。
+//
+// 判据只认两件事：界面状态**真的变了**（独立读树核对，不看工具自报），以及前台**有没有变成被测实例**。
+// 「已发送 / dispatched / ok」一概不算数——手工探针里后台点击与直接写选区都自报已发送而界面纹丝不动
+//（.local/probes/2026-12-20-cua-background/README.md），这正是本探针存在的理由。
+
+import { CAPABILITY_CLASSES, DELIVERY_MODES } from "./delivery.mjs";
+
+export const PROBE_VERSION = 1;
+
+/** 探针用的合成文档：内容固定、互不相同，状态变化因此可凭文本判定。 */
+export const PROBE_FILES = Object.freeze({
+  "probe-a.md": "alpha-1\nalpha-2\nalpha-3\nalpha-4\nalpha-5\nalpha-6\n",
+  "probe-b.md": "bravo-1\nbravo-2\nbravo-3\n",
+  "probe-long.md": Array.from({ length: 160 }, (_, i) => `long-${i + 1}`).join("\n") + "\n",
+});
+
+/** 驱动没有投递面的能力类：不跑实验，直接记不可用并写明原因（不是「没测」，是「这条路本来不存在」）。 */
+export const NO_SURFACE = Object.freeze({
+  "text-locate": "驱动的 8 个工具里没有选区 / 光标定位工具（手工读数：直接写选区后台无效）",
+  "pointer-drag": "驱动的 8 个工具里没有拖拽工具（套件的拖拽走自带的系统级通道，与清单无关）",
+  ime: "驱动没有输入法投递面",
+});
+
+/**
+ * 判一格：
+ *   - 工具抛错（拒发 / 报错）⇒ unavailable，依据写错误原文；
+ *   - 界面没变 ⇒ unavailable，依据写「自报 … 但界面未变」；
+ *   - 界面变了但后台条件下前台变成了被测实例 ⇒ unavailable（后台投递不得改前台）；
+ *   - 其余 ⇒ available。
+ */
+export function judgeCell({ mode, changed, detail, report, error, frontBefore, frontAfter, appPid }) {
+  const said = report === undefined ? "" : `（工具自报 ${JSON.stringify(report).slice(0, 120)}）`;
+  if (error) return { status: "unavailable", evidence: `工具报错：${String(error).slice(0, 160)}` };
+  if (!changed) return { status: "unavailable", evidence: `界面未变：${detail}${said}` };
+  if (mode === "background" && frontAfter === appPid) {
+    return { status: "unavailable", evidence: `界面变了但前台变成了被测实例（前台 ${frontBefore ?? "?"} → ${frontAfter}）：${detail}` };
+  }
+  if (mode === "background" && (frontAfter === null || frontAfter === undefined)) {
+    return { status: "unavailable", evidence: "读不到前台，无法证明后台不变量" };
+  }
+  return { status: "available", evidence: `界面真变了：${detail}；前台 ${frontBefore ?? "?"} → ${frontAfter ?? "?"}` };
+}
+
+const count = (s, needle) => (needle ? s.split(needle).length - 1 : 0);
+
+/**
+ * 每个有投递面的能力类一个最小实验。
+ *   prepare(env)：回到已知起点，返回 true / false（false ⇒ 前置不成立 ⇒ untested，不冒充不可用）；
+ *   act(env)：投递一次，返回工具自报（只用于证据，不参与判定）；
+ *   verdict(before, after)：{ changed, detail }，只读界面状态。
+ */
+export const EXPERIMENTS = {
+  press: {
+    // 回到起点要用「按下」本身；它在该模式不可用时 reset 失败，但只要起点不是目标文档，实验照样能判。
+    prepare: async (env) => {
+      await env.reset("probe-a.md", "alpha-1").catch(() => false);
+      return !(await env.read()).editor.includes("bravo-1");
+    },
+    act: (env) => env.press("probe-b.md"),
+    verdict: (b, a) => ({
+      changed: a.editor.includes("bravo-1") && !b.editor.includes("bravo-1"),
+      detail: `编辑器内容 ${JSON.stringify(b.editor.slice(0, 12))} → ${JSON.stringify(a.editor.slice(0, 12))}`,
+    }),
+  },
+  keyboard: {
+    prepare: (env) => env.reset("probe-a.md", "alpha-1"),
+    act: async (env) => ({ type: await env.typeText("KBD1"), key: await env.pressKey("z") }),
+    verdict: (b, a) => ({
+      changed: count(a.editor, "KBD1") === count(b.editor, "KBD1") + 1 && count(a.editor, "z") === count(b.editor, "z") + 1,
+      detail: `KBD1 出现 ${count(b.editor, "KBD1")}→${count(a.editor, "KBD1")} 次，z 出现 ${count(b.editor, "z")}→${count(a.editor, "z")} 次`,
+    }),
+  },
+  "set-value": {
+    prepare: (env) => env.reset("probe-a.md", "alpha-1"),
+    act: (env) => env.setValue("alpha-1\nSETV-1\n"),
+    verdict: (b, a) => ({
+      changed: a.editor.includes("SETV-1") && !b.editor.includes("SETV-1"),
+      detail: `SETV-1 出现 ${count(b.editor, "SETV-1")}→${count(a.editor, "SETV-1")} 次`,
+    }),
+  },
+  "pointer-click": {
+    // 起点：新开的编辑器光标在文首。点末行再键入标记：标记落在文首之外 ⇒ 点击真的移动了光标。
+    // 键入走键盘（前置：键盘在该模式可用，否则 untested）。
+    prepare: async (env) => (await env.reset("probe-a.md", "alpha-1")) && (await env.keyboardWorks()),
+    act: async (env) => {
+      const report = await env.clickEditorBottom();
+      await env.typeText("PCK");
+      return report;
+    },
+    verdict: (b, a) => {
+      const at = a.editor.indexOf("PCK");
+      return { changed: at > 0, detail: `标记 PCK 落在偏移 ${at}（基线光标在文首 = 0；> 0 说明点击移动了光标）` };
+    },
+  },
+  scroll: {
+    prepare: (env) => env.reset("probe-long.md", "long-1"),
+    act: (env) => env.scroll(-5),
+    verdict: (b, a) => ({
+      changed: b.textareaY !== null && a.textareaY !== null && b.textareaY !== a.textareaY,
+      detail: `编辑器节点 y ${b.textareaY} → ${a.textareaY}`,
+    }),
+  },
+};
+
+/**
+ * 跑一个驱动的整套探针，产出清单。env 的形态见 scripts/acceptance/capability-probe.mjs（真机）与
+ * capability-probe.test.mjs（模拟）。modes 里没跑的投递方式记 untested（不冒充可用或不可用）。
+ */
+export async function runProbe({ env, info, modes = DELIVERY_MODES, now = () => new Date().toISOString(), log = () => {} }) {
+  const classes = {};
+  for (const cls of CAPABILITY_CLASSES) classes[cls] = {};
+  for (const mode of DELIVERY_MODES) {
+    for (const cls of CAPABILITY_CLASSES) {
+      if (!modes.includes(mode)) {
+        classes[cls][mode] = { status: "untested", evidence: `本次探针没跑 ${mode} 条件` };
+        continue;
+      }
+      if (NO_SURFACE[cls]) {
+        classes[cls][mode] = { status: "unavailable", evidence: NO_SURFACE[cls] };
+        continue;
+      }
+    }
+    if (!modes.includes(mode)) continue;
+    // 供 env 里依赖「前一个实验结论」的前置（如指针实验要先确认键盘可用）读取。
+    env.results = classes;
+    env.mode = mode;
+    await env.enter(mode);
+    for (const cls of Object.keys(EXPERIMENTS)) {
+      const exp = EXPERIMENTS[cls];
+      const frontBefore = env.frontPid();
+      if (mode === "background" && frontBefore === env.appPid) {
+        classes[cls][mode] = { status: "untested", evidence: "后台条件不成立：被测实例已是前台，不能证明后台投递" };
+        continue;
+      }
+      let ready = false;
+      try {
+        ready = await exp.prepare(env);
+      } catch (e) {
+        classes[cls][mode] = { status: "untested", evidence: `前置不成立：${e.message.slice(0, 140)}` };
+        continue;
+      }
+      if (!ready) {
+        classes[cls][mode] = { status: "untested", evidence: "前置不成立（回到起点失败或依赖的能力在该模式不可用）" };
+        continue;
+      }
+      const before = await env.read();
+      const fb = env.frontPid();
+      let report;
+      let error;
+      try {
+        report = await exp.act(env);
+      } catch (e) {
+        error = e.message;
+      }
+      await env.settle(900);
+      const after = await env.read();
+      const verdict = exp.verdict(before, after);
+      classes[cls][mode] = judgeCell({
+        mode,
+        changed: verdict.changed,
+        detail: verdict.detail,
+        report,
+        error,
+        frontBefore: fb,
+        frontAfter: env.frontPid(),
+        appPid: env.appPid,
+      });
+      log(`  ${mode} ${cls}: ${classes[cls][mode].status}（${classes[cls][mode].evidence}）`);
+    }
+  }
+  return {
+    schema: 1,
+    driver: info.driver,
+    toolVersion: info.toolVersion,
+    probedAt: now(),
+    probeVersion: PROBE_VERSION,
+    classes,
+  };
+}

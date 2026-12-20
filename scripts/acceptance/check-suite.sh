@@ -11,6 +11,7 @@ node --test \
   scripts/acceptance/lib/batches.test.mjs \
   scripts/acceptance/lib/delivery.test.mjs \
   scripts/acceptance/lib/lanes.test.mjs \
+  scripts/acceptance/lib/capability-probe.test.mjs \
   scripts/acceptance/lib/cu.test.mjs \
   scripts/acceptance/drivers/dsh/dsh.test.mjs \
   scripts/acceptance/drivers/dsh/keys-coverage.test.mjs \
