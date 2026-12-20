@@ -5776,6 +5776,14 @@ test("classifyNotificationCenterPanel：27.3 常驻窗 + 0×0 overlay 判关闭�
   assert.equal(classifyNotificationCenterPanel(parseNotificationCenterPanelFacts("{坏")).open, null);
 });
 
+test("classifyNotificationCenterPanel：27.3 真机对照——editorButton 为准，overlay 0×0 不再误判关闭", () => {
+  const open = '{"subrole":"AXSystemDialog","w":1512,"h":982,"overlayW":0,"overlayH":0,"scrollItems":3,"editorButton":true}';
+  const alertOnly = '{"subrole":"AXSystemDialog","w":1512,"h":982,"overlayW":0,"overlayH":0,"scrollItems":3,"editorButton":false}';
+  assert.equal(classifyNotificationCenterPanel(parseNotificationCenterPanelFacts(open)).open, true, "打开态：有编辑按钮");
+  assert.equal(classifyNotificationCenterPanel(parseNotificationCenterPanelFacts(alertOnly)).open, false, "常驻提醒窗：无编辑按钮 = 收起");
+  assert.equal(classifyNotificationCenterPanel([]).open, false, "无窗口 = 收起");
+});
+
 function ncHarness(states) {
   const notes = [];
   const clicks = [];

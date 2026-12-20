@@ -41,11 +41,13 @@ if err != .success && err != .noValue {
 }
 for w in (windowsRef as? [AXUIElement]) ?? [] {
     var overlay = CGSize(width: -1, height: -1)  // -1 = 没找到 widgets-overlay-view
+    var editorButton = false  // 面板打开态才有的「编辑小组件」按钮（2026-12-21 真机开/合对照）
     var scrollItems = 0
     func walk(_ e: AXUIElement, _ d: Int) {
         if d > 6 { return }
         for c in children(e) {
             if (attr(c, "AXIdentifier") as? String) == "widgets-overlay-view" { overlay = size(c) }
+            if (attr(c, "AXIdentifier") as? String) == "widget-editor-button" { editorButton = true }
             if (attr(c, "AXRole") as? String) == "AXScrollArea" { scrollItems += countDescendants(c) }
             walk(c, d + 1)
         }
@@ -53,5 +55,5 @@ for w in (windowsRef as? [AXUIElement]) ?? [] {
     walk(w, 0)
     let ws = size(w)
     let sub = (attr(w, "AXSubrole") as? String) ?? ""
-    print("{\"subrole\":\"\(sub)\",\"w\":\(Int(ws.width)),\"h\":\(Int(ws.height)),\"overlayW\":\(Int(overlay.width)),\"overlayH\":\(Int(overlay.height)),\"scrollItems\":\(scrollItems)}")
+    print("{\"subrole\":\"\(sub)\",\"w\":\(Int(ws.width)),\"h\":\(Int(ws.height)),\"overlayW\":\(Int(overlay.width)),\"overlayH\":\(Int(overlay.height)),\"scrollItems\":\(scrollItems),\"editorButton\":\(editorButton)}")
 }

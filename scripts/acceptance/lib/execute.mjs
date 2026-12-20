@@ -4521,6 +4521,14 @@ async function findMenuBarClock(cu) {
 export function classifyNotificationCenterPanel(facts) {
   if (!Array.isArray(facts)) return { open: null, why: "读数不可解析" };
   if (facts.length === 0) return { open: false, why: "NC 无窗口" };
+  // 2026-12-21 真机开/合对照（macOS 27.3）：打开态窗内有 `widget-editor-button`、widgets-overlay-view 仍是 0×0；
+  // 收起态 NC 无窗口，或只剩挂着在屏提醒的常驻窗（无该按钮）。读数带 editorButton 字段时以它为准。
+  const withEditorField = facts.filter((f) => typeof f.editorButton === "boolean");
+  if (withEditorField.length > 0) {
+    return withEditorField.some((f) => f.editorButton)
+      ? { open: true, why: "NC 窗内有 widget-editor-button（面板打开态）" }
+      : { open: false, why: "NC 窗内无 widget-editor-button（常驻提醒窗，面板收起态）" };
+  }
   const withOverlay = facts.filter((f) => Number(f.overlayW) >= 0 && Number(f.overlayH) >= 0);
   if (withOverlay.length > 0) {
     const spread = withOverlay.find((f) => f.overlayW > 0 && f.overlayH > 0);
