@@ -83,12 +83,26 @@ Alex 在阅读一个 LLM 生成的 vault 时发现：脚注引用点显示成链
 
 ## 节点 2：归档记录（实现完成后填写）
 
-口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 待实现 |
-| released | 否 | 待实现 |
-| machine PASS | 否 | 待实现 |
-| native PASS | 否 | 待实现 |
-| archived | 否 | 待归档 |
+| implemented | 是 | merge commit `ed56e019`（fast-forward 到 master，已 push；评审 r4 绑定 tip `ed56e019`） |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | `scripts/gate.sh all` at `ed56e019`：`GATE RESULT: 25/26 PASS（SKIP 0，沿用 0）` 退出码 1，唯一 FAIL 为 perf-thresholds：resident-memory max=266.64MB > 250MB（master 既有问题，1.8.1 vs 1.8.3 构建同机 A/B 实测相等，Alex 2026-12-19 裁决不处理；归类 环境/既有，非本 change 产物）；quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0。远端 CI（`ed56e019`）全 success：perf https://github.com/boxcounter/lumir/actions/runs/50560166217 、docs-check https://github.com/boxcounter/lumir/actions/runs/50560166330 、visual https://github.com/boxcounter/lumir/actions/runs/50560166271 、rust https://github.com/boxcounter/lumir/actions/runs/50560166350 。日志副本 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/add-gfm-footnotes-dec19-evidence/gate-all-ed56e019.log` |
+| native PASS | 是 | `12f-gfm-footnotes-dec19` PASS、`12-links` PASS：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/add-gfm-footnotes-dec19-evidence/12f-gfm-footnotes-dec19/status.txt`、`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/add-gfm-footnotes-dec19-evidence/12-links/status.txt` |
+| archived | 否：待归档 | 归档后填 |
+
+未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+归档前五要件：
+1. 方案已批准：Alex 2026-12-19 节点 1 通过（原话见本文件顶部「节点 1」）；实现期追加裁决见「实现期裁决」（Alex 2026-12-20「截图通过。」「用这个方案。」），均已记入 proposal / tasks；无静默扩 scope。
+2. 独立评审：fn-review 四轮——r1 findings / hold → r2 clean / merge → r3 clean / merge → r4 clean / merge；最终 r4 绑定 tip `ed56e019`；评审文件 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-gfm-footnotes-dec19/review-r1.md`、`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-gfm-footnotes-dec19/review-r2.md`、`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-gfm-footnotes-dec19/review-r3.md`、`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-gfm-footnotes-dec19/review-r4.md`。
+3. tasks：全部勾选（7.2 以 gate 读数为证、7.4 本节点 2 记录已填）；无放弃项。
+4. 门禁与真机证据：见上表 machine PASS / native PASS 与对应证据指针；反向必红读数副本 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/add-gfm-footnotes-dec19-evidence/add-gfm-footnotes-dec19/`（单测 12 个变异全红；视觉 10 个有效变异全红，jump-history 空操作变异作废）。失败归类：12f 首跑 FAIL = 测试 oracle 缺陷；gate all 的 editor-body 普查 4 例红 = 产品缺陷（`ed56e019` 修复，消融 `census-regression-ablation.md`）；perf-thresholds 的 resident-memory 超阈 = 环境/既有（非本 change 产物）。
+5. 规格对账（要件 5）：`node scripts/openspec-archive-check.mjs` 门禁模式 → `openspec-archive-check: PASS（扫过 4 份 delta，2 条 MODIFIED，对比 36 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`，退出码 0；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 35 passed, 0 failed (35 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列有且仅有 1 条 `add-gfm-footnotes-dec19` 条目。
+- 放行：机器 + 独立评审放行（本节要件）。
+
+### 归档后
+
+- 〔待归档后填写〕

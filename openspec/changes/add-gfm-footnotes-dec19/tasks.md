@@ -46,6 +46,6 @@
 ## 7. 验证与节点 2
 
 - [x] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（gate quick 的 openspec-validate PASS）
-- [ ] 7.2 `scripts/gate.sh visual` 照抄 `GATE RESULT` 与退出码；性能项照 ADR 0002 读数（resident-memory 超阈为 master 既有问题，Alex 2026-12-19 裁决不处理）
+- [x] 7.2 `scripts/gate.sh visual` 照抄 `GATE RESULT` 与退出码；性能项照 ADR 0002 读数（resident-memory 超阈为 master 既有问题，Alex 2026-12-19 裁决不处理）——`scripts/gate.sh all` at `ed56e019`：`GATE RESULT: 25/26 PASS（SKIP 0，沿用 0）` 退出码 1（同一跑 visual-regression PASS；唯一 FAIL perf-thresholds：resident-memory max=266.64MB > 250MB，归类环境/既有——master 既有问题，1.8.1 vs 1.8.3 构建同机 A/B 实测相等，Alex 2026-12-19 裁决不处理，非本 change 产物）；quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0；远端 CI（ed56e019）perf / docs-check / visual / rust 全 success；日志副本 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/add-gfm-footnotes-dec19-evidence/gate-all-ed56e019.log`
 - [x] 7.3 信息卫生：fixture、截图、文档只用合成标签与正文，提交前 text 级 grep 清扫（fixture 只含 src-a / src-b / missing / unused 等合成标签）
-- [ ] 7.4 （未做：归档阶段由编排方填）节点 2 五态表与归档记录
+- [x] 7.4 节点 2 五态表与归档记录（归档阶段由编排方填：`proposal.md`「节点 2：归档记录」五态表 + 归档前五要件）
