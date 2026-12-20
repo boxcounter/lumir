@@ -1,6 +1,6 @@
 # Tasks: fix-acceptance-bundle-main-binary-dec20
 
-节点 1：待 Alex 裁决（proposal「请 Alex 裁决」）。实现前须先等套件修复分支 `relaunch-sign-fix-dec20` 合入 master。
+节点 1：已通过（Alex 2026-12-20「采纳A」，选编译期开关 A）。实现前须先等套件修复分支 `relaunch-sign-fix-dec20` 合入 master。
 
 ## 1. 产品侧（验收构建专用）
 
