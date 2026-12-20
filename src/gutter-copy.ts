@@ -1,24 +1,85 @@
-// 行号 gutter 右键复制 `{path}:{line}`（change gutter-copy-path-line-nov21）的**纯取值层**。
+// 行号 gutter 右键复制菜单（change gutter-copy-menu-dec20；取代 gutter-copy-path-line-nov21 的
+// 「右键直接写剪贴板」）的**纯取值层**。
 //
 // 分层与本仓既有同族模块一致（`src/goto-line.ts` / `src/paste-image.ts` / `src/list-indent.ts`）：
-//   - 本模块：拼法（唯一真源）与装配层注入端口的类型。零 DOM、零剪贴板、零编辑器内核，
-//     因此 `tests/unit` 能直接加载（`src/editor.ts` 的 import 图带参数属性，Node 的 strip-only
-//     装载吃不下，理由同 `src/enter-indent.ts` 文件头）。
-//   - 右键接线在 `src/editor.ts`（gutter 的 `domEventHandlers`），写剪贴板与 toast 在
-//     `src/main.ts`。
+//   - 本模块：菜单项清单、`{path}:{line}` 的唯一拼法与装配层注入端口的类型。零 DOM、零剪贴板、
+//     零编辑器内核，因此 `tests/unit` 能直接加载（`src/editor.ts` 的 import 图带参数属性，Node 的
+//     strip-only 装载吃不下，理由同 `src/enter-indent.ts` 文件头）。
+//   - 右键接线在 `src/editor.ts`（gutter 的 `domEventHandlers`），菜单浮层在 `src/gutter-copy-menu.ts`，
+//     装配层在 `src/main.ts`（写剪贴板、toast、失败处置与绝对路径取值）。
 //
 // 路径口径的唯一来源是会话的 `path`（modeline / 快速打开 / harness 路径链接同一份）：vault 内是
 // vault 相对路径，vault 外只读会话是绝对路径。本模块 MUST NOT 解析、补全或规范化路径——它只把
 // 拿到的两个值拼成下游（快速打开、harness 路径链接）已经认识的 `{path}:{line}` 形态。
+//
+// 绝对路径的拼法只有一份（`src/tree.ts` 的 `vaultAbsolutePath`）：本模块 MUST NOT 自己拼
+// `${root}/${rel}`，而是经调用方注入的函数取值。
 
-/** 行号 gutter 右键复制的出口（装配层注入 `src/editor.ts`）：只负责「复制什么」，怎么复制
- *  （剪贴板 / 反馈 / 失败处置）由装配层决定。 */
+import { t } from "./copy";
+
+/** 行号 gutter 右键的一次菜单请求（装配层注入 `src/editor.ts` 的端口载荷）：行号在右键那一刻
+ *  锁定，坐标是菜单的指针锚点。 */
+export interface GutterCopyRequest {
+  /** 会话的 `path`（vault 内相对、vault 外绝对）；`undefined` = 无路径文档。 */
+  path: string | undefined;
+  /** vault 外只读会话（`EditorSession.external === true`）：菜单只有「复制绝对路径」一项。 */
+  external: boolean;
+  /** 右键那一刻锁定的源文档逻辑行号（1 基）。 */
+  line: number;
+  /** 指针视口坐标（右键的 clientX / clientY）。 */
+  x: number;
+  y: number;
+}
+
+/** 行号 gutter 右键的出口（装配层注入 `src/editor.ts`）：只负责「在指针处请求复制菜单」，
+ *  菜单装配、剪贴板与反馈由装配层决定。 */
 export interface GutterCopyPort {
-  /**
-   * 复制 `{path}:{line}`。`path` 缺省 = 空工作区（没有打开的文档）——出口 MUST NOT
-   * 编造路径，SHALL 走失败反馈且不写剪贴板。
-   */
-  copy(path: string | undefined, line: number): void;
+  open(request: GutterCopyRequest): void;
+}
+
+/** 菜单项的身份：相对路径项 / 绝对路径项（顺序固定，相对在前）。 */
+export type GutterCopyItemId = "relative" | "absolute";
+
+export interface GutterCopyItem {
+  id: GutterCopyItemId;
+  /** 菜单项上屏文案（文案表 D1372 / D1373）。 */
+  label: string;
+  /** 选中后逐字写入剪贴板的串。 */
+  text: string;
+}
+
+/** 菜单项清单的输入。 */
+export interface GutterCopySource {
+  path: string | undefined;
+  external: boolean;
+  line: number;
+  /** 当前 vault 根；vault 外只读文档不用（也不需要它）。 */
+  root: string | undefined;
+}
+
+/** `vaultAbsolutePath(root, rel)` 的注入类型；拼法唯一真源在 `src/tree.ts`。 */
+export type GutterAbsolutePath = (root: string, rel: string) => string;
+
+/**
+ * 菜单项清单的**唯一来源**：
+ *   - vault 内文档（`external === false`）两项，顺序固定：相对路径 → 绝对路径；
+ *   - vault 外只读文档（`external === true`）只有绝对路径一项（不产出置灰的相对项）；
+ *   - 无 `path` 时返回空清单，MUST NOT 编造路径（正常产品路径下无 gutter，这是防再犯的兜底）。
+ *
+ * 绝对路径经注入的 `absolutePath` 取值，本函数不拼；vault 根缺席时（正常不可达）只给相对项，
+ * 不为绝对项编造根。
+ */
+export function gutterCopyItems(source: GutterCopySource, absolutePath: GutterAbsolutePath): GutterCopyItem[] {
+  const { path, external, line, root } = source;
+  if (path === undefined) return [];
+  if (external) {
+    return [{ id: "absolute", label: t("D1373"), text: pathLineText(path, line) }];
+  }
+  const items: GutterCopyItem[] = [{ id: "relative", label: t("D1372"), text: pathLineText(path, line) }];
+  if (root !== undefined) {
+    items.push({ id: "absolute", label: t("D1373"), text: pathLineText(absolutePath(root, path), line) });
+  }
+  return items;
 }
 
 /**

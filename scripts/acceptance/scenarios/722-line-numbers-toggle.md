@@ -3,9 +3,10 @@
 #
 # 为什么这条判据只能在真机层：on / off 的唯一观测面是**行号 gutter 是否在场**，而 CM 给
 # `.cm-gutters` 带 `aria-hidden="true"` —— WKWebView 的 AX 树里没有它（场景 56 的已登记边界）。
-# 因此 oracle 取**行号 gutter 的右键复制**（change gutter-copy-path-line-nov21 的既有手势）：
-# 剪贴板拿到 `{path}:{line}` ⇒ gutter 在场；拿不到 ⇒ 不在场。它是本场景里唯一的在场判据，
-# MUST NOT 用截图人工目测代替（截图只作形态证据）。
+# 因此 oracle 取**行号 gutter 的右键复制菜单**（change gutter-copy-menu-dec20；取代
+# gutter-copy-path-line-nov21 的右键直接复制）：右键后在 AX 里能看到菜单项，Enter 执行首项
+# 「复制相对路径」后剪贴板拿到 `{path}:{line}` ⇒ gutter 在场；拿不到 ⇒ 不在场。它是本场景里
+# 唯一的在场判据，MUST NOT 用截图人工目测代替（截图只作形态证据）。
 #
 # 坐标口径与场景 707 相同（md：AXTextArea bbox 的 dx:-0.015 / dy:0.01；code：**窗口根节点**
 # AXScrollArea 的 dx:0.205 / dy:0.108——code 模式的 AXTextArea bbox 口径随驱动而变，bbox 比例
@@ -92,9 +93,15 @@ steps:
         ax: { has: '/AXTextField = "1"/' }
       - shot: off-md-临时-gutter
 
-  - name: 右键临时 gutter 首行：临时档与常驻档同一手势
+  - name: 右键临时 gutter 首行：菜单在场（临时档与常驻档同一手势；右键不直接写剪贴板）
     do: click
     target: { role: AXTextArea, button: right, dx: -0.015, dy: 0.01 }
+    expect:
+      - label: 菜单在场 ⇒ 临时 gutter 在场（首项「复制相对路径」）
+        ax: { has: "复制相对路径" }
+  - name: Enter 执行首项「复制相对路径」（临时 gutter）
+    do: key
+    key: enter
     expect:
       - label: 剪贴板 = 路径 + 第 1 行（oracle 成立 ⇒ 临时 gutter 在场）
         clipboard: { exact: "gutter 空格 中文.md:1" }
@@ -121,9 +128,17 @@ steps:
   - name: 写入剪贴板哨兵（on 档的正向 oracle 基线）
     do: clipboardText
     text: "LINENUMS-SENTINEL-ON"
-  - name: 右键 md gutter 首行（此时常驻）
+  - name: 右键 md gutter 首行（此时常驻）→ 菜单在场（oracle 成立 ⇒ on 档 gutter 常驻）
     do: click
     target: { role: AXTextArea, button: right, dx: -0.015, dy: 0.01 }
+    expect:
+      - label: 菜单在场（首项「复制相对路径」）⇒ on 档 gutter 常驻
+        ax: { has: "复制相对路径" }
+      - label: 右键没有直接写剪贴板（仍是哨兵）
+        clipboard: { exact: "LINENUMS-SENTINEL-ON" }
+  - name: Enter 执行首项「复制相对路径」（md 常驻）
+    do: key
+    key: enter
     expect:
       - label: 剪贴板 = 路径 + 第 1 行（oracle 成立 ⇒ on 档 gutter 常驻）
         clipboard: { exact: "gutter 空格 中文.md:1" }
@@ -136,9 +151,15 @@ steps:
     expect:
       - label: code 文件已装载到前台
         ax: { has: "纯文本文件" }
-  - name: 右键 code gutter 首行（code 系数）
+  - name: 右键 code gutter 首行（code 系数）→ 菜单在场
     do: click
     target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
+    expect:
+      - label: 菜单在场（首项「复制相对路径」）⇒ on 档 code gutter 常驻
+        ax: { has: "复制相对路径" }
+  - name: Enter 执行首项「复制相对路径」（code 常驻）
+    do: key
+    key: enter
     expect:
       - label: 剪贴板 = 路径 + 第 1 行（on 档 code gutter 常驻）
         clipboard: { exact: "block-copy.txt:1" }
@@ -186,9 +207,15 @@ steps:
         ax: { has: "行号：on（点击切换）" }
       - label: 配置同步回写 on
         file: { path: env:config.json, has: "\"line_numbers\": \"on\"" }
-  - name: 右键 code gutter 首行（钮点击的 oracle 复核）
+  - name: 右键 code gutter 首行（钮点击的 oracle 复核）→ 菜单在场
     do: click
     target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
+    expect:
+      - label: 菜单在场（首项「复制相对路径」）⇒ 钮与命令同源，gutter 已常驻
+        ax: { has: "复制相对路径" }
+  - name: Enter 执行首项「复制相对路径」（钮点击后的复核）
+    do: key
+    key: enter
     expect:
       - label: 剪贴板 = 路径 + 第 1 行（钮与命令同源 ⇒ gutter 已常驻）
         clipboard: { exact: "block-copy.txt:1" }
@@ -227,13 +254,23 @@ steps:
     expect:
       - label: 已切到 off
         file: { path: env:config.json, has: "\"line_numbers\": \"off\"" }
-  - name: 切到 off 的瞬间右键 gutter（输入条还开着 ⇒ 临时 gutter 仍在场）
+  - name: 切到 off 的瞬间右键 gutter（输入条还开着 ⇒ 临时 gutter 仍在场）→ 菜单在场
     do: click
     target: { role: AXTextArea, button: right, dx: -0.015, dy: 0.01 }
     expect:
+      - label: 菜单在场（临时 gutter 仍在场；右键不直接写剪贴板）
+        ax: { has: "复制相对路径" }
+      - label: 输入条仍开着
+        ax: { has: '/AXTextField = "1"/' }
+      - shot: 交叉态-切-off-临时-gutter 仍在
+  - name: Enter 执行首项「复制相对路径」（交叉态临时 gutter）
+    do: key
+    key: enter
+    expect:
       - label: 剪贴板 = 路径 + 第 1 行（交叉态没有错误卸除临时 gutter）
         clipboard: { exact: "gutter 空格 中文.md:1" }
-      - shot: 交叉态-切-off-临时-gutter 仍在
+      - label: 菜单关闭后焦点回到输入条
+        ax: { focused: "AXTextField" }
   - name: Escape 收起输入条后，原 gutter 位置不再能复制
     do: key
     key: escape
@@ -291,9 +328,15 @@ steps:
     expect:
       - label: 已切到 on
         file: { path: env:config.json, has: "\"line_numbers\": \"on\"" }
-  - name: 右键 md gutter 首行（前台 md 即时生效）
+  - name: 右键 md gutter 首行（前台 md 即时生效）→ 菜单在场
     do: click
     target: { role: AXTextArea, button: right, dx: -0.015, dy: 0.01 }
+    expect:
+      - label: 菜单在场（首项「复制相对路径」）⇒ 前台 md 即时生效
+        ax: { has: "复制相对路径" }
+  - name: Enter 执行首项「复制相对路径」（前台 md）
+    do: key
+    key: enter
     expect:
       - label: 剪贴板 = 路径 + 第 1 行
         clipboard: { exact: "gutter 空格 中文.md:1" }
@@ -303,9 +346,15 @@ steps:
     expect:
       - label: code 文件在前台
         ax: { has: "纯文本文件" }
-  - name: 右键 code gutter 首行（后台标签切回已是新态）
+  - name: 右键 code gutter 首行（后台标签切回已是新态）→ 菜单在场
     do: click
     target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
+    expect:
+      - label: 菜单在场（首项「复制相对路径」）⇒ 后台会话经 state 重配，不是切回时才补
+        ax: { has: "复制相对路径" }
+  - name: Enter 执行首项「复制相对路径」（后台标签切回）
+    do: key
+    key: enter
     expect:
       - label: 剪贴板 = 路径 + 第 1 行（后台会话经 state 重配，不是切回时才补）
         clipboard: { exact: "block-copy.txt:1" }
@@ -319,9 +368,15 @@ steps:
     do: open
     file: gutter 空格 中文.md
     marker: "GUTTER-707-MARKER"
-  - name: 右键 md gutter 首行（重启后首帧即有 gutter 的 oracle）
+  - name: 右键 md gutter 首行（重启后首帧即有 gutter 的 oracle）→ 菜单在场
     do: click
     target: { role: AXTextArea, button: right, dx: -0.015, dy: 0.01 }
+    expect:
+      - label: 菜单在场（首项「复制相对路径」）⇒ 重启后 gutter 仍在，on 是启动真源
+        ax: { has: "复制相对路径" }
+  - name: Enter 执行首项「复制相对路径」（重启后）
+    do: key
+    key: enter
     expect:
       - label: 剪贴板 = 路径 + 第 1 行（重启后 gutter 仍在，on 是启动真源）
         clipboard: { exact: "gutter 空格 中文.md:1" }
@@ -336,18 +391,19 @@ Alex 2026-11-23 裁决：行号不再区分 md / code，合并为一个全局二
 
 ## 判据为什么这样写
 
-- **在场 oracle = 行号 gutter 的右键复制**：CM 的 gutter 带 `aria-hidden`，AX 读不到；剪贴板是系统级
-  副作用、可逐字断言。拿到 `{path}:{line}` ⇒ gutter 在场，拿不到 ⇒ 不在场（与场景 707 同一手势，
-  不新增第二套判据）。
+- **在场 oracle = 行号 gutter 的右键复制菜单**（change gutter-copy-menu-dec20）：CM 的 gutter 带
+  `aria-hidden`，AX 读不到；右键后菜单项出现在 AX 里，剪贴板是系统级副作用、可逐字断言。右键 →
+  Enter 执行首项「复制相对路径」拿到 `{path}:{line}` ⇒ gutter 在场，拿不到 ⇒ 不在场（与场景 707
+  同一手势，不新增第二套判据）。
 - **负向断言先写哨兵**：只判「剪贴板不含路径」会在剪贴板不可读时假绿（REVIEW.md「读不到当成空」条）。
   每轮负向断言前用 `clipboardText` 写一个哨兵串，同时判「哨兵仍在」与「不含复制结果」。
 - **指示钮按读屏名定位**：它的可见文本是 `on` / `off` 读数，`aria-label` 是 D974 的模板
   （`行号：{state}（点击切换）`）——按钮在 AX 树里可读，按名字点它比按坐标稳。
 - **持久化**：每次切换后读 `env:config.json` 的 `"line_numbers"`；重启后再用右键 oracle 复核
   首帧即生效（启动真源，不是运行期补丁）。
-- **交叉态**：`on` 下 `⌥G` 后切 `off`，输入条还开着 ⇒ 临时 gutter 必须仍可复制；Escape 收起后
-  恢复不可复制。它锁住 `setGotoLineGutterVisible` 的赋值顺序（design §4.2：标志先写、再按常驻
-  开关提前 return）。
+- **交叉态**：`on` 下 `⌥G` 后切 `off`，输入条还开着 ⇒ 临时 gutter 必须仍可开菜单并复制；Enter
+  执行后焦点回输入条，Escape 收起后恢复不可开菜单。它锁住 `setGotoLineGutterVisible` 的赋值顺序
+  （design §4.2：标志先写、再按常驻开关提前 return）与 goto-line 放行菜单焦点。
 
 ## 覆盖边界（如实记账，别读成「全验过」）
 

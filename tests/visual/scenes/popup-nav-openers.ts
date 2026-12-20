@@ -50,6 +50,8 @@ export interface BootOptions {
   registry?: boolean;
   /** 额外的 [keys] 覆盖（全屏遮罩的命令入口）。 */
   keys?: Record<string, string>;
+  /** [ui] line_numbers 覆盖（行号 gutter 类浮层的开场：默认 off 没有 gutter）。 */
+  lineNumbers?: "on" | "off";
 }
 
 /** harness 的桩（叠在 tauri-stub 的通用路由之上）：会话清单、Skill 清单、撤回与 Context 读数的快照。 */
@@ -105,8 +107,11 @@ async function harnessStubs(page: Page): Promise<void> {
 
 export async function boot(page: Page, options: BootOptions = {}): Promise<void> {
   const base = options.registry ? ({ ...DEMO_VAULT, ...VAULT, vaults: REGISTRY } as VaultFixture) : VAULT;
-  const withKeys = options.keys === undefined ? base : ({ ...base, config: { keys: options.keys } } as VaultFixture);
-  await stubTauri(page, withKeys);
+  const config: Record<string, unknown> = {};
+  if (options.keys !== undefined) config.keys = options.keys;
+  if (options.lineNumbers !== undefined) config.line_numbers = options.lineNumbers;
+  const withConfig = Object.keys(config).length === 0 ? base : ({ ...base, config } as VaultFixture);
+  await stubTauri(page, withConfig);
   if (options.harness) await harnessStubs(page);
   await page.goto("/");
   await page.locator('.ft-row[title="main.md"]').click();
@@ -286,6 +291,21 @@ export const OPENERS: Record<string, Opener> = {
     open: async (page) => {
       await page.locator(".cm-content .cm-lp-link, .cm-content a").last().click();
       await page.locator(".lumir-link-menu").waitFor({ state: "visible" });
+    },
+    returnsFocus: inEditor,
+  },
+  "gutter-copy-menu": {
+    root: ".lumir-gutter-copy-menu",
+    items: ".lumir-gutter-copy-menu-item",
+    prepare: async (page) => {
+      await boot(page, { lineNumbers: "on" });
+      await focusEditor(page);
+    },
+    open: async (page) => {
+      const number = page.locator(".cm-lineNumbers .cm-gutterElement").filter({ hasText: /^1$/ }).first();
+      await expect(number).toBeVisible();
+      await number.click({ button: "right" });
+      await page.locator(".lumir-gutter-copy-menu").waitFor({ state: "visible" });
     },
     returnsFocus: inEditor,
   },

@@ -3939,6 +3939,63 @@ body {
 }
 
 /* ===========================================================================
+   行号 gutter 的复制菜单（change gutter-copy-menu-dec20，src/gutter-copy-menu.ts）：
+   右键 gutter 在指针处弹出的小菜单（复制相对路径 / 复制绝对路径）。与链接菜单同族同皮肤：
+   --preview-bg + 1px --border + r8 + --shadow-raise（零新 token、零新色值）；挂 body 上、
+   视口坐标放置（编辑器容器会裁掉挂进去的浮层），z-index 40 与链接菜单同层。
+   宽度内容驱动：下限 240px，上限 26em（与链接菜单同上限）。
+   =========================================================================== */
+.lumir-gutter-copy-menu {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 240px;
+  max-width: 26em;
+  box-sizing: border-box;
+  padding: var(--sp-2);
+  background: var(--preview-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r8);
+  box-shadow: var(--shadow-raise);
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta);
+  outline: none;
+}
+/* eink 规则⑧：边框加粗到 1.4px；--shadow-raise 在 eink 本身是 none。 */
+:root[data-theme="eink"] .lumir-gutter-copy-menu {
+  border-width: 1.4px;
+}
+.lumir-gutter-copy-menu-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  width: 100%;
+  padding: var(--sp-2) var(--sp-4);
+  border: none;
+  border-radius: var(--r4);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lumir-gutter-copy-menu-item.is-current {
+  background: var(--hover);
+  color: var(--text);
+}
+/* 焦点即游标：当前项的底色就是焦点表达，不再叠浏览器焦点环（与链接菜单同款）。 */
+.lumir-gutter-copy-menu-item:focus-visible {
+  outline: none;
+}
+:root[data-theme="eink"] .lumir-gutter-copy-menu-item.is-current {
+  background: var(--sel);
+  color: var(--sel-text);
+}
+
+/* ===========================================================================
    列表游标行：唯一共用来源（change unify-selection-focus-style-dec16，ui-design-system
    「列表游标行的统一视觉与单一来源」）。所有列表浮层的键盘游标行在这里取 `--sel` 底 +
    `inset 0 0 0 1px currentColor` 内描边、eink 前景 `--sel-text`；各面 MUST NOT 再写自己的一份。

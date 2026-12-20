@@ -244,7 +244,7 @@
 | 704 | `252-cron-click-after-exit`<br>`252-harness-activity-presence`<br>`253-harness-vault-activity` | 应用退出后点击通知：跨进程恢复、快照会话与四类拒绝（change add-cron-notification-relaunch §8.2）<br>harness 面板的活动在场：收起期间的在途 / 未读提示，打开面板即清算，停止不点亮<br>harness 跨 vault 往返的在途准确：切回仍在途不呈空闲、续渲染并对账；完成后往返呈未读并在面板在场时清算 | bundle<br>full<br>full |
 | 705 | `269-harness-path-line-sentence-period` | 句末句号不吞行号（path:line. 仍是整段可点并落到目标行） | full |
 | 706 | `270-cron-open-session-keeps-doc-focus` | 点击 cron 结果通知：展开 pane 并恢复会话，正文焦点与输入落点不被抢 | bundle |
-| 707 | `707-gutter-copy` | 行号 gutter 右键复制 `{path}:{line}`——md（`line_numbers = on` / 合成 fixture 路径含空格与中文）与 code 首行、vault 外绝对路径、`off` + `⌥G` 的临时 gutter、剪贴板逐字、文档零写入 | full |
+| 707 | `707-gutter-copy` | 行号 gutter 右键复制菜单——md / code 首行、两项菜单逐字剪贴板、vault 外只有绝对路径、off + ⌥G 临时 gutter、零写盘 | full |
 | 708 | `708-harness-send-reject-rollback`<br>`708-wikilink-create-lazy-duplicate` | 发送被 provider_missing 拒：幽灵消息撤销、文本与 caret 还原、草稿原样（无 provider 环境）<br>一键创建——索引外同名笔记（用户规则惰性目录）安全拒绝，不造重复 | full<br>full |
 | 709 | `709-persistence-health-healthy`<br>`709b-doc-backup-banner`<br>`709c-doc-banner-save-all`<br>`709d-doc-banner-save-failure`<br>`709e-doc-banner-enum-independent`<br>`709f-doc-banner-restart` | 持久化健康——健康时不打扰（无横幅 / 无状态行 / 无未落盘提示）<br>文档崩溃备份写失败——文档区 sticky 横幅可见且不伪装成保存失败<br>文档备份失败横幅——「全部保存」后内容进 vault、写失败子条件清除、横幅撤下<br>文档备份失败横幅——保存失败时横幅保留，并给出既有保存失败反馈<br>文档备份失败横幅——枚举失败子条件独立保留，保存成功不撤下<br>文档备份失败横幅——重启不凭旧状态弹写失败，再次编辑并等满窗口后重现 | full<br>full<br>full<br>full<br>full<br>full |
 | 710 | `710-harness-retry-network` | 失败轮显式重试（网络失败）：错误行动作 → 点击 → 同一会话重发一次 → 回答上屏、记录只多一对 | core |

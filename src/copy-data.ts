@@ -3547,6 +3547,10 @@ const COPY_TABLE = {
   // 的读屏名与每项行号。片段是文档正文（数据），不是文案。
   D1370: { zh: "脚注引用", en: "Footnote references" },
   D1371: { zh: "第 {line} 行", en: "Line {line}" },
+  // D1372–D1373（change gutter-copy-menu-dec20，Alex 2026-12-20 节点 1 批准）：行号 gutter 右键
+  // 复制菜单的两项——「复制相对路径」/「复制绝对路径」。成功提示仍用 D947，失败复用 D155。
+  D1372: { zh: "复制相对路径", en: "Copy relative path" },
+  D1373: { zh: "复制绝对路径", en: "Copy absolute path" },
 
 } satisfies Record<string, CopyEntry>;
 

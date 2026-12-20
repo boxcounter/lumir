@@ -177,6 +177,17 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     exceptions: [],
   },
   {
+    id: "gutter-copy-menu",
+    module: "src/gutter-copy-menu.ts",
+    kind: "list",
+    owner: "global",
+    enter: "copy the selected path:line",
+    cursorInit: "first",
+    focusReturn: "the origin of the right-click (the editor or the goto-line input)",
+    hint: { mode: "exempt", reason: MENU_EXEMPT },
+    exceptions: [],
+  },
+  {
     id: "harness-sel-pop",
     module: "src/harness-panel.ts",
     kind: "list",

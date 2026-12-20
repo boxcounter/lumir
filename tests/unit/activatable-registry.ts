@@ -111,8 +111,8 @@ export const CONTROLS: readonly Control[] = [
   ...controls("键位面板的捕获 / 清除 / 分组 / 空态按钮", [
     ".lumir-bindings-capture", ".lumir-bindings-clear", ".lumir-bindings-scope-button", ".lumir-bindings-group-title", ".lumir-bindings-empty-action",
   ]),
-  ...controls("浮层列表条目与菜单项（快速打开 / 大纲 / 链接候选 / 链接菜单 / 退出确认）", [
-    ".lumir-link-suggest-item", ".lumir-toc-item", ".lumir-qo-item", ".lumir-link-menu-item", ".lumir-quit-btn",
+  ...controls("浮层列表条目与菜单项（快速打开 / 大纲 / 链接候选 / 链接菜单 / 行号 gutter 复制菜单 / 退出确认）", [
+    ".lumir-link-suggest-item", ".lumir-toc-item", ".lumir-qo-item", ".lumir-link-menu-item", ".lumir-gutter-copy-menu-item", ".lumir-quit-btn",
   ]),
   ...controls("查找面板的按钮", [".lumir-search-button"]),
   ...controls("设置面板的按钮 / 开关 / 滑块 / 行", [

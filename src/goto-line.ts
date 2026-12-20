@@ -69,6 +69,13 @@ export interface GotoLinePromptOptions {
    *  随它临时装 / 卸（md 与 code 一致）。只在**跃迁**时调用（打开→收起、收起→打开各一次；
    *  重复 open 不重复通知），且与「跳转」正交——收起路径（取消 / 失焦 / 会话切换）同样通知。 */
   onVisibilityChange?(open: boolean): void;
+  /**
+   * 焦点移交给「协作浮层」时是否不算离开输入条（例：`off` 档下由本输入条带出的临时 gutter
+   * 的复制菜单——change gutter-copy-menu-dec20）。返回 true = 这一次 focusout 不收起输入条；
+   * 菜单关闭后由它把焦点还回输入条（主动关闭），或由装配层收起输入条（被动关闭）。
+   * 缺省 = 任何 focusout 到浮层之外都收起（既有口径）。
+   */
+  shouldKeepOpenOnFocusOut?(next: Node): boolean;
 }
 
 export interface GotoLinePrompt extends GotoLinePromptPort {
@@ -190,6 +197,7 @@ export function createGotoLinePrompt(options: GotoLinePromptOptions): GotoLinePr
   popover.addEventListener("focusout", (event) => {
     const next = event.relatedTarget;
     if (next instanceof Node && popover.contains(next)) return;
+    if (next instanceof Node && options.shouldKeepOpenOnFocusOut?.(next) === true) return;
     close(false);
   });
 

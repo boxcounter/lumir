@@ -86,7 +86,9 @@ import { createTableFullscreen } from "./table-fullscreen";
 import type { SnapshotActivation } from "./table-fullscreen";
 import { createEditorSnapshotActivation } from "./snapshot-activation";
 import { createGotoLinePrompt } from "./goto-line";
-import { pathLineText } from "./gutter-copy";
+import { gutterCopyItems } from "./gutter-copy";
+import type { GutterCopyRequest } from "./gutter-copy";
+import { createGutterCopyMenu } from "./gutter-copy-menu";
 import { createQuickOpen } from "./quick-open";
 import type { ExternalOpenOutcome } from "./quick-open";
 import { createCodeBlockFullscreen } from "./code-block-fullscreen";
@@ -1623,12 +1625,13 @@ injectEach((handle) =>
   }),
 );
 
-// 行号 gutter 右键复制 `{path}:{line}`（change gutter-copy-path-line-nov21）：装配层给编辑器两样
-// 它看不到的东西——剪贴板写入与 toast 反馈；编辑器只上报右键落点的源行号与会话路径（路径口径
-// 的唯一来源与 modeline 同一份）。写剪贴板走既有纯前端通道（M244 已实证），零依赖、零后端命令。
+// 行号 gutter 右键菜单（change gutter-copy-menu-dec20）：装配层给编辑器它看不到的东西——菜单装配、
+// 绝对路径取值（复用文件树「复制完整路径」的唯一拼法 vaultAbsolutePath）、剪贴板写入与 toast 反馈；
+// 编辑器只上报右键落点锁定的源行号、会话路径 / external 与指针坐标（路径口径的唯一来源与
+// modeline 同一份）。写剪贴板走既有纯前端通道（M244 已实证），零依赖、零后端命令。
 injectEach((handle) =>
   handle.setGutterCopy({
-    copy: (path, line) => void copyPathLine(path, line),
+    open: (request) => openGutterCopyMenu(request),
   }),
 );
 
@@ -1696,6 +1699,9 @@ function closeDocumentOverlays(): void {
 // 变化（含**跨 pane 切换**）的失效路径复用既有「不跨会话跳转」口径——`syncActiveDocument` 是
 // 唯一同步点，切 pane / 切标签都会 `gotoLine.close()`（收起且不跳转），cross-pane 因此天然走同
 // 一条失效路径，不需要第二条判据。
+/** 行号 gutter 的复制菜单（change gutter-copy-menu-dec20）：全应用一个实例（同一时刻只会有一个菜单在场）。 */
+const gutterCopyMenu = createGutterCopyMenu();
+
 const gotoLine = createGotoLinePrompt({
   mount: shell.modeline,
   onJump: (line) => editor.jumpToLine(line),
@@ -1703,6 +1709,10 @@ const gotoLine = createGotoLinePrompt({
   // `off` 档（行号开关关闭）下 gutter 随输入条临时装 / 卸：装配层只做「把在场状态转给编辑器」
   // 这一件事，安装与卸除的判据在 editor.ts 的 `gutterExtensions()`（单一来源）。
   onVisibilityChange: (open) => editor.setGotoLineGutterVisible(open),
+  // 临时 gutter 上的复制菜单会把焦点从输入条移进菜单（合同：打开即持焦）。那一次 focusout
+  // 不算离开输入条——否则它会被收起、临时 gutter 随之卸除；菜单关闭后焦点回到输入条，
+  // 菜单被动关闭时由装配层收起输入条（等价于它自己的 focusout 合同）。
+  shouldKeepOpenOnFocusOut: (next) => gutterCopyMenu.owns(next),
 });
 injectEach((handle) => handle.setGotoLinePrompt(gotoLine));
 
@@ -1773,14 +1783,14 @@ async function copyBlockContent(handle: EditorHandle, range: BlockCopyRange): Pr
 }
 
 /**
- * 行号 gutter 右键复制 `{path}:{line}`（change gutter-copy-path-line-nov21）：
- * 与块级复制共用同一条剪贴板通道与 toast 机制。`path` 来自会话（vault 内 = vault 相对路径，
- * vault 外 = 绝对路径）；`path` 缺省 = 无当前文件，**不写剪贴板**，走失败反馈而不是编造路径。
+ * 行号 gutter 复制菜单的反馈（change gutter-copy-menu-dec20）：
+ * 与块级复制共用同一条剪贴板通道与 toast 机制。菜单项已带好逐字写出的串 `target`（`{path}:{line}`，
+ * 拼法唯一真源在 `src/gutter-copy.ts`）；选择项后走这里。
  *
  * 成功 = success tone 的 D947，`{target}` 是逐字写入剪贴板的那串（回执与剪贴板同一份）；
- * 失败（剪贴板不可用 / 权限被拒 / 无路径）给 D155 的 toast 并另记一条 console 线索。MUST NOT
- * 静默，MUST NOT 在写失败时显示成功提示。三条失败路径共用 `reportCopyFailure`——诊断与上屏
- * 只写一份，避免「补了一处、漏了另一处」（r1 P2-1：无路径分支曾只有 toast、没有诊断）。
+ * 失败（剪贴板不可用 / 权限被拒）给 D155 的 toast 并另记一条 console 线索。MUST NOT 静默，
+ * MUST NOT 在写失败时显示成功提示。失败诊断与上屏只写一份（`reportCopyFailure`）。
+ * 无路径文档不弹菜单（`gutterCopyItems` 返回空清单）——防再犯的兜底，MUST NOT 编造路径。
  */
 function reportCopyFailure(reason: string, target?: string): void {
   const what = target === undefined ? "行号位置" : ` ${target}`; // i18n-exempt: log
@@ -1788,18 +1798,59 @@ function reportCopyFailure(reason: string, target?: string): void {
   toast(t("D155", { reason }));
 }
 
-async function copyPathLine(path: string | undefined, line: number): Promise<void> {
-  if (path === undefined) {
-    reportCopyFailure(t("D207"));
-    return;
-  }
-  const target = pathLineText(path, line);
+async function copyPathLine(target: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(target);
     toast(t("D947", { target }), [], false, "success");
   } catch (e) {
     reportCopyFailure(errorMessage(e), target);
   }
+}
+
+/**
+ * 行号 gutter 右键菜单的装配（change gutter-copy-menu-dec20）：按会话类型取项集（vault 内
+ * 相对 + 绝对、vault 外只读只有绝对），在指针处弹菜单；选中后走 copyPathLine 同一条
+ * 剪贴板 + toast + 失败通道。无路径时项集为空：不弹菜单、不写剪贴板、不产生诊断。
+ *
+ * 主动关闭把焦点还给右键前的归属：落在编辑器正文里走该 pane 的 focusPreservingReadingPosition()
+ * （M280 口径，MUST NOT 裸 view.focus()），其它可见元素原样聚焦（preventScroll）；不可用则回
+ * 活跃文档 pane 入口。被动关闭不抢焦点，并在原归属是跳转输入条时收起它（等价于它自己的
+ * focusout 合同；打开菜单时那次 focusout 由 goto-line 的 shouldKeepOpenOnFocusOut 放行，免得
+ * 临时 gutter 随输入条一起被卸掉）。
+ */
+function openGutterCopyMenu(request: GutterCopyRequest): void {
+  const items = gutterCopyItems(
+    { path: request.path, external: request.external, line: request.line, root: loadedRoot },
+    vaultAbsolutePath,
+  );
+  if (items.length === 0) return;
+  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const fromGotoInput = previous !== null && previous.closest(".lumir-goto") !== null;
+  gutterCopyMenu.open({
+    x: request.x,
+    y: request.y,
+    items: items.map((item) => ({ label: item.label, run: () => void copyPathLine(item.text) })),
+    restoreFocus: () => restoreGutterCopyFocus(previous),
+    onPassiveClose: () => {
+      if (fromGotoInput && gotoLine.isOpen()) gotoLine.close(false);
+    },
+  });
+}
+
+/** 菜单主动关闭后把焦点还给右键前的归属；编辑器正文走该 pane 的既有交还入口（M280）。 */
+function restoreGutterCopyFocus(previous: HTMLElement | null): void {
+  if (previous !== null && previous.isConnected) {
+    for (const pane of docPanes()) {
+      const handle = (pane.handle as { kind: "doc"; editor: EditorHandle }).editor;
+      if (handle.view.contentDOM.contains(previous)) {
+        handle.focusPreservingReadingPosition();
+        return;
+      }
+    }
+    previous.focus({ preventScroll: true });
+    return;
+  }
+  focusActiveDocPaneEntry();
 }
 
 // 设置与 modeline 共用同一运行期栏宽；range 只记录各自手势起点，不复制当前值。

@@ -2128,8 +2128,9 @@ export interface EditorHandle {
    */
   setGotoLinePrompt(prompt: GotoLinePromptPort | null): void;
   /**
-   * 注入行号 gutter 右键复制的出口（change gutter-copy-path-line-nov21）：`copy(path, line)` 由
-   * 装配层写剪贴板并给反馈。未注入时右键不接管（原生菜单照旧，不假装能复制）。
+   * 注入行号 gutter 右键菜单的出口（change gutter-copy-menu-dec20；取代 gutter-copy-path-line-nov21 的
+   * 右键直接复制）：`open(request)` 由装配层在指针处弹菜单，选中后写剪贴板并给反馈。未注入时右键
+   * 不接管（原生菜单照旧，不假装能开菜单）。
    *
    * **只接能力**：本入口 MUST NOT 改变 gutter 的在场判据（唯一来源仍是 `gutterExtensions()`），
    * 也不触发任何重配 / 重建——处理器是 gutter 扩展的一部分，注入后下一次右键即生效。
@@ -2464,9 +2465,9 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
    *  「装饰层在构建期读口子」的注入点不同（那些要 previewRefresh）。未注入时命令无操作
    *  （纯桩 / 维护性装配：能力没接上就不假装能打开）。 */
   let gotoLinePrompt: GotoLinePromptPort | null = null;
-  /** 行号 gutter 右键复制的出口（change gutter-copy-path-line-nov21）：装配层经
-   *  `setGutterCopy` 注入剪贴板写入与反馈。**DOM 事件处理器执行时才读**，因此注入不需要重建；
-   *  未注入时右键不接管（原生菜单照旧），不假装能复制。 */
+  /** 行号 gutter 右键菜单的出口（change gutter-copy-menu-dec20）：装配层经
+   *  `setGutterCopy` 注入菜单装配、剪贴板写入与反馈。**DOM 事件处理器执行时才读**，因此注入
+   *  不需要重建；未注入时右键不接管（原生菜单照旧），不假装能开菜单。 */
   let gutterCopy: GutterCopyPort | null = null;
   /**
    * 剪贴板图片口令（M416，change paste-clipboard-image）：装配层经 `setPasteImagePort` 注入。
@@ -2903,14 +2904,16 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
   /** 行号 gutter 的**唯一装配点**（两模式共用）：md 与 code 分支都经 `gutterExtensions()`
    *  从这里取，因此行号渲染与右键行为不会各装一份。
    *
-   *  右键复制（change gutter-copy-path-line-nov21）挂在 `lineNumbers` 自己的 `domEventHandlers` 上：
-   *  处理器随 gutter 一起安装 / 卸载，gutter 不在场时它也不存在。
+   *  右键复制菜单（change gutter-copy-menu-dec20）挂在 `lineNumbers` 自己的 `domEventHandlers` 上：
+   *  处理器随 gutter 一起安装 / 卸载，gutter 不在场时它也不存在。右键 MUST NOT 直接写剪贴板——
+   *  它只把锁定的源行号、会话路径与指针坐标交给装配层弹菜单。
    *  返回 `true` 让 CM 调 `event.preventDefault()`——原生右键菜单不再弹出；本处理器 MUST NOT
    *  自己再 `preventDefault`，也 MUST NOT `dispatch` / `focus`：右键只读，不改文档、选区、dirty
-   *  与阅读位置。行号取 `BlockInfo` 对应的源文档逻辑行（与 gutter 显示的数字同源）。
+   *  与阅读位置。行号取 `BlockInfo` 对应的源文档逻辑行（与 gutter 显示的数字同源），在右键那一
+   *  刻锁定。
    *
-   *  `active.path` 是路径的唯一来源（vault 内 = vault 相对路径，vault 外 = 绝对路径）；处理器
-   *  在事件发生时读它，不缓存——切标签 / 切 pane 后右键取到的就是当时那一份。 */
+   *  `active.path` / `active.external` 是路径口径的唯一来源（vault 内 = vault 相对路径，vault 外 =
+   *  绝对路径、只读）；处理器在事件发生时读它，不缓存——切标签 / 切 pane 后右键取到的就是当时那一份。 */
   function lineNumberGutterExtensions(): Extension[] {
     return [
       lineNumbers({
@@ -2924,9 +2927,16 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
             const mouse = event as MouseEvent;
             return mouse.button === 2 || (mouse.button === 0 && mouse.ctrlKey);
           },
-          contextmenu: (editorView, block) => {
+          contextmenu: (editorView, block, event) => {
             if (gutterCopy === null) return false;
-            gutterCopy.copy(active.path, editorView.state.doc.lineAt(block.from).number);
+            const mouse = event as MouseEvent;
+            gutterCopy.open({
+              path: active.path,
+              external: active.external === true,
+              line: editorView.state.doc.lineAt(block.from).number,
+              x: mouse.clientX,
+              y: mouse.clientY,
+            });
             return true;
           },
         },

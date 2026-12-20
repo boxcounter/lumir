@@ -132,6 +132,14 @@ const REGISTRY: RegistryEntry[] = [
   {
     tier: "list",
     shape: "em-capped",
+    selectors: [".lumir-gutter-copy-menu"],
+    note:
+      "行号 gutter 的复制菜单（change gutter-copy-menu-dec20）：内容驱动 + 26em 上限 + 240px 下限，" +
+      "与链接菜单同族同形；指针处放置由 placeLinkMenu 在视口内钳制。",
+  },
+  {
+    tier: "list",
+    shape: "em-capped",
     selectors: [".lumir-link-suggest"],
     note: "行内 wikilink 候选：内容驱动 + 26em 上限，placeOverlay 的 list 档负责视口夹取。",
   },
@@ -333,7 +341,7 @@ test("浮层宽度注册表与源码双向对齐，且各档声明实际成立",
   );
 });
 
-test("注册表覆盖盘点出的全部浮层壳（17 个选择器）", () => {
+test("注册表覆盖盘点出的全部浮层壳（18 个选择器）", () => {
   const detected = [...floatingSelectors(rulesOf(realWorld()))].sort();
   assert.deepEqual(
     detected,
@@ -341,6 +349,7 @@ test("注册表覆盖盘点出的全部浮层壳（17 个选择器）", () => {
       ".content-width-popover",
       ".ft-menu",
       ".lumir-goto",
+      ".lumir-gutter-copy-menu",
       ".lumir-hp-ctxpop",
       ".lumir-hp-effhint",
       ".lumir-hp-jumpbottom",
