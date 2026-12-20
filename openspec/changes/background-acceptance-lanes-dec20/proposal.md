@@ -95,7 +95,7 @@
 | implemented | 分支 `impl-background-acceptance-lanes-dec20`，tip 见该分支最后一次提交（评审绑定的实现 tip 为 `6ce6b2f5`，其后只有台账 / 记录类提交）；未合并 |
 | released | 否：本批不打包 |
 | machine PASS | `bash scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual，依赖未装）；`check-suite.sh` 553 项全过；`run.mjs --check` 408 场景通过；`openspec validate --all --strict` 37 项全过 |
-| native PASS | 见下三组真机读数（DSH 0.3.0-rc.4）。后台跑道（安装版在场）：`${ev}2026-12-20-lanes-A-background/`，101/109 PASS；双条件对照：`${ev}2026-12-20-lanes-B-dual/`，108 个场景 103 个后台与前台读数一致、5 个降回前台；core 批：`${ev}2026-12-20-lanes-C-core-branch/`，39/39 PASS（后台 7 次 / 前台 32 次） |
+| native PASS | 见下三组真机读数（DSH 0.3.0-rc.4）。后台跑道（安装版在场）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-20-lanes-A-background/`，101/109 PASS；双条件对照：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-20-lanes-B-dual/`，108 个场景 103 个后台与前台读数一致、5 个降回前台；core 批：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-20-lanes-C-core-branch/`，39/39 PASS（后台 7 次 / 前台 32 次） |
 | archived | 否：待归档 |
 
 真机读数要点：
