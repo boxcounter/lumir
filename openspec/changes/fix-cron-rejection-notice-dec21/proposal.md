@@ -24,8 +24,8 @@
 事实来源：
 
 - Alex 2026-12-21 真机反馈（见上方留痕）：位置误读为正文出错、3.5 秒不够看清。
-- 诊断 [`.local/reports/diag-toast-dec21.md`](../../../../.local/reports/diag-toast-dec21.md)（2026-12-21）确认：这两条提示现在是中性语气（3500 ms），挂在 `harnessPaneMount()`（冷启动无 harness pane 时回落到正文区右下角的 `.editor-pane`），所以「浮在正文区底部」是现状；时长映射在 `src/toast-stack.ts` 的 `LIFETIME_MS` 唯一表里，neutral 带动作按钮才是 8000 ms。
-- 真机验收场景 [`scripts/acceptance/scenarios/252-cron-click-after-exit.md`](../../../../scripts/acceptance/scenarios/252-cron-click-after-exit.md) 已用 `ax.has "这条提醒对应的任务已删除"` / `ax.not "这条提醒已过期"` 锁住现有文案，改动措辞须同步回扫。
+- 诊断 `.local/reports/diag-toast-dec21.md`（git 外）（2026-12-21）确认：这两条提示现在是中性语气（3500 ms），挂在 `harnessPaneMount()`（冷启动无 harness pane 时回落到正文区右下角的 `.editor-pane`），所以「浮在正文区底部」是现状；时长映射在 `src/toast-stack.ts` 的 `LIFETIME_MS` 唯一表里，neutral 带动作按钮才是 8000 ms。
+- 真机验收场景 [`scripts/acceptance/scenarios/252-cron-click-after-exit.md`](../../../scripts/acceptance/scenarios/252-cron-click-after-exit.md) 已用 `ax.has "这条提醒对应的任务已删除"` / `ax.not "这条提醒已过期"` 锁住现有文案，改动措辞须同步回扫。
 
 （诊断里的「冷启动提示丢失」主因已由 `add-cron-notification-relaunch` 的 `reject_notice` + `pending_notices.route` 修掉——拒绝提示与放行点击同样受 `bridge_ready` 约束、就绪前暂存、就绪后补发。本 change 不碰这一机制，只改提示的**归属 / 位置 / 时长 / 措辞**。）
 
