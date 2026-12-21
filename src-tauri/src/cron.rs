@@ -1250,11 +1250,7 @@ pub fn counts(state: &CronState, today: &str) -> CronCounts {
                         out.failed += 1;
                     }
                 }
-                RunStatus::Notified => {
-                    if later.is_empty() {
-                        out.pending += 1;
-                    }
-                }
+                RunStatus::Notified if later.is_empty() => out.pending += 1,
                 _ => {}
             }
         }
@@ -3941,7 +3937,12 @@ mod tests {
     fn failed_record_carries_closed_set_failure_and_retry_flag() {
         let mut state = CronState::default();
         state.record_run_start("a", RunSource::Manual, 1000, true);
-        state.record_run_finish("a", false, None, Some(classify_failure("harness_network_failed")));
+        state.record_run_finish(
+            "a",
+            false,
+            None,
+            Some(classify_failure("harness_network_failed")),
+        );
         let last = state.runs("a").last().unwrap();
         assert_eq!(last.status, RunStatus::Failed);
         assert!(last.retry, "「再试一次」发起的运行带标记");

@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri } from "./tauri-stub";
-// Guards: openspec:cron/modeline cron 指示器与任务列表
+// Guards: openspec:cron/modeline cron 指示器与任务面板
 
 const DOC = "# Alpha\n\n正文一段。";
 

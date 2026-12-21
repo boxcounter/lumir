@@ -1899,7 +1899,8 @@ pub fn cron_run_now(
     id: String,
     retry: Option<bool>,
 ) -> Result<(), CommandError> {
-    app.state::<crate::CronRuntime>().run_now(id, retry.unwrap_or(false));
+    app.state::<crate::CronRuntime>()
+        .run_now(id, retry.unwrap_or(false));
     Ok(())
 }
 
