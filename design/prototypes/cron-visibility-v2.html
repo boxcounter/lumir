@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>定时任务面板 v2 原型（方向 A 今日动态 / 方向 B 任务卡片精简）</title>
+<style>
+/* token 取自 src/style.css 三主题块（light / dark / eink），只抄本原型用到的子集 */
+:root[data-theme="light"]{--frame:#f4f4f1;--content-bg:#fdfdfc;--preview-bg:#fff;--border:#e3e2dd;--border-soft:#edece7;--text:#21201a;--text-2:#6e6c61;--text-3:#a9a79b;--sel:#e8e7e1;--hover:rgba(0,0,0,.038);--accent:#3a5fcd;--accent-tint:#eef1fb;--pending:#a06e0f;--pending-tint:#faf3e1;--ok:#2c7a4d;--danger:#bf4438;--danger-tint:#f9ecea;--shadow-raise:0 4px 16px rgba(0,0,0,.1);--pop-bw:1px}
+:root[data-theme="dark"]{--frame:#1a1b1d;--content-bg:#222326;--preview-bg:#26272b;--border:rgba(255,255,255,.095);--border-soft:rgba(255,255,255,.055);--text:#e3e2db;--text-2:#9b9a91;--text-3:#62615b;--sel:rgba(255,255,255,.075);--hover:rgba(255,255,255,.05);--accent:#8ba3ef;--accent-tint:rgba(128,152,232,.15);--pending:#d9a75c;--pending-tint:rgba(217,167,92,.14);--ok:#7cc093;--danger:#e08a80;--danger-tint:rgba(224,138,128,.13);--shadow-raise:0 4px 16px rgba(0,0,0,.5);--pop-bw:1px}
+/* eink：色彩退场，层次靠字重 / 线宽 / 形状（失败=实心点+数字，待处理=空心环） */
+:root[data-theme="eink"]{--frame:#fff;--content-bg:#fff;--preview-bg:#fff;--border:#000;--border-soft:#b9b9b9;--text:#000;--text-2:#3d3d3d;--text-3:#6e6e6e;--sel:#b9b9b9;--hover:rgba(0,0,0,.06);--accent:#000;--accent-tint:transparent;--pending:#000;--pending-tint:transparent;--ok:#000;--danger:#000;--danger-tint:transparent;--shadow-raise:none;--pop-bw:1.4px}
+:root{--font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","PingFang SC",sans-serif;--fs-ui:13px;--fs-ui-s:12.5px;--fs-meta:12px;--fs-label:11px;--sp-1:2px;--sp-2:4px;--sp-3:6px;--sp-4:8px;--sp-5:10px;--sp-6:12px;--sp-7:14px}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font-sans);color:var(--text);background:#8d8c88;min-height:100vh;padding:24px 0}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:5px}
+.window{position:relative;margin:0 auto;height:600px;display:grid;grid-template-rows:42px minmax(0,1fr) 25px;background:var(--frame);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.titlebar{display:flex;align-items:center;gap:10px;padding:0 12px;font-size:var(--fs-ui-s);color:var(--text-2)}
+.traffic{display:flex;gap:7px}.traffic i{width:11px;height:11px;border-radius:50%;background:var(--border)}
+.content{margin:0 10px;background:var(--content-bg);border:1px solid var(--border-soft);border-radius:8px;padding:28px 40px;color:var(--text-3);font-size:15px;line-height:1.8;overflow:hidden}
+.content p{margin:0 0 10px}.content .ph{display:block;height:10px;border-radius:3px;background:var(--hover);margin:12px 0}
+.modeline{position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 var(--sp-7);border-top:1px solid var(--border);font-size:var(--fs-label);color:var(--text-3)}
+.ml-left{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ml-right{display:flex;align-items:center;gap:var(--sp-3);flex:none}
+/* modeline 指示钮：图标 + 状态点 / 数字，不写长句；无任务时 hidden */
+.cron-btn{position:relative;display:inline-flex;align-items:center;gap:3px;height:19px;min-width:22px;padding:0 5px;border:none;border-radius:99px;background:transparent;color:var(--text-2);cursor:pointer}
+.cron-btn:hover,.cron-btn[aria-expanded="true"]{background:var(--sel)}
+.cron-btn svg{width:13px;height:13px}
+.badge{display:none;align-items:center;justify-content:center;min-width:14px;height:14px;padding:0 3px;border-radius:99px;font-size:10px;font-weight:700;line-height:1}
+.cron-btn[data-state="failed"] .badge{display:inline-flex;background:var(--danger);color:#fff}
+:root[data-theme="eink"] .cron-btn[data-state="failed"] .badge{background:#000}
+.cron-btn[data-state="pending"] .badge{display:inline-flex;min-width:8px;width:8px;height:8px;padding:0;border:2px solid var(--pending);background:transparent}
+.chip{padding:1px 7px;border-radius:99px;background:var(--hover);color:var(--text-3)}
+.narrow .chip.opt{display:none}
+/* 浮层：锚指示钮右上、向上展开，窗口内 */
+.pop{position:absolute;right:8px;bottom:calc(100% + 4px);width:380px;max-width:calc(100% - 16px);max-height:480px;display:none;flex-direction:column;background:var(--preview-bg);border:var(--pop-bw) solid var(--border);border-radius:10px;box-shadow:var(--shadow-raise);font-size:var(--fs-ui);color:var(--text);z-index:5}
+.pop.open{display:flex}
+.pop-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:var(--sp-6) var(--sp-7) var(--sp-4)}
+.pop-title{font-weight:600;font-size:var(--fs-ui)}
+.pop-sub{color:var(--text-2);font-size:var(--fs-meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pop-body{overflow:auto;padding:0 var(--sp-3) var(--sp-4)}
+.sec{margin-top:var(--sp-3)}.sec-h{padding:var(--sp-3) var(--sp-4) var(--sp-2);font-size:var(--fs-label);color:var(--text-3);letter-spacing:.02em}
+/* 行：整行一个主动作（button），「…」是唯一的次要入口，悬停 / 聚焦时显形 */
+.row{position:relative;display:flex;align-items:center;border-radius:6px}
+.row:hover,.row:focus-within{background:var(--hover)}
+.row-main{flex:1;min-width:0;display:flex;align-items:flex-start;gap:var(--sp-4);padding:var(--sp-3) var(--sp-4);border:none;background:none;text-align:left;cursor:pointer}
+.t{flex:none;width:38px;color:var(--text-3);font-size:var(--fs-meta);font-variant-numeric:tabular-nums;line-height:19px}
+.dot{flex:none;width:7px;height:7px;margin-top:6px;border-radius:50%;background:var(--text-3)}
+.dot.ok{background:var(--ok)}.dot.fail{background:var(--danger)}.dot.wait{background:transparent;border:1.6px solid var(--pending)}.dot.off{background:transparent;border:1.4px dashed var(--text-3)}.dot.next{background:transparent;border:1.4px solid var(--text-3)}
+.txt{min-width:0;flex:1}.l1{line-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.l2{color:var(--text-2);font-size:var(--fs-meta);line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.go{flex:none;color:var(--accent);font-size:var(--fs-meta);line-height:19px;white-space:nowrap}
+.more{flex:none;width:24px;height:24px;margin-right:4px;border:none;border-radius:5px;background:none;color:var(--text-2);cursor:pointer;opacity:0}
+.row:hover .more,.row:focus-within .more,.more[aria-expanded="true"]{opacity:1}.more:hover{background:var(--sel)}
+.attn{margin:0 var(--sp-1) var(--sp-2);border-radius:8px}
+.attn.fail{background:var(--danger-tint)}.attn.wait{background:var(--pending-tint)}
+:root[data-theme="eink"] .attn{border:1.4px solid #000}
+.attn .l1{font-weight:600}.attn .go{font-weight:600}
+.toggle{display:flex;align-items:center;gap:6px;width:100%;padding:var(--sp-3) var(--sp-4);border:none;background:none;border-radius:6px;color:var(--text-2);font-size:var(--fs-meta);cursor:pointer;text-align:left}
+.toggle:hover{background:var(--hover)}.caret{display:inline-block;transition:transform .12s}[aria-expanded="true"]>.caret{transform:rotate(90deg)}
+.sub{padding-left:24px}.sub .row-main{padding-top:3px;padding-bottom:3px}
+.empty{padding:28px 20px 30px;text-align:center;color:var(--text-2);line-height:1.7}.empty b{display:block;color:var(--text);font-weight:600;margin-bottom:4px}
+.quiet{padding:var(--sp-2) var(--sp-4) var(--sp-3);color:var(--text-2);font-size:var(--fs-meta)}
+.menu{position:absolute;z-index:9;min-width:132px;padding:4px;background:var(--preview-bg);border:var(--pop-bw) solid var(--border);border-radius:8px;box-shadow:var(--shadow-raise);display:none}
+.menu.open{display:block}.menu button{display:block;width:100%;padding:5px 10px;border:none;background:none;border-radius:5px;text-align:left;font-size:var(--fs-ui-s);cursor:pointer}.menu button:hover,.menu button:focus{background:var(--hover);outline:none}
+.toast{position:absolute;left:50%;bottom:40px;transform:translateX(-50%);padding:6px 12px;border-radius:7px;background:var(--text);color:var(--preview-bg);font-size:var(--fs-meta);opacity:0;transition:opacity .15s;pointer-events:none;white-space:nowrap}.toast.show{opacity:.92}
+/* 原型控制面板（不属于产品 UI） */
+.panel{position:fixed;left:12px;top:12px;width:212px;padding:10px 12px;background:#fff;color:#111;border:1px solid #444;border-radius:8px;font:12px/1.4 -apple-system,sans-serif;z-index:99}
+.panel h3{margin:0 0 6px;font-size:12.5px}.panel .g{margin-bottom:7px}.panel .g>span{display:block;color:#666;margin-bottom:2px}
+.panel button{margin:0 3px 3px 0;padding:2px 7px;border:1px solid #bbb;border-radius:4px;background:#f4f4f4;cursor:pointer;font-size:11.5px}.panel button.on{background:#3a5fcd;border-color:#3a5fcd;color:#fff}
+.panel p{margin:6px 0 0;color:#777;font-size:11px}
+</style>
+</head>
+<body>
+<div class="panel" id="panel" aria-label="原型控制面板">
+  <h3>原型控制面板</h3>
+  <div class="g"><span>方向</span><button data-k="dir" data-v="a">A 今日动态</button><button data-k="dir" data-v="b">B 任务卡片</button></div>
+  <div class="g"><span>状态</span><button data-k="state" data-v="failed">有失败</button><button data-k="state" data-v="pending">待处理提醒</button><button data-k="state" data-v="ok">全部正常</button><button data-k="state" data-v="empty">空态</button></div>
+  <div class="g"><span>主题</span><button data-k="theme" data-v="light">浅</button><button data-k="theme" data-v="dark">深</button><button data-k="theme" data-v="eink">墨水屏</button></div>
+  <div class="g"><span>窗口宽度</span><button data-k="w" data-v="1200">1200</button><button data-k="w" data-v="760">760</button><button data-k="w" data-v="560">560</button></div>
+  <div class="g"><span>浮层</span><button data-k="open" data-v="1">开</button><button data-k="open" data-v="0">合</button></div>
+  <p>键盘：Tab / ↑↓ 移动，Enter 打开，Esc 关闭。深链：?dir=&state=&theme=&w=&open=&panel=0</p>
+</div>
+<div class="window" id="win">
+  <div class="titlebar"><span class="traffic"><i></i><i></i><i></i></span><span>示例笔记库 · 周记.md</span></div>
+  <div class="content"><p>（合成正文，无真实内容）</p><span class="ph" style="width:82%"></span><span class="ph" style="width:64%"></span><span class="ph" style="width:74%"></span><span class="ph" style="width:40%"></span></div>
+  <div class="modeline" id="ml">
+    <div class="ml-left">示例笔记库 / 周记.md</div>
+    <div class="ml-right">
+      <button class="cron-btn" id="cronBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="pop"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.6V8l2.3 1.5" stroke-linecap="round"/></svg><span class="badge" id="badge"></span></button>
+      <span class="chip opt">128 行</span><span class="chip">Markdown</span>
+    </div>
+    <div class="pop" id="pop" role="dialog" aria-label="定时任务"></div>
+  </div>
+  <div class="menu" id="menu" role="menu"></div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+<script>
+// 合成数据：任务名与内容均为虚构。「现在」= 今天 16:50（周五）。
+var TASKS={
+ digest:{name:"晨间摘要",when:"每天 08:30",how:"替你写好"},
+ inbox:{name:"收件箱整理",when:"每天 12:00",how:"悄悄做完"},
+ review:{name:"每日复盘",when:"工作日 16:30",how:"提醒你写"},
+ weekly:{name:"周报草稿",when:"周五 17:30",how:"替你写好"}
+};
+var DATA={
+ ok:{now:"16:50",attn:[],today:[
+   {t:"08:31",task:"digest",kind:"ok",l1:"晨间摘要写好了",l2:"5 条要点 · 晨间摘要-周五.md",go:"打开"},
+   {t:"12:01",task:"inbox",kind:"ok",l1:"收件箱整理完",l2:"归档 6 条，2 条留给你",go:"打开"},
+   {t:"16:42",task:"review",kind:"ok",l1:"每日复盘你已写完",l2:"16:30 提醒，你点开后写了 12 分钟",go:"打开"}],
+  next:{t:"17:30",task:"weekly",l1:"周报草稿",l2:"40 分钟后 · 写好后通知你"}},
+ failed:{now:"16:50",attn:[{task:"inbox",kind:"fail",t:"12:00",l1:"收件箱整理没做成",l2:"12:00 · 没连上模型，重试 1 次仍失败",go:"看原因",menu:["立即重试","暂停这个任务"]}],today:[
+   {t:"08:31",task:"digest",kind:"ok",l1:"晨间摘要写好了",l2:"5 条要点 · 晨间摘要-周五.md",go:"打开"},
+   {t:"12:00",task:"inbox",kind:"fail",l1:"收件箱整理没做成",l2:"没连上模型",go:"看原因"},
+   {t:"16:42",task:"review",kind:"ok",l1:"每日复盘你已写完",l2:"16:30 提醒，你点开后写了 12 分钟",go:"打开"}],
+  next:{t:"17:30",task:"weekly",l1:"周报草稿",l2:"40 分钟后 · 写好后通知你"}},
+ pending:{now:"16:50",attn:[{task:"review",kind:"wait",t:"16:30",l1:"该写每日复盘了",l2:"16:30 提醒的，还在等你",go:"现在写",menu:["30 分钟后再提醒","今天跳过"]}],today:[
+   {t:"08:31",task:"digest",kind:"ok",l1:"晨间摘要写好了",l2:"5 条要点 · 晨间摘要-周五.md",go:"打开"},
+   {t:"12:01",task:"inbox",kind:"ok",l1:"收件箱整理完",l2:"归档 6 条，2 条留给你",go:"打开"},
+   {t:"16:30",task:"review",kind:"wait",l1:"提醒你写每日复盘",l2:"还没开始",go:"现在写"}],
+  next:{t:"17:30",task:"weekly",l1:"周报草稿",l2:"40 分钟后 · 写好后通知你"}},
+ empty:{now:"16:50",attn:[],today:[],next:null}
+};
+var WEEK=[
+ {t:"周四",l1:"4 次运行全部完成",l2:"晨间摘要 · 收件箱整理 · 每日复盘 · 你写了复盘"},
+ {t:"周三",l1:"3 次完成，1 次没做成",l2:"收件箱整理 12:00 失败，13:05 你手动重跑成功"},
+ {t:"周二",l1:"3 次运行全部完成",l2:"每日复盘提醒你跳过了"}
+];
+var LAST={
+ ok:{digest:["ok","今天 08:31 写好"],inbox:["ok","今天 12:01 整理完"],review:["ok","今天 16:42 你已写完"],weekly:["next","上周五 17:34 写好"]},
+ failed:{digest:["ok","今天 08:31 写好"],inbox:["fail","今天 12:00 没做成"],review:["ok","今天 16:42 你已写完"],weekly:["next","上周五 17:34 写好"]},
+ pending:{digest:["ok","今天 08:31 写好"],inbox:["ok","今天 12:01 整理完"],review:["wait","16:30 提醒还在等你"],weekly:["next","上周五 17:34 写好"]}
+};
+var RUNS={digest:["今天 08:31 写好 · 5 条要点","周四 08:30 写好 · 4 条要点","周三 08:31 写好 · 6 条要点"],inbox:["今天 12:01 整理完 · 归档 6 条","周四 12:00 整理完 · 归档 3 条","周三 13:05 你手动重跑 · 成功"],review:["今天 16:42 你已写完","周四 16:51 你已写完","周二 你跳过了"],weekly:["上周五 17:34 写好 · 周报草稿-第 50 周.md","上上周五 17:31 写好"]};
+var S={dir:"a",state:"failed",theme:"light",w:"1200",open:"1"};
+var q=new URLSearchParams(location.search);for(var k in S){if(q.get(k))S[k]=q.get(k)}
+if(q.get("panel")==="0")document.getElementById("panel").remove();
+var $=function(id){return document.getElementById(id)};var exp={week:false,tasks:false};var openTask=null;
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]})}
+function row(o){var m=o.menu?'<button class="more" aria-label="更多操作：'+esc(o.label)+'" aria-haspopup="menu" aria-expanded="false" data-menu="'+esc(o.menu.join("|"))+'" data-name="'+esc(o.label)+'">…</button>':"";
+ return '<div class="row'+(o.cls?" "+o.cls:"")+'"><button class="row-main" data-nav data-act="'+esc(o.act)+'">'+(o.t!=null?'<span class="t">'+esc(o.t)+'</span>':"")+'<span class="dot '+o.dot+'"></span><span class="txt"><div class="l1">'+esc(o.l1)+'</div>'+(o.l2?'<div class="l2">'+esc(o.l2)+'</div>':"")+'</span>'+(o.go?'<span class="go">'+esc(o.go)+' →</span>':"")+'</button>'+m+'</div>'}
+var DOT={ok:"ok",fail:"fail",wait:"wait",next:"next",off:"off"};
+function taskMenu(id){return ["立即运行","暂停","打开任务的对话"]}
+function attnHtml(d){return d.attn.map(function(a){return row({cls:"attn "+a.kind,t:null,dot:DOT[a.kind],l1:a.l1,l2:a.l2,go:a.go,act:a.l1+" → "+(a.kind==="fail"?"打开这次运行的会话":"开始写"),menu:a.menu,label:a.l1})}).join("")}
+function headSub(d){if(d.attn.length)return d.attn.length+" 件事等你处理";return "今天都好 · 下一件 "+d.next.t+" "+d.next.l1}
+function renderA(d){var h=attnHtml(d);
+ h+='<div class="sec"><div class="sec-h">今天</div>'+d.today.map(function(e){return row({t:e.t,dot:DOT[e.kind],l1:e.l1,l2:e.l2,go:e.go,act:"打开："+e.l1})}).join("");
+ h+=row({t:d.next.t,dot:"next",l1:"接下来："+d.next.l1,l2:d.next.l2,act:"查看任务："+d.next.l1,menu:["立即运行","今天跳过"],label:d.next.l1})+"</div>";
+ h+='<div class="sec"><button class="toggle" data-nav data-tog="week" aria-expanded="'+exp.week+'"><span class="caret">›</span>近 7 天</button>';
+ if(exp.week)h+='<div class="sub">'+WEEK.map(function(w){return row({t:w.t,dot:"ok",l1:w.l1,l2:w.l2,act:"查看 "+w.t+" 的记录"})}).join("")+"</div>";
+ h+="</div>";var ids=Object.keys(TASKS);
+ h+='<div class="sec"><button class="toggle" data-nav data-tog="tasks" aria-expanded="'+exp.tasks+'"><span class="caret">›</span>全部任务 · '+ids.length+' 个</button>';
+ if(exp.tasks)h+='<div class="sub">'+ids.map(function(id){var t=TASKS[id];return row({t:null,dot:"next",l1:t.name,l2:t.when+" · "+t.how,act:"打开任务的对话："+t.name,menu:taskMenu(id),label:t.name})}).join("")+"</div>";
+ return h+"</div>"}
+function renderB(d){var h=attnHtml(d);var L=LAST[S.state];h+='<div class="sec">'+(d.attn.length?'<div class="sec-h">任务</div>':"");
+ Object.keys(TASKS).forEach(function(id){var t=TASKS[id],l=L[id];var hot=d.attn.some(function(a){return a.task===id});
+  h+=row({t:null,dot:DOT[l[0]],l1:t.name,l2:t.when+" · "+t.how+" · "+l[1],act:"打开 "+t.name+" 最近一次结果",menu:[openTask===id?"收起记录":"看最近记录","立即运行","暂停"],label:t.name,go:hot?null:null}).replace('class="row"','class="row" data-task="'+id+'"');
+  if(openTask===id)h+='<div class="sub">'+(S.state==="failed"&&id==="inbox"?["今天 12:00 没做成 · 没连上模型"].concat(RUNS[id].slice(1)):RUNS[id]).map(function(r){return row({t:null,dot:/失败|没做成/.test(r)?"fail":"ok",l1:r,act:"打开："+r})}).join("")+"</div>"});
+ h+="</div>";if(d.next)h+='<div class="quiet">下一件：'+d.next.t+" "+d.next.l1+" · "+d.next.l2+"</div>";return h}
+function render(){var d=DATA[S.state];document.documentElement.dataset.theme=S.theme;var win=$("win");win.style.width=S.w+"px";win.classList.toggle("narrow",S.w==="560");
+ var btn=$("cronBtn"),pop=$("pop");var st=S.state==="empty"?"empty":d.attn.length?(d.attn[0].kind==="fail"?"failed":"pending"):"ok";
+ btn.hidden=st==="empty";btn.dataset.state=st;$("badge").textContent=st==="failed"?String(d.attn.length):"";
+ btn.setAttribute("aria-label",{failed:"定时任务："+d.attn.length+" 个失败待看",pending:"定时任务：有提醒等你处理",ok:"定时任务：一切正常",empty:"定时任务"}[st]);btn.title=btn.getAttribute("aria-label");
+ var open=S.open==="1";btn.setAttribute("aria-expanded",open);pop.classList.toggle("open",open);
+ var head='<div class="pop-head"><span class="pop-title">定时任务</span>'+(st==="empty"?"":'<span class="pop-sub">'+esc(headSub(d))+"</span>")+"</div>";
+ var body=st==="empty"?'<div class="empty"><b>还没有定时任务</b>在对话里说「每个工作日 16:30 提醒我写复盘」，<br>Lumir 会替你建好，到点做事或提醒你。</div>':(S.dir==="a"?renderA(d):renderB(d));
+ pop.innerHTML=head+'<div class="pop-body">'+body+"</div>";
+ document.querySelectorAll(".panel button").forEach(function(b){b.classList.toggle("on",S[b.dataset.k]===b.dataset.v)});
+ var u=new URLSearchParams(location.search);for(var k in S)u.set(k,S[k]);history.replaceState(null,"","?"+u)}
+function toast(s){var t=$("toast");t.textContent="（原型）"+s;t.classList.add("show");clearTimeout(toast.h);toast.h=setTimeout(function(){t.classList.remove("show")},1600)}
+function closeMenu(){var m=$("menu");if(m.classList.contains("open")){m.classList.remove("open");var o=document.querySelector(".more[aria-expanded=true]");if(o){o.setAttribute("aria-expanded","false");o.focus()}}}
+document.addEventListener("click",function(e){var b=e.target.closest("button");if(!b){closeMenu();return}
+ if(b.closest(".panel")){S[b.dataset.k]=b.dataset.v;exp={week:false,tasks:false};openTask=null;render();return}
+ if(b.id==="cronBtn"){S.open=S.open==="1"?"0":"1";render();if(S.open==="1"){var f=document.querySelector("#pop [data-nav]");f&&f.focus()}return}
+ if(b.dataset.tog){exp[b.dataset.tog]=!exp[b.dataset.tog];render();document.querySelector("[data-tog="+b.dataset.tog+"]").focus();return}
+ if(b.classList.contains("more")){e.stopPropagation();closeMenu();var m=$("menu"),r=b.getBoundingClientRect(),w=$("win").getBoundingClientRect();var name=b.dataset.name,tid=(b.closest(".row").dataset.task)||null;
+  m.innerHTML=b.dataset.menu.split("|").map(function(x){return '<button role="menuitem" data-mi="'+esc(x)+'" data-name="'+esc(name)+'" data-task="'+(tid||"")+'">'+esc(x)+"</button>"}).join("");
+  m.style.right=(w.right-r.right)+"px";m.style.bottom=(w.bottom-r.top+2)+"px";m.classList.add("open");b.setAttribute("aria-expanded","true");m.querySelector("button").focus();return}
+ if(b.dataset.mi){var mi=b.dataset.mi,tk=b.dataset.task;closeMenu();if(/记录/.test(mi)&&tk){openTask=openTask===tk?null:tk;render();var rr=document.querySelector("[data-task="+tk+"] .row-main");rr&&rr.focus()}else toast(mi+"："+b.dataset.name);return}
+ if(b.dataset.act){toast(b.dataset.act)}});
+document.addEventListener("keydown",function(e){var m=$("menu");if(e.key==="Escape"){if(m.classList.contains("open")){closeMenu()}else if(S.open==="1"){S.open="0";render();$("cronBtn").focus()}return}
+ var list=m.classList.contains("open")?[].slice.call(m.querySelectorAll("button")):[].slice.call(document.querySelectorAll("#pop [data-nav]"));
+ if((e.key==="ArrowDown"||e.key==="ArrowUp")&&list.length){var cur=document.activeElement.closest(".row");var i=list.indexOf(document.activeElement);if(i<0&&cur)i=list.indexOf(cur.querySelector("[data-nav]"));i=e.key==="ArrowDown"?Math.min(list.length-1,i+1):Math.max(0,i-1);list[i].focus();e.preventDefault()}});
+render();
+</script>
+</body>
+</html>
