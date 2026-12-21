@@ -10,13 +10,12 @@
   :root[data-theme="eink"] { --frame:#ffffff; --panel:#ffffff; --border:#000000; --text:#000000; --text-3:#000000; --hover:#ffffff; --accent:#000000; --danger:#000000; }
   * { box-sizing: border-box; }
   body { margin:0; font-family:-apple-system,"PingFang SC",sans-serif; color:var(--text); background:#999; }
-  /* 模拟 Lumir 窗口（可切宽） */
   .window { display:grid; grid-template-rows:42px minmax(0,1fr) 25px; margin:20px auto; height:560px; background:var(--frame); border:1px solid var(--border); border-radius:8px; overflow:hidden; transition:width .15s ease; }
   .window.w-1200 { width:1200px; } .window.w-700 { width:700px; } .window.w-560 { width:560px; }
   .titlebar { display:flex; align-items:center; gap:10px; padding:0 12px; border-bottom:1px solid var(--border); font-size:var(--fs-label); color:var(--text-3); }
   .traffic { display:flex; gap:6px; } .traffic i { width:10px; height:10px; border-radius:50%; background:var(--border); }
   .editor { display:flex; align-items:center; justify-content:center; color:var(--text-3); font-size:14px; }
-  .modeline { display:flex; align-items:center; justify-content:space-between; padding:0 var(--sp-7); border-top:1px solid var(--border); font-size:var(--fs-label); color:var(--text-3); }
+  .modeline { position:relative; display:flex; align-items:center; justify-content:space-between; padding:0 var(--sp-7); border-top:1px solid var(--border); font-size:var(--fs-label); color:var(--text-3); }
   .modeline-left { display:flex; align-items:center; min-width:0; overflow:hidden; gap:6px; }
   .modeline-path { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .modeline-right { display:flex; align-items:center; flex:0 0 auto; }
@@ -26,8 +25,8 @@
   .modeline-cron[data-state="unread_failure"] .modeline-cron-icon { color:var(--danger); }
   .modeline-cron[data-state="running"] .modeline-cron-icon { color:var(--accent); }
   .narrow .modeline-cron { width:24px; padding:0; } .narrow .modeline-cron-label { display:none; }
-  /* 任务列表浮层：向上展开的非模态 popover */
-  .cron-popover { position:absolute; bottom:25px; right:16px; width:520px; max-width:calc(100% - 32px); max-height:420px; overflow:auto; padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--panel); box-shadow:0 8px 24px rgba(0,0,0,.16); display:none; }
+  /* 任务列表浮层：锚 modeline 右上、向上展开，MUST 完全在窗口内（modeline 25px + 1px 间隙）。 */
+  .cron-popover { position:absolute; bottom:calc(100% + 1px); right:0; width:520px; max-width:calc(100% - 0px); max-height:420px; overflow:auto; padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--panel); box-shadow:0 8px 24px rgba(0,0,0,.16); display:none; }
   .cron-popover.open { display:block; }
   .cron-popover-title { margin:0 0 8px; font-size:14px; font-weight:700; color:var(--text); }
   .cron-row { border-top:1px solid var(--border); } .cron-row:first-child { border-top:none; }
@@ -35,13 +34,11 @@
   .cron-row-name { display:block; color:var(--text); font-weight:600; }
   .cron-row-summary, .cron-row-meta { display:block; color:var(--text-3); }
   .cron-row-meta { display:flex; flex-wrap:wrap; gap:10px; font-size:var(--fs-micro); }
-  .cron-row-body { padding:0 0 8px; }
-  .cron-row-actions { display:flex; gap:8px; margin:6px 0; }
+  .cron-row-actions { display:flex; gap:8px; margin:4px 0 6px; }
   .cron-action { padding:2px 8px; border:1px solid var(--border); border-radius:99px; background:var(--hover); font:inherit; font-size:var(--fs-micro); color:var(--text-3); cursor:pointer; }
-  .cron-runs { margin:0; padding:0; list-style:none; color:var(--text-3); font-size:var(--fs-micro); }
+  .cron-runs { margin:0; padding:0 0 8px; list-style:none; color:var(--text-3); font-size:var(--fs-micro); }
   .cron-run { display:flex; align-items:center; gap:8px; padding:2px 0; }
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:3px; } .dot.failed { background:var(--danger); } .dot.done { background:var(--accent); }
-  /* 控制面板 */
   .panel { position:fixed; right:16px; top:16px; width:260px; padding:12px; border:1px solid #333; border-radius:8px; background:#fff; color:#111; font-size:12px; z-index:99; }
   .panel h3 { margin:0 0 8px; font-size:13px; }
   .panel .row { margin-bottom:8px; } .panel label { display:block; margin-bottom:3px; color:#555; }
@@ -69,7 +66,7 @@
     <div class="row"><label>指示钮三态</label><button data-state-btn="idle">空闲</button><button data-state-btn="running">运行中</button><button data-state-btn="unread_failure">未读失败</button></div>
     <div class="row"><label>窗口宽度</label><button data-width="1200">1200</button><button data-width="700">700</button><button data-width="560">560</button></div>
     <div class="row"><label>主题</label><button data-theme-btn="light">light</button><button data-theme-btn="dark">dark</button><button data-theme-btn="eink">eink</button></div>
-    <div class="row"><label>浮层</label><button data-open="1">打开列表</button><button data-open="0">关闭</button><button data-expand="1">展开首行</button></div>
+    <div class="row"><label>浮层</label><button data-open="1">打开列表</button><button data-open="0">关闭</button><button data-expand="1">展开首行</button><button data-expand="0">收起首行</button></div>
   </div>
 
 <script>
@@ -80,6 +77,7 @@
   ];
   const stateKeys = { idle:"空闲", running:"运行中", unread_failure:"有未读失败" };
   const $ = (id) => document.getElementById(id);
+  let expanded = false, open = false;
   function render() {
     const pop = $("pop");
     pop.innerHTML = "";
@@ -89,32 +87,27 @@
       const head = document.createElement("button"); head.type="button"; head.className="cron-row-head";
       head.innerHTML = `<span class="cron-row-name">${task.name}</span><span class="cron-row-summary">${task.schedule} · ${task.delivery}</span><span class="cron-row-meta"><span>下一次触发 ${task.next}</span><span>最近一次运行 ${task.last}</span></span>`;
       row.append(head);
-      const body = document.createElement("div"); body.className="cron-row-body";
       const actions = document.createElement("div"); actions.className="cron-row-actions";
       actions.innerHTML = `<button class="cron-action">${task.paused ? "恢复" : "暂停"}</button><button class="cron-action">立即运行</button><button class="cron-action">打开会话</button>`;
-      body.append(actions);
-      const runs = document.createElement("ul"); runs.className="cron-runs";
+      row.append(actions);
+      const runs = document.createElement("ul"); runs.className="cron-runs"; runs.hidden = !(i === 0 && expanded);
       task.runs.forEach(r => { const li = document.createElement("li"); li.className="cron-run"; li.innerHTML = `<span class="dot ${r.d}"></span>${r.t} · ${r.s}`; runs.append(li); });
-      body.append(runs);
-      body.hidden = !(i === 0 && expanded);
-      head.addEventListener("click", () => { body.hidden = !body.hidden; });
-      row.append(head, body); pop.append(row);
+      head.addEventListener("click", () => { runs.hidden = !runs.hidden; });
+      row.append(runs); pop.append(row);
     });
   }
-  let expanded = false, open = false;
   function applyState(s) { const btn=$("cronBtn"); btn.dataset.state=s; const label=btn.querySelector(".modeline-cron-label"); label.textContent=stateKeys[s]; btn.title="定时任务："+stateKeys[s]; btn.setAttribute("aria-label", btn.title); }
   function applyOpen(o) { open=o; $("pop").classList.toggle("open", o); $("cronBtn").setAttribute("aria-expanded", String(o)); }
   function applyWidth(w) { const win=$("win"); win.className="window w-"+w; win.classList.toggle("narrow", Number(w)<=700); }
   function applyTheme(t) { document.documentElement.dataset.theme=t; }
-  function fromQuery() { const p=new URLSearchParams(location.search); if(p.get("state")) applyState(p.get("state")); if(p.get("width")) applyWidth(p.get("width")); if(p.get("theme")) applyTheme(p.get("theme")); if(p.get("open")) { expanded=false; applyOpen(p.get("open")==="1"); } if(p.get("expand")) expanded = p.get("expand")==="1"; if(p.get("panel")==="0") $("panel").style.display="none"; }
+  function init() { const p=new URLSearchParams(location.search); if(p.get("state")) applyState(p.get("state")); if(p.get("width")) applyWidth(p.get("width")); if(p.get("theme")) applyTheme(p.get("theme")); expanded = p.get("expand")==="1"; render(); applyOpen(p.get("open")==="1"); if(p.get("panel")==="0") $("panel").style.display="none"; }
   document.querySelectorAll("[data-state-btn]").forEach(b => b.addEventListener("click", () => applyState(b.dataset.stateBtn)));
   document.querySelectorAll("[data-width]").forEach(b => b.addEventListener("click", () => applyWidth(b.dataset.width)));
   document.querySelectorAll("[data-theme-btn]").forEach(b => b.addEventListener("click", () => applyTheme(b.dataset.themeBtn)));
-  document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => { expanded=false; applyOpen(b.dataset.open==="1"); }));
-  document.querySelectorAll("[data-expand]").forEach(b => b.addEventListener("click", () => { expanded = b.dataset.expand==="1"; applyOpen(true); }));
+  document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => applyOpen(b.dataset.open==="1")));
+  document.querySelectorAll("[data-expand]").forEach(b => b.addEventListener("click", () => { expanded = b.dataset.expand==="1"; render(); applyOpen(true); }));
   $("cronBtn").addEventListener("click", () => applyOpen(!open));
-  render(); fromQuery();
-  if(!location.search.includes("open") && !location.search.includes("expand")) applyOpen(false);
+  init();
 </script>
 </body>
 </html>

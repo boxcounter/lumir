@@ -1166,6 +1166,28 @@ pub fn indicator(state: &CronState, seen_after: Option<i64>) -> CronIndicator {
     }
 }
 
+/// 立即运行在途互斥的判定（change add-cron-task-visibility-dec20 design §2）：纯函数，接线层只执行。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunNowPlan {
+    /// 无在途运行：发起一次新运行（来源 `manual`）。
+    Start,
+    /// 已有在途运行且会话已知（`dedicated` 续写的会话在发起时即可得）：打开该会话，不重复发起。
+    OpenSession(String),
+    /// 已有在途运行但会话未知（`new` 会话尚未回执）：不发起、不静默，由接线层给一句人话提示。
+    InFlightUnknown,
+}
+
+/// 立即运行在途互斥的**唯一判定点**：`inflight_session` = 该任务在途运行的会话快照（`None` = 无在途；
+/// `Some(None)` = 在途但会话未知；`Some(Some(id))` = 在途且会话已知）。不读写 `last_fired`，
+/// 已暂停的任务仍可立即运行（暂停只管定时派发，本判定不读 `paused`）。
+pub fn plan_run_now(inflight_session: Option<Option<&str>>) -> RunNowPlan {
+    match inflight_session {
+        None => RunNowPlan::Start,
+        Some(Some(session_id)) => RunNowPlan::OpenSession(session_id.to_string()),
+        Some(None) => RunNowPlan::InFlightUnknown,
+    }
+}
+
 /// `cron-state.json` 的形态。任务从配置删掉后其记录**惰性残留**——不为清理做启动期扫描
 /// （design §8）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2982,6 +3004,39 @@ mod tests {
             at_minutes,
             vault_root: "/tmp/vault-a".to_string(),
         }
+    }
+
+    fn scheduled_paused(id: &str, at: &str) -> ScheduledTask {
+        let mut scheduled = scheduled(id, at, CronWeekday::ALL.to_vec());
+        scheduled.task.paused = true;
+        scheduled
+    }
+
+    /// 立即运行在途互斥：无在途 → 发起；在途且会话已知（dedicated）→ 打开；在途且会话未知（new）→ 提示。
+    #[test]
+    fn plan_run_now_splits_start_open_and_unknown() {
+        assert_eq!(plan_run_now(None), RunNowPlan::Start);
+        assert_eq!(
+            plan_run_now(Some(Some("s-9"))),
+            RunNowPlan::OpenSession("s-9".to_string())
+        );
+        assert_eq!(plan_run_now(Some(None)), RunNowPlan::InFlightUnknown);
+    }
+
+    /// 恢复（暂停 → 未暂停）且当日已过点：写当日种子、不补触发（spec「过点恢复不补触发」）。
+    #[test]
+    fn plan_reload_resume_after_due_writes_seed_and_skips_today() {
+        let previous = vec![scheduled_paused("t", "21:00")];
+        let next = vec![scheduled("t", "21:00", CronWeekday::ALL.to_vec())];
+        let moment = now((2026, 10, 18), 21, 30);
+        let mut state = CronState::default();
+        let plan = plan_reload(&previous, next, 50, &moment, &mut state);
+        assert_eq!(plan.seeded, vec!["t".to_string()], "过点恢复写种子");
+        assert_eq!(
+            state.last_fired("t"),
+            Some("2026-10-18"),
+            "当日不再派发（不补触发）"
+        );
     }
 
     /// 新增 / 移除 / 改 `at` 三种变化一次覆盖：任务集整体替换、被删 id 上报、`loop_max` 随重载更新。

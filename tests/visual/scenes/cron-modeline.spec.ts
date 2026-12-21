@@ -55,3 +55,21 @@ test("cron 指示钮三态在场、窄窗退为图标、无溢出", async ({ pag
     }
   }
 });
+
+test("打开列表浮层：焦点进入列表内", async ({ page }) => {
+  await stubTauri(page, {
+    entries: [{ path: "doc.md", kind: "file", size: DOC.length, mtime_ms: 0 }],
+    files: { "doc.md": DOC },
+  });
+  await page.goto("/");
+  await page.locator('.ft-row[title="doc.md"]').click();
+  await setIndicator(page, "idle");
+  await page.locator(".modeline-cron").click();
+  await expect(page.locator("#lumir-cron-popover")).toBeVisible();
+  // 打开即焦点在列表内：无任务时落在标题（tabindex=-1），有任务时落在首行展开头。
+  const focusedInside = await page.evaluate(() => {
+    const pop = document.querySelector("#lumir-cron-popover");
+    return pop !== null && pop.contains(document.activeElement);
+  });
+  expect(focusedInside, "打开即焦点在列表内").toBe(true);
+});

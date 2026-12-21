@@ -924,6 +924,9 @@ body {
 /* 任务列表浮层（change add-cron-task-visibility-dec20）：非模态、挂 modeline 向上展开，
    语义与栏宽浮层同（focus 纪律在 src/cron-panel.ts）。 */
 .cron-popover {
+  /* 与栏宽浮层同款定位：锚视口右下（modeline 上方），MUST 完全落在窗口内（modeline 高 25px + 11px 间隙）。 */
+  position: fixed;
+  inset: auto 14px 36px auto;
   margin: 0;
   padding: var(--sp-5);
   border: 1px solid var(--border);

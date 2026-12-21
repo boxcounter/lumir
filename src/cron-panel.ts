@@ -147,6 +147,8 @@ export function createCronUi(deps: CronUiDeps): CronUi {
   const title = document.createElement("h2");
   title.id = "lumir-cron-popover-title";
   title.className = "cron-popover-title";
+  // 空态 / 加载失败时它是列表内唯一的可聚焦落点（打开即焦点在列表内的兜底）。
+  title.tabIndex = -1;
   const list = document.createElement("div");
   list.className = "cron-popover-list";
   list.setAttribute("role", "list");
@@ -219,10 +221,13 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     meta.append(next, last);
     head.append(name, summary, meta);
     row.append(head);
+    // 三个操作常驻在行上（spec「每行 SHALL 提供暂停 / 恢复、立即运行与打开会话」），
+    // 展开只显示运行记录。
+    row.append(renderActions(task));
     const body = document.createElement("div");
     body.className = "cron-row-body";
     body.hidden = true;
-    body.append(renderActions(task), renderRuns(task));
+    body.append(renderRuns(task));
     row.append(body);
     head.addEventListener("click", () => {
       const expanded = head.getAttribute("aria-expanded") === "true";
@@ -300,6 +305,9 @@ export function createCronUi(deps: CronUiDeps): CronUi {
       // 后端不可用（启动早期 / 无后端）时列表显示空态，不抛出；指示钮三态由 cron:state 事件维持。
       render([]);
     }
+    // 打开即焦点进列表：落在首行展开头；空态 / 加载失败落在标题（tabindex=-1）。
+    const first = list.querySelector<HTMLElement>(".cron-row-head");
+    (first ?? title).focus();
   }
 
   function show(): void {

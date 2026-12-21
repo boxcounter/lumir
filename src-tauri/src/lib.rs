@@ -1382,6 +1382,11 @@ struct InflightRun {
     delivery: config::DeliveryPolicy,
     trigger: cron::Trigger,
     started: Instant,
+    /// 在途运行的会话快照（change add-cron-task-visibility-dec20）：`dedicated` 续写在发起时
+    /// 即可得；`new` 会话要等终态回执，发起时为 `None`。「立即运行」撞在途时据此打开会话。
+    /// 只是内存快照，不写 `cron-state.json` 之外的新真源——`cron-state.json` 的唯一写入者仍是
+    /// 守护线程。
+    session_id: Option<String>,
 }
 
 // `cron:run` 的载荷形状是 `cron::Handoff`（RunSpec + 任务载荷，change add-harness-subagents
@@ -1798,6 +1803,12 @@ impl CronRunner {
                         delivery: task.delivery,
                         trigger,
                         started: Instant::now(),
+                        session_id: match task.session {
+                            config::SessionShape::Dedicated => {
+                                self.state.session_id(&task.id).map(str::to_string)
+                            }
+                            config::SessionShape::New => None,
+                        },
                     },
                 );
                 // 运行记录（change add-cron-task-visibility-dec20）：定时 / 拉取触发都记 `scheduled`。
@@ -2139,6 +2150,12 @@ impl CronRunner {
                         delivery: task.delivery,
                         trigger: cron::Trigger::Click,
                         started: Instant::now(),
+                        session_id: match task.session {
+                            config::SessionShape::Dedicated => {
+                                self.state.session_id(&task.id).map(str::to_string)
+                            }
+                            config::SessionShape::New => None,
+                        },
                     },
                 );
                 self.state
@@ -2369,18 +2386,26 @@ impl CronRunner {
             return;
         };
         let task = scheduled.task;
-        if self.inflight.values().any(|run| run.task == task.id) {
-            if let Some(session_id) = self.state.session_id(&task.id) {
-                self.open_session(
-                    &task,
-                    session_id,
-                    cron::ClickSource::InProcess,
-                    "open-session",
-                );
-            }
-            return;
+        // 在途互斥的判定在纯函数里（[`cron::plan_run_now`]）：会话快照来自 InflightRun（`dedicated`
+        // 发起时已知；`new` 尚未回执为 None）。
+        let inflight_session = self
+            .inflight
+            .values()
+            .find(|run| run.task == task.id)
+            .map(|run| run.session_id.as_deref());
+        match cron::plan_run_now(inflight_session) {
+            cron::RunNowPlan::Start => self.start_manual_run(&task),
+            cron::RunNowPlan::OpenSession(session_id) => self.open_session(
+                &task,
+                &session_id,
+                cron::ClickSource::InProcess,
+                "open-session",
+            ),
+            cron::RunNowPlan::InFlightUnknown => notice(
+                &self.app,
+                &format!("任务「{}」正在运行中，会话尚未就绪，请稍后再试", task.name),
+            ),
         }
-        self.start_manual_run(&task);
     }
 
     /// 立即运行的实际发起：与点击通知同一段发起实现（[`cron::Trigger::Manual`] ⇒ Interactive
@@ -2411,6 +2436,12 @@ impl CronRunner {
                         delivery: task.delivery,
                         trigger: cron::Trigger::Manual,
                         started: Instant::now(),
+                        session_id: match task.session {
+                            config::SessionShape::Dedicated => {
+                                self.state.session_id(&task.id).map(str::to_string)
+                            }
+                            config::SessionShape::New => None,
+                        },
                     },
                 );
                 self.emit_indicator();
