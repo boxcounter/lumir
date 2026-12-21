@@ -8,7 +8,8 @@
 //! - **子运行**：用父会话的用户消息（子运行自己的 prompt 是父模型写的，不是用户授权）。
 //! - **调用**（[`call_review`]）：独立 client（`llm::review_client`，无工具、低推理档、30 秒超时）；mock 走 fixture 的
 //!   `reviews` 队列，游标在**会话**上（子运行用父会话的游标）。
-//! - **留痕**（[`record_payload`]）：会话 JSONL 的 `review` 记录写决定、理由、耗时、provider 与模型，**不写审查输入全文**。
+//! - **留痕**（[`record_payload`]）：`review` 记录写决定、耗时、provider 与模型。有效判定写理由，
+//!   出错写错误码 `code` 和失败类别 `failure`，不写审查输入全文或模型原始输出。
 
 use std::time::Instant;
 
