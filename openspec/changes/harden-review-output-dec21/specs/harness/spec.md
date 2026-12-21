@@ -27,5 +27,5 @@
 
 #### Scenario: DeepSeek 审查请求启用 JSON 输出模式
 
-- **WHEN** 审查模型的 provider 为 DeepSeek
-- **THEN** 审查请求带 `text.format`，其 `type` 为 `json_object`；provider 为 generic 时请求不带该参数
+- **WHEN** 审查模型使用 DeepSeek 预设的 Responses 方言
+- **THEN** 审查请求带 `text.format`，其 `type` 为 `json_object`；generic 预设以及普通会话和命名请求不带该参数

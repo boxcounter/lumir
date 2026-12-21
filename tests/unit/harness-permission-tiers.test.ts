@@ -222,6 +222,7 @@ test("approvalReasonText：tier_ask 点名成因并带出「逐个问我」与�
   });
   inLanguage("en", () => {
     assert.match(approvalReasonText({ kind: "review_unavailable", cause: "delete", failure: "invalid_output" }) ?? "", /returned an invalid answer/);
+    assert.match(approvalReasonText(parseDecisionReason({ kind: "review_unavailable", cause: "delete", failure: "call_failed" })) ?? "", /review model call failed/);
     assert.match(approvalReasonText({ kind: "review_unavailable", cause: "delete", failure: "timeout" }) ?? "", /timed out, so/);
     assert.match(approvalReasonText({ kind: "tier_ask", cause: "rule", rule: "git push" }) ?? "", /Ask me each time/);
   });

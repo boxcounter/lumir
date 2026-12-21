@@ -19,9 +19,9 @@ use crate::config::PromptCache;
 
 use super::events::StreamSink;
 use super::llm::{
-    apply_stream_end, client_error_kind, is_overflow, parse_request_id, pump_sse,
-    request_id_from_headers, truncate_error_body, FailureKind, LlmClient, ProtocolPreset, Request,
-    StreamEnd, ToolCall, TurnError, TurnOutput, Usage, WireDiagnostic,
+    apply_stream_end, client_error_kind, is_overflow, network_send_error, parse_request_id,
+    pump_sse, request_id_from_headers, send_timed_out, truncate_error_body, FailureKind, LlmClient,
+    ProtocolPreset, Request, StreamEnd, ToolCall, TurnError, TurnOutput, Usage, WireDiagnostic,
 };
 
 /// anthropic-version 请求头的取值（design D3，单一写值处）。官方文档要求必须发送、推荐最新版（F1）。
@@ -568,10 +568,7 @@ impl AnthropicMessagesClient {
         if !self.p.api_key.trim().is_empty() {
             request = request.header("x-api-key", self.p.api_key.trim());
         }
-        request.json(body).send().map_err(|e| {
-            CommandError::new("harness_network_failed", format!("LLM 请求发送失败：{e}"))
-                .param("reason", e.to_string())
-        })
+        request.json(body).send().map_err(network_send_error)
     }
 
     fn complete_inner(
@@ -654,7 +651,8 @@ impl LlmClient for AnthropicMessagesClient {
                         e.message.clone(),
                         is_overflow(self.p.preset, &e.code, &e.message),
                     )
-                    .with_kind(client_error_kind(&e)),
+                    .with_kind(client_error_kind(&e))
+                    .with_timed_out(send_timed_out(&e)),
                 ),
                 ..Default::default()
             },
@@ -763,6 +761,7 @@ pub(super) fn anthropic_http_error(
         code,
         message,
         kind: FailureKind::HttpNon2xx(status),
+        timed_out: false,
         http_status: Some(status),
         raw_body: Some(raw_body),
         body_truncated,

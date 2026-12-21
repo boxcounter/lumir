@@ -265,6 +265,84 @@ fn responses_wire_body_has_no_assistant_or_tool_content() {
     );
 }
 
+/// 走实际审查 client 与本地 HTTP 桩。会话预设和 provider id 保持不变，只替换审查预设。
+#[test]
+fn review_json_mode_is_scoped_to_the_selected_deepseek_provider_and_dialect() {
+    for wire in [WireApi::Responses, WireApi::ChatCompletions] {
+        for preset in [ProviderPreset::Deepseek, ProviderPreset::Generic] {
+            let (base, recorded) = serve(match wire {
+                WireApi::Responses => responses_sse(),
+                WireApi::ChatCompletions => chat_sse(),
+                WireApi::AnthropicMessages => unreachable!(),
+            });
+            let mut config = config_for(&base, wire);
+            config.providers.get_mut("ds").unwrap().preset = preset;
+            assert!(matches!(run_review(&config), ReviewOutcome::Verdict(_)));
+            let log = recorded.lock().unwrap();
+            assert_eq!(log.len(), 1, "审查不重试");
+            let request = &log[0];
+            assert_clean(request);
+            let body = &request.body;
+            assert_eq!(body["tools"], json!([]));
+            let json_mode =
+                (preset == ProviderPreset::Deepseek).then(|| json!({"type": "json_object"}));
+            match wire {
+                WireApi::Responses => {
+                    assert_eq!(request.path, "/responses");
+                    assert_eq!(body.pointer("/text/format"), json_mode.as_ref());
+                    assert!(body.get("response_format").is_none());
+                    assert_eq!(body["reasoning"]["effort"], "low");
+                }
+                WireApi::ChatCompletions => {
+                    assert_eq!(request.path, "/chat/completions");
+                    assert_eq!(body.get("response_format"), json_mode.as_ref());
+                    assert!(body.get("text").is_none());
+                    assert_eq!(body["thinking"]["effort"], "low");
+                }
+                WireApi::AnthropicMessages => unreachable!(),
+            }
+        }
+    }
+}
+
+#[test]
+fn deepseek_non_review_clients_do_not_request_json() {
+    let (base, recorded) = serve(responses_sse());
+    let mut config = config_for(&base, WireApi::Responses);
+    config.providers.get_mut("ds").unwrap().preset = ProviderPreset::Deepseek;
+    config.providers.get_mut("ds").unwrap().models[0].vision = true;
+    config.provider = "ds".to_string();
+    let target = config.title_target(&config.provider);
+    let request = llm::Request {
+        system: "synthetic".into(),
+        input: vec![item("user", "synthetic")],
+        tools: vec![],
+        effort: Default::default(),
+    };
+    for mut client in [
+        llm::client_at(&config, "stub-vault", 0, None).unwrap(),
+        llm::title_client(&config, &target, "stub-vault", 0).unwrap(),
+        llm::naming_client(
+            &config,
+            &config.attachment_naming_target(&config.provider).unwrap(),
+            "stub-vault",
+        )
+        .unwrap(),
+    ] {
+        assert!(client
+            .complete(&request, &llm::DiscardStreamSink)
+            .error
+            .is_none());
+    }
+    let log = recorded.lock().unwrap();
+    assert_eq!(log.len(), 3);
+    for entry in log.iter() {
+        assert_eq!(entry.path, "/responses");
+        assert!(entry.body.get("text").is_none());
+        assert!(entry.body.get("response_format").is_none());
+    }
+}
+
 #[test]
 fn mock_reviews_queue_is_independent_of_responses_and_titles() {
     let dir = std::env::temp_dir().join(format!("lumir-review-client-{}", std::process::id()));

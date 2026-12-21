@@ -505,7 +505,8 @@ pub fn parse_verdict(text: &str) -> Result<ReviewVerdict, VerdictParseError> {
 /// [`Self::category`] 取文案。只是类别，MUST NOT 携带审查模型的原文输出。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewFailure {
-    /// 调用耗时达到 [`super::llm::REVIEW_TIMEOUT`] 后失败。
+    /// 传输层报告真实超时（[`super::llm::TurnError::timed_out`]：reqwest 在发送或 SSE 读取时
+    /// 触发 [`super::llm::REVIEW_TIMEOUT`]）。只看类型化信号，不按耗时推断。
     Timeout,
     /// 其余调用失败（网络 / provider 报错 / client 装配失败 / 环境读不出）。
     CallFailed,
@@ -555,15 +556,6 @@ impl ReviewFailure {
             Self::Output(_) => ReviewFailureCategory::InvalidOutput,
         }
     }
-
-    /// 调用失败按耗时细分：达到超时上限的失败就是超时（HTTP client 的总超时在该点触发；
-    /// 早于上限的失败不可能是超时）。其余类别原样返回。
-    pub fn with_elapsed(self, elapsed: std::time::Duration, timeout: std::time::Duration) -> Self {
-        match self {
-            Self::CallFailed if elapsed >= timeout => Self::Timeout,
-            other => other,
-        }
-    }
 }
 
 /// 一次审查的结果：判定，或出错类别（[`ReviewFailure`]）。
@@ -579,9 +571,13 @@ pub fn review(client: &mut dyn LlmClient, input: &ReviewInput) -> ReviewOutcome 
     let output = client.complete(&input.request(), &DiscardStreamSink);
     if let Some(error) = output.error {
         eprintln!("lumir: 审查调用失败（{CODE_FAILED}）：{}", error.message);
-        return ReviewOutcome::Error {
-            failure: ReviewFailure::CallFailed,
+        // 超时只认传输层的类型化信号（change harden-review-output-dec21 修订）。
+        let failure = if error.timed_out {
+            ReviewFailure::Timeout
+        } else {
+            ReviewFailure::CallFailed
         };
+        return ReviewOutcome::Error { failure };
     }
     match parse_verdict(&output.text) {
         Ok(verdict) => ReviewOutcome::Verdict(verdict),
@@ -1116,11 +1112,20 @@ mod tests {
                 failure: ReviewFailure::CallFailed
             }
         );
+        // 只有传输层的类型化超时信号才判超时（文案含「超时」不算，见上一例）。
+        let mut timed_out = mock_client(json!([
+            {"error": {"code": "harness_network_failed", "message": "x", "timed_out": true}}
+        ]));
+        assert_eq!(
+            review(&mut timed_out, &input),
+            ReviewOutcome::Error {
+                failure: ReviewFailure::Timeout
+            }
+        );
     }
 
     #[test]
     fn failure_classes_map_to_stable_names_codes_and_categories() {
-        use std::time::Duration;
         let cases = [
             (
                 ReviewFailure::Timeout,
@@ -1171,20 +1176,6 @@ mod tests {
                 (name, code, category)
             );
         }
-        let limit = Duration::from_secs(30);
-        assert_eq!(
-            ReviewFailure::CallFailed.with_elapsed(Duration::from_secs(30), limit),
-            ReviewFailure::Timeout
-        );
-        assert_eq!(
-            ReviewFailure::CallFailed.with_elapsed(Duration::from_secs(3), limit),
-            ReviewFailure::CallFailed
-        );
-        let invalid = ReviewFailure::Output(VerdictParseError::WrongShape);
-        assert_eq!(
-            invalid.with_elapsed(Duration::from_secs(31), limit),
-            invalid
-        );
     }
 
     // ---- 回送文案 ----

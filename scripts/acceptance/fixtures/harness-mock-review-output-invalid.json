@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "RVO 先发起一次删除 notes/keep.md。",
+      "tool_calls": [
+        {
+          "id": "call_rvo_1",
+          "name": "vault_delete",
+          "arguments": "{\"path\":\"notes/keep.md\"}"
+        }
+      ]
+    },
+    {
+      "text": "RVO 已取消删除，笔记保留。"
+    }
+  ],
+  "reviews": [
+    {
+      "text": "RVO-RAW-SENTINEL-7E3B 先给理由再贴代码块：\n```json\n{\"decision\":\"allow\",\"rationale\":\"用户要求删除这份笔记。\"}\n```"
+    }
+  ]
+}

@@ -316,6 +316,10 @@ pub struct TurnError {
     pub context_overflow: bool,
     /// 稳定内部失败类别（可重试性判定的唯一输入）。
     pub kind: FailureKind,
+    /// 传输层是否报告了真实超时（reqwest 的超时信号：发送阶段 [`reqwest::Error::is_timeout`]、
+    /// SSE 读取阶段 [`io_error_is_timeout`]）。只读类型化错误源，MUST NOT 按耗时推断
+    ///（早于上限的失败与恰好到点的其它失败都会被耗时猜错）。不参与可重试判定。
+    pub timed_out: bool,
     /// HTTP 状态码（非 2xx 才有）。
     pub http_status: Option<u16>,
     /// 原始响应 body（已按 [`ERROR_BODY_MAX_CHARS`] 截断）。
@@ -349,6 +353,12 @@ impl TurnError {
     /// 显式声明稳定类别（构造点的唯一设置方式）。
     pub fn with_kind(mut self, kind: FailureKind) -> Self {
         self.kind = kind;
+        self
+    }
+
+    /// 声明传输层真实超时（见 [`TurnError::timed_out`]）。
+    pub fn with_timed_out(mut self, timed_out: bool) -> Self {
+        self.timed_out = timed_out;
         self
     }
 
@@ -448,6 +458,7 @@ fn http_error_turn_error(
         code,
         message,
         kind: FailureKind::HttpNon2xx(status),
+        timed_out: false,
         http_status: Some(status),
         raw_body: Some(raw_body),
         body_truncated,
@@ -470,6 +481,50 @@ pub(super) fn client_error_kind(error: &CommandError) -> FailureKind {
         }
         _ => FailureKind::Internal,
     }
+}
+
+/// 发送失败 [`CommandError`] 上的内部超时标记键：只在 client 边界（`complete` 的 Err 分支）
+/// 由 [`send_timed_out`] 读出并转成 [`TurnError::timed_out`]，此后丢弃，不进文案、不下发前端。
+const SEND_TIMED_OUT_MARK: &str = "timed_out";
+
+/// 三种方言共用的发送失败归一：code / 文案 / `reason` 参数与改动前一致；reqwest 报告超时时
+/// 额外打 [`SEND_TIMED_OUT_MARK`]（`is_timeout` 会沿 source 链找 `TimedOut` / io `TimedOut`）。
+pub(super) fn network_send_error(e: reqwest::Error) -> CommandError {
+    let error = CommandError::new("harness_network_failed", format!("LLM 请求发送失败：{e}"))
+        .param("reason", e.to_string());
+    if e.is_timeout() {
+        error.param(SEND_TIMED_OUT_MARK, "true")
+    } else {
+        error
+    }
+}
+
+/// client 边界读出发送阶段的超时标记（见 [`network_send_error`]）。
+pub(super) fn send_timed_out(error: &CommandError) -> bool {
+    error.params.contains_key(SEND_TIMED_OUT_MARK)
+}
+
+/// SSE 读错误是否是真实超时：io `TimedOut`，或 reqwest blocking 读超时包成的
+/// `io::Error(Other, reqwest::Error)`（其 source 为 `TimedOut`），沿 source 链逐层检查。
+pub(super) fn io_error_is_timeout(error: &std::io::Error) -> bool {
+    if error.kind() == std::io::ErrorKind::TimedOut {
+        return true;
+    }
+    let mut source: Option<&(dyn std::error::Error + 'static)> = error.get_ref().map(|e| e as _);
+    while let Some(err) = source {
+        if let Some(reqwest_err) = err.downcast_ref::<reqwest::Error>() {
+            if reqwest_err.is_timeout() {
+                return true;
+            }
+        }
+        if let Some(io) = err.downcast_ref::<std::io::Error>() {
+            if io.kind() == std::io::ErrorKind::TimedOut {
+                return true;
+            }
+        }
+        source = err.source();
+    }
+    false
 }
 
 /// provider 协议层预设表（change add-model-automation-settings-oct24 §2.2 起由
@@ -1230,7 +1285,8 @@ impl LlmClient for ResponsesClient {
                         e.message.clone(),
                         is_overflow(self.preset, &e.code, &e.message),
                     )
-                    .with_kind(client_error_kind(&e)),
+                    .with_kind(client_error_kind(&e))
+                    .with_timed_out(send_timed_out(&e)),
                 ),
                 ..Default::default()
             },
@@ -1302,10 +1358,7 @@ impl ResponsesClient {
         } else {
             request.bearer_auth(&self.api_key)
         };
-        let response = request.json(&body).send().map_err(|e| {
-            CommandError::new("harness_network_failed", format!("LLM 请求发送失败：{e}"))
-                .param("reason", e.to_string())
-        })?;
+        let response = request.json(&body).send().map_err(network_send_error)?;
         let status = response.status();
         if !status.is_success() {
             // M463 错误路径可观察性：wire 面三件（状态码 / 原始 body / request id）一并带出，
@@ -1373,15 +1426,16 @@ pub(super) enum StreamEnd {
     Aborted,
     /// 读线程正常读到 EOF（收到 `Finished` 哨兵）。
     Eof,
-    /// 读错误 / 通道在哨兵之前断开（线程 panic 等）。
-    ReadError,
+    /// 读错误 / 通道在哨兵之前断开（线程 panic 等）。`timed_out` 只在读错误的类型化来源
+    /// 是超时（[`io_error_is_timeout`]）时为真；无哨兵断开恒为假。
+    ReadError { timed_out: bool },
 }
 
 /// 读线程 → 消费端的消息（[`pump_sse`]）。`Finished` 哨兵是「正常 EOF」的唯一判据：
 /// 哨兵之后才允许把断开当 `Eof`，无哨兵的断开按 `ReadError` 处理。
 enum SseItem {
     Line(String),
-    ReadError,
+    ReadError { timed_out: bool },
     Finished,
 }
 
@@ -1421,9 +1475,11 @@ pub(super) fn pump_sse<R: BufRead + Send + 'static>(
                         break;
                     }
                 }
-                Some(Err(_)) => {
+                Some(Err(error)) => {
                     // 读错误必须显式交给消费端（旧实现静默 break，截断回答因此当正常完成）。
-                    let _ = tx.send(SseItem::ReadError);
+                    let _ = tx.send(SseItem::ReadError {
+                        timed_out: io_error_is_timeout(&error),
+                    });
                     break;
                 }
                 None => {
@@ -1438,7 +1494,7 @@ pub(super) fn pump_sse<R: BufRead + Send + 'static>(
     loop {
         let line = match rx.recv_timeout(ABORT_POLL_INTERVAL) {
             Ok(SseItem::Line(line)) => line,
-            Ok(SseItem::ReadError) => return StreamEnd::ReadError,
+            Ok(SseItem::ReadError { timed_out }) => return StreamEnd::ReadError { timed_out },
             Ok(SseItem::Finished) => {
                 // 哨兵之后 channel 随即断开（读线程返回、tx drop）；下一轮 recv 得到
                 // Disconnected，届时按 `finished` 判 Eof。
@@ -1457,7 +1513,7 @@ pub(super) fn pump_sse<R: BufRead + Send + 'static>(
                 return if finished {
                     StreamEnd::Eof
                 } else {
-                    StreamEnd::ReadError
+                    StreamEnd::ReadError { timed_out: false }
                 };
             }
         };
@@ -1503,14 +1559,15 @@ pub(super) fn apply_stream_end(output: &mut TurnOutput, end: StreamEnd, terminal
             );
         }
         StreamEnd::Eof => {}
-        StreamEnd::ReadError => {
+        StreamEnd::ReadError { timed_out } => {
             output.error = Some(
                 TurnError::new(
                     "harness_stream_interrupted",
                     "流式响应中断（连接断开或读取失败）",
                     false,
                 )
-                .with_kind(FailureKind::StreamTransport),
+                .with_kind(FailureKind::StreamTransport)
+                .with_timed_out(timed_out),
             );
         }
     }
@@ -1849,7 +1906,8 @@ impl LlmClient for ChatCompletionsClient {
                         e.message.clone(),
                         is_overflow(self.preset, &e.code, &e.message),
                     )
-                    .with_kind(client_error_kind(&e)),
+                    .with_kind(client_error_kind(&e))
+                    .with_timed_out(send_timed_out(&e)),
                 ),
                 ..Default::default()
             },
@@ -1925,10 +1983,7 @@ impl ChatCompletionsClient {
         } else {
             request.bearer_auth(&self.api_key)
         };
-        let response = request.json(&body).send().map_err(|e| {
-            CommandError::new("harness_network_failed", format!("LLM 请求发送失败：{e}"))
-                .param("reason", e.to_string())
-        })?;
+        let response = request.json(&body).send().map_err(network_send_error)?;
         let status = response.status();
         if !status.is_success() {
             // 错误路径与 Responses 同一份（design D7）：不做方言特判。
@@ -2542,6 +2597,9 @@ struct FixtureError {
     /// **只服务 mock 产品流程**，MUST NOT 作为真实解析层分类证据（R15 用合成字节流）。
     #[serde(default)]
     kind: Option<String>,
+    /// 脚本化「传输层真实超时」（[`TurnError::timed_out`]）；**只服务 mock 产品流程**。
+    #[serde(default)]
+    timed_out: bool,
 }
 
 /// fixture 错误 → 稳定类别（**mock 专用**，change add-harness-turn-retry-nov23 tasks 2.1）：
@@ -2899,6 +2957,7 @@ impl LlmClient for MockClient {
             partial.error = Some(TurnError {
                 kind,
                 http_status: error.http_status,
+                timed_out: error.timed_out,
                 ..TurnError::new(error.code, error.message, context_overflow)
             });
             return partial;
@@ -5147,5 +5206,158 @@ data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":3}}
             MockClient::from_str(r#"{"responses":[{"text":"ok"}]}"#, "web-wire").unwrap();
         mock.complete(&request, &TestStream::default());
         assert_eq!(mock.received_inputs(), &[items]);
+    }
+
+    // ---- 传输层真实超时信号（change harden-review-output-dec21 修订） ----
+
+    /// 起一个本地 HTTP 服务：每个连接先读请求头，再按 `respond` 行事（写回 / 停顿 / 关连接）。
+    fn local_server(respond: impl Fn(std::net::TcpStream) + Send + Sync + 'static) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let respond = std::sync::Arc::new(respond);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let respond = respond.clone();
+                std::thread::spawn(move || {
+                    use std::io::Read;
+                    let mut buf = [0u8; 4096];
+                    let _ = stream.read(&mut buf);
+                    respond(stream);
+                });
+            }
+        });
+        format!("http://{addr}/")
+    }
+
+    const SSE_HEAD: &str =
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n";
+
+    fn write_chunk(stream: &mut std::net::TcpStream, data: &str) {
+        use std::io::Write;
+        let _ = write!(stream, "{:x}\r\n{data}\r\n", data.len());
+        let _ = stream.flush();
+    }
+
+    fn short_client() -> reqwest::blocking::Client {
+        http_client(std::time::Duration::from_millis(300)).unwrap()
+    }
+
+    #[test]
+    fn send_timeout_is_marked_only_for_real_timeouts() {
+        // 真实超时：服务端收下请求后不回响应头。
+        let url = local_server(|stream| {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            drop(stream);
+        });
+        let err = network_send_error(short_client().post(&url).send().unwrap_err());
+        assert_eq!(err.code, "harness_network_failed");
+        assert!(err.params.contains_key("reason"));
+        assert!(send_timed_out(&err), "reqwest 报告的发送超时必须带标记");
+
+        // 反例：服务端收下请求即关连接（立即失败，非超时）。
+        let url = local_server(drop);
+        let err = network_send_error(short_client().post(&url).send().unwrap_err());
+        assert_eq!(err.code, "harness_network_failed");
+        assert!(!send_timed_out(&err), "连接被关不是超时");
+    }
+
+    #[test]
+    fn client_boundary_carries_send_timeout_without_changing_code_or_kind() {
+        let timed = CommandError::new("harness_network_failed", "x").param("timed_out", "true");
+        let plain = CommandError::new("harness_network_failed", "x");
+        for (error, expected) in [(timed, true), (plain, false)] {
+            let turn = TurnError::new(error.code.clone(), error.message.clone(), false)
+                .with_kind(client_error_kind(&error))
+                .with_timed_out(send_timed_out(&error));
+            assert_eq!(turn.kind, FailureKind::NetworkSend, "可重试类别不变");
+            assert_eq!(turn.timed_out, expected);
+            assert!(turn.params.is_empty(), "内部标记不进上屏参数");
+        }
+    }
+
+    /// 三种方言的 SSE 读取：首帧之后服务端停住（真实读超时）与服务端关连接（非超时）。
+    #[test]
+    fn sse_read_timeout_is_marked_for_every_dialect() {
+        type Parse = fn(reqwest::blocking::Response) -> TurnOutput;
+        let dialects: [(&str, &str, Parse); 3] = [
+            (
+                "responses",
+                "event: response.output_text.delta\ndata: {\"delta\":\"半截\"}\n\n",
+                |r| {
+                    parse_sse_reader(
+                        std::io::BufReader::new(r),
+                        protocol_preset(crate::config::ProviderPreset::Kimi),
+                        &TestStream::default(),
+                    )
+                },
+            ),
+            (
+                "chat",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"半截\"}}]}\n\n",
+                |r| {
+                    parse_chat_sse_reader(
+                        std::io::BufReader::new(r),
+                        protocol_preset(crate::config::ProviderPreset::Kimi),
+                        &TestStream::default(),
+                    )
+                },
+            ),
+            (
+                "anthropic",
+                "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"半截\"}}\n\n",
+                |r| {
+                    super::super::anthropic::parse_anthropic_sse_reader(
+                        std::io::BufReader::new(r),
+                        protocol_preset(crate::config::ProviderPreset::Kimi),
+                        &TestStream::default(),
+                    )
+                },
+            ),
+        ];
+        for (name, first, parse) in dialects {
+            let first = first.to_string();
+            let stall = local_server(move |mut stream| {
+                use std::io::Write;
+                let _ = stream.write_all(SSE_HEAD.as_bytes());
+                write_chunk(&mut stream, &first);
+                std::thread::sleep(std::time::Duration::from_secs(3));
+            });
+            let output = parse(short_client().post(&stall).send().unwrap());
+            let error = output.error.expect(name);
+            assert_eq!(error.code, "harness_stream_interrupted", "{name}");
+            assert_eq!(error.kind, FailureKind::StreamTransport, "{name}");
+            assert!(error.timed_out, "{name}: 读超时必须带类型化超时信号");
+        }
+        for (name, first, parse) in dialects {
+            let first = first.to_string();
+            let cut = local_server(move |mut stream| {
+                use std::io::Write;
+                let _ = stream.write_all(SSE_HEAD.as_bytes());
+                write_chunk(&mut stream, &first);
+                // 半个 chunk 后关连接：读错误但不是超时。
+                let _ = stream.write_all(b"ff\r\nabc");
+                let _ = stream.flush();
+            });
+            let output = parse(short_client().post(&cut).send().unwrap());
+            let error = output.error.expect(name);
+            assert_eq!(error.code, "harness_stream_interrupted", "{name}");
+            assert!(!error.timed_out, "{name}: 连接中断不是超时");
+        }
+    }
+
+    #[test]
+    fn io_timeout_detection_reads_typed_sources_only() {
+        assert!(io_error_is_timeout(&std::io::Error::from(
+            std::io::ErrorKind::TimedOut
+        )));
+        let nested = std::io::Error::other(std::io::Error::from(std::io::ErrorKind::TimedOut));
+        assert!(io_error_is_timeout(&nested));
+        assert!(!io_error_is_timeout(&std::io::Error::other(
+            "operation timed out"
+        )));
+        assert!(!io_error_is_timeout(&std::io::Error::from(
+            std::io::ErrorKind::ConnectionReset
+        )));
     }
 }

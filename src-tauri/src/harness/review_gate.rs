@@ -228,14 +228,8 @@ pub fn call_review(
             let _ = runtime.with_session(scope, |session| session.set_review_cursor(next));
         }
     }
+    // 超时类别由传输层类型化信号决定（review::review 读 TurnError::timed_out），不按耗时推断。
     let elapsed = started.elapsed();
-    // 调用失败按耗时细分出超时（change harden-review-output-dec21）。
-    let outcome = match outcome {
-        ReviewOutcome::Error { failure } => ReviewOutcome::Error {
-            failure: failure.with_elapsed(elapsed, llm::REVIEW_TIMEOUT),
-        },
-        verdict => verdict,
-    };
     ReviewRun {
         outcome,
         provider: target.provider.clone(),

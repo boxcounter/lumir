@@ -3808,6 +3808,7 @@ mod tests {
             message: "Your request exceeded k3-256k model token limit: 262144".into(),
             context_overflow: true,
             kind: llm::FailureKind::HttpNon2xx(400),
+            timed_out: false,
             http_status: Some(400),
             raw_body: Some(r#"{"error":{"message":"…"}}"#.into()),
             body_truncated: false,
