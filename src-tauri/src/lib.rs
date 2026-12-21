@@ -1217,13 +1217,18 @@ impl CronRuntime {
 
     /// 「未读失败」的已看标记读数（指示钮三态的判据输入之一）。
     pub(crate) fn failure_seen_after(&self) -> Option<i64> {
-        *self.failure_seen_after.lock().expect("cron runtime poisoned")
+        *self
+            .failure_seen_after
+            .lock()
+            .expect("cron runtime poisoned")
     }
 
     /// 打开列表：把「已看」推进到当下（清除未读失败），并补投一次指示钮刷新。
     pub(crate) fn mark_failures_seen(&self) {
-        *self.failure_seen_after.lock().expect("cron runtime poisoned") =
-            Some(cron::unix_millis());
+        *self
+            .failure_seen_after
+            .lock()
+            .expect("cron runtime poisoned") = Some(cron::unix_millis());
         self.send(CronMessage::ListOpened);
     }
 
@@ -1726,7 +1731,12 @@ impl CronRunner {
                 if !self.delivery_ready(&task.id, &now.date) {
                     return;
                 }
-                match deliver_notification(&self.app, &task.id, &task.name, cron::NoticeKind::Trigger) {
+                match deliver_notification(
+                    &self.app,
+                    &task.id,
+                    &task.name,
+                    cron::NoticeKind::Trigger,
+                ) {
                     Ok(request_id) => {
                         self.delivery_retry.remove(&task.id);
                         self.notify_failures.record_success();
@@ -1791,7 +1801,11 @@ impl CronRunner {
                     },
                 );
                 // 运行记录（change add-cron-task-visibility-dec20）：定时 / 拉取触发都记 `scheduled`。
-                self.state.record_run_start(&task.id, cron::RunSource::Scheduled, cron::unix_millis());
+                self.state.record_run_start(
+                    &task.id,
+                    cron::RunSource::Scheduled,
+                    cron::unix_millis(),
+                );
                 self.mark_fired(&task.id, &now.date);
                 self.emit_indicator();
                 // `cron_run_started` 的产出点在 `harness_cron_run`（运行交接被前端接受的那一刻
@@ -1828,7 +1842,8 @@ impl CronRunner {
         }
         // 运行记录终态（change add-cron-task-visibility-dec20）：最新一条 in_flight →
         // completed / failed，并写会话标识。
-        self.state.record_run_finish(&run.task, result.ok, session_id.clone());
+        self.state
+            .record_run_finish(&run.task, result.ok, session_id.clone());
         // 终态的唯一产出点（design §6.1 / §11）：成功与否只来自这次回执。
         logging::cron_run_finished(&run.task, result.ok, result.error.as_deref());
         // `run-then-notify` 的结果通知在终态之后（design §5.2）；通知通道未就绪时这次投递
@@ -2126,7 +2141,8 @@ impl CronRunner {
                         started: Instant::now(),
                     },
                 );
-                self.state.record_run_start(&task.id, cron::RunSource::Click, cron::unix_millis());
+                self.state
+                    .record_run_start(&task.id, cron::RunSource::Click, cron::unix_millis());
                 self.persist_state();
                 self.emit_indicator();
                 logging::cron_click(&task.id, true, "run", source, None);
@@ -2329,8 +2345,10 @@ impl CronRunner {
     /// 重推指示钮三态（`cron:state`）：任务集 / 运行记录 / 已看标记任一变化时调用。
     /// 只带 `has_tasks` 与三态字面量，不带任务表 / 记录（design §1）。
     fn emit_indicator(&self) {
-        let indicator =
-            cron::indicator(&self.state, self.app.state::<CronRuntime>().failure_seen_after());
+        let indicator = cron::indicator(
+            &self.state,
+            self.app.state::<CronRuntime>().failure_seen_after(),
+        );
         let payload = serde_json::json!({
             "has_tasks": !self.tasks.is_empty(),
             "indicator": indicator.as_str(),
@@ -2355,7 +2373,7 @@ impl CronRunner {
             if let Some(session_id) = self.state.session_id(&task.id) {
                 self.open_session(
                     &task,
-                    &session_id,
+                    session_id,
                     cron::ClickSource::InProcess,
                     "open-session",
                 );
@@ -2382,7 +2400,8 @@ impl CronRunner {
         });
         match self.app.emit(CRON_RUN_EVENT, payload) {
             Ok(()) => {
-                self.state.record_run_start(&task.id, cron::RunSource::Manual, cron::unix_millis());
+                self.state
+                    .record_run_start(&task.id, cron::RunSource::Manual, cron::unix_millis());
                 self.persist_state();
                 self.inflight.insert(
                     run_id,

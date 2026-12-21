@@ -180,7 +180,12 @@ pub const TOOL_NAMES: [&str; 9] = [
 /// 3 件调度工具的名字表（change add-cron-conversational-registration design §2.1）：**只在交互
 /// 发送路径注册**（`run::SessionContext::tool_definitions`）。`TOOL_NAMES` 保持 9 件不变——cron
 /// 交接的工具白名单与子运行定义白名单都以它为界，三件调度工具因此拿不到无人值守运行与子运行。
-pub const CRON_TOOL_NAMES: [&str; 4] = ["cron_task_create", "cron_task_list", "cron_task_remove", "cron_task_pause"];
+pub const CRON_TOOL_NAMES: [&str; 4] = [
+    "cron_task_create",
+    "cron_task_list",
+    "cron_task_remove",
+    "cron_task_pause",
+];
 
 pub const PLAN_TOOL_NAME: &str = super::plan::PLAN_TOOL_NAME;
 
@@ -683,7 +688,11 @@ pub fn permission_subject(name: &str, args: &serde_json::Value) -> String {
                 .unwrap_or_default();
             format!("{id} {at} {days}")
         }
-        "cron_task_pause" => args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        "cron_task_pause" => args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
         _ => args
             .get("path")
             .and_then(|v| v.as_str())
@@ -930,7 +939,10 @@ pub fn approval_preview(
         // 暂停 / 恢复（change add-cron-task-visibility-dec20）：id + paused + at。
         "cron_task_pause" => {
             let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            let paused = args.get("paused").and_then(|v| v.as_bool()).unwrap_or(false);
+            let paused = args
+                .get("paused")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let at = crate::config::config_dir()
                 .ok()
                 .map(|dir| dir.join("config.json"))
@@ -4401,7 +4413,11 @@ mod tests {
         fn remove(&self, _id: &str) -> Result<cron::CronRemoveOutcome, cron::CronToolError> {
             unreachable!("本用例不走 remove")
         }
-        fn pause(&self, _id: &str, _paused: bool) -> Result<cron::CronPauseOutcome, cron::CronToolError> {
+        fn pause(
+            &self,
+            _id: &str,
+            _paused: bool,
+        ) -> Result<cron::CronPauseOutcome, cron::CronToolError> {
             unreachable!("本用例不走 pause")
         }
     }
@@ -4421,7 +4437,11 @@ mod tests {
         fn remove(&self, _id: &str) -> Result<cron::CronRemoveOutcome, cron::CronToolError> {
             unreachable!("本用例不走 remove")
         }
-        fn pause(&self, _id: &str, _paused: bool) -> Result<cron::CronPauseOutcome, cron::CronToolError> {
+        fn pause(
+            &self,
+            _id: &str,
+            _paused: bool,
+        ) -> Result<cron::CronPauseOutcome, cron::CronToolError> {
             unreachable!("本用例不走 pause")
         }
     }
@@ -4441,7 +4461,11 @@ mod tests {
         fn remove(&self, _id: &str) -> Result<cron::CronRemoveOutcome, cron::CronToolError> {
             Err(self.0.clone())
         }
-        fn pause(&self, _id: &str, _paused: bool) -> Result<cron::CronPauseOutcome, cron::CronToolError> {
+        fn pause(
+            &self,
+            _id: &str,
+            _paused: bool,
+        ) -> Result<cron::CronPauseOutcome, cron::CronToolError> {
             Err(self.0.clone())
         }
     }

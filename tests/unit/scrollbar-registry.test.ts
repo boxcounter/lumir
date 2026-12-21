@@ -93,6 +93,7 @@ const REGISTRY: RegistryEntry[] = [
       ".lumir-link-suggest-list",
       ".lumir-hp-transcript",
       ".lumir-hp-composer",
+      ".cron-popover",
     ],
     note:
       "纵向阅读面与浮层列表：右缘 ≥8px 是留白 / 空轨道，overlay 条不压可点件；改档会让全部" +

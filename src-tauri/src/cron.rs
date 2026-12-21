@@ -1151,7 +1151,7 @@ pub fn indicator(state: &CronState, seen_after: Option<i64>) -> CronIndicator {
                 running = true;
             }
             if record.status == RunStatus::Failed
-                && seen_after.map_or(true, |seen| record.started_at > seen)
+                && seen_after.is_none_or(|seen| record.started_at > seen)
             {
                 unread = true;
             }
@@ -1247,7 +1247,11 @@ impl CronState {
         let Some(records) = self.runs.get_mut(task) else {
             return;
         };
-        let status = if ok { RunStatus::Completed } else { RunStatus::Failed };
+        let status = if ok {
+            RunStatus::Completed
+        } else {
+            RunStatus::Failed
+        };
         if let Some(record) = records
             .iter_mut()
             .rev()
@@ -2116,14 +2120,15 @@ fn apply_remove(root: &mut serde_json::Value, id: &str) -> Result<(), CronToolEr
 /// （不写 `false`，与「缺省键不被写死」同口径）。目标不存在报 `cron_task_not_found`，配置逐字节不变。
 pub fn pause_task_at(path: &Path, id: &str, paused: bool) -> Result<(), CronToolError> {
     let mut deferred: Option<CronToolError> = None;
-    let write = crate::config::update_json_atomic(path, |root| match apply_pause(root, id, paused) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            deferred = Some(error);
-            // 哨兵只用来中止写入；真实失败经 deferred 带出（见 create_task_at 同处注释）。
-            Err(CommandError::new("config_write_failed", "任务未更新"))
-        }
-    });
+    let write =
+        crate::config::update_json_atomic(path, |root| match apply_pause(root, id, paused) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                deferred = Some(error);
+                // 哨兵只用来中止写入；真实失败经 deferred 带出（见 create_task_at 同处注释）。
+                Err(CommandError::new("config_write_failed", "任务未更新"))
+            }
+        });
     if let Some(error) = deferred {
         return Err(error);
     }

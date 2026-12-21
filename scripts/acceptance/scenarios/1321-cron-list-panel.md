@@ -34,15 +34,16 @@ steps:
     expect:
       - label: 列表显示任务名称（name，不是 id）
         ax: { has: "验收列表任务" }
-      - label: 列表提供暂停 / 立即运行两个操作
+      - label: 列表提供暂停操作
         ax: { has: "暂停" }
+      - label: 列表提供立即运行操作
         ax: { has: "立即运行" }
 
   - name: 点「暂停」
     do: click
     target: { role: AXButton, name: "^暂停$" }
     expect:
-      - label: 配置写入该任务的 paused: true
+      - label: "配置写入该任务的 paused: true"
         file: { path: "env:config.json", has: '"paused": true' }
 
   - name: 点「恢复」

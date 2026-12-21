@@ -3105,18 +3105,34 @@ pub(crate) fn validate_cron_task(
         Some(serde_json::Value::String(text)) => {
             let trimmed = text.trim();
             if trimmed.is_empty() {
-                return Err(invalid("name", &id, "为空白或空串（请为该任务补上名称）".to_string()));
+                return Err(invalid(
+                    "name",
+                    &id,
+                    "为空白或空串（请为该任务补上名称）".to_string(),
+                ));
             }
             if text.contains('\n') {
-                return Err(invalid("name", &id, "含换行（请为该任务补上名称）".to_string()));
+                return Err(invalid(
+                    "name",
+                    &id,
+                    "含换行（请为该任务补上名称）".to_string(),
+                ));
             }
             if text.chars().count() > 40 {
-                return Err(invalid("name", &id, "超过 40 个字符（请为该任务补上名称）".to_string()));
+                return Err(invalid(
+                    "name",
+                    &id,
+                    "超过 40 个字符（请为该任务补上名称）".to_string(),
+                ));
             }
             text.clone()
         }
         _ => {
-            return Err(invalid("name", &id, "缺失或不是字符串（请为该任务补上名称）".to_string()));
+            return Err(invalid(
+                "name",
+                &id,
+                "缺失或不是字符串（请为该任务补上名称）".to_string(),
+            ));
         }
     };
 
@@ -8147,11 +8163,7 @@ mod tests {
             let snap = load_from(&f.0);
             assert!(snap.config.cron.tasks.is_empty(), "{body}");
             assert_eq!(snap.cron_issues[0].field, "name", "{body}");
-            assert!(
-                snap.warnings[0].contains("补上名称"),
-                "{:?}",
-                snap.warnings
-            );
+            assert!(snap.warnings[0].contains("补上名称"), "{:?}", snap.warnings);
         }
     }
 
@@ -8159,9 +8171,7 @@ mod tests {
     #[test]
     fn cron_name_newline_or_long_rejected_and_paused_falls_back() {
         let label = |_id: &str| "cron_task_create".to_string();
-        let base = || {
-            serde_json::json!({"id":"t","name":"任务","vault":"/tmp/v","at":"21:00","prompt":"p"})
-        };
+        let base = || serde_json::json!({"id":"t","name":"任务","vault":"/tmp/v","at":"21:00","prompt":"p"});
         // 含换行
         let mut item = base();
         item["name"] = serde_json::json!("含\n换行");
