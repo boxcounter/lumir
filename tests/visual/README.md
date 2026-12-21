@@ -501,7 +501,7 @@ change `app-splash-screen` 把入口换成启动层（`src/boot.ts`）：先读�
 失败，不落新文件；刷新基线仍走 `--update` / `--update-all`（见下）。缺省模式同样**不接受**
 `--update-snapshots` / `-u` 覆盖：后置开关会盖掉前置的 `=none`（实测
 `--update-snapshots=none --update-snapshots=all` 在缺基线时写出新基线并报通过），显式传了即报错退出。
-这条防线只覆盖经 `scripts/visual/run.sh` 的调用；手动路径（上一节的 `pnpm --dir tests/visual test`
+这条防线只覆盖经 `scripts/visual/run.sh` 的调用；手动路径（「运行」节的 `pnpm --dir tests/visual test`
 与裸 `playwright test`）不受覆盖，缺基线时仍会写新基线。
 
 ### 容差内的过期基线：`--update-all <spec...>`（按「基线更新分两种」核对后的动作）
