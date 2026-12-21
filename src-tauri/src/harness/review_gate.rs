@@ -239,7 +239,8 @@ pub fn call_review(
     }
 }
 
-/// 会话 JSONL 的审查留痕（design §5）：决定、理由、耗时、所用模型；不含审查输入。
+/// 会话 JSONL 的审查留痕（design §5）：决定、理由、耗时、provider 与模型；出错时写错误码 `code` 和失败类别 `failure`。
+/// 不写审查输入全文或审查模型原始输出。
 pub fn record_payload(
     call_id: &str,
     tool: &str,
