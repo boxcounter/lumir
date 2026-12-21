@@ -24,13 +24,14 @@
 `NotDue / Fire` 两档（`Done` 不再单独产出——「该时刻已触发」被 `last_fired` 的严格大于语义自然覆盖）：
 
 1. `paused` ⇒ `NotDue`。
-2. 在时刻集合里找「最晚一个满足 `last_fired < f ≤ now` 且 `weekday(f) ∈ days`」的 `f`；不存在 ⇒ `NotDue`。
+2. 在时刻集合里找「最晚一个满足 `f 所在本地日期 = 今天`、`last_fired < f ≤ now`、`weekday(f) ∈ days`」的 `f`；不存在 ⇒
+   `NotDue`。
 3. 存在 ⇒ `Fire(f)`（把 `f` 作为本次派发时刻，`f` 的时间戳作为新的 `last_fired`）。
 
-「只补最晚一个」是这条的直接结果：`f` 之前被错过的时刻严格小于 `f`、永远不被选中，也就不被逐个补发。跨日也不补旧时刻
-——只补「最晚一个已过点时刻」。「错过的时刻数」由 `f` 与 `last_fired` 之间的时刻个数派生（见 §4）。`latest_due_moment` 与
-`next_fire`（列表用）共用同一份时刻集合派生，避免两份调度逻辑。`plan_reload` 的种子判据与 `decide` 用**同一个**
-`latest_due_moment`，不各写一份。
+「今天之内只补最晚一个」是这条的直接结果：`f` 之前被错过的**今天**时刻严格小于 `f`、永远不被选中，也就不被逐个补发。
+昨天及更早的应触发时刻因「本地日期 = 今天」的条件被整段排除，不补、不计入 `missed`。「错过的时刻数」由 `f` 与 `last_fired`
+之间的**今天**时刻个数派生（见 §4）。`latest_due_moment` 与 `next_fire`（列表用）共用同一份时刻集合派生，避免两份调度
+逻辑。`plan_reload` 的种子判据与 `decide` 用**同一个** `latest_due_moment`，不各写一份。
 
 ## 3. 去重状态：时刻键 + schema 升 2
 
@@ -56,8 +57,9 @@
 - `usage: Option<{input_tokens: u64, output_tokens: u64}>`：运行终态回执时，由 lib.rs 侧读该次运行的会话用量差——
   `new` 会话取会话总量，`dedicated` 会话取「相对上次运行终态」的增量（专用会话跨次累计，必须取差，否则会重复计数）。
   `notified` 记录、未到模型调用即失败的运行、以及未来脚本任务缺省。
-- `missed: Option<u64>`：本次派发跳过的更早应触发时刻数——严格位于 `last_fired` 与本次触发时刻 `f` 之间（开区间）、且命中
-  `days` 的时刻个数。无 `last_fired`（首次触发）时是该区间内命中 `days` 的时刻总数。只在 `> 0` 且来源为 `scheduled` 时落盘。
+- `missed: Option<u64>`：本次派发跳过的更早应触发时刻数——严格位于 `last_fired` 与本次触发时刻 `f` 之间（开区间）、命中
+  `days`、且所在本地日期 = 今天 的时刻个数。昨天及更早的应触发时刻不补、不计入 `missed`。无 `last_fired`（首次触发）时
+  是该区间内命中 `days` 且属于今天的时刻总数。只在 `> 0` 且来源为 `scheduled` 时落盘。
 
 「今日 token 用量」是派生读数：对 `runs` 里 `started_at` 落在今天（本地日期）的记录求和，后端在只读查询里算好给前端与
 `cron_task_list`，不另存累计字段（避免第二个真源，REVIEW.md「同一语义两处真源」）。
