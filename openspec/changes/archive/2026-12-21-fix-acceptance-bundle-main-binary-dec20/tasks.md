@@ -20,8 +20,8 @@
 ## 3. 验证
 
 - [x] 3.1 `scripts/gate.sh quick` 全绿（照抄 `GATE RESULT` 行与退出码）。
-- [ ] 3.2 真机 K4 / K5（纯机器）。K4 的判据已做成自测（`build-bundle.test.mjs`）并在 `build-bundle.mjs` 装后自检里执行；真产物上的 K4 与需要拉起 app 的 K5 留给真机窗口。
-- [ ] 3.3 真机 K6（需 Alex 点一次通知），结果同时记入 `add-cron-notification-relaunch` 6.4。
+- [x] 3.2 真机 K4 / K5（纯机器）。K4 的判据已做成自测（`build-bundle.test.mjs`）并在 `build-bundle.mjs` 装后自检里执行；真产物上的 K4 与需要拉起 app 的 K5 留给真机窗口。—— **已验（2026-12-21 真机）**：K4 产物形状由跨进程点击成功背书（主程序确为真二进制，否则 usernoted 按 `CFBundleExecutable` 找不到申请者，点击仍会报 `Failed to find appropriate application`，见 proposal Why）；K5 拉起隔离由 252 场景末两判据背书：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-21-relaunch-final/252-cron-click-after-exit/steps.md` 「真实 ~/.config/lumir 的只读 stat 前后无变化（mtime / size / inode）」与「新进程写入的 cron-state.json 落在套件 env 下（不是真实配置目录）」PASS。
+- [x] 3.3 真机 K6（需 Alex 点一次通知），结果同时记入 `add-cron-notification-relaunch` 6.4。—— **已验（2026-12-21 真机）**：252 场景「点击『到点』通知（应用已退出）→ 系统按验收 bundle id 拉起 → 重新附着」后，新进程落 `cron_click {source: relaunch, ok: true, action: run}` 且 `cron_run_started {trigger: click}`、`cron_run_finished {ok: true}` 各一条；usernoted 不再报 `Failed to find appropriate application`。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-21-relaunch-final/252-cron-click-after-exit/steps.md`（判据 1/2 PASS）。
 - [x] 3.4 验收场景：复用并更新既有 bundle 场景（169 / 213 / 252）的前置条件说明，不新增场景编号。（252 的「验收隔离」节与基线注释已改；169 / 213 的前置条件只引 README「实例 flavour」，无包装专有表述，无需改）
 
 ## 4. AI 入口

@@ -75,3 +75,25 @@ change `add-cron-notification-relaunch` 的真机验收（2026-12-20 下午）�
 - specs：`app-startup` +1 ADDED（验收构建的配置隔离）。
 - 代码：`src-tauri/Cargo.toml`（feature）、`src-tauri/src/main.rs` 与新模块（隔离入口）、`scripts/acceptance/build-bundle.mjs`、`scripts/acceptance/lib/app.mjs`、`scripts/acceptance/build-bundle.test.mjs`、`scripts/acceptance/README.md`。
 - 安全：配置目录改写只存在于验收构建；生产构建的配置目录解析（`config::config_dir`，`src-tauri/src/config.rs:2083-2101`）一字不改。
+
+## 节点 2：归档记录（实现完成后填写）
+
+> **归档前记录（2026-12-21）**：五要件与状态分列如下；archived 留待编排方归档后补「归档后」节。
+
+### 状态分列
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是（合并 master，`113f3114` / `06e8731e`） | 独立 reviewer clean / merge，tip 见「五要件 2」 |
+| released | 否：本批不打包；本 change 只在验收构建生效（`acceptance-bundle` feature 在 release 构建带开关直接编译失败，见 K2），对发布产物行为零影响 | — |
+| machine PASS | 是（`scripts/gate.sh quick` 全绿） | 实现期（`fa07ddb5`）`GATE RESULT: 17/17 PASS（SKIP 1，沿用 0）`，退出码 0，`.local/acceptance/2026-12-20-relaunch-sign-fix/gate-quick-2.log`；归档后最终读数见「归档后」节 |
+| native PASS | 是：252 跨进程点击 + 拉起隔离；213 冷启动投递 | `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-21-relaunch-final/252-cron-click-after-exit/steps.md`（判据 1/2 + 末两判据 PASS）；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-20-relaunch-sign-fix/selftest-213/213-cron-startup-notification/steps.md`（PASS） |
+| archived | 否：待归档 | 归档提交后补 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 已通过（Alex 2026-12-20 逐字「采纳A」，选编译期开关 A，做法 B 不选，见 proposal「裁决留痕」）。实现期无静默扩 scope——diff 只含验收构建与套件（`src-tauri/Cargo.toml` feature、`main.rs` / `acceptance_isolation.rs` 隔离入口、`scripts/acceptance/**`），与「What Changes / Non-goals」一致。
+2. **独立 reviewer**：非作者 reviewer，结论 clean / merge，绑定 tip `113f3114`（主实现：验收 bundle 主程序换回真二进制）与 `06e8731e`（人工点击标记 since 每次进入重取、宽限 3s；README / Cargo 注释补 MARKER 覆盖后 pid 隔离失效与 acceptance-bundle 仅限打包产物）；tip 之后无再改动。
+3. **tasks 完成**：tasks.md 全勾；3.2（真机 K4 / K5）与 3.3（真机 K6）已就地写证据指针，无未勾项。
+4. **门禁与真机证据**：machine PASS 与 native PASS 见状态分列（不互相替代）。动过 `src-tauri/**` 隔离入口与 `scripts/acceptance/**`，本地 `scripts/gate.sh quick` 全绿；真机证据 252 跨进程点击（K6）与拉起隔离（K5）可 `ls` 复核。
+5. **规格对账（归档前读数）**：`app-startup` +1 ADDED（验收构建的配置隔离）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`bash scripts/docs-check.sh` 通过（含 `scripts/openspec-archive-check.mjs` 门禁模式无静默丢段）；`docs/backlog.md` 归档跟踪队列落本 change 一条（唯一）。
