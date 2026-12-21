@@ -199,11 +199,13 @@ test("modeline：无语言钮、meta 只显示总行数；右段顺序固定；5
   await expect(page.locator(".modeline-meta")).toHaveText("7 行");
   await expect(page.locator(".modeline-meta")).not.toContainText("Markdown");
   await expect(page.locator(".modeline-meta")).not.toContainText("UTF-8");
-  // DOM 相对顺序：meta → version（仅窄窗可见）→ content-width → line-numbers → theme。
+  // DOM 相对顺序：meta → version（仅窄窗可见）→ cron 指示钮（无任务时隐藏，排在栏宽入口之前）
+  // → content-width → line-numbers → theme。
   const childClasses = await page.locator(".modeline-right > *").evaluateAll((nodes) => nodes.map((node) => node.className));
   expect(childClasses).toEqual([
     "modeline-meta",
     "modeline-version",
+    "modeline-cron",
     "modeline-content-width",
     "modeline-line-numbers",
     "modeline-theme",

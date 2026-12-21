@@ -432,6 +432,27 @@ export const OPENERS: Record<string, Opener> = {
     },
     returnsFocus: (page) => activeIs(page, ".modeline-content-width"),
   },
+  "cron-popover": {
+    root: "#lumir-cron-popover",
+    prepare: async (page) => {
+      await boot(page);
+      await focusEditor(page);
+      // 无任务时后端不推 cron:state，手动把指示钮置为可见的 idle 态再点开（无后端时列表读空态）。
+      await page.evaluate(() => {
+        const btn = document.querySelector<HTMLButtonElement>(".modeline-cron");
+        if (!btn) return;
+        btn.hidden = false;
+        btn.dataset.state = "idle";
+        btn.title = "定时任务：空闲";
+        btn.setAttribute("aria-label", btn.title);
+      });
+    },
+    open: async (page) => {
+      await page.locator(".modeline-cron").click();
+      await page.locator("#lumir-cron-popover").waitFor({ state: "visible" });
+    },
+    returnsFocus: (page) => activeIs(page, ".modeline-cron"),
+  },
   "table-fullscreen": {
     root: ".lumir-table-fs-overlay",
     prepare: async (page) => {

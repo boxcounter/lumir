@@ -290,11 +290,16 @@ export function createCronUi(deps: CronUiDeps): CronUi {
   }
 
   async function refresh(): Promise<void> {
-    const data = (await invoke("cron_list")) as CronListResponse;
-    applyIndicator(data);
-    render(data.tasks);
-    // 打开列表即清除「未读失败」（design §3），后端重推一次三态。
-    void invoke("cron_list_opened");
+    try {
+      const data = (await invoke("cron_list")) as CronListResponse;
+      applyIndicator(data);
+      render(data.tasks);
+      // 打开列表即清除「未读失败」（design §3），后端重推一次三态。
+      void invoke("cron_list_opened");
+    } catch {
+      // 后端不可用（启动早期 / 无后端）时列表显示空态，不抛出；指示钮三态由 cron:state 事件维持。
+      render([]);
+    }
   }
 
   function show(): void {
