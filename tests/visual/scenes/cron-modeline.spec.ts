@@ -224,6 +224,7 @@ test("面板各区块：等你处理 / 今天时间线 / 接下来 / 近 7 天 /
   await expect(todayRows.locator(".cron-row-l2")).toHaveText(["已完成", "运行失败", "已提醒，未处理"]);
   // 失败行「看原因」展开详情：时间 / 卡在 / 原因 + 两个动作。
   await todayRows.locator(".cron-row-main").nth(1).click();
+  await expect(todayRows.locator(".cron-row-go").nth(1)).toContainText("收起");
   const detail = panel.locator(".cron-detail");
   await expect(detail).toContainText("卡在");
   await expect(detail).toContainText("没连上模型服务，或模型报错了");

@@ -3612,6 +3612,8 @@ const COPY_TABLE = {
   D1432: { zh: "最近几次", en: "Recent runs" },
   D1433: { zh: "每天 {time}", en: "Every day {time}" },
   D1434: { zh: "{days} {time}", en: "{days} {time}" },
+  // D1435：「近 7 天」按天汇总里「那天只有没处理的提醒、没有任何运行」的说法（不声称运行）。
+  D1435: { zh: "{count} 条提醒等你处理", en: "{count} reminders need you" },
 
 } satisfies Record<string, CopyEntry>;
 

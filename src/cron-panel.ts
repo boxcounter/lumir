@@ -251,6 +251,8 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     const again = navAttr(button("cron-detail-btn is-primary", t("D1414")), `retry:${row.key}`);
     again.addEventListener("click", () => retry(row.taskId));
     const session = navAttr(button("cron-detail-btn", t("D1415")), `detail-session:${row.key}`);
+    // 该次失败没有留下会话时无从「看过程」：与「全部任务」菜单里的打开会话同口径，置灰而不是点了没反应。
+    session.disabled = row.sessionId === null;
     session.addEventListener("click", () => openSessionOf(row.taskId, row.sessionId));
     actions.append(again, session);
     detail.append(actions);
@@ -261,17 +263,20 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     const wrap = el("div", "cron-row");
     wrap.setAttribute("role", "listitem");
     const main = navAttr(button("cron-row-main"), `row:${row.key}`);
-    if (row.action === "why") main.setAttribute("aria-expanded", String(state.detailKeys.has(row.key)));
+    const expanded = row.action === "why" && state.detailKeys.has(row.key);
+    if (row.action === "why") main.setAttribute("aria-expanded", String(expanded));
     const text = el("span", "cron-row-text");
     text.append(el("div", "cron-row-l1", row.taskName), el("div", "cron-row-l2", row.result));
     main.append(el("span", "cron-row-time", row.time), iconOf(row.kind), text);
     if (row.action !== null) {
-      main.append(el("span", "cron-row-go", `${row.actionLabel} →`));
+      // 失败详情展开后主动作切成「收起」（定稿原型同一形态）；收起态读视图模型给的「看原因」。
+      const label = expanded ? t("D1410") : row.actionLabel;
+      main.append(el("span", "cron-row-go", `${label} →`));
       main.addEventListener("click", () => rowAction(row));
     }
     wrap.append(main);
     if (withMenu) appendMore(wrap, row.taskId, `row:${row.key}`);
-    if (row.action === "why" && state.detailKeys.has(row.key)) wrap.append(detailOf(row));
+    if (expanded) wrap.append(detailOf(row));
     return wrap;
   }
 

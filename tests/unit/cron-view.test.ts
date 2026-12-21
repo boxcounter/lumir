@@ -239,6 +239,28 @@ test("近 7 天：按天一行汇总，只列有记录的日子，今天不重�
   assert.equal(days[0].runs.length, 2, "展开可看当天每次运行");
 });
 
+test("近 7 天：运行次数只数真正发生过的运行，只有未处理提醒的日子不声称「运行」", () => {
+  const days = weekRows(
+    [
+      task([
+        // 前天：一次运行 + 一条没处理的提醒 ⇒ 只数那次运行。
+        run({ started_at: at(9, 0, -2), status: "completed" }),
+        run({ started_at: at(16, 30, -2), status: "notified", session_id: null }),
+        // 昨天：只有一条没处理的提醒 ⇒ 没有任何运行。
+        run({ started_at: at(16, 30, -1), status: "notified", session_id: null }),
+      ]),
+    ],
+    NOW,
+  );
+  assert.deepEqual(
+    days.map((day) => [day.dateKey, day.kind, day.summary]),
+    [
+      ["2026-12-20", "wait", "1 条提醒等你处理"],
+      ["2026-12-19", "ok", "1 次运行全部完成"],
+    ],
+  );
+});
+
 // ---------------------------------------------------------------------------
 // 失败详情与保留上限
 // ---------------------------------------------------------------------------

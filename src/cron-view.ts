@@ -228,7 +228,8 @@ export interface NextRow {
 export interface WeekDayRow {
   dateKey: string;
   label: string;
-  kind: "ok" | "fail";
+  /** `wait` = 那天只有没处理的提醒、没有任何运行。 */
+  kind: "ok" | "fail" | "wait";
   summary: string;
   runs: TimelineRow[];
 }
@@ -373,6 +374,9 @@ export function nextRow(tasks: readonly CronTask[], now: number): NextRow | null
 }
 
 /** 「近 7 天」：今天之前的 7 个本地日，按天一行汇总（只列有记录的日子，最近的在前）。 */
+/** 计入「运行次数」的终态：真正发起过运行的三种；`notified` 只是提醒过、没跑，不算运行。 */
+const RUN_STATUSES: readonly string[] = ["completed", "failed", "in_flight"];
+
 export function weekRows(tasks: readonly CronTask[], now: number): WeekDayRow[] {
   const all = flatRuns(tasks);
   const today = dateKey(now);
@@ -383,15 +387,20 @@ export function weekRows(tasks: readonly CronTask[], now: number): WeekDayRow[] 
     if (key === today) continue;
     const runs = all.filter((flat) => dateKey(flat.run.started_at) === key).sort(byStartedAt);
     if (runs.length === 0) continue;
+    // 运行次数只数真正发生过的运行；只有未处理提醒的日子不声称「运行」，改说「N 条提醒等你处理」。
+    const runCount = runs.filter((flat) => RUN_STATUSES.includes(flat.run.status)).length;
     const failed = runs.filter((flat) => flat.run.status === "failed").length;
+    const pending = runs.filter((flat) => flat.run.status === "notified").length;
     days.push({
       dateKey: key,
       label: t(WEEKDAY_BY_INDEX[new Date(dayMillis).getDay()] ?? "D537"),
-      kind: failed > 0 ? "fail" : "ok",
+      kind: failed > 0 ? "fail" : runCount === 0 ? "wait" : "ok",
       summary:
         failed > 0
-          ? t("D1427", { count: runs.length, failed })
-          : t("D1426", { count: runs.length }),
+          ? t("D1427", { count: runCount, failed })
+          : runCount === 0
+            ? t("D1435", { count: pending })
+            : t("D1426", { count: runCount }),
       runs: runs.map(rowOf),
     });
   }
