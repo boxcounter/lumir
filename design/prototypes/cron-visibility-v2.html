@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>定时任务面板 v2 定稿原型（今日动态）</title>
+<title>定时任务面板 v2 交互原型（今日动态）</title>
 <style>
 /* token 取自 src/style.css 三主题块（light / dark / eink），只抄本原型用到的子集 */
 :root[data-theme="light"]{--frame:#f4f4f1;--content-bg:#fdfdfc;--preview-bg:#fff;--border:#e3e2dd;--border-soft:#edece7;--text:#21201a;--text-2:#6e6c61;--text-3:#a9a79b;--sel:#e8e7e1;--hover:rgba(0,0,0,.038);--accent:#3a5fcd;--accent-tint:#eef1fb;--pending:#a06e0f;--pending-tint:#faf3e1;--ok:#2c7a4d;--danger:#bf4438;--danger-tint:#f9ecea;--shadow-raise:0 4px 16px rgba(0,0,0,.1);--pop-bw:1px}
@@ -15,7 +15,7 @@
 body{margin:0;font-family:var(--font-sans);color:var(--text);background:#8d8c88;min-height:100vh;padding:24px 0}
 button{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:5px}
-.window{position:relative;margin:0 auto;height:600px;display:grid;grid-template-rows:42px minmax(0,1fr) 25px;background:var(--frame);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.window{position:relative;margin:0 auto;height:600px;display:grid;grid-template-rows:42px minmax(0,1fr) 25px;grid-template-columns:minmax(0,1fr) auto;background:var(--frame);border:1px solid var(--border);border-radius:10px;overflow:hidden}
 .titlebar{display:flex;align-items:center;gap:10px;padding:0 12px;font-size:var(--fs-ui-s);color:var(--text-2)}
 .traffic{display:flex;gap:7px}.traffic i{width:11px;height:11px;border-radius:50%;background:var(--border)}
 .content{margin:0 10px;background:var(--content-bg);border:1px solid var(--border-soft);border-radius:8px;padding:28px 40px;color:var(--text-3);font-size:15px;line-height:1.8;overflow:hidden}
@@ -74,6 +74,32 @@ button{font:inherit;color:inherit}
 .menu{position:absolute;z-index:9;min-width:132px;padding:4px;background:var(--preview-bg);border:var(--pop-bw) solid var(--border);border-radius:8px;box-shadow:var(--shadow-raise);display:none}
 .menu.open{display:block}.menu button{display:block;width:100%;padding:5px 10px;border:none;background:none;border-radius:5px;text-align:left;font-size:var(--fs-ui-s);cursor:pointer}.menu button:hover,.menu button:focus{background:var(--hover);outline:none}
 .toast{position:absolute;left:50%;bottom:40px;transform:translateX(-50%);padding:6px 12px;border-radius:7px;background:var(--text);color:var(--preview-bg);font-size:var(--fs-meta);opacity:0;transition:opacity .15s;pointer-events:none;white-space:nowrap}.toast.show{opacity:.92}
+.titlebar,.modeline{grid-column:1 / -1}
+.content{grid-column:1;position:relative}
+.content h1{margin:0 0 6px;font-size:20px;color:var(--text)}.content h2{margin:14px 0 4px;font-size:16px;color:var(--text)}
+.content .doc{color:var(--text);font-size:14.5px;line-height:1.75}.content .doc p{margin:0 0 6px}.content .doc li{margin:0}
+.caret-line{position:relative;min-height:24px;background:var(--accent-tint);border-radius:3px}
+.caret-line::before{content:"";position:absolute;left:2px;top:4px;width:2px;height:17px;background:var(--accent);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.hp{grid-column:2;grid-row:2;width:300px;margin-right:10px;background:var(--content-bg);border:1px solid var(--border-soft);border-radius:8px;display:flex;flex-direction:column;overflow:hidden;font-size:var(--fs-ui-s)}
+.hp[hidden]{display:none}
+.hp-head{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--border-soft);font-weight:600}
+.hp-head button{border:none;background:none;cursor:pointer;color:var(--text-2);border-radius:4px}
+.hp-body{padding:10px 12px;overflow:auto;display:flex;flex-direction:column;gap:8px;color:var(--text)}
+.hp-msg{padding:6px 9px;border-radius:7px;background:var(--hover);line-height:1.55}.hp-msg.user{align-self:flex-end;background:var(--accent-tint)}
+.hp-tool{display:flex;align-items:center;gap:6px;color:var(--text-2);font-size:var(--fs-meta)}
+.row.paused .l1,.row.paused .t,.row.paused .ic{opacity:.5}
+.tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:99px;background:var(--hover);color:var(--text-2);font-size:10.5px;font-weight:400;vertical-align:1px}
+.detail{margin:0 var(--sp-1) var(--sp-3) 60px;padding:var(--sp-4) var(--sp-5);border-left:2px solid var(--border);font-size:var(--fs-meta);color:var(--text-2);line-height:1.65}
+.detail.fail{border-left-color:var(--danger)}
+.detail dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:1px 10px}.detail dt{color:var(--text-3)}.detail dd{margin:0;color:var(--text)}
+.detail .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.btn{padding:3px 10px;border:1px solid var(--border);border-radius:99px;background:var(--preview-bg);font-size:var(--fs-meta);cursor:pointer}.btn:hover{background:var(--hover)}.btn.primary{border-color:var(--accent);color:var(--accent)}
+.detail ul{margin:4px 0 0;padding:0;list-style:none}.detail li{display:flex;align-items:center;gap:6px}
+.palette{position:absolute;left:50%;top:60px;transform:translateX(-50%);width:420px;max-width:calc(100% - 40px);background:var(--preview-bg);border:var(--pop-bw) solid var(--border);border-radius:10px;box-shadow:var(--shadow-raise);z-index:20;overflow:hidden}
+.palette[hidden]{display:none}
+.palette input{width:100%;padding:10px 12px;border:none;border-bottom:1px solid var(--border-soft);background:transparent;color:var(--text);font:inherit;font-size:var(--fs-ui);outline:none}
+.palette ul{margin:0;padding:4px;list-style:none}.palette li{padding:6px 10px;border-radius:6px;font-size:var(--fs-ui-s);color:var(--text);cursor:pointer;display:flex;justify-content:space-between}.palette li.on{background:var(--sel)}.palette li small{color:var(--text-3)}
 /* 原型控制面板（不属于产品 UI） */
 .panel{position:fixed;left:12px;top:12px;width:212px;padding:10px 12px;background:#fff;color:#111;border:1px solid #444;border-radius:8px;font:12px/1.4 -apple-system,sans-serif;z-index:99}
 .panel h3{margin:0 0 6px;font-size:12.5px}.panel .g{margin-bottom:7px}.panel .g>span{display:block;color:#666;margin-bottom:2px}
@@ -84,17 +110,19 @@ button{font:inherit;color:inherit}
 <body>
 <div class="panel" id="panel" aria-label="原型控制面板">
   <h3>原型控制面板</h3>
-  <div class="g"><span>状态</span><button data-k="state" data-v="failed">有失败</button><button data-k="state" data-v="pending">待处理提醒</button><button data-k="state" data-v="ok">全部正常</button><button data-k="state" data-v="empty">空态</button></div>
+  <div class="g"><span>起始状态</span><button data-k="state" data-v="failed">有失败</button><button data-k="state" data-v="pending">待处理提醒</button><button data-k="state" data-v="ok">全部正常</button><button data-k="state" data-v="empty">空态</button></div>
   <div class="g"><span>主题</span><button data-k="theme" data-v="light">浅</button><button data-k="theme" data-v="dark">深</button><button data-k="theme" data-v="eink">墨水屏</button></div>
   <div class="g"><span>窗口宽度</span><button data-k="w" data-v="1200">1200</button><button data-k="w" data-v="760">760</button><button data-k="w" data-v="560">560</button></div>
-  <div class="g"><span>浮层</span><button data-k="open" data-v="1">开</button><button data-k="open" data-v="0">合</button></div>
-  <p>空态：无任务时指示钮隐藏，浮层经命令「打开定时任务列表」打开（这里用「浮层：开」模拟）。键盘：Tab / ↑↓ 移动，Enter 执行，Esc 先关菜单再关浮层。深链：?state=&theme=&w=&open=&panel=0</p>
+  <div class="g"><span>「再试一次」的结果</span><button data-k="retry" data-v="ok">成功</button><button data-k="retry" data-v="fail">仍失败</button></div>
+  <div class="g"><span>演示</span><button data-do="cmd" id="demoCmd">经命令打开列表（⌘K）</button><button data-do="reset" id="demoReset">重置演示</button></div>
+  <p>指示钮点开浮层；行里的「→」是主动作，「…」是更多操作。键盘：Tab / ↑↓ 移动，Enter 执行，Esc 逐层关闭（菜单 → 详情 → 浮层）。⌘K 打开命令输入。深链：?state=&theme=&w=&open=1&panel=0</p>
 </div>
 <div class="window" id="win">
-  <div class="titlebar"><span class="traffic"><i></i><i></i><i></i></span><span>示例笔记库 · 周记.md</span></div>
-  <div class="content"><p>（合成正文，无真实内容）</p><span class="ph" style="width:82%"></span><span class="ph" style="width:64%"></span><span class="ph" style="width:74%"></span><span class="ph" style="width:40%"></span></div>
+  <div class="titlebar"><span class="traffic"><i></i><i></i><i></i></span><span id="wtitle"></span></div>
+  <div class="content" id="content"></div>
+  <aside class="hp" id="hp" hidden aria-label="Harness 会话"></aside>
   <div class="modeline" id="ml">
-    <div class="ml-left">示例笔记库 / 周记.md</div>
+    <div class="ml-left" id="crumb"></div>
     <div class="ml-right">
       <button class="cron-btn" id="cronBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="pop"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.6V8l2.3 1.5" stroke-linecap="round"/></svg><span class="badge" id="badge"></span></button>
       <span class="chip opt">128 行</span><span class="chip">Markdown</span>
@@ -102,86 +130,133 @@ button{font:inherit;color:inherit}
     <div class="pop" id="pop" role="dialog" aria-label="定时任务"></div>
   </div>
   <div class="menu" id="menu" role="menu"></div>
+  <div class="palette" id="palette" hidden role="dialog" aria-label="命令"><input id="palIn" placeholder="输入命令…" aria-label="命令"><ul id="palList" role="listbox"></ul></div>
   <div class="toast" id="toast" role="status"></div>
 </div>
 <script>
-// 合成数据：任务名与内容均为虚构。「现在」= 今天 16:50（周五）。
-// 数据口径与实现一致：时间线 = 各任务今天的运行记录（runs），「接下来」= 最早的 next_fire，暂停 = paused。
-var TASKS={
- digest:{name:"晨间摘要",when:"每天 08:30",how:"跑完通知你"},
- inbox:{name:"收件箱整理",when:"每天 12:00",how:"悄悄跑"},
- review:{name:"每日复盘",when:"工作日 16:30",how:"到点先提醒你"},
- weekly:{name:"周报草稿",when:"周五 17:30",how:"跑完通知你",paused:false}
-};
-var NEXT={t:"17:30",l1:"周报草稿",l2:"40 分钟后"};
-var DATA={
- ok:{pending:[],fails:0,today:[
-   {t:"08:31",kind:"ok",l1:"晨间摘要",l2:"已完成",go:"打开会话"},
-   {t:"12:01",kind:"ok",l1:"收件箱整理",l2:"已完成",go:"打开会话"},
-   {t:"16:30",kind:"ok",l1:"每日复盘",l2:"已完成 · 你点开了提醒",go:"打开会话"}]},
- failed:{pending:[],fails:1,today:[
-   {t:"08:31",kind:"ok",l1:"晨间摘要",l2:"已完成",go:"打开会话"},
-   {t:"12:00",kind:"fail",l1:"收件箱整理",l2:"运行失败",go:"看原因"},
-   {t:"16:30",kind:"ok",l1:"每日复盘",l2:"已完成 · 你点开了提醒",go:"打开会话"}]},
- pending:{pending:[{t:"16:30",l1:"每日复盘",l2:"16:30 提醒过你，还没处理",go:"现在运行"}],fails:0,today:[
-   {t:"08:31",kind:"ok",l1:"晨间摘要",l2:"已完成",go:"打开会话"},
-   {t:"12:01",kind:"ok",l1:"收件箱整理",l2:"已完成",go:"打开会话"},
-   {t:"16:30",kind:"wait",l1:"每日复盘",l2:"已提醒，未处理"}]},
- empty:{pending:[],fails:0,today:[]}
-};
-var WEEK=[
- {t:"周四",kind:"ok",l1:"3 次运行全部完成"},
- {t:"周三",kind:"fail",l1:"3 次运行，1 次失败"},
- {t:"周二",kind:"ok",l1:"3 次运行全部完成"}
-];
+// 合成数据：任务名、文件名与内容均为虚构。「现在」= 今天 16:50（周五 12-25）。
 var CHECK='<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6.5 4.8 9.3 10 3.5"/></svg>';
 var CROSS='<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5"/></svg>';
 function icon(k){return '<span class="ic '+k+'" aria-hidden="true">'+(k==="ok"?CHECK:k==="fail"?CROSS:"")+"</span>"}
-var S={state:"failed",theme:"light",w:"1200",open:"1"};
+var TASK_DEF={
+ digest:{name:"晨间摘要",when:"每天 08:30",how:"跑完通知你",at:"08:30",file:"摘要/晨间摘要-12-25.md",doc:"<h1>晨间摘要 · 12-25</h1><ul><li>示例要点一：周报模板已更新</li><li>示例要点二：两条待读链接</li><li>示例要点三：明天无日程</li></ul>"},
+ inbox:{name:"收件箱整理",when:"每天 12:00",how:"悄悄跑",at:"12:00",file:"收件箱/整理记录-12-25.md",doc:"<h1>收件箱整理 · 12-25</h1><p>归档 6 条示例笔记，2 条留给你决定。</p>"},
+ review:{name:"每日复盘",when:"工作日 16:30",how:"到点先提醒你",at:"16:30",file:"日记/2026-第52周.md",doc:""},
+ weekly:{name:"周报草稿",when:"周五 17:30",how:"跑完通知你",at:"17:30",file:"周报/周报草稿-第52周.md",doc:"<h1>周报草稿 · 第 52 周</h1><p>（示例草稿）本周完成三件示例事项。</p>"}
+};
+var ORDER=["digest","inbox","review","weekly"];
+var S={state:"failed",theme:"light",w:"1200",open:"0",retry:"ok"};
 var q=new URLSearchParams(location.search);for(var k in S){if(q.get(k))S[k]=q.get(k)}
 if(q.get("panel")==="0")document.getElementById("panel").remove();
-var $=function(id){return document.getElementById(id)};var exp={week:false,tasks:false};
+var M; // 演示状态
+function seed(){var st=S.state;M={tasks:{},runs:[],exp:{week:false,tasks:false},detail:null,taskOpen:null,clock:50,view:{file:null},hp:null,seq:0};
+ if(st==="empty")return;
+ ORDER.forEach(function(id){M.tasks[id]={paused:false}});
+ add("digest","08:31","ok");
+ if(st==="failed")add("inbox","12:00","fail",{step:"第 2 步：读取收件箱里的新笔记",reason:"没连上模型服务，可能是网络断了一会儿",retries:1});else add("inbox","12:01","ok");
+ if(st==="pending")add("review","16:30","wait");else add("review","16:30","ok",{note:"你点开了提醒"})}
+function add(task,t,status,extra){var r={id:"r"+(++M.seq),task:task,t:t,status:status};for(var k in extra||{})r[k]=extra[k];M.runs.push(r);return r}
+var $=function(id){return document.getElementById(id)};
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]})}
-function row(o){var m=o.menu?'<button class="more" aria-label="更多操作：'+esc(o.l1)+'" aria-haspopup="menu" aria-expanded="false" data-menu="'+esc(o.menu.join("|"))+'" data-name="'+esc(o.l1)+'">…</button>':"";
- return '<div class="row'+(o.cls?" "+o.cls:"")+'"><button class="row-main" data-nav data-act="'+esc(o.act)+'">'+(o.t!=null?'<span class="t">'+esc(o.t)+'</span>':"")+icon(o.ic)+'<span class="txt"><div class="l1">'+esc(o.l1)+'</div>'+(o.l2?'<div class="l2">'+esc(o.l2)+'</div>':"")+'</span>'+(o.go?'<span class="go">'+esc(o.go)+' →</span>':"")+'</button>'+m+'</div>'}
-function headSub(d){if(d.pending.length)return d.pending.length+" 件事等你处理";if(d.fails)return "今天 "+d.fails+" 次运行失败";return "今天都好 · 下一件 "+NEXT.t+" "+NEXT.l1}
-function render(){var d=DATA[S.state];document.documentElement.dataset.theme=S.theme;var win=$("win");win.style.width=S.w+"px";win.classList.toggle("narrow",S.w==="560");
- var btn=$("cronBtn"),pop=$("pop");var st=S.state==="empty"?"empty":d.fails?"failed":d.pending.length?"pending":"ok";
- btn.hidden=st==="empty";btn.dataset.state=st;$("badge").textContent=st==="failed"?String(d.fails):"";
- btn.setAttribute("aria-label",{failed:"定时任务："+d.fails+" 次运行失败",pending:"定时任务：有提醒等你处理",ok:"定时任务：一切正常",empty:"定时任务"}[st]);btn.title=btn.getAttribute("aria-label");
- var open=S.open==="1";btn.setAttribute("aria-expanded",open);pop.classList.toggle("open",open);
- var head='<div class="pop-head"><span class="pop-title">定时任务</span>'+(st==="empty"?"":'<span class="pop-sub">'+esc(headSub(d))+"</span>")+"</div>";
- var h="";
- if(st==="empty"){h='<div class="empty"><b>还没有定时任务</b>在对话里说「每个工作日 16:30 提醒我写复盘」，<br>Lumir 会替你建好，到点做事或提醒你。<span class="hint">有任务后 modeline 右下会出现时钟钮；没有任务时用命令「打开定时任务列表」回到这里。</span></div>'}
+function now(){return "16:"+(M.clock<10?"0":"")+M.clock}
+function tick(){M.clock=Math.min(59,M.clock+1);return now()}
+function fails(){return M.runs.filter(function(r){return r.status==="fail"}).length}
+function pend(){return M.runs.filter(function(r){return r.status==="wait"})}
+function nextTask(){var c=ORDER.filter(function(id){return M.tasks[id]&&!M.tasks[id].paused&&TASK_DEF[id].at>now()});return c[0]||null}
+function statusText(r){return {ok:"已完成"+(r.note?" · "+r.note:""),fail:"运行失败",wait:"已提醒，未处理",run:"运行中…"}[r.status]}
+function menuFor(id){var p=M.tasks[id].paused;return [p?"恢复":"暂停","立即运行","打开会话"].join("|")}
+function more(id){return '<button class="more" aria-label="更多操作：'+esc(TASK_DEF[id].name)+'" aria-haspopup="menu" aria-expanded="false" data-menu="'+menuFor(id)+'" data-task="'+id+'">…</button>'}
+function rowHtml(o){return '<div class="row'+(o.cls?" "+o.cls:"")+'"'+(o.rid?' data-rid="'+o.rid+'"':"")+'><button class="row-main" data-nav '+(o.attrs||"")+'>'+(o.t!=null?'<span class="t">'+esc(o.t)+'</span>':"")+icon(o.ic)+'<span class="txt"><div class="l1">'+o.l1+'</div>'+(o.l2?'<div class="l2">'+esc(o.l2)+'</div>':"")+'</span>'+(o.go?'<span class="go">'+esc(o.go)+' →</span>':"")+'</button>'+(o.task?more(o.task):"")+'</div>'}
+function failDetail(r){return '<div class="detail fail" data-detail="'+r.id+'"><dl><dt>时间</dt><dd>今天 '+r.t+'</dd><dt>卡在</dt><dd>'+esc(r.step)+'</dd><dt>原因</dt><dd>'+esc(r.reason)+'</dd><dt>已重试</dt><dd>'+r.retries+' 次</dd></dl><div class="acts"><button class="btn primary" data-nav data-do="retry" data-rid="'+r.id+'">再试一次</button><button class="btn" data-nav data-do="session" data-task="'+r.task+'" data-rid="'+r.id+'">打开会话看过程</button></div></div>'}
+function renderPop(){var pop=$("pop");var has=Object.keys(M.tasks).length>0;var h="";
+ var f=fails(),p=pend(),n=nextTask();
+ var sub=p.length?p.length+" 件事等你处理":f?"今天 "+f+" 次运行失败":"今天都好"+(n?" · 下一件 "+TASK_DEF[n].at+" "+TASK_DEF[n].name:"");
+ var head='<div class="pop-head"><span class="pop-title">定时任务</span>'+(has?'<span class="pop-sub" id="popSub">'+esc(sub)+"</span>":"")+"</div>";
+ if(!has){h='<div class="empty"><b>还没有定时任务</b>在对话里说「每个工作日 16:30 提醒我写复盘」，<br>Lumir 会替你建好，到点做事或提醒你。<span class="hint">有任务后 modeline 右下会出现时钟钮；没有任务时用命令「打开定时任务列表」回到这里。</span><div class="acts" style="justify-content:center;display:flex;margin-top:10px"><button class="btn primary" data-nav data-do="askai">在对话里新建</button></div></div>'}
  else{
-  h+=d.pending.map(function(a){return row({cls:"attn wait",ic:"wait",l1:a.l1,l2:a.l2,go:a.go,act:"在对话里运行："+a.l1,menu:["打开任务的对话"]})}).join("");
-  if(d.fails)h+='<div class="note">'+icon("fail")+"<span>今天有 "+d.fails+" 次运行失败，原因在下方「今天」里</span></div>";
-  h+='<div class="sec"><div class="sec-h">今天</div>'+d.today.map(function(e){return row({t:e.t,ic:e.kind,l1:e.l1,l2:e.l2,go:e.go,act:(e.kind==="fail"?"打开这次运行的会话看原因：":"打开会话：")+e.l1})}).join("");
-  h+=row({t:NEXT.t,ic:"next",l1:"接下来："+NEXT.l1,l2:NEXT.l2,act:"查看任务："+NEXT.l1,menu:["立即运行","暂停"]})+"</div>";
-  h+='<div class="sec"><button class="toggle" data-nav data-tog="week" aria-expanded="'+exp.week+'"><span class="caret">›</span>近 7 天</button>';
-  if(exp.week)h+='<div class="sub">'+WEEK.map(function(w){return row({t:w.t,ic:w.kind,l1:w.l1,act:"查看 "+w.t+" 的记录"})}).join("")+"</div>";
-  h+="</div>";var ids=Object.keys(TASKS);
-  h+='<div class="sec"><button class="toggle" data-nav data-tog="tasks" aria-expanded="'+exp.tasks+'"><span class="caret">›</span>全部任务 · '+ids.length+' 个</button>';
-  if(exp.tasks)h+='<div class="sub">'+ids.map(function(id){var t=TASKS[id];return row({ic:"next",l1:t.name,l2:t.when+" · "+t.how,act:"打开最近一次会话："+t.name,menu:["立即运行","暂停","打开最近一次会话"]})}).join("")+"</div>";
+  p.forEach(function(r){h+=rowHtml({cls:"attn wait",ic:"wait",l1:esc(TASK_DEF[r.task].name),l2:r.t+" 提醒过你，还没处理",go:"现在写",attrs:'data-do="write" data-rid="'+r.id+'"',task:r.task})});
+  if(f)h+='<div class="note">'+icon("fail")+"<span>今天有 "+f+" 次运行失败，原因在下方「今天」里</span></div>";
+  h+='<div class="sec"><div class="sec-h">今天</div>';
+  M.runs.slice().sort(function(a,b){return a.t<b.t?-1:1}).forEach(function(r){var d=TASK_DEF[r.task];
+   var go=r.status==="ok"?"打开":r.status==="fail"?(M.detail===r.id?"收起":"看原因"):r.status==="wait"?"现在写":null;
+   var act=r.status==="ok"?'data-do="open" data-task="'+r.task+'"':r.status==="fail"?'data-do="why" data-rid="'+r.id+'" aria-expanded="'+(M.detail===r.id)+'"':r.status==="wait"?'data-do="write" data-rid="'+r.id+'"':'data-do="session" data-task="'+r.task+'"';
+   h+=rowHtml({rid:r.id,t:r.t,ic:r.status,l1:esc(d.name),l2:statusText(r),go:go,attrs:act,task:r.task});
+   if(r.status==="fail"&&M.detail===r.id)h+=failDetail(r)});
+  h+=n?rowHtml({t:TASK_DEF[n].at,ic:"next",l1:"接下来："+esc(TASK_DEF[n].name),l2:"今天 "+TASK_DEF[n].at+" · "+TASK_DEF[n].how,attrs:'data-do="taskof" data-task="'+n+'"',task:n}):'<div class="quiet">今天没有接下来的任务了</div>';
+  h+='</div><div class="sec"><button class="toggle" data-nav data-tog="week" aria-expanded="'+M.exp.week+'"><span class="caret">›</span>近 7 天</button>';
+  if(M.exp.week)h+='<div class="sub" id="weekList">'+[["周四","ok","4 次运行全部完成"],["周三","fail","4 次运行，1 次失败（收件箱整理，13:05 手动重跑成功）"],["周二","ok","4 次运行全部完成"],["周一","ok","4 次运行全部完成"]].map(function(w){return rowHtml({t:w[0],ic:w[1],l1:esc(w[2]),attrs:'data-do="toast" data-msg="（原型）查看 '+w[0]+' 的记录"'})}).join("")+"</div>";
+  h+='</div><div class="sec"><button class="toggle" data-nav data-tog="tasks" aria-expanded="'+M.exp.tasks+'"><span class="caret">›</span>全部任务 · '+ORDER.length+' 个</button>';
+  if(M.exp.tasks){h+='<div class="sub" id="taskList">';ORDER.forEach(function(id){var d=TASK_DEF[id],ps=M.tasks[id].paused;
+   h+=rowHtml({cls:ps?"paused":"",ic:ps?"off":"next",l1:esc(d.name)+(ps?'<span class="tag">已暂停</span>':""),l2:d.when+" · "+d.how,attrs:'data-do="taskof" data-task="'+id+'" aria-expanded="'+(M.taskOpen===id)+'"',task:id});
+   if(M.taskOpen===id){var rs=M.runs.filter(function(r){return r.task===id});h+='<div class="detail" data-taskdetail="'+id+'"><dl><dt>频率</dt><dd>'+d.when+(ps?"（已暂停）":"")+'</dd><dt>做法</dt><dd>'+d.how+'</dd></dl><div style="margin-top:6px">最近几次</div><ul>'+rs.map(function(r){return "<li>"+icon(r.status)+"今天 "+r.t+" · "+statusText(r)+"</li>"}).join("")+"<li>"+icon("ok")+"周四 · 已完成</li><li>"+icon("ok")+"周三 · 已完成</li></ul></div>"}});h+="</div>"}
   h+="</div>"}
- pop.innerHTML=head+'<div class="pop-body">'+h+"</div>";
- document.querySelectorAll(".panel button").forEach(function(b){b.classList.toggle("on",S[b.dataset.k]===b.dataset.v)});
+ pop.innerHTML=head+'<div class="pop-body">'+h+"</div>"}
+function renderBtn(){var btn=$("cronBtn");var has=Object.keys(M.tasks).length>0;var f=fails(),p=pend().length,run=M.runs.some(function(r){return r.status==="run"});
+ var st=!has?"empty":f?"failed":p?"pending":run?"running":"ok";btn.hidden=!has;btn.dataset.state=st;$("badge").textContent=f?String(f):"";
+ btn.setAttribute("aria-label",{failed:"定时任务："+f+" 次运行失败",pending:"定时任务：有提醒等你处理",running:"定时任务：运行中",ok:"定时任务：一切正常",empty:"定时任务"}[st]);btn.title=btn.getAttribute("aria-label");btn.setAttribute("aria-expanded",S.open==="1")}
+function renderView(){var v=M.view;$("wtitle").textContent="示例笔记库 · "+(v.file?v.file.split("/").pop():"周记.md");$("crumb").textContent="示例笔记库 / "+(v.file||"周记.md");
+ $("content").innerHTML=v.file?'<div class="doc" id="doc">'+v.html+"</div>":'<p>（合成正文，无真实内容）</p><span class="ph" style="width:82%"></span><span class="ph" style="width:64%"></span><span class="ph" style="width:74%"></span><span class="ph" style="width:40%"></span>';
+ var hp=$("hp");if(M.hp){hp.hidden=false;hp.innerHTML='<div class="hp-head"><span>会话 · '+esc(M.hp.title)+'</span><button data-do="hpclose" aria-label="收起会话">✕</button></div><div class="hp-body" id="hpBody">'+M.hp.html+"</div>"}else{hp.hidden=true;hp.innerHTML=""}}
+function render(){document.documentElement.dataset.theme=S.theme;var win=$("win");win.style.width=S.w+"px";win.classList.toggle("narrow",S.w==="560");
+ $("pop").classList.toggle("open",S.open==="1");renderBtn();renderPop();renderView();
+ document.querySelectorAll(".panel button[data-k]").forEach(function(b){b.classList.toggle("on",S[b.dataset.k]===b.dataset.v)});
  var u=new URLSearchParams(location.search);for(var k in S)u.set(k,S[k]);history.replaceState(null,"","?"+u)}
-function toast(s){var t=$("toast");t.textContent="（原型）"+s;t.classList.add("show");clearTimeout(toast.h);toast.h=setTimeout(function(){t.classList.remove("show")},1600)}
-function closeMenu(){var m=$("menu");if(m.classList.contains("open")){m.classList.remove("open");var o=document.querySelector(".more[aria-expanded=true]");if(o){o.setAttribute("aria-expanded","false");o.focus()}}}
-document.addEventListener("click",function(e){var b=e.target.closest("button");if(!b){closeMenu();return}
- if(b.closest(".panel")){S[b.dataset.k]=b.dataset.v;exp={week:false,tasks:false};render();return}
- if(b.id==="cronBtn"){S.open=S.open==="1"?"0":"1";render();if(S.open==="1"){var f=document.querySelector("#pop [data-nav]");f&&f.focus()}return}
- if(b.dataset.tog){exp[b.dataset.tog]=!exp[b.dataset.tog];render();document.querySelector("[data-tog="+b.dataset.tog+"]").focus();return}
- if(b.classList.contains("more")){e.stopPropagation();closeMenu();var m=$("menu"),r=b.getBoundingClientRect(),w=$("win").getBoundingClientRect();var name=b.dataset.name;
-  m.innerHTML=b.dataset.menu.split("|").map(function(x){return '<button role="menuitem" data-mi="'+esc(x)+'" data-name="'+esc(name)+'">'+esc(x)+"</button>"}).join("");
+function refocus(sel){var e=sel&&document.querySelector(sel);if(e)e.focus()}
+function toast(s){var t=$("toast");t.textContent=s;t.classList.add("show");clearTimeout(toast.h);toast.h=setTimeout(function(){t.classList.remove("show")},1800)}
+function openFile(id){var d=TASK_DEF[id];M.view={file:d.file,html:d.doc};render();toast("已打开 "+d.file)}
+function writeDiary(rid){var r=M.runs.find(function(x){return x.id===rid});
+ M.view={file:TASK_DEF.review.file,html:'<h1>2026 第 52 周</h1><h2>12-24 周四</h2><p>（示例）昨天的复盘。</p><h2 id="todayH">12-25 周五</h2><div class="caret-line" id="caretLine"></div>'};
+ if(r){r.status="ok";r.note="你已开始写"}S.open="0";render();toast("已打开日记，光标在今天标题下")}
+function openSession(id,rid){var d=TASK_DEF[id];var r=rid&&M.runs.find(function(x){return x.id===rid});var failed=r&&r.status==="fail";
+ M.hp={title:d.name,html:'<div class="hp-msg user">（任务提示）'+esc(d.name)+'：按约定完成今天这一次。</div><div class="hp-tool">'+icon("ok")+'<span>vault_read 约定文档</span></div><div class="hp-tool">'+icon(failed?"fail":"ok")+'<span>'+(failed?"模型请求失败：没连上模型服务":"vault_write "+esc(d.file))+'</span></div>'+(failed?'<div class="hp-msg">这次没做成：没连上模型服务。可以在任务列表里点「再试一次」。</div>':'<div class="hp-msg">已完成，结果写在 '+esc(d.file)+'。</div>')};render()}
+function runNow(id,from){var r=add(id,tick(),"run");render();toast("已开始运行："+TASK_DEF[id].name);
+ setTimeout(function(){r.status="ok";render();refocus(from)},1200)}
+function retry(rid){var r=M.runs.find(function(x){return x.id===rid});if(!r)return;r.status="run";M.detail=null;render();refocus('[data-rid="'+rid+'"] .row-main');
+ setTimeout(function(){if(S.retry==="ok"){r.status="ok";r.t=tick();r.note="重试成功"}else{r.status="fail";r.retries+=1;M.detail=rid}render();refocus('[data-rid="'+rid+'"] .row-main')},1200)}
+var CMDS=[["打开定时任务列表","cron"],["切换主题","theme"],["打开 / 收起 Harness","harness"],["快速打开文件","quick"]];
+var palSel=0;
+function palRender(){var v=$("palIn").value.trim();var list=CMDS.filter(function(c){return !v||c[0].indexOf(v)>=0});$("palList").innerHTML=list.map(function(c,i){return '<li role="option" data-cmd="'+c[1]+'" class="'+(i===palSel?"on":"")+'">'+esc(c[0])+(c[1]==="cron"?"<small>无任务时也可用</small>":"")+"</li>"}).join("")}
+function palOpen(){$("palette").hidden=false;$("palIn").value="";palSel=0;palRender();$("palIn").focus()}
+function palClose(){$("palette").hidden=true}
+function palRun(cmd){palClose();if(cmd==="cron"){S.open="1";render();refocus("#pop [data-nav]")||$("pop").querySelector(".pop-title")}else toast("（原型）执行命令："+cmd)}
+function demoCmd(){palOpen();var s="定时",i=0;(function t(){if(i<s.length){$("palIn").value+=s[i++];palSel=0;palRender();setTimeout(t,160)}else setTimeout(function(){palRun("cron")},350)})()}
+function closeMenu(focus){var m=$("menu");if(!m.classList.contains("open"))return false;m.classList.remove("open");var o=document.querySelector(".more[aria-expanded=true]");if(o){o.setAttribute("aria-expanded","false");if(focus!==false)o.focus()}return true}
+function menuAct(mi,id){closeMenu(false);var back='[data-task="'+id+'"].more';
+ if(mi==="暂停"||mi==="恢复"){M.tasks[id].paused=mi==="暂停";render();toast((mi==="暂停"?"已暂停：":"已恢复：")+TASK_DEF[id].name);refocus(back)}
+ else if(mi==="立即运行")runNow(id,back);
+ else if(mi==="打开会话"){var last=M.runs.filter(function(r){return r.task===id}).pop();openSession(id,last&&last.id)}}
+document.addEventListener("click",function(e){var li=e.target.closest("#palList li");if(li){palRun(li.dataset.cmd);return}
+ var b=e.target.closest("button");if(!b){closeMenu(false);return}
+ if(b.closest(".panel")){if(b.dataset.do==="reset"){seed();S.open="0";palClose();closeMenu(false);render();return}if(b.dataset.do==="cmd"){demoCmd();return}S[b.dataset.k]=b.dataset.v;if(b.dataset.k==="state"){seed();S.open=S.state==="empty"?"0":S.open}render();return}
+ if(b.id==="cronBtn"){S.open=S.open==="1"?"0":"1";closeMenu(false);render();if(S.open==="1")refocus("#pop [data-nav]");return}
+ if(b.dataset.tog){M.exp[b.dataset.tog]=!M.exp[b.dataset.tog];render();refocus("[data-tog="+b.dataset.tog+"]");return}
+ if(b.classList.contains("more")){e.stopPropagation();var was=b.getAttribute("aria-expanded")==="true";closeMenu(false);if(was)return;var m=$("menu"),r=b.getBoundingClientRect(),w=$("win").getBoundingClientRect();var id=b.dataset.task;
+  m.innerHTML=b.dataset.menu.split("|").map(function(x){return '<button role="menuitem" data-mi="'+esc(x)+'" data-task="'+id+'">'+esc(x)+"</button>"}).join("");
   m.style.right=(w.right-r.right)+"px";m.style.bottom=(w.bottom-r.top+2)+"px";m.classList.add("open");b.setAttribute("aria-expanded","true");m.querySelector("button").focus();return}
- if(b.dataset.mi){var mi=b.dataset.mi;closeMenu();toast(mi+"："+b.dataset.name);return}
- if(b.dataset.act){toast(b.dataset.act)}});
-document.addEventListener("keydown",function(e){var m=$("menu");if(e.key==="Escape"){if(m.classList.contains("open")){closeMenu()}else if(S.open==="1"){S.open="0";render();$("cronBtn").hidden||$("cronBtn").focus()}return}
- var list=m.classList.contains("open")?[].slice.call(m.querySelectorAll("button")):[].slice.call(document.querySelectorAll("#pop [data-nav]"));
- if((e.key==="ArrowDown"||e.key==="ArrowUp")&&list.length){var cur=document.activeElement.closest(".row");var i=list.indexOf(document.activeElement);if(i<0&&cur)i=list.indexOf(cur.querySelector("[data-nav]"));i=e.key==="ArrowDown"?Math.min(list.length-1,i+1):Math.max(0,i-1);list[i].focus();e.preventDefault()}});
-render();
+ if(b.dataset.mi){menuAct(b.dataset.mi,b.dataset.task);return}
+ var d=b.dataset.do;if(!d)return;
+ if(d==="open")openFile(b.dataset.task);
+ else if(d==="write")writeDiary(b.dataset.rid);
+ else if(d==="why"){M.detail=M.detail===b.dataset.rid?null:b.dataset.rid;render();refocus(M.detail?'[data-detail="'+M.detail+'"] [data-do=retry]':'[data-rid="'+b.dataset.rid+'"] .row-main')}
+ else if(d==="retry")retry(b.dataset.rid);
+ else if(d==="session")openSession(b.dataset.task,b.dataset.rid);
+ else if(d==="taskof"){if(!M.exp.tasks)M.exp.tasks=true;M.taskOpen=M.taskOpen===b.dataset.task?null:b.dataset.task;render();refocus('#taskList [data-task="'+b.dataset.task+'"][data-do=taskof]')}
+ else if(d==="hpclose"){M.hp=null;render()}
+ else if(d==="askai"){M.hp={title:"新对话",html:'<div class="hp-msg">想让我定时做什么？比如「每个工作日 16:30 提醒我写复盘」。</div>'};S.open="0";render()}
+ else if(d==="toast")toast(b.dataset.msg)});
+document.addEventListener("keydown",function(e){
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();palOpen();return}
+ if(!$("palette").hidden){var items=[].slice.call(document.querySelectorAll("#palList li"));
+  if(e.key==="Escape"){palClose();return}if(e.key==="ArrowDown"||e.key==="ArrowUp"){palSel=Math.max(0,Math.min(items.length-1,palSel+(e.key==="ArrowDown"?1:-1)));palRender();e.preventDefault();return}
+  if(e.key==="Enter"&&items[palSel]){palRun(items[palSel].dataset.cmd);e.preventDefault()}return}
+ if(e.key==="Escape"){if(closeMenu())return;if(M.taskOpen){var t=M.taskOpen;M.taskOpen=null;render();refocus('#taskList [data-task="'+t+'"][data-do=taskof]');return}
+  if(M.detail){var rid=M.detail;M.detail=null;render();refocus('[data-rid="'+rid+'"] .row-main');return}
+  if(S.open==="1"){S.open="0";render();if(!$("cronBtn").hidden)$("cronBtn").focus();return}
+  if(M.hp){M.hp=null;render()}return}
+ var m=$("menu");var list=m.classList.contains("open")?[].slice.call(m.querySelectorAll("button")):[].slice.call(document.querySelectorAll("#pop [data-nav]"));
+ if((e.key==="ArrowDown"||e.key==="ArrowUp")&&list.length){var i=list.indexOf(document.activeElement);if(i<0){var cur=document.activeElement&&document.activeElement.closest(".row");if(cur)i=list.indexOf(cur.querySelector("[data-nav]"))}i=e.key==="ArrowDown"?Math.min(list.length-1,i+1):Math.max(0,i-1);list[i].focus();e.preventDefault()}});
+$("palIn").addEventListener("input",function(){palSel=0;palRender()});
+seed();render();
 </script>
 </body>
 </html>
