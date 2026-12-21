@@ -4,16 +4,17 @@
 
 ## 1. 文案与语气
 
-- [ ] 1.1 D873 / D874 文案加「定时任务：」前缀（zh / en，en 沿用 "Scheduled task: "）；语气保持 neutral，`cronNoticeTone` 不动（`cron_click_task_deleted` / `cron_click_notice_stale` 仍是「信息性回执」neutral，无 ✕ / 竖条 / 关闭钮）
+- [ ] 1.1 D873 / D874 文案加「定时任务：」前缀（zh / en，en 沿用 "Scheduled task: "）；语气保持 neutral，`cronNoticeTone` 不动（`cron_click_task_deleted` / `cron_click_notice_stale` 仍是「信息性回执」neutral，无 ✕ / 竖条）
 - [ ] 1.2 新增动作按钮文案「打开定时任务」（中 / 英；取号避开已占用编号，改号时 `rg` 全部调用点，见 REVIEW.md「文案改号」条）；按钮回调打开 cron 面板（复用 `add-cron-task-visibility-dec20` 的指示钮 / 面板打开路径）
-- [ ] 1.3 反向必红：给提示加「打开定时任务」动作按钮后，`lifetimeMs("neutral", true)` = 8000、`lifetimeMs("neutral", false)` = 3500；去掉动作按钮 → 断言判红（回落 3500），恢复 → 判绿（两次读数进证据）
+- [ ] 1.3 收口分档：有有效任务（指示钮在场）→ 带「打开定时任务」动作钮 + 8 秒；无有效任务 → 无动作钮 + sticky + dismissible（常驻可关闭、不自动消失）
+- [ ] 1.4 反向必红：`lifetimeMs("neutral", true)` = 8000、`lifetimeMs("neutral", false)` = 3500（动作钮在场才有 8 秒）；去掉动作钮 → 断言判红（回落 3500）、恢复 → 判绿；sticky + dismissible 走 `isClosable` 返回 true 且无计时（两次读数进证据）
 
 ## 2. 锚点与归属渲染
 
-- [ ] 2.1 新增 cron 指示钮锚点解析（`.modeline-cron`，不存在时回落到既有 `harnessPaneMount()`）；`cron:notice` 监听按 `payload.code` 分流：两条点击被拒 code 走 cron 锚点，其余走 `harnessPaneMount()`（投递失败保持原锚点与 error 语气）
-- [ ] 2.2 新增 cron 提示堆叠定位模式（`.lumir-toast-stack--cron`，`bottom: 100%` 相对 cron 指示钮、向上堆叠、右对齐钮右缘）；不污染既有 pane 角锚几何
+- [ ] 2.1 新增 cron 锚点解析：`.modeline-cron` 在场 → 锚它；不在场（无有效任务）→ 回退锚 modeline 右端（MUST NOT 回落正文区）；`cron:notice` 监听按 `payload.code` 分流：两条点击被拒 code 走 cron 锚点，其余走 `harnessPaneMount()`（投递失败保持原锚点与 error 语气）
+- [ ] 2.2 新增 cron 提示堆叠定位模式（`.lumir-toast-stack--cron`，`bottom: 100%` 相对锚点、向上堆叠、右对齐锚点右缘）；不污染既有 pane 角锚几何
 - [ ] 2.3 归属图标：cron 图标字形（与 modeline cron 指示钮同款、`aria-hidden`）插到文案之前
-- [ ] 2.4 视觉场景（断言先行）：提示锚在 cron 指示钮上方、不压正文；归属图标 + 「定时任务：」前缀 + 「打开定时任务」动作钮同时在场、无 ✕ / 关闭钮；1200 / 700 / 560 宽 modeline 无溢出
+- [ ] 2.4 视觉场景（断言先行）：有有效任务 → 提示锚在 cron 指示钮上方、不压正文，归属图标 + 「定时任务：」前缀 + 「打开定时任务」动作钮在场、无 ✕；无有效任务 → 提示锚在 modeline 右端、带关闭钮、不自动消失；1200 / 700 / 560 宽 modeline 无溢出
 - [ ] 2.5 视觉基线 `--update` 前截图交 Alex 过目（无原型核对，按 AGENTS.md 基线纪律）
 
 ## 3. 面板让位
