@@ -15,6 +15,10 @@ marker: "HNL-ALPHA"
 # 再切走并等它在后台收尾 ⇒ 切回时不得显示「运行中」（终态由 transcript 的 task 行承载，事件在
 # 切走期间被 vault 过滤丢弃，终态来自快照 `subrun_runs` 对账）。
 #
+# harness-plan-progress-dec16 后进展条是唯一常驻调度状态面：切 vault 会重置折叠态，子任务行
+# 在折叠态不进 AX。步骤因此先点含「1 子任务」的进展条标题行，再点以 description 开头的
+# 子任务行展开详情（agent 收进详情页脚，停止只在详情里）。
+#
 # mock 脚本 `$fixtures/harness-mock-subagent-vault-switch.json`：后台 run 的首响应延迟 40s——
 # 覆盖两次 vault 装载 + 一次「切走后收尾」的等待窗口。
 seed:
@@ -57,20 +61,25 @@ steps:
       has: ["SWB-PARENT 父会话：后台已启动。"]
     timeoutMs: 30000
     expect:
-      - label: 后台 run 在控制区占一行（带后台标记）
+      - label: 进展条折叠标题行给出子任务计数（change harness-plan-progress-dec16 起唯一常驻调度状态面）
+        ax: { has: '/AXButton \([^)]*1 子任务\)/' }
+      - label: 对话流 task 行是运行中的只读指针，点名 description 后台长任务
         ax: { has: "/后台长任务/" }
       - shot: 01-A-后台运行中
 
-  - name: 展开控制区行（停止在展开区里；控制区行以 agent 名开头，transcript 行以 task 开头）
+  - name: 点进展条标题行展开（整行可点；折叠态子任务行不在 AX）
     do: click
-    target: { role: AXButton, name: "^research .*后台长任务" }
+    target: { role: AXButton, name: "1 子任务" }
+  - name: 展开子任务行详情（行以 description 开头，agent 收进详情页脚）
+    do: click
+    target: { role: AXButton, name: "^后台长任务" }
   - name: 等展开后的重渲（停止入口出现）
     do: waitFor
     waitFor:
       has: ['/AXButton \(停止该任务\)/']
     timeoutMs: 10000
     expect:
-      - label: 运行中的行提供「停止」（控制区行）
+      - label: 运行中的子任务在详情里提供「停止」（行上不放）
         ax: { has: '/AXButton \(停止该任务\)/' }
   - name: 切到 vault B
     do: click
@@ -87,7 +96,7 @@ steps:
     expect:
       - label: 切走后 A 的 run 行不再可见（旧实现：僵尸行留在 DOM，快照带回用量时重新可见）
         ax: { not: '/AXButton \(停止该任务\)/' }
-      - label: 控制区不出现 A 的后台任务行
+      - label: 切走后进展条不出现 A 的子任务行
         ax: { not: "/后台长任务/" }
       - shot: 02-B-无残留
 
@@ -104,13 +113,16 @@ steps:
       not: ["AXProgressIndicator"]
     timeoutMs: 90000
     expect:
-      - label: 切回时仍在跑的 run 按快照 live 列表重建行（旧实现：0 行）
-        ax: { has: "/后台长任务/" }
+      - label: 切回时仍在跑的 run 按快照 live 列表重建（进展条折叠标题行给出 1 子任务；旧实现 0 行）
+        ax: { has: '/AXButton \([^)]*1 子任务\)/' }
       - shot: 03-A-切回仍在跑
 
-  - name: 展开重建后的行
+  - name: 展开重建后的进展条标题行（切 vault 后折叠状态重置）
     do: click
-    target: { role: AXButton, name: "^research .*后台长任务" }
+    target: { role: AXButton, name: "1 子任务" }
+  - name: 展开重建后的子任务行（行以 description 开头，agent 在详情页脚）
+    do: click
+    target: { role: AXButton, name: "^后台长任务" }
   - name: 等重建行的展开重渲（停止入口出现）
     do: waitFor
     waitFor:

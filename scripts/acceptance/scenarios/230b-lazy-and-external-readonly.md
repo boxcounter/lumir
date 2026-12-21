@@ -64,8 +64,8 @@ steps:
     expect:
       - label: 惰性文件按精确路径可打开（候选里找不到它，但探测命中）
         ax: { has: "/AXRadioButton \\(quickopen-lazy.md\\)/" }
-      - label: 打开的是 vault 内文件（可编辑，不是 vault 外只读）
-        ax: { not: "vault 外 · 只读" }
+      - label: 打开的是 vault 内文件（可编辑；标签读屏名不带 vault 外只读后缀）
+        ax: { not: "vault 外只读" }
       - shot: 03d-惰性文件
 
   - name: 记录 /etc/hosts 的字节基线（vault 外只读的文件，⌘S 不得改动它）
@@ -100,10 +100,14 @@ steps:
   - name: vault 外只读现场
     do: settle
     expect:
-      - label: modeline 右段出现只读段（vault 外 · 只读）
-        ax: { has: "vault 外 · 只读" }
+      - label: modeline 右段只显示总行数（语法 / 编码与只读后缀已删）
+        ax: { has: '/AXStaticText = "[0-9]+ 行"/' }
+      - label: modeline 右段不再出现已删除的「vault 外 · 只读」后缀
+        ax: { not: "vault 外 · 只读" }
       - label: 标签页的读屏名带「vault 外只读」（可见侧是文件名前的锁形图标，M660 #7）
         ax: { has: '/AXRadioButton \(hosts（vault 外只读）\)/' }
+      - label: 标签悬停提示给出只读原因（D1115：文件不在当前 vault，因此只读）
+        ax: { has: 'help="/etc/hosts — 文件不在当前 vault，因此只读"' }
       - label: 内容可读（/etc/hosts 的正文进了编辑器）
         editor: { has: "localhost" }
       - shot: 06-vault 外只读
@@ -188,8 +192,10 @@ steps:
    按**精确路径**可打开——普通候选里找不到它时只保留通用帮助，不生成 direct action 或普通空态；
    Enter 的真实异步解析与最终打开结果证明能力仍在，打开的是 vault 内文件（可编辑，不是只读）。
 2. **vault 外只读**：`/etc/hosts` 输入后同样只保留通用帮助，Enter 后以只读打开、标签页读屏名带
-   「vault 外只读」、modeline 右段有「vault 外 · 只读」；键入一个字符**不生效**且有一次性提示；
-   `⌘S` 不写盘（字节与 mtime 逐项未变）也不出保存失败提示。
+   「vault 外只读」、悬停提示给出只读原因；modeline 右段只显示总行数，不再有「vault 外 · 只读」
+   后缀（slim-chrome-tips-modeline-dec19 已删除它，只读语义由标签的锁形图标 / 可访问名 / 悬停原因
+   承担）；键入一个字符**不生效**且有一次性提示；`⌘S` 不写盘（字节与 mtime 逐项未变）也不出保存
+   失败提示。
 3. **外部路径不存在**：读取前判不了存在性，因此 Enter 前仍只保留通用帮助、无 direct action、无普通
    空态；Enter 后按「找不到」处置并点名输入串，浮层保持打开、不留空标签。
 
@@ -210,7 +216,9 @@ Enter 后结果断言不放宽；本组自带启动状态与 fixture，独立诊
   提示条是本动作的正向锚点（一次性的「vault 外的文件以只读方式打开」，D2 追加裁决 ③ / D584）。
 - **只读标签的读屏名判「vault 外只读」这个后缀**（`hosts（vault 外只读）`）：可见侧是文件名
   前的锁形图标，图标进不了 AX（见「覆盖边界」）。
-- **负例配正向断言**：`not: "vault 外 · 只读"`（惰性文件那条）旁边配「标签读屏名是
+- 悬停提示的只读原因（D1115）另行判定；modeline 右段按现行规格只判总行数，并反向判旧的
+  `vault 外 · 只读` 后缀不得回流。
+- **负例配正向断言**：`not: "vault 外只读"`（惰性文件那条）旁边配「标签读屏名是
   quickopen-lazy.md」；`not: "没有匹配的条目"` 旁边配「通用帮助在场」——单独写负向断言有恒真
   风险。两个 direct action 文案也只作负向判据，Enter 后的标签、正文、只读与磁盘结果是能力未删除的
   正向证据。
