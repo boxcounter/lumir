@@ -955,8 +955,6 @@ body {
   inset: auto 14px 36px auto;
   margin: 0;
   padding: var(--sp-5) 0 var(--sp-4);
-  display: flex;
-  flex-direction: column;
   width: min(380px, calc(100vw - 2 * var(--sp-7)));
   max-height: min(60vh, 480px);
   border: 1px solid var(--border);
@@ -965,6 +963,12 @@ body {
   color: var(--text);
   font-size: var(--fs-label);
   box-shadow: var(--shadow-raise);
+}
+/* 只在打开时给 flex 布局：关闭态的 `display: none` 由 UA 的 `[popover]` 规则负责，作者样式
+   一旦无条件写 `display` 就会把关闭态也显示出来。 */
+.cron-popover:popover-open {
+  display: flex;
+  flex-direction: column;
 }
 .cron-popover-head {
   display: flex;

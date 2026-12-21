@@ -1113,6 +1113,12 @@ export async function stubTauri(
       }
     };
     // 测试钩子：模拟后端 emit vault:restore_finished（M159 的启动恢复完成信号，无载荷）。
+    // 测试钩子：模拟后端 emit 任意事件（按名字投递到已注册的监听器；载荷原样送达）。
+    w.__fireEvent = (name: string, payload: unknown) => {
+      for (const id of listeners.get(name) ?? []) {
+        callbacks.get(id)?.({ event: name, id, payload });
+      }
+    };
     // 它只是唤醒信号——场景改完后端状态（__setBackendVault）再 fire，才能验到「事件 → 再拉一次
     // vault_current」这条链路；不 fire 则验不到（前端不会自己轮询，design §7 A5）。
     w.__fireVaultRestoreFinished = () => {

@@ -357,4 +357,4 @@
 | 1310 | `1310-blank-line-whitespace-markers-dec19` | 光标所在纯空白行的空格 / Tab 淡色标记（md 与 code、Backspace 3→2→1→0、非空选区、只读外部 code、light 主题字形色） | full |
 | 1318 | `1318-pinned-tabs-dec19` | pin 标签——固定在最左、菜单 Pin/Unpin、批量关闭跳过 pin、单击树文件不替换 pin、⌘1 按显示顺序、重启恢复 pin 顺序（change add-pinned-tabs-dec19） | full |
 | 1320 | `1320-readonly-click-after-image-probe-dec20` | 回归守卫：徽章图片行之后的点击落点（vault 内可编辑 + vault 外只读对照） | full |
-| 1321 | `1321-cron-list-panel` | modeline cron 指示钮与任务列表：列表内容、暂停 / 恢复写配置、立即运行（change add-cron-task-visibility-dec20 §8） | full |
+| 1321 | `1321-cron-list-panel` | modeline cron 指示钮与任务面板 v2：面板结构（等你处理 / 今天 / 全部任务）、行尾菜单的暂停 / 恢复写配置（change add-cron-task-visibility-dec20） | full |

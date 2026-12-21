@@ -96,7 +96,8 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     dayKeys: new Set<string>(),
     detailKeys: new Set<string>(),
     taskKeys: new Set<string>(),
-    menuTask: null as string | null,
+    /** 行尾菜单展开在哪一行（行键，不是任务 id——同一任务在时间线与全部任务里各有一行）。 */
+    menuKey: null as string | null,
   };
   let open = false;
   let tasks: CronTask[] = [];
@@ -183,20 +184,20 @@ export function createCronUi(deps: CronUiDeps): CronUi {
 
   // ── 渲染 ────────────────────────────────────────────────────────────────
 
-  function moreButton(task: CronTask): HTMLButtonElement {
+  function moreButton(task: CronTask, rowKey: string): HTMLButtonElement {
     const more = button("cron-more", "…");
     more.setAttribute("aria-haspopup", "menu");
-    more.setAttribute("aria-expanded", String(state.menuTask === task.id));
+    more.setAttribute("aria-expanded", String(state.menuKey === rowKey));
     more.setAttribute("aria-label", t("D1429", { name: task.name }));
-    more.setAttribute("data-focus-key", `more:${task.id}`);
+    more.setAttribute("data-focus-key", `more:${rowKey}`);
     more.addEventListener("click", () => {
-      state.menuTask = state.menuTask === task.id ? null : task.id;
-      render(`more:${task.id}`);
+      state.menuKey = state.menuKey === rowKey ? null : rowKey;
+      render(`more:${rowKey}`);
     });
     return more;
   }
 
-  function menuOf(task: CronTask): HTMLElement {
+  function menuOf(task: CronTask, rowKey: string): HTMLElement {
     const menu = el("div", "cron-menu");
     menu.setAttribute("role", "menu");
     const session = lastSessionOf(task);
@@ -215,9 +216,9 @@ export function createCronUi(deps: CronUiDeps): CronUi {
       item_.disabled = item.disabled;
       navAttr(item_, `menu:${task.id}:${index}`);
       item_.addEventListener("click", () => {
-        state.menuTask = null;
+        state.menuKey = null;
         item.run();
-        render(`more:${task.id}`);
+        render(`more:${rowKey}`);
       });
       menu.append(item_);
     });
@@ -225,11 +226,11 @@ export function createCronUi(deps: CronUiDeps): CronUi {
   }
 
   /** 行尾「…」与它展开的菜单（暂停 / 恢复、立即运行、打开会话）。 */
-  function appendMore(wrap: HTMLElement, taskId: string): void {
+  function appendMore(wrap: HTMLElement, taskId: string, rowKey: string): void {
     const task = taskById(taskId);
     if (task === undefined) return;
-    wrap.append(moreButton(task));
-    if (state.menuTask === task.id) wrap.append(menuOf(task));
+    wrap.append(moreButton(task, rowKey));
+    if (state.menuKey === rowKey) wrap.append(menuOf(task, rowKey));
   }
 
   function detailOf(row: TimelineRow): HTMLElement {
@@ -269,7 +270,7 @@ export function createCronUi(deps: CronUiDeps): CronUi {
       main.addEventListener("click", () => rowAction(row));
     }
     wrap.append(main);
-    if (withMenu) appendMore(wrap, row.taskId);
+    if (withMenu) appendMore(wrap, row.taskId, `row:${row.key}`);
     if (row.action === "why" && state.detailKeys.has(row.key)) wrap.append(detailOf(row));
     return wrap;
   }
@@ -283,7 +284,7 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     main.append(iconOf("wait"), text, el("span", "cron-row-go", `${row.actionLabel} →`));
     main.addEventListener("click", () => nowRun(row.taskId));
     wrap.append(main);
-    appendMore(wrap, row.taskId);
+    appendMore(wrap, row.taskId, `attn:${row.key}`);
     return wrap;
   }
 
@@ -300,7 +301,7 @@ export function createCronUi(deps: CronUiDeps): CronUi {
       render(`task:${next.taskId}`);
     });
     wrap.append(main);
-    appendMore(wrap, next.taskId);
+    appendMore(wrap, next.taskId, `next:${next.taskId}`);
     return wrap;
   }
 
@@ -367,14 +368,16 @@ export function createCronUi(deps: CronUiDeps): CronUi {
       render(`task:${row.taskId}`);
     });
     wrap.append(main);
-    appendMore(wrap, row.taskId);
+    appendMore(wrap, row.taskId, `task:${row.taskId}`);
     if (expanded) wrap.append(taskDetailOf(row));
     return wrap;
   }
 
-  function section(label: string): HTMLElement {
+  /** 面板的一个区块（`data-section` 供场景与读屏定位；视觉不依赖它）。 */
+  function section(key: string, label: string): HTMLElement {
     const wrap = el("div", "cron-section");
-    wrap.append(el("div", "cron-section-head", label));
+    wrap.dataset.section = key;
+    if (label !== "") wrap.append(el("div", "cron-section-head", label));
     return wrap;
   }
 
@@ -404,20 +407,20 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     summary.textContent = model.summary;
     body.replaceChildren();
     if (model.attention.length > 0) {
-      const attn = section(t("D1399"));
+      const attn = section("attention", t("D1399"));
       attn.classList.add("cron-attn");
       attn.setAttribute("role", "list");
       for (const row of model.attention) attn.append(attentionRow(row));
       body.append(attn);
     }
-    const today = section(t("D1400"));
+    const today = section("today", t("D1400"));
     today.setAttribute("role", "list");
     for (const row of model.today) today.append(timelineRow(row, true));
     if (model.next !== null) today.append(nextRowOf(model.next));
     else today.append(el("div", "cron-quiet", t("D1398")));
     body.append(today);
 
-    const week = el("div", "cron-section");
+    const week = section("week", "");
     week.append(toggleButton("week", t("D1401"), state.weekOpen));
     if (state.weekOpen) {
       const sub = el("div", "cron-sub");
@@ -428,7 +431,7 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     }
     body.append(week);
 
-    const all = el("div", "cron-section");
+    const all = section("tasks", "");
     all.append(toggleButton("tasks", t("D1402", { count: model.tasks.length }), state.tasksOpen));
     if (state.tasksOpen) {
       const sub = el("div", "cron-sub");
@@ -466,22 +469,33 @@ export function createCronUi(deps: CronUiDeps): CronUi {
   }
 
   function handleEscape(): void {
-    if (state.menuTask !== null) {
-      const key = `more:${state.menuTask}`;
-      state.menuTask = null;
+    // 层栈的关层实现会在本函数返回后把这一层摘掉（`closeLayer` 的 finally），因此只收内层
+    // （菜单 / 失败详情 / 任务详情）时要在下一个微任务里把面板层重新登记回去，否则第二次
+    // Escape 就找不到层、面板关不掉。
+    const rearm = (): void => {
+      queueMicrotask(() => {
+        if (open) registerEscapeLayer("cron-popover", handleEscape);
+      });
+    };
+    if (state.menuKey !== null) {
+      const key = `more:${state.menuKey}`;
+      state.menuKey = null;
       render(key);
+      rearm();
       return;
     }
     if (state.detailKeys.size > 0) {
       const key = [...state.detailKeys].pop() ?? null;
       state.detailKeys.clear();
       render(key === null ? null : `row:${key}`);
+      rearm();
       return;
     }
     if (state.taskKeys.size > 0) {
       const key = [...state.taskKeys].pop() ?? null;
       state.taskKeys.clear();
       render(key === null ? null : `task:${key}`);
+      rearm();
       return;
     }
     close();
