@@ -3551,6 +3551,25 @@ const COPY_TABLE = {
   // 复制菜单的两项——「复制相对路径」/「复制绝对路径」。成功提示仍用 D947，失败复用 D155。
   D1372: { zh: "复制相对路径", en: "Copy relative path" },
   D1373: { zh: "复制绝对路径", en: "Copy absolute path" },
+  // D1374–D1390：定时任务可见面（change add-cron-task-visibility-dec20）——modeline 指示钮、
+  // 任务列表与运行记录。触达策略人话标签复用 D529–D531（批准卡与列表同语义），星期复用 D537–D543。
+  D1374: { zh: "定时任务", en: "Scheduled tasks" },
+  D1375: { zh: "空闲", en: "Idle" },
+  D1376: { zh: "运行中", en: "Running" },
+  D1377: { zh: "有未读失败", en: "Unread failures" },
+  D1378: { zh: "已暂停", en: "Paused" },
+  D1379: { zh: "已提醒，未处理", en: "Reminded, not handled" },
+  D1380: { zh: "立即运行", en: "Run now" },
+  D1381: { zh: "打开会话", en: "Open session" },
+  D1382: { zh: "暂停", en: "Pause" },
+  D1383: { zh: "恢复", en: "Resume" },
+  D1384: { zh: "运行失败", en: "Run failed" },
+  D1385: { zh: "最近一次运行", en: "Last run" },
+  D1386: { zh: "下一次触发", en: "Next run" },
+  D1387: { zh: "没有定时任务", en: "No scheduled tasks" },
+  D1388: { zh: "{time} · 每天", en: "{time} · every day" },
+  D1389: { zh: "已完成", en: "Completed" },
+  D1390: { zh: "{time} · {days}", en: "{time} · {days}" },
 
 } satisfies Record<string, CopyEntry>;
 

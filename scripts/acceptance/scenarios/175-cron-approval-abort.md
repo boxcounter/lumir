@@ -10,6 +10,7 @@ config:
   cron:
     tasks:
       - id: "acc-cron-approval"
+        name: "acc-cron-approval"
         vault: "$vault"
         at: "$pastMinute"
         prompt: "CRON-PROBE-APPROVAL 无人值守运行遇到批准闸必须中止。"

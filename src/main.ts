@@ -143,6 +143,7 @@ import {
 } from "./content-width";
 import type { ContentWidthControls } from "./content-width";
 import { createContentWidthPopover } from "./content-width-popover";
+import { createCronUi } from "./cron-panel";
 import {
   DEFAULT_SIDEBAR_WIDTH,
   SIDEBAR_HIDDEN_CLASS,
@@ -1909,6 +1910,17 @@ const contentWidthPopover = createContentWidthPopover({
   mount: document.body,
   trigger: shell.modelineContentWidth,
   controls: contentWidthControls,
+});
+
+// cron 指示钮与任务列表（change add-cron-task-visibility-dec20）：打开会话复用结果通知点击的
+// 恢复实现（handleCronOpenSession），窄窗判据与栏宽标签同阈值（759px）。
+const cronUi = createCronUi({
+  mount: document.body,
+  trigger: shell.modelineCron,
+  openSession: (vault, sessionId) => {
+    void handleCronOpenSession({ vault, session_id: sessionId });
+  },
+  isNarrow: () => window.matchMedia("(max-width: 759px)").matches,
 });
 
 // 左栏宽度（change add-sidebar-resize-hide-and-root-create，design §1）——唯一运行期真源 =

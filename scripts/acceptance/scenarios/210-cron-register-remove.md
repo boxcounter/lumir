@@ -15,6 +15,7 @@ config:
   cron:
     tasks:
       - id: "acc-cron-keep-control"
+        name: "acc-cron-keep-control"
         vault: "$vault"
         at: "$nextMinute"
         prompt: "CRON-KEEP-CONTROL-PROBE 对照组：到点照常投通知。"

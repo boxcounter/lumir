@@ -7,7 +7,7 @@
         {
           "id": "call_cron_create_doomed",
           "name": "cron_task_create",
-          "arguments": "{\"id\":\"acc-cron-doomed\",\"at\":\"$nextMinute\",\"prompt\":\"CRON-DOOMED-PROBE 建了马上删，到点不该响。\"}"
+          "arguments": "{\"id\":\"acc-cron-doomed\",\"at\":\"$nextMinute\",\"prompt\":\"CRON-DOOMED-PROBE 建了马上删，到点不该响。\",\"name\":\"验收删除\"}"
         }
       ]
     },

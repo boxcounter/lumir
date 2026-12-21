@@ -1646,8 +1646,12 @@ impl CronWeekday {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../src/bindings/")]
 pub struct CronTask {
-    /// 身份：去重状态的键、诊断事件的 `task`、通知标题。校验期保证非空、无空白、唯一。
+    /// 身份：去重状态的键、诊断事件的 `task`。校验期保证非空、无空白、唯一。
     pub id: String,
+    /// 给人看的名称：通知标题与任务列表标题（change add-cron-task-visibility-dec20）。
+    /// 校验期保证 trim 后非空、不含换行、不超过 40 个字符；缺失 / 形状非法按非法项丢弃，
+    /// MUST NOT 回落到 `id` 或任何替代显示（AGENTS.md「变更默认直接切断」——不保留兼容层）。
+    pub name: String,
     /// 运行坐标：绝对路径（是否**存在**不在装载期判定——装载期 stat 会拖慢启动，且外置盘
     /// 可能后挂载）。
     pub vault: String,
@@ -1664,6 +1668,9 @@ pub struct CronTask {
     /// provider 默认模型 + 一条 `config_warning`，**任务不丢**（此键只存 id 原值，不在此校验
     /// 模型清单——清单本身可在配置里演化）。
     pub model: Option<String>,
+    /// 暂停态：`true` = 守护不派发（判定函数加「未暂停」条件）。配置里可选，缺省 `false`；
+    /// 形状非法回落 `false` 并保留任务。暂停是用户对任务的设定，MUST NOT 存进 `cron-state.json`。
+    pub paused: bool,
 }
 
 /// `[cron]` 表的生效形态：任务清单。`tasks: []` ⇒ 守护空转、零报错。
@@ -3009,6 +3016,7 @@ fn validate_cron_items(
 ///
 /// `label` 是这条问题应有的定位标签（在 [`validate_cron_task`] 里用两个 label 参数算好）：
 /// id 阶段的问题用项定位，其余用任务定位，装载期的 warning 因此与回落前的实现逐字节一致。
+#[derive(Debug)]
 pub(crate) struct CronTaskRejection {
     pub duplicate: bool,
     pub label: String,
@@ -3016,6 +3024,7 @@ pub(crate) struct CronTaskRejection {
 }
 
 /// 单条任务校验的结果：生效任务 + 非致命回落。
+#[derive(Debug)]
 pub(crate) struct ValidatedCronTask {
     pub task: CronTask,
     /// 非致命回落的诊断（装载期逐条进 `ConfigSnapshot.diagnostics`；文案与回落前的实现
@@ -3088,6 +3097,28 @@ pub(crate) fn validate_cron_task(
             },
         });
     }
+
+    // name：给人看的名称——通知标题与列表标题。必填，trim 后非空、不含换行、不超过 40 个
+    // 字符；缺失或形状非法按非法项丢弃，MUST NOT 回落到 `id` 或任何替代显示（AGENTS.md
+    // 「变更默认直接切断」——不留兼容层）。
+    let name = match map.get("name") {
+        Some(serde_json::Value::String(text)) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return Err(invalid("name", &id, "为空白或空串（请为该任务补上名称）".to_string()));
+            }
+            if text.contains('\n') {
+                return Err(invalid("name", &id, "含换行（请为该任务补上名称）".to_string()));
+            }
+            if text.chars().count() > 40 {
+                return Err(invalid("name", &id, "超过 40 个字符（请为该任务补上名称）".to_string()));
+            }
+            text.clone()
+        }
+        _ => {
+            return Err(invalid("name", &id, "缺失或不是字符串（请为该任务补上名称）".to_string()));
+        }
+    };
 
     let vault = match map.get("vault") {
         Some(serde_json::Value::String(text)) if Path::new(text).is_absolute() => text.clone(),
@@ -3262,9 +3293,26 @@ pub(crate) fn validate_cron_task(
         }
     };
 
+    // paused：可选布尔，缺省 false。形状非法回落 false 并保留任务（非致命回落，与 delivery /
+    // session / model 同族）。暂停只管「派发与否」，MUST NOT 携带任何任务知识。
+    let paused = match map.get("paused") {
+        None | Some(serde_json::Value::Null) => false,
+        Some(serde_json::Value::Bool(value)) => *value,
+        Some(_) => {
+            degrade(
+                "cron_task_paused_invalid",
+                "paused",
+                "不是布尔值（缺省未暂停）".to_string(),
+                format!("配置项 {label} 的 paused 不是布尔值，已按未暂停处理（该任务保留）"),
+            );
+            false
+        }
+    };
+
     Ok(ValidatedCronTask {
         task: CronTask {
             id,
+            name,
             vault,
             at,
             days,
@@ -3272,6 +3320,7 @@ pub(crate) fn validate_cron_task(
             delivery,
             session,
             model,
+            paused,
         },
         diagnostics,
         degraded,
@@ -8008,7 +8057,7 @@ mod tests {
     #[test]
     fn cron_valid_task_takes_the_declared_defaults() {
         let f = TempFile::new(
-            r#"{"cron":{"tasks":[{"id":"task-a","vault":"/tmp/vault-a","at":"21:00","prompt":"synthetic prompt"}]}}"#,
+            r#"{"cron":{"tasks":[{"id":"task-a","name":"任务A","vault":"/tmp/vault-a","at":"21:00","prompt":"synthetic prompt"}]}}"#,
         );
         let snap = load_from(&f.0);
         assert!(snap.warnings.is_empty(), "{:?}", snap.warnings);
@@ -8016,17 +8065,19 @@ mod tests {
         assert_eq!(snap.config.cron.tasks.len(), 1);
         let task = &snap.config.cron.tasks[0];
         assert_eq!(task.id, "task-a");
+        assert_eq!(task.name, "任务A");
         assert_eq!(task.at, "21:00");
         assert_eq!(task.days, CronWeekday::ALL.to_vec(), "缺省 = 全周");
         assert_eq!(task.delivery, DeliveryPolicy::NotifyThenRun);
         assert_eq!(task.session, SessionShape::New);
         assert_eq!(task.model, None);
+        assert!(!task.paused, "缺省未暂停");
     }
 
     #[test]
     fn cron_optional_fields_are_parsed() {
         let f = TempFile::new(
-            r#"{"cron":{"tasks":[{"id":"task-a","vault":"/tmp/vault-a","at":"10:00","days":["mon","wed"],"prompt":"p","delivery":"run-then-notify","session":"dedicated","model":"model-1","unknown_key":true}]}}"#,
+            r#"{"cron":{"tasks":[{"id":"task-a","name":"任务A","vault":"/tmp/vault-a","at":"10:00","days":["mon","wed"],"prompt":"p","delivery":"run-then-notify","session":"dedicated","model":"model-1","unknown_key":true}]}}"#,
         );
         let snap = load_from(&f.0);
         assert_eq!(
@@ -8051,8 +8102,8 @@ mod tests {
     fn cron_invalid_at_drops_only_that_task() {
         let f = TempFile::new(
             r#"{"cron":{"tasks":[
-                {"id":"task-a","vault":"/tmp/vault-a","at":"21:00","prompt":"p"},
-                {"id":"task-b","vault":"/tmp/vault-b","at":"25:00","prompt":"p"}
+                {"id":"task-a","name":"任务A","vault":"/tmp/vault-a","at":"21:00","prompt":"p"},
+                {"id":"task-b","name":"任务B","vault":"/tmp/vault-b","at":"25:00","prompt":"p"}
             ]}}"#,
         );
         let snap = load_from(&f.0);
@@ -8073,8 +8124,8 @@ mod tests {
     #[test]
     fn cron_missing_or_blank_prompt_drops_the_task() {
         for prompt in [
-            r#"{"id":"task-a","vault":"/tmp/vault-a","at":"21:00"}"#,
-            r#"{"id":"task-a","vault":"/tmp/vault-a","at":"21:00","prompt":"   "}"#,
+            r#"{"id":"task-a","name":"任务A","vault":"/tmp/vault-a","at":"21:00"}"#,
+            r#"{"id":"task-a","name":"任务A","vault":"/tmp/vault-a","at":"21:00","prompt":"   "}"#,
         ] {
             let f = TempFile::new(&format!(r#"{{"cron":{{"tasks":[{prompt}]}}}}"#));
             let snap = load_from(&f.0);
@@ -8084,12 +8135,59 @@ mod tests {
         }
     }
 
+    /// 缺 `name` / `name` 空白：按非法项丢弃，warning 提示补名称（change
+    /// add-cron-task-visibility-dec20 tasks 1.4）。
+    #[test]
+    fn cron_missing_or_blank_name_drops_the_task() {
+        for body in [
+            r#"{"cron":{"tasks":[{"id":"task-a","vault":"/tmp/vault-a","at":"21:00","prompt":"p"}]}}"#,
+            r#"{"cron":{"tasks":[{"id":"task-a","name":"   ","vault":"/tmp/vault-a","at":"21:00","prompt":"p"}]}}"#,
+        ] {
+            let f = TempFile::new(body);
+            let snap = load_from(&f.0);
+            assert!(snap.config.cron.tasks.is_empty(), "{body}");
+            assert_eq!(snap.cron_issues[0].field, "name", "{body}");
+            assert!(
+                snap.warnings[0].contains("补上名称"),
+                "{:?}",
+                snap.warnings
+            );
+        }
+    }
+
+    /// `name` 含换行 / 超 40 字符：整项丢弃；`paused` 非布尔回落 false 并保留任务（tasks 1.4）。
+    #[test]
+    fn cron_name_newline_or_long_rejected_and_paused_falls_back() {
+        let label = |_id: &str| "cron_task_create".to_string();
+        let base = || {
+            serde_json::json!({"id":"t","name":"任务","vault":"/tmp/v","at":"21:00","prompt":"p"})
+        };
+        // 含换行
+        let mut item = base();
+        item["name"] = serde_json::json!("含\n换行");
+        let rejection = validate_cron_task(&item, "x", &label, &[]).unwrap_err();
+        assert_eq!(rejection.issue.field, "name");
+        assert!(rejection.issue.reason.contains("补上名称"));
+        // 超 40 字符
+        let mut item = base();
+        item["name"] = serde_json::json!("a".repeat(41));
+        let rejection = validate_cron_task(&item, "x", &label, &[]).unwrap_err();
+        assert_eq!(rejection.issue.field, "name");
+        // paused 非布尔回落 false 并保留任务
+        let mut item = base();
+        item["paused"] = serde_json::json!("yes");
+        let validated = validate_cron_task(&item, "x", &label, &[]).unwrap();
+        assert!(!validated.task.paused);
+        assert_eq!(validated.degraded.len(), 1);
+        assert_eq!(validated.degraded[0].field, "paused");
+    }
+
     #[test]
     fn cron_duplicate_id_keeps_the_first_task() {
         let f = TempFile::new(
             r#"{"cron":{"tasks":[
-                {"id":"task-a","vault":"/tmp/vault-a","at":"21:00","prompt":"first"},
-                {"id":"task-a","vault":"/tmp/vault-b","at":"22:00","prompt":"second"}
+                {"id":"task-a","name":"任务A","vault":"/tmp/vault-a","at":"21:00","prompt":"first"},
+                {"id":"task-a","name":"任务A","vault":"/tmp/vault-b","at":"22:00","prompt":"second"}
             ]}}"#,
         );
         let snap = load_from(&f.0);
@@ -8102,7 +8200,7 @@ mod tests {
     #[test]
     fn cron_non_absolute_vault_drops_the_task() {
         let f = TempFile::new(
-            r#"{"cron":{"tasks":[{"id":"task-a","vault":"relative/path","at":"21:00","prompt":"p"}]}}"#,
+            r#"{"cron":{"tasks":[{"id":"task-a","name":"任务A","vault":"relative/path","at":"21:00","prompt":"p"}]}}"#,
         );
         let snap = load_from(&f.0);
         assert!(snap.config.cron.tasks.is_empty());
@@ -8113,7 +8211,7 @@ mod tests {
     fn cron_invalid_or_empty_days_drops_the_task() {
         for days in [r#"[]"#, r#"["mon","funday"]"#, r#""mon""#, r#"[7]"#] {
             let f = TempFile::new(&format!(
-                r#"{{"cron":{{"tasks":[{{"id":"task-a","vault":"/tmp/vault-a","at":"21:00","days":{days},"prompt":"p"}}]}}}}"#
+                r#"{{"cron":{{"tasks":[{{"id":"task-a","name":"任务A","vault":"/tmp/vault-a","at":"21:00","days":{days},"prompt":"p"}}]}}}}"#
             ));
             let snap = load_from(&f.0);
             assert!(snap.config.cron.tasks.is_empty(), "days={days}");
@@ -8125,7 +8223,7 @@ mod tests {
     #[test]
     fn cron_invalid_delivery_and_session_fall_back_without_dropping() {
         let f = TempFile::new(
-            r#"{"cron":{"tasks":[{"id":"task-a","vault":"/tmp/vault-a","at":"21:00","prompt":"p","delivery":"notify-me","session":"shared"}]}}"#,
+            r#"{"cron":{"tasks":[{"id":"task-a","name":"任务A","vault":"/tmp/vault-a","at":"21:00","prompt":"p","delivery":"notify-me","session":"shared"}]}}"#,
         );
         let snap = load_from(&f.0);
         assert_eq!(snap.config.cron.tasks.len(), 1, "任务必须保留");
@@ -8142,7 +8240,7 @@ mod tests {
     fn cron_invalid_model_drops_only_the_key() {
         for model in [r#""""#, r#"42"#] {
             let f = TempFile::new(&format!(
-                r#"{{"cron":{{"tasks":[{{"id":"task-a","vault":"/tmp/vault-a","at":"21:00","prompt":"p","model":{model}}}]}}}}"#
+                r#"{{"cron":{{"tasks":[{{"id":"task-a","name":"任务A","vault":"/tmp/vault-a","at":"21:00","prompt":"p","model":{model}}}]}}}}"#
             ));
             let snap = load_from(&f.0);
             assert_eq!(snap.config.cron.tasks.len(), 1, "model={model}");

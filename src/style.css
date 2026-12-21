@@ -828,7 +828,8 @@ body {
    切换因此是状态变化、不是布局事件——右段其它元素不位移。 */
 .modeline-content-width,
 .modeline-theme,
-.modeline-line-numbers {
+.modeline-line-numbers,
+.modeline-cron {
   flex: none;
   margin-left: var(--sp-6);
   padding: 1px var(--sp-4);
@@ -873,19 +874,146 @@ body {
    一个尚未生效的主题名）。折叠掉它连右段的 12px 外边距一起收走。行号钮同理：施加前不显示。 */
 .modeline-content-width[hidden],
 .modeline-theme[hidden],
-.modeline-line-numbers[hidden] {
+.modeline-line-numbers[hidden],
+.modeline-cron[hidden] {
   display: none;
 }
 .modeline-content-width:hover,
 .modeline-theme:hover,
-.modeline-line-numbers:hover {
+.modeline-line-numbers:hover,
+.modeline-cron:hover {
   color: var(--text);
 }
 :root[data-theme="eink"] .modeline-content-width,
 :root[data-theme="eink"] .modeline-theme,
-:root[data-theme="eink"] .modeline-line-numbers {
+:root[data-theme="eink"] .modeline-line-numbers,
+:root[data-theme="eink"] .modeline-cron {
   background: transparent;
   border-color: var(--border);
+}
+/* cron 指示钮（change add-cron-task-visibility-dec20）：图标 + 状态词，三态用 `data-state`
+   上色 + title 状态词（MUST NOT 只靠颜色——title 是 WKWebView 下 AX 可读的唯一载体）。窄窗退为
+   24×24 图标钮，保留完整可访问名（aria-label / title 由 cron-panel.ts 写）。 */
+.modeline-cron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 24px;
+  min-height: 24px;
+}
+.modeline-cron-icon {
+  line-height: 1;
+}
+.modeline-cron[data-state="unread_failure"] .modeline-cron-icon {
+  color: var(--danger);
+}
+.modeline-cron[data-state="running"] .modeline-cron-icon {
+  color: var(--accent);
+}
+@media (max-width: 759px) {
+  .modeline-cron {
+    width: 24px;
+  }
+  .modeline-cron-label {
+    display: none;
+  }
+}
+
+/* 任务列表浮层（change add-cron-task-visibility-dec20）：非模态、挂 modeline 向上展开，
+   语义与栏宽浮层同（focus 纪律在 src/cron-panel.ts）。 */
+.cron-popover {
+  margin: 0;
+  padding: var(--sp-5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 8px);
+  background: var(--frame);
+  color: var(--text-3);
+  font-size: var(--fs-label);
+  box-shadow: var(--shadow-pop, 0 8px 24px rgba(0, 0, 0, 0.12));
+  max-width: min(520px, calc(100vw - 2 * var(--sp-7)));
+  max-height: min(60vh, 480px);
+  overflow: auto;
+}
+.cron-popover-title {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+.cron-popover-empty {
+  margin: 0;
+  color: var(--text-3);
+}
+.cron-row {
+  border-top: 1px solid var(--border);
+}
+.cron-row:first-child {
+  border-top: none;
+}
+.cron-row-head {
+  display: block;
+  width: 100%;
+  padding: var(--sp-3) 0;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cron-row-name {
+  display: block;
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+.cron-row-summary {
+  display: block;
+  color: var(--text-3);
+}
+.cron-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-5);
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.cron-row-body {
+  padding: 0 0 var(--sp-4);
+}
+.cron-row-actions {
+  display: flex;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+.cron-action {
+  padding: 2px var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--hover);
+  font: inherit;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  cursor: pointer;
+}
+.cron-action:hover {
+  color: var(--text);
+}
+.cron-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cron-runs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.cron-run {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: 2px 0;
 }
 
 /* 文件树 pane = 侧栏：框体底色（与标题栏同色），右缘 1px 结构档 hairline。 */

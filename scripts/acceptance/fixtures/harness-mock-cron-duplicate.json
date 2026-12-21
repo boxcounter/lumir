@@ -7,7 +7,7 @@
         {
           "id": "call_cron_duplicate",
           "name": "cron_task_create",
-          "arguments": "{\"id\":\"acc-cron-dup\",\"at\":\"$nextMinute\",\"prompt\":\"CRON-DUP-PROBE 重名必须被拒。\"}"
+          "arguments": "{\"id\":\"acc-cron-dup\",\"at\":\"$nextMinute\",\"prompt\":\"CRON-DUP-PROBE 重名必须被拒。\",\"name\":\"验收重名\"}"
         }
       ]
     },

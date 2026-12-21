@@ -38,6 +38,8 @@ use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 use ts_rs::TS;
 
+use crate::cron::CronPort;
+
 use crate::config::{self, ConfigSnapshot};
 use crate::fs_io::{self, FsChange, FsEntry, FsEntryChangedEvent, VaultWatcher};
 
@@ -1847,6 +1849,57 @@ pub fn cron_run_result(
 #[tauri::command(rename_all = "snake_case")]
 pub fn cron_bridge_ready(app: tauri::AppHandle) -> Result<(), CommandError> {
     crate::cron_bridge_ready(&app);
+    Ok(())
+}
+
+/// 前端列表只读查询（change add-cron-task-visibility-dec20）：合并配置与 `cron-state.json`，
+/// 返回列表行、指示钮三态与是否有任务。与 `cron_task_list` 复用同一查询（design §1）。
+#[tauri::command(rename_all = "snake_case")]
+pub fn cron_list(app: tauri::AppHandle) -> Result<serde_json::Value, CommandError> {
+    let dir = crate::config::config_dir()?;
+    let config_path = dir.join("config.json");
+    let state_path = crate::cron::state_path(&dir);
+    let (summaries, state) = crate::cron::cron_snapshot(&config_path, &state_path);
+    let seen = app.state::<crate::CronRuntime>().failure_seen_after();
+    let indicator = crate::cron::indicator(&state, seen);
+    Ok(serde_json::json!({
+        "has_tasks": !summaries.is_empty(),
+        "indicator": indicator.as_str(),
+        "tasks": summaries.iter().map(|summary| summary.to_json()).collect::<Vec<_>>(),
+    }))
+}
+
+/// 打开列表：清除「未读失败」（已看推进到当下）并重推指示钮三态（design §3）。
+#[tauri::command(rename_all = "snake_case")]
+pub fn cron_list_opened(app: tauri::AppHandle) -> Result<(), CommandError> {
+    app.state::<crate::CronRuntime>().mark_failures_seen();
+    Ok(())
+}
+
+/// 暂停 / 恢复（change add-cron-task-visibility-dec20）：与 `cron_task_pause` 共用同一个写入
+/// 实现（design §2），语义逐字相同。
+#[tauri::command(rename_all = "snake_case")]
+pub fn cron_pause(
+    app: tauri::AppHandle,
+    id: String,
+    paused: bool,
+) -> Result<serde_json::Value, CommandError> {
+    let port = crate::CronToolPort::new(app);
+    let outcome = port
+        .pause(&id, paused)
+        .map_err(|error| CommandError::new(&error.code, error.message))?;
+    Ok(serde_json::json!({
+        "id": outcome.id,
+        "paused": outcome.paused,
+        "effect": outcome.effect.as_str(),
+        "skip_today": outcome.skip_today,
+    }))
+}
+
+/// 「立即运行」（change add-cron-task-visibility-dec20）：工作项交给守护线程，线程内查在途互斥。
+#[tauri::command(rename_all = "snake_case")]
+pub fn cron_run_now(app: tauri::AppHandle, id: String) -> Result<(), CommandError> {
+    app.state::<crate::CronRuntime>().run_now(id);
     Ok(())
 }
 

@@ -10,6 +10,7 @@ config:
   cron:
     tasks:
       - id: "acc-cron-dedup"
+        name: "acc-cron-dedup"
         vault: "$vault"
         at: "$pastMinute"
         prompt: "CRON-PROBE-DEDUP 今天只提醒一次。"

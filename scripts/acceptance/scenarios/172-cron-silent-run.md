@@ -10,6 +10,7 @@ config:
   cron:
     tasks:
       - id: "acc-cron-silent"
+        name: "acc-cron-silent"
         vault: "$vault"
         at: "$pastMinute"
         prompt: "CRON-PROBE-SILENT 静默运行，不要通知。"

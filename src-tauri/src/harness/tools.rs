@@ -180,7 +180,7 @@ pub const TOOL_NAMES: [&str; 9] = [
 /// 3 件调度工具的名字表（change add-cron-conversational-registration design §2.1）：**只在交互
 /// 发送路径注册**（`run::SessionContext::tool_definitions`）。`TOOL_NAMES` 保持 9 件不变——cron
 /// 交接的工具白名单与子运行定义白名单都以它为界，三件调度工具因此拿不到无人值守运行与子运行。
-pub const CRON_TOOL_NAMES: [&str; 3] = ["cron_task_create", "cron_task_list", "cron_task_remove"];
+pub const CRON_TOOL_NAMES: [&str; 4] = ["cron_task_create", "cron_task_list", "cron_task_remove", "cron_task_pause"];
 
 pub const PLAN_TOOL_NAME: &str = super::plan::PLAN_TOOL_NAME;
 
@@ -409,21 +409,24 @@ pub fn definitions() -> Vec<serde_json::Value> {
     ]
 }
 
-/// 三件调度工具的定义（change add-cron-conversational-registration design §2.3）。
+/// 四件调度工具的定义（change add-cron-conversational-registration design §2.3 +
+/// add-cron-task-visibility-dec20）。
 ///
-/// 参数与 `[cron].tasks` 的字段一一对应：`create` 取 `id` / `at` / `prompt`（必填）与 `days` /
-/// `vault` / `delivery` / `session` / `model`（可选，缺省同配置口径）；`list` 无参；`remove`
-/// 取 `id`。`prompt` 的「自包含」无法机器判定，写在 description 里、归抽样观察。
+/// 参数与 `[cron].tasks` 的字段一一对应：`create` 取 `id` / `name` / `at` / `prompt`（必填）与
+/// `days` / `vault` / `delivery` / `session` / `model`（可选，缺省同配置口径）；`list` 无参；
+/// `remove` 取 `id`；`pause` 取 `id` 与 `paused`。`prompt` 的「自包含」无法机器判定，写在
+/// description 里、归抽样观察。
 pub fn cron_definitions() -> Vec<serde_json::Value> {
     vec![
         serde_json::json!({
             "type": "function",
             "name": "cron_task_create",
-            "description": "在 Lumir 里注册一条定时任务（只在 Lumir 运行时触发；不要另建系统级调度）。prompt 必须自包含：到点运行时是一个新会话，看不到当前这段对话。缺省触达策略 notify-then-run（到点只通知，用户点击才运行）。注册前先 cron_task_list 查重；改任务 = cron_task_remove + cron_task_create。",
+            "description": "在 Lumir 里注册一条定时任务（只在 Lumir 运行时触发；不要另建系统级调度）。调用前先起草 2–3 个候选名称交给用户选择（或由用户自拟），用选定的那个作为 name；name 是通知标题，要让人第一眼看懂是什么事，不得含 vault 绝对路径。prompt 必须自包含：到点运行时是一个新会话，看不到当前这段对话。缺省触达策略 notify-then-run（到点只通知，用户点击才运行）。注册前先 cron_task_list 查重；改任务 = cron_task_remove + cron_task_create。",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "id": {"type": "string", "description": "任务身份：非空、不含空白、不得与既有任务重名；同时是通知标题"},
+                    "id": {"type": "string", "description": "任务身份：非空、不含空白、不得与既有任务重名"},
+                    "name": {"type": "string", "description": "给人看的名称：通知标题与列表标题，trim 后非空、不含换行、不超过 40 个字符"},
                     "at": {"type": "string", "description": "本地时间 HH:MM（00:00–23:59）"},
                     "prompt": {"type": "string", "description": "自包含的自然语言载荷：做什么、在哪个目录、产出放哪、不要做什么"},
                     "days": {"type": "array", "items": {"type": "string"}, "description": "可选，mon/tue/wed/thu/fri/sat/sun 的非空子集；缺省全周"},
@@ -432,13 +435,13 @@ pub fn cron_definitions() -> Vec<serde_json::Value> {
                     "session": {"type": "string", "description": "可选：new（缺省）/ dedicated（每任务一个专用会话，后续触发续写）"},
                     "model": {"type": "string", "description": "可选，运行期模型 id 覆盖"}
                 },
-                "required": ["id", "at", "prompt"]
+                "required": ["id", "name", "at", "prompt"]
             }
         }),
         serde_json::json!({
             "type": "function",
             "name": "cron_task_list",
-            "description": "列出本机已注册的定时任务与最近一次触发日（last_fired；无记录为 null）。只读，不修改任何文件。",
+            "description": "列出本机已注册的定时任务：每项含 name、paused、最近一次触发日（last_fired）与最近一次运行。只读，不修改任何文件。",
             "parameters": {"type": "object", "properties": {}}
         }),
         serde_json::json!({
@@ -451,6 +454,19 @@ pub fn cron_definitions() -> Vec<serde_json::Value> {
                     "id": {"type": "string", "description": "任务身份"}
                 },
                 "required": ["id"]
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "name": "cron_task_pause",
+            "description": "暂停 / 恢复一条定时任务：paused=true 暂停（到点不再派发），paused=false 恢复。恢复时若当日已过点，当日不补触发（次日照常）。id 不存在时返回错误。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "任务身份"},
+                    "paused": {"type": "boolean", "description": "true = 暂停；false = 恢复"}
+                },
+                "required": ["id", "paused"]
             }
         }),
     ]
@@ -667,6 +683,7 @@ pub fn permission_subject(name: &str, args: &serde_json::Value) -> String {
                 .unwrap_or_default();
             format!("{id} {at} {days}")
         }
+        "cron_task_pause" => args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         _ => args
             .get("path")
             .and_then(|v| v.as_str())
@@ -725,6 +742,7 @@ pub fn execute_with_revision(
         "cron_task_create" => cron_task_create(args, ctx),
         "cron_task_list" => cron_task_list(ctx),
         "cron_task_remove" => cron_task_remove(args, ctx),
+        "cron_task_pause" => cron_task_pause(args, ctx),
         PLAN_TOOL_NAME if ctx.policy_tool => match super::plan::parse(args) {
             Ok(items) => ToolOutput::ok(serde_json::json!({"count": items.len()})),
             Err(message) => ToolOutput::err("plan_invalid", message),
@@ -903,6 +921,29 @@ pub fn approval_preview(
                 cron_task: Some(serde_json::json!({
                     "op": "remove",
                     "id": id,
+                    "at": at,
+                })),
+                web: None,
+                policy_change: None,
+            })
+        }
+        // 暂停 / 恢复（change add-cron-task-visibility-dec20）：id + paused + at。
+        "cron_task_pause" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let paused = args.get("paused").and_then(|v| v.as_bool()).unwrap_or(false);
+            let at = crate::config::config_dir()
+                .ok()
+                .map(|dir| dir.join("config.json"))
+                .and_then(|path| cron::find_task_at(&path, id));
+            Ok(ApprovalPreview {
+                diff: None,
+                argv: None,
+                revision: None,
+                purpose: None,
+                cron_task: Some(serde_json::json!({
+                    "op": "pause",
+                    "id": id,
+                    "paused": paused,
                     "at": at,
                 })),
                 web: None,
@@ -1467,6 +1508,7 @@ fn cron_task_create(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
             let mut receipt = serde_json::json!({
                 "task": {
                     "id": outcome.task.id,
+                    "name": outcome.task.name,
                     "vault": outcome.task.vault,
                     "at": outcome.task.at,
                     "days": cron::days_json(&outcome.task.days),
@@ -1494,22 +1536,33 @@ fn cron_task_list(ctx: &ToolContext) -> ToolOutput {
     };
     match port.list() {
         Ok(tasks) => {
-            let tasks: Vec<serde_json::Value> = tasks
-                .into_iter()
-                .map(|task| {
-                    serde_json::json!({
-                        "id": task.id,
-                        "vault": task.vault,
-                        "at": task.at,
-                        "days": cron::days_json(&task.days),
-                        "delivery": task.delivery.as_str(),
-                        "session": task.session.as_str(),
-                        "last_fired": task.last_fired,
-                    })
-                })
-                .collect();
+            let tasks: Vec<serde_json::Value> = tasks.iter().map(|task| task.to_json()).collect();
             ToolOutput::ok(serde_json::json!({ "tasks": tasks }))
         }
+        Err(error) => cron_rejected(error),
+    }
+}
+
+fn cron_task_pause(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
+    let port = match cron_port(ctx) {
+        Ok(port) => port,
+        Err(output) => return output,
+    };
+    let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if id.is_empty() {
+        return cron_rejected(cron::CronToolError::missing_id());
+    }
+    let paused = match args.get("paused").and_then(|v| v.as_bool()) {
+        Some(value) => value,
+        None => return cron_rejected(cron::CronToolError::missing_paused()),
+    };
+    match port.pause(id, paused) {
+        Ok(outcome) => ToolOutput::ok(serde_json::json!({
+            "id": outcome.id,
+            "paused": outcome.paused,
+            "effect": outcome.effect.as_str(),
+            "skip_today": outcome.skip_today,
+        })),
         Err(error) => cron_rejected(error),
     }
 }
@@ -4348,6 +4401,9 @@ mod tests {
         fn remove(&self, _id: &str) -> Result<cron::CronRemoveOutcome, cron::CronToolError> {
             unreachable!("本用例不走 remove")
         }
+        fn pause(&self, _id: &str, _paused: bool) -> Result<cron::CronPauseOutcome, cron::CronToolError> {
+            unreachable!("本用例不走 pause")
+        }
     }
 
     struct ListPort(Vec<cron::CronTaskSummary>);
@@ -4364,6 +4420,9 @@ mod tests {
         }
         fn remove(&self, _id: &str) -> Result<cron::CronRemoveOutcome, cron::CronToolError> {
             unreachable!("本用例不走 remove")
+        }
+        fn pause(&self, _id: &str, _paused: bool) -> Result<cron::CronPauseOutcome, cron::CronToolError> {
+            unreachable!("本用例不走 pause")
         }
     }
 
@@ -4382,11 +4441,15 @@ mod tests {
         fn remove(&self, _id: &str) -> Result<cron::CronRemoveOutcome, cron::CronToolError> {
             Err(self.0.clone())
         }
+        fn pause(&self, _id: &str, _paused: bool) -> Result<cron::CronPauseOutcome, cron::CronToolError> {
+            Err(self.0.clone())
+        }
     }
 
     fn cron_task(id: &str) -> crate::config::CronTask {
         crate::config::CronTask {
             id: id.to_string(),
+            name: "写日记".to_string(),
             vault: "/tmp/vault-a".to_string(),
             at: "21:00".to_string(),
             days: crate::config::CronWeekday::ALL.to_vec(),
@@ -4394,6 +4457,7 @@ mod tests {
             delivery: crate::config::DeliveryPolicy::NotifyThenRun,
             session: crate::config::SessionShape::New,
             model: None,
+            paused: false,
         }
     }
 
@@ -4446,7 +4510,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             create["parameters"]["required"],
-            serde_json::json!(["id", "at", "prompt"])
+            serde_json::json!(["id", "name", "at", "prompt"])
         );
     }
 
@@ -4557,12 +4621,17 @@ mod tests {
         let skills: Vec<SkillEntry> = Vec::new();
         let mut summary = cron::CronTaskSummary {
             id: "a".to_string(),
+            name: "任务 A".to_string(),
             vault: "/tmp/v".to_string(),
             at: "21:00".to_string(),
             days: crate::config::CronWeekday::ALL.to_vec(),
             delivery: crate::config::DeliveryPolicy::NotifyThenRun,
             session: crate::config::SessionShape::New,
+            paused: false,
             last_fired: None,
+            next_fire: None,
+            last_run: None,
+            runs: Vec::new(),
         };
         let port = ListPort(vec![summary.clone()]);
         let out = execute(

@@ -10,11 +10,13 @@ config:
   cron:
     tasks:
       - id: "acc-cron-bad"
+        name: "acc-cron-bad"
         vault: "$vault"
         at: "25:00"
         prompt: "CRON-PROBE-BAD 这条永远不该运行。"
         delivery: "silent-run"
       - id: "acc-cron-good"
+        name: "acc-cron-good"
         vault: "$vault"
         at: "$pastMinute"
         prompt: "CRON-PROBE-GOOD 非法项不连累这一条。"

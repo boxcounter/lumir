@@ -880,6 +880,12 @@ mod tests {
             CRON_REFERENCE.contains("cron_task_remove"),
             "{CRON_REFERENCE}"
         );
+        assert!(
+            CRON_REFERENCE.contains("cron_task_pause"),
+            "{CRON_REFERENCE}"
+        );
+        // 注册前先起草候选名称（change add-cron-task-visibility-dec20）：固定段与工具描述都要讲。
+        assert!(CRON_REFERENCE.contains("候选名称"), "{CRON_REFERENCE}");
         // 与 cron_task_create 工具描述重复的条目（查重 / 自包含 / notify-then-run）已移出常驻段
         // （change add-harness-self-knowledge）：描述是它们的唯一居所，这里反向钉住不再复制。
         for removed in ["自包含", "notify-then-run", "先 cron_task_list 看有没有"] {

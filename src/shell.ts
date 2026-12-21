@@ -56,6 +56,9 @@ export interface AppShell {
   createTabStrip(): HTMLElement;
   /** modeline 的阅读栏宽入口（change add-settings-modeline-content-width-nov28）。 */
   modelineContentWidth: HTMLButtonElement;
+  /** modeline 右段的 cron 指示钮（change add-cron-task-visibility-dec20）：排在栏宽入口之前；
+   *  无有效任务时 hidden。三态与浮层接线在 src/cron-panel.ts。 */
+  modelineCron: HTMLButtonElement;
   /** modeline 容器：它同时是大纲浮层的定位块（见 src/toc.ts 的 mount）。 */
   modeline: HTMLElement;
   /** modeline 左段的当前文件路径（含 dirty 后缀），由装配层写入。 */
@@ -207,6 +210,22 @@ export function createShell(mount: HTMLElement): AppShell {
   const modelineVersion = document.createElement("span");
   modelineVersion.className = "modeline-version";
   modelineVersion.hidden = true;
+  // cron 指示钮（change add-cron-task-visibility-dec20）：排在栏宽入口之前。图标 + 状态词；
+  // 初始 hidden——没有有效任务时永远不显示。三态 / 浮层接线在 src/cron-panel.ts。
+  const modelineCron = document.createElement("button");
+  modelineCron.type = "button";
+  modelineCron.className = "modeline-cron";
+  modelineCron.hidden = true;
+  modelineCron.setAttribute("aria-haspopup", "true");
+  modelineCron.setAttribute("aria-controls", "lumir-cron-popover");
+  modelineCron.setAttribute("aria-expanded", "false");
+  const cronIcon = document.createElement("span");
+  cronIcon.setAttribute("aria-hidden", "true");
+  cronIcon.className = "modeline-cron-icon";
+  cronIcon.textContent = "◷";
+  const cronLabel = document.createElement("span");
+  cronLabel.className = "modeline-cron-label";
+  modelineCron.append(cronIcon, cronLabel);
   const modelineContentWidth = document.createElement("button");
   modelineContentWidth.type = "button";
   modelineContentWidth.className = "modeline-content-width";
@@ -246,7 +265,7 @@ export function createShell(mount: HTMLElement): AppShell {
   modelineTheme.hidden = true;
   const right = document.createElement("div");
   right.className = "modeline-right";
-  right.append(modelineMeta, modelineVersion, modelineContentWidth, modelineLineNumbers, modelineTheme);
+  right.append(modelineMeta, modelineVersion, modelineCron, modelineContentWidth, modelineLineNumbers, modelineTheme);
   modeline.append(left, right);
 
   root.append(titlebar, fileTree, sidebarDivider, editor, modeline);
@@ -263,6 +282,7 @@ export function createShell(mount: HTMLElement): AppShell {
     editorRow,
     createTabStrip: makeTabStrip,
     modelineContentWidth,
+    modelineCron,
     modeline,
     modelinePath,
     modelineSection,

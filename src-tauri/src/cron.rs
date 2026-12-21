@@ -79,6 +79,9 @@ pub enum Trigger {
     /// 用户点击通知后发起的一次运行（`cron:run` 的 `trigger=click` + `Interactive` 槽位，
     /// design §5.1）。
     Click,
+    /// 「立即运行」按钮发起的一次运行（change add-cron-task-visibility-dec20）：交互会话
+    /// 槽位、来源 `manual`，与 `Click` 同一段发起实现。
+    Manual,
 }
 
 impl Trigger {
@@ -90,6 +93,7 @@ impl Trigger {
             Trigger::Focus => "focus",
             Trigger::VaultOpen => "vault-open",
             Trigger::Click => "click",
+            Trigger::Manual => "manual",
         }
     }
 
@@ -182,6 +186,8 @@ pub struct CheckInput<'a> {
     pub days: &'a [CronWeekday],
     pub now: &'a LocalNow,
     pub last_fired: Option<&'a str>,
+    /// 暂停态：`true` 时无论是否到点都不动作（change add-cron-task-visibility-dec20）。
+    pub paused: bool,
 }
 
 /// 判定结果。**没有「已满足」这一档**——「今天是不是真的需要做事」由 prompt 在运行时判断，
@@ -206,6 +212,11 @@ pub fn due_now(days: &[CronWeekday], at_minutes: u16, now: &LocalNow) -> bool {
 
 /// **纯函数**：不读时钟、不碰磁盘。四个触发源都只走它。
 pub fn decide(input: &CheckInput) -> Decision {
+    // 暂停态先判：暂停的任务无论是否到点都不动作（MUST NOT 投通知、MUST NOT 发起运行、
+    // MUST NOT 写 last_fired）。复用 Decision::NotDue——「不动作」对调用方是同一个事实。
+    if input.paused {
+        return Decision::NotDue;
+    }
     if !due_now(input.days, input.at_minutes, input.now) {
         return Decision::NotDue;
     }
@@ -213,6 +224,60 @@ pub fn decide(input: &CheckInput) -> Decision {
         return Decision::Done;
     }
     Decision::Fire
+}
+
+/// 下一次触发时间（列表显示用；change add-cron-task-visibility-dec20 design §1）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NextFire {
+    /// 本地日期 `YYYY-MM-DD`。
+    pub date: String,
+    /// 自午夜起的分钟数（`at` 的解析值）。
+    pub minutes: u16,
+}
+
+/// 计算下一次触发：后端用同一判定函数的输入（`at`、`days`、`last_fired`、当前本地时间）算出，
+/// 前端不重算（避免第二份调度逻辑）。`None` = 已暂停（没有下一次触发）。
+pub fn next_fire(
+    days: &[CronWeekday],
+    at_minutes: u16,
+    now: &LocalNow,
+    last_fired: Option<&str>,
+    paused: bool,
+) -> Option<NextFire> {
+    if paused {
+        return None;
+    }
+    // 今天还没到点、且今天尚未触发过 ⇒ 今天 `at`。
+    if days.contains(&now.weekday)
+        && now.minutes_since_midnight < at_minutes
+        && last_fired != Some(now.date.as_str())
+    {
+        return Some(NextFire {
+            date: now.date.clone(),
+            minutes: at_minutes,
+        });
+    }
+    // 否则从明天起找下一个在 `days` 里的日子（`days` 非空，至多 7 天内必命中）。
+    let today = chrono::NaiveDate::parse_from_str(&now.date, "%Y-%m-%d").ok()?;
+    for offset in 1..=7i64 {
+        let date = today + chrono::Duration::days(offset);
+        let weekday = match date.weekday() {
+            chrono::Weekday::Mon => CronWeekday::Mon,
+            chrono::Weekday::Tue => CronWeekday::Tue,
+            chrono::Weekday::Wed => CronWeekday::Wed,
+            chrono::Weekday::Thu => CronWeekday::Thu,
+            chrono::Weekday::Fri => CronWeekday::Fri,
+            chrono::Weekday::Sat => CronWeekday::Sat,
+            chrono::Weekday::Sun => CronWeekday::Sun,
+        };
+        if days.contains(&weekday) {
+            return Some(NextFire {
+                date: date.to_string(),
+                minutes: at_minutes,
+            });
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -273,6 +338,8 @@ pub struct PlanInput<'a> {
     /// 一次 poke 重试。
     pub frontend_ready: bool,
     pub trigger: Trigger,
+    /// 暂停态（`task.paused` 原值）：透传给 [`decide`] 的「未暂停」条件。
+    pub paused: bool,
 }
 
 /// 判定 + 派发策略的**唯一合成点**：纯函数。
@@ -290,6 +357,7 @@ pub fn plan(input: &PlanInput) -> Plan {
         days: &input.task.days,
         now: input.now,
         last_fired: input.last_fired,
+        paused: input.paused,
     });
     if decision != Decision::Fire {
         return Plan::Idle;
@@ -629,12 +697,13 @@ pub struct HandoffInput<'a> {
 /// - 定时 / 拉取运行 ⇒ `SessionTarget::Unattended` + `ApprovalPolicy::RejectUnavailable`
 ///   （无人可批：需要问人的越界动作按**拒绝**回送模型、运行继续——change
 ///   `replace-permission-modes-with-review-tiers-dec12` 取代了旧的「中止整次运行」；`review` 档仍由审查模型代批）；
-/// - 点击发起（[`Trigger::Click`]）⇒ `SessionTarget::Interactive` + `ApprovalPolicy::Interactive`
-///   （点击是显式意图，批准卡照既有方式出现，design §6.2）；
+/// - 点击发起（[`Trigger::Click`]）与「立即运行」（[`Trigger::Manual`]）⇒
+///   `SessionTarget::Interactive` + `ApprovalPolicy::Interactive`（用户在场、显式意图，批准卡
+///   照既有方式出现，design §6.2）；
 /// - `budget` 只填轮次上限（cron 没有 token / 时间闸）；`background = false`（cron 走自己的
 ///   通知链路，不是委托的后台运行）。
 pub fn handoff(input: &HandoffInput<'_>) -> Handoff {
-    let click = input.trigger == Trigger::Click;
+    let interactive = matches!(input.trigger, Trigger::Click | Trigger::Manual);
     Handoff {
         spec: RunSpec {
             origin: RunOrigin::Cron {
@@ -643,7 +712,7 @@ pub fn handoff(input: &HandoffInput<'_>) -> Handoff {
             },
             // 无人值守运行在独立 `Runtime` 实例上跑（§6.2 的「等价形态」），槽位键取本轮
             // run_id：每次运行一个槽位，不与其它任务 / 其它轮次共用会话状态。
-            session_target: if click {
+            session_target: if interactive {
                 SessionTarget::Interactive
             } else {
                 SessionTarget::Unattended {
@@ -662,7 +731,7 @@ pub fn handoff(input: &HandoffInput<'_>) -> Handoff {
                 max_tokens: 0,
                 deadline: None,
             },
-            approval_policy: if click {
+            approval_policy: if interactive {
                 ApprovalPolicy::Interactive
             } else {
                 ApprovalPolicy::RejectUnavailable
@@ -922,6 +991,20 @@ pub fn plan_reload(
     let mut seeded = Vec::new();
     for scheduled in &next {
         if previous_ids.contains(scheduled.task.id.as_str()) {
+            // 既有任务只有「暂停 → 恢复」且当日已过点才写种子（spec「过点恢复不补触发」）；
+            // 其它既有任务（改 at / 不变）不写种子。
+            let was_paused = previous
+                .iter()
+                .find(|prev| prev.task.id == scheduled.task.id)
+                .map(|prev| prev.task.paused)
+                .unwrap_or(false);
+            if was_paused
+                && !scheduled.task.paused
+                && due_now(&scheduled.task.days, scheduled.at_minutes, now)
+            {
+                state.mark_fired(&scheduled.task.id, &now.date);
+                seeded.push(scheduled.task.id.clone());
+            }
             continue;
         }
         if due_now(&scheduled.task.days, scheduled.at_minutes, now) {
@@ -974,6 +1057,115 @@ pub struct CronTaskRecord {
     pub session_id: Option<String>,
 }
 
+/// 一条运行记录的来源（change add-cron-task-visibility-dec20）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunSource {
+    /// 到点定时触发。
+    Scheduled,
+    /// 列表里的「立即运行」。
+    Manual,
+    /// 点击 `notify-then-run` 到点通知发起的运行。
+    Click,
+}
+
+impl RunSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RunSource::Scheduled => "scheduled",
+            RunSource::Manual => "manual",
+            RunSource::Click => "click",
+        }
+    }
+}
+
+/// 一条运行记录的终态（change add-cron-task-visibility-dec20）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunStatus {
+    /// 运行已发起、尚未收到终态回执。
+    InFlight,
+    /// 运行完成。
+    Completed,
+    /// 运行失败。
+    Failed,
+    /// `notify-then-run` 已投递「到点」通知、用户尚未点击（「提醒过但没处理」）。
+    Notified,
+}
+
+impl RunStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RunStatus::InFlight => "in_flight",
+            RunStatus::Completed => "completed",
+            RunStatus::Failed => "failed",
+            RunStatus::Notified => "notified",
+        }
+    }
+}
+
+/// 一条运行记录。字段只含开始时间、来源、终态、会话标识（spec「运行记录」）——MUST NOT 记录
+/// prompt、运行正文或 vault 路径。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunRecord {
+    /// 开始时间（unix 毫秒）。
+    pub started_at: i64,
+    pub source: RunSource,
+    pub status: RunStatus,
+    /// 该次运行落到的会话 id（结果通知点击恢复靠它；到点通知的 `notified` 记录没有）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+}
+
+/// 每任务运行记录的上限：新记录挤出最旧的（spec「运行记录」）。
+pub const RUNS_MAX: usize = 10;
+
+/// modeline 指示钮的三态（change add-cron-task-visibility-dec20 design §3）：
+/// 空闲 / 有任务运行中 / 有未读失败。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CronIndicator {
+    Idle,
+    Running,
+    UnreadFailure,
+}
+
+impl CronIndicator {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CronIndicator::Idle => "idle",
+            CronIndicator::Running => "running",
+            CronIndicator::UnreadFailure => "unread_failure",
+        }
+    }
+}
+
+/// 从 `runs` 段派生指示钮三态（design §3）：运行中 = 任一 `in_flight` 记录；未读失败 = 任一起始
+/// 时间晚于 `seen_after` 的 `failed` 记录（`seen_after = None` 视为「从未看过」——重启后从 runs 重算，
+/// 最多多亮一次）。优先级：未读失败 > 运行中 > 空闲。
+pub fn indicator(state: &CronState, seen_after: Option<i64>) -> CronIndicator {
+    let mut running = false;
+    let mut unread = false;
+    for records in state.runs.values() {
+        for record in records {
+            if record.status == RunStatus::InFlight {
+                running = true;
+            }
+            if record.status == RunStatus::Failed
+                && seen_after.map_or(true, |seen| record.started_at > seen)
+            {
+                unread = true;
+            }
+        }
+    }
+    if unread {
+        CronIndicator::UnreadFailure
+    } else if running {
+        CronIndicator::Running
+    } else {
+        CronIndicator::Idle
+    }
+}
+
 /// `cron-state.json` 的形态。任务从配置删掉后其记录**惰性残留**——不为清理做启动期扫描
 /// （design §8）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -984,6 +1176,10 @@ pub struct CronState {
     /// 只在 macOS 打包实例写入；`#[serde(default)]` 让旧文件读进来就是空台账（不做迁移）。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notices: BTreeMap<String, NoticeRecord>,
+    /// 运行记录（change add-cron-task-visibility-dec20）：任务 id → 该任务最近至多 [`RUNS_MAX`]
+    /// 条记录（新记录挤出最旧）。旧文件（无 `runs` 段）读进来是空记录，不做迁移。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub runs: BTreeMap<String, Vec<RunRecord>>,
 }
 
 impl Default for CronState {
@@ -992,6 +1188,7 @@ impl Default for CronState {
             version: STATE_VERSION,
             tasks: BTreeMap::new(),
             notices: BTreeMap::new(),
+            runs: BTreeMap::new(),
         }
     }
 }
@@ -1023,6 +1220,63 @@ impl CronState {
         self.tasks
             .get(task)
             .and_then(|record| record.session_id.as_deref())
+    }
+
+    /// 读一个任务的运行记录（`runs` 段；缺失读作空，与文件其余字段同口径——不报错）。
+    pub fn runs(&self, task: &str) -> &[RunRecord] {
+        self.runs.get(task).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// 运行发起：追加一条 `in_flight` 记录（新记录挤出最旧，至多 [`RUNS_MAX`] 条）。
+    pub fn record_run_start(&mut self, task: &str, source: RunSource, started_at: i64) {
+        let records = self.runs.entry(task.to_string()).or_default();
+        records.push(RunRecord {
+            started_at,
+            source,
+            status: RunStatus::InFlight,
+            session_id: None,
+        });
+        while records.len() > RUNS_MAX {
+            records.remove(0);
+        }
+    }
+
+    /// 运行终态：把该任务最新一条 `in_flight` 记录更新为 `completed` / `failed` 并写会话标识。
+    /// 同一任务同一时刻至多一个在途运行（并发互斥），「最新一条 in_flight」就是唯一的那条。
+    pub fn record_run_finish(&mut self, task: &str, ok: bool, session_id: Option<String>) {
+        let Some(records) = self.runs.get_mut(task) else {
+            return;
+        };
+        let status = if ok { RunStatus::Completed } else { RunStatus::Failed };
+        if let Some(record) = records
+            .iter_mut()
+            .rev()
+            .find(|record| record.status == RunStatus::InFlight)
+        {
+            record.status = status;
+            if session_id.is_some() {
+                record.session_id = session_id;
+            }
+        }
+    }
+
+    /// `notify-then-run` 到点通知投递成功：追加一条 `notified` 记录（「已提醒、未点击」）。
+    pub fn record_notified(&mut self, task: &str, started_at: i64) {
+        let records = self.runs.entry(task.to_string()).or_default();
+        records.push(RunRecord {
+            started_at,
+            source: RunSource::Scheduled,
+            status: RunStatus::Notified,
+            session_id: None,
+        });
+        while records.len() > RUNS_MAX {
+            records.remove(0);
+        }
+    }
+
+    /// 最近一次运行记录（列表「最近一次运行」）。追加序即时间序，取末项。
+    pub fn last_run(&self, task: &str) -> Option<&RunRecord> {
+        self.runs.get(task).and_then(|records| records.last())
     }
 
     /// 台账条目（跨进程点击的唯一依据）：`None` = 本机没有这条通知的记录。
@@ -1144,6 +1398,14 @@ pub fn notify_millis() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis())
+        .unwrap_or(0)
+}
+
+/// 运行记录的时钟读数（unix 毫秒）：`runs` 段 `started_at` 的唯一来源。
+pub fn unix_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as i64)
         .unwrap_or(0)
 }
 
@@ -1477,6 +1739,7 @@ pub fn state_session_today(state: &CronState, task: &str, now: &LocalNow) -> Opt
 #[derive(Debug, Clone, Default)]
 pub struct CronTaskDraft {
     pub id: Option<serde_json::Value>,
+    pub name: Option<serde_json::Value>,
     pub at: Option<serde_json::Value>,
     pub prompt: Option<serde_json::Value>,
     pub vault: Option<serde_json::Value>,
@@ -1495,6 +1758,7 @@ impl CronTaskDraft {
         let value = |key: &str| args.get(key).filter(|value| !value.is_null()).cloned();
         Self {
             id: value("id"),
+            name: value("name"),
             at: value("at"),
             prompt: value("prompt"),
             vault: value("vault").or_else(|| Some(serde_json::Value::String(default_vault.into()))),
@@ -1514,6 +1778,7 @@ impl CronTaskDraft {
             }
         };
         put("id", &self.id);
+        put("name", &self.name);
         put("at", &self.at);
         put("prompt", &self.prompt);
         put("vault", &self.vault);
@@ -1585,6 +1850,17 @@ impl CronToolError {
         }
     }
 
+    /// `cron_task_pause` 的 `paused` 缺失 / 不是布尔（该工具没有装载期对照，原因文案在此定义）。
+    pub fn missing_paused() -> Self {
+        Self {
+            code: "cron_task_invalid".to_string(),
+            message: "paused：缺失或不是布尔值".to_string(),
+            field: Some("paused".to_string()),
+            reason: Some("缺失或不是布尔值".to_string()),
+            task: None,
+        }
+    }
+
     /// 落盘失败的映射：沿用 `config.rs` 既有错误码（不新增同义码，design §2.4）。
     pub fn from_command_error(error: CommandError) -> Self {
         Self {
@@ -1641,17 +1917,69 @@ pub struct CronRemoveOutcome {
     pub effect: CronEffect,
 }
 
-/// `cron_task_list` 的一行：任务要素 + 最近触发日（`cron-state.json` 只读）。
+/// `cron_task_pause` 的回执载荷。
+#[derive(Debug, Clone)]
+pub struct CronPauseOutcome {
+    pub id: String,
+    pub paused: bool,
+    pub effect: CronEffect,
+    /// 恢复时已过点：本次重载写了当日种子，今天不再触发（spec「过点恢复不补触发」）。
+    pub skip_today: bool,
+}
+
+/// `cron_task_list` 的一行（列表与工具共用同一查询，design §1）：任务要素 + 暂停态 +
+/// 最近触发日 + 下一次触发 + 最近一次运行（`cron-state.json` 只读）。
 #[derive(Debug, Clone)]
 pub struct CronTaskSummary {
     pub id: String,
+    pub name: String,
     pub vault: String,
     pub at: String,
     pub days: Vec<CronWeekday>,
     pub delivery: DeliveryPolicy,
     pub session: SessionShape,
+    pub paused: bool,
     /// `last_fired` 的语义是「该本地日期不再派发」；状态文件缺失 / 损坏时为 `None`（不报错）。
     pub last_fired: Option<String>,
+    /// 下一次触发时间；`None` = 已暂停。
+    pub next_fire: Option<NextFire>,
+    /// 最近一次运行记录（`runs` 段末项；无记录为 `None`）。
+    pub last_run: Option<RunRecord>,
+    /// 该任务的完整运行记录（至多 [`RUNS_MAX`] 条；列表展开显示用）。
+    pub runs: Vec<RunRecord>,
+}
+
+impl CronTaskSummary {
+    /// 列表行与工具回执共用的 JSON 形态（`cron_task_list` 回执 + 前端 `cron_list` 命令）。
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "id": self.id,
+            "name": self.name,
+            "vault": self.vault,
+            "at": self.at,
+            "days": days_json(&self.days),
+            "delivery": self.delivery.as_str(),
+            "session": self.session.as_str(),
+            "paused": self.paused,
+            "last_fired": self.last_fired,
+            "next_fire": self.next_fire.as_ref().map(|next| serde_json::json!({
+                "date": next.date,
+                "minutes": next.minutes,
+            })),
+            "last_run": self.last_run.as_ref().map(|run| serde_json::json!({
+                "started_at": run.started_at,
+                "source": run.source.as_str(),
+                "status": run.status.as_str(),
+                "session_id": run.session_id,
+            })),
+            "runs": self.runs.iter().map(|run| serde_json::json!({
+                "started_at": run.started_at,
+                "source": run.source.as_str(),
+                "status": run.status.as_str(),
+                "session_id": run.session_id,
+            })).collect::<Vec<_>>(),
+        })
+    }
 }
 
 /// 工具执行侧的端口（change add-cron-conversational-registration tasks 2.2）：`cron.rs` 只定
@@ -1663,6 +1991,7 @@ pub trait CronPort: Send + Sync {
     fn create(&self, draft: CronTaskDraft) -> Result<CronCreateOutcome, CronToolError>;
     fn list(&self) -> Result<Vec<CronTaskSummary>, CronToolError>;
     fn remove(&self, id: &str) -> Result<CronRemoveOutcome, CronToolError>;
+    fn pause(&self, id: &str, paused: bool) -> Result<CronPauseOutcome, CronToolError>;
 }
 
 /// `days` 的规范化串（`mon,tue,…`）：诊断事件与成功回执共用的唯一写法。
@@ -1783,6 +2112,43 @@ fn apply_remove(root: &mut serde_json::Value, id: &str) -> Result<(), CronToolEr
     }
 }
 
+/// 暂停 / 恢复一条任务（读—改—写同一把锁，design §2）：暂停写 `"paused": true`；恢复**删键**
+/// （不写 `false`，与「缺省键不被写死」同口径）。目标不存在报 `cron_task_not_found`，配置逐字节不变。
+pub fn pause_task_at(path: &Path, id: &str, paused: bool) -> Result<(), CronToolError> {
+    let mut deferred: Option<CronToolError> = None;
+    let write = crate::config::update_json_atomic(path, |root| match apply_pause(root, id, paused) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            deferred = Some(error);
+            // 哨兵只用来中止写入；真实失败经 deferred 带出（见 create_task_at 同处注释）。
+            Err(CommandError::new("config_write_failed", "任务未更新"))
+        }
+    });
+    if let Some(error) = deferred {
+        return Err(error);
+    }
+    write.map_err(CronToolError::from_command_error)
+}
+
+fn apply_pause(root: &mut serde_json::Value, id: &str, paused: bool) -> Result<(), CronToolError> {
+    let tasks = cron_tasks_mut(root)?;
+    let Some(task) = tasks
+        .iter_mut()
+        .find(|task| task.get("id").and_then(serde_json::Value::as_str) == Some(id))
+    else {
+        return Err(CronToolError::not_found(id));
+    };
+    let Some(item) = task.as_object_mut() else {
+        return Err(CronToolError::not_found(id));
+    };
+    if paused {
+        item.insert("paused".to_string(), serde_json::Value::Bool(true));
+    } else {
+        item.remove("paused");
+    }
+    Ok(())
+}
+
 /// `[cron].tasks` 的可变槽位（缺失则创建；**形状非法时报错、不覆盖**——那是一份用户手写的
 /// 内容，工具无权按「空表」把它抹掉）。
 fn cron_tasks_mut(
@@ -1812,22 +2178,39 @@ fn cron_tasks_mut(
     })
 }
 
-/// 只读列出任务（`cron_task_list`）：配置宽读（失败按空表）+ 状态文件只读（缺失 / 损坏 →
-/// `last_fired = null`）。**不写任何文件**（含退役值迁移那笔写副作用——不走 `config::load`）。
-pub fn list_tasks_at(config_path: &Path, state_path: &Path) -> Vec<CronTaskSummary> {
+/// 只读快照（`cron_task_list` 与前端列表共用，design §1）：配置宽读（失败按空表）+ 状态文件
+/// 只读（缺失 / 损坏 → 空状态），返回列表行 + 完整状态（指示钮三态从后者派生）。
+/// **不写任何文件**（含退役值迁移那笔写副作用——不走 `config::load`）。
+pub fn cron_snapshot(config_path: &Path, state_path: &Path) -> (Vec<CronTaskSummary>, CronState) {
     let (state, _warnings) = load_state(state_path);
-    crate::config::read_cron_tasks_at(config_path)
+    let now = LocalNow::now();
+    let summaries = crate::config::read_cron_tasks_at(config_path)
         .into_iter()
-        .map(|task| CronTaskSummary {
-            last_fired: state.last_fired(&task.id).map(str::to_string),
-            id: task.id,
-            vault: task.vault,
-            at: task.at,
-            days: task.days,
-            delivery: task.delivery,
-            session: task.session,
+        .map(|task| {
+            let at_minutes = parse_at(&task.at).unwrap_or(0);
+            let last_fired = state.last_fired(&task.id);
+            CronTaskSummary {
+                last_fired: last_fired.map(str::to_string),
+                next_fire: next_fire(&task.days, at_minutes, &now, last_fired, task.paused),
+                last_run: state.last_run(&task.id).cloned(),
+                runs: state.runs(&task.id).to_vec(),
+                id: task.id,
+                name: task.name,
+                vault: task.vault,
+                at: task.at,
+                days: task.days,
+                delivery: task.delivery,
+                session: task.session,
+                paused: task.paused,
+            }
         })
-        .collect()
+        .collect();
+    (summaries, state)
+}
+
+/// 只读列出任务（`cron_task_list`）：`cron_snapshot` 的列表行部分。
+pub fn list_tasks_at(config_path: &Path, state_path: &Path) -> Vec<CronTaskSummary> {
+    cron_snapshot(config_path, state_path).0
 }
 
 /// 批准卡预览的只读查询：既有任务的 `at`（`cron_task_remove` 的卡片要展示它）。
@@ -1928,6 +2311,7 @@ mod tests {
             days,
             now,
             last_fired,
+            paused: false,
         }
     }
 
@@ -2096,6 +2480,7 @@ mod tests {
     fn task_with(delivery: DeliveryPolicy, days: Vec<CronWeekday>) -> CronTask {
         CronTask {
             id: "task-a".to_string(),
+            name: "任务 A".to_string(),
             vault: "/tmp/vault-a".to_string(),
             at: "21:00".to_string(),
             days,
@@ -2103,6 +2488,7 @@ mod tests {
             delivery,
             session: crate::config::SessionShape::New,
             model: None,
+            paused: false,
         }
     }
 
@@ -2126,6 +2512,7 @@ mod tests {
             skipped_today,
             frontend_ready: true,
             trigger,
+            paused: task.paused,
         })
     }
 
@@ -2190,6 +2577,7 @@ mod tests {
             // webview 的 `cron:run` 监听器还没装好：交接事件会被静默丢弃，因此不能派发。
             frontend_ready: false,
             trigger: Trigger::Startup,
+            paused: task.paused,
         });
         assert_eq!(plan, Plan::Skip(SkipReason::NotReady));
     }
@@ -2573,6 +2961,7 @@ mod tests {
     fn scheduled(id: &str, at: &str, days: Vec<CronWeekday>) -> ScheduledTask {
         let task = CronTask {
             id: id.to_string(),
+            name: "合成任务".to_string(),
             vault: "/tmp/vault-a".to_string(),
             at: at.to_string(),
             days,
@@ -2580,6 +2969,7 @@ mod tests {
             delivery: DeliveryPolicy::NotifyThenRun,
             session: SessionShape::New,
             model: None,
+            paused: false,
         };
         let at_minutes = parse_at(at).expect("测试里的 at 合法");
         ScheduledTask {
@@ -2836,6 +3226,7 @@ mod tests {
     fn task_args() -> serde_json::Value {
         serde_json::json!({
             "id": "daily-log",
+            "name": "写日记",
             "at": "21:00",
             "prompt": "写今日 log",
             "vault": "/tmp/vault-a",
@@ -2904,30 +3295,30 @@ mod tests {
         let config = dir.path().join("config.json");
         std::fs::write(
             &config,
-            r#"{"version":1,"cron":{"tasks":[{"id":"taken","vault":"/tmp/v","at":"22:00","prompt":"p"}]}}"#,
+            r#"{"version":1,"cron":{"tasks":[{"id":"taken","name":"既有","vault":"/tmp/v","at":"22:00","prompt":"p"}]}}"#,
         )
         .unwrap();
 
         // 先证明可写：成功写一条，再回到原内容做失败断言。
         let ok = CronTaskDraft::from_args(
-            &serde_json::json!({"id":"fresh","at":"09:00","prompt":"p","vault":"/tmp/v"}),
+            &serde_json::json!({"id":"fresh","name":"新任务","at":"09:00","prompt":"p","vault":"/tmp/v"}),
             "/tmp/v",
         );
         create_task_at(&config, &ok).expect("同文件必须先可写");
         std::fs::write(
             &config,
-            r#"{"version":1,"cron":{"tasks":[{"id":"taken","vault":"/tmp/v","at":"22:00","prompt":"p"}]}}"#,
+            r#"{"version":1,"cron":{"tasks":[{"id":"taken","name":"既有","vault":"/tmp/v","at":"22:00","prompt":"p"}]}}"#,
         )
         .unwrap();
         let before = std::fs::read(&config).unwrap();
 
         for (args, code) in [
             (
-                serde_json::json!({"id":"bad","at":"25:00","prompt":"p","vault":"/tmp/v"}),
+                serde_json::json!({"id":"bad","name":"坏任务","at":"25:00","prompt":"p","vault":"/tmp/v"}),
                 "cron_task_invalid",
             ),
             (
-                serde_json::json!({"id":"taken","at":"09:00","prompt":"p","vault":"/tmp/v"}),
+                serde_json::json!({"id":"taken","name":"重名","at":"09:00","prompt":"p","vault":"/tmp/v"}),
                 "cron_task_exists",
             ),
         ] {
@@ -3047,7 +3438,7 @@ mod tests {
         let state = state_path(dir.path());
         std::fs::write(
             &config,
-            r#"{"cron":{"tasks":[{"id":"a","vault":"/tmp/v","at":"21:00","prompt":"p"},{"id":"broken","vault":"/tmp/v","at":"25:00","prompt":"p"}]}}"#,
+            r#"{"cron":{"tasks":[{"id":"a","name":"任务A","vault":"/tmp/v","at":"21:00","prompt":"p"},{"id":"broken","name":"坏项","vault":"/tmp/v","at":"25:00","prompt":"p"}]}}"#,
         )
         .unwrap();
 
@@ -3334,6 +3725,58 @@ mod tests {
             ClickSource::Relaunch,
             "来源也一起保留（诊断用）"
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // 运行记录 / 指示钮 / 下一次触发（change add-cron-task-visibility-dec20）
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn paused_tasks_do_not_fire() {
+        let moment = now(SUNDAY, 21, 0);
+        let mut check = input(21 * 60, &CronWeekday::ALL, &moment, None);
+        check.paused = true;
+        assert_eq!(decide(&check), Decision::NotDue, "暂停的任务不动作");
+    }
+
+    #[test]
+    fn run_records_cap_at_ten_and_update_terminal_status() {
+        let mut state = CronState::default();
+        for i in 0..12 {
+            state.record_run_start("t", RunSource::Scheduled, 1000 + i);
+        }
+        assert_eq!(state.runs("t").len(), RUNS_MAX);
+        assert_eq!(state.runs("t")[0].started_at, 1002, "最旧两条被挤出");
+        state.record_run_finish("t", true, Some("s-9".to_string()));
+        let last = state.runs("t").last().unwrap();
+        assert_eq!(last.status, RunStatus::Completed);
+        assert_eq!(last.session_id.as_deref(), Some("s-9"));
+        state.record_notified("t", 2000);
+        assert_eq!(state.runs("t").last().unwrap().status, RunStatus::Notified);
+    }
+
+    #[test]
+    fn indicator_derives_running_and_unread_failure() {
+        let mut state = CronState::default();
+        assert_eq!(indicator(&state, None), CronIndicator::Idle);
+        state.record_run_start("a", RunSource::Scheduled, 1000);
+        assert_eq!(indicator(&state, None), CronIndicator::Running);
+        state.record_run_finish("a", false, None);
+        assert_eq!(indicator(&state, None), CronIndicator::UnreadFailure);
+        assert_eq!(indicator(&state, Some(2000)), CronIndicator::Idle);
+    }
+
+    #[test]
+    fn next_fire_is_none_when_paused_and_finds_the_next_day() {
+        let sunday_2100 = now(SUNDAY, 21, 0);
+        assert!(next_fire(&CronWeekday::ALL, 21 * 60, &sunday_2100, None, true).is_none());
+        let sunday_0900 = now(SUNDAY, 9, 0);
+        let today = next_fire(&CronWeekday::ALL, 21 * 60, &sunday_0900, None, false).unwrap();
+        assert_eq!(today.date, "2026-10-18");
+        let tomorrow = next_fire(&CronWeekday::ALL, 21 * 60, &sunday_2100, None, false).unwrap();
+        assert_eq!(tomorrow.date, "2026-10-19");
+        let wed = next_fire(&[CronWeekday::Wed], 21 * 60, &sunday_2100, None, false).unwrap();
+        assert_eq!(wed.date, "2026-10-21");
     }
 }
 

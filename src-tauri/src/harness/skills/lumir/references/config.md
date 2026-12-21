@@ -47,6 +47,7 @@ config.json 的全部键（真源：config-reference §1）。点开头的键（
 | `harness.session_naming.model` | string \| null | `null` | 非空字符串，且须在选定 provider 的 `harness.providers.<id>.models` 清单内声明；`null` = 该 provider 的生效模型 | 同上 | AI 可改 |
 | `cron.tasks` | 数组（每项为对象） | `[]` | 见下表；`[]` = 守护空转、零报错 | 启动装载读一次；运行期只经显式注册通道重载（agent 工具写完配置后投工作项，见 §1.8.1）；不监听文件——手改本文件不单独触发重读，其内容最迟在下一次启动或下一次注册通道重载时被吸收 | 仅手工 |
 | `id` | string | 必填 | 非空、不含空白 | 丢该项 + warning；重复 id 保留首项、丢后项 + warning | 仅手工 |
+| `name` | string | 必填 | trim 后非空、不含换行、不超过 40 个字符 | 缺失 / 形状非法 → 丢该项 + warning（提示补上名称）；MUST NOT 回落到 `id` 或任何替代显示 | 仅手工 |
 | `vault` | string | 必填 | 绝对路径 | 丢该项 + warning（路径是否存在不在装载期判定：装载期 stat 会拖慢启动，且外置盘可能后挂载） | 仅手工 |
 | `at` | string | 必填 | `HH:MM`（`00:00`–`23:59`，两位时分） | 丢该项 + warning | 仅手工 |
 | `days` | string 数组 | 全周（七项） | `mon` / `tue` / `wed` / `thu` / `fri` / `sat` / `sun` 的非空数组 | 含非法值 / 空数组 / 非数组 → 丢该项 + warning | 仅手工 |
@@ -54,6 +55,7 @@ config.json 的全部键（真源：config-reference §1）。点开头的键（
 | `delivery` | string 枚举 | `"notify-then-run"` | `"notify-then-run"` \| `"run-then-notify"` \| `"silent-run"` | 闭集合外取值 → 保留任务、回落缺省 + warning（向「不花 token」的保守方向回落） | 仅手工 |
 | `session` | string 枚举 | `"new"` | `"new"` \| `"dedicated"` | 闭集合外取值 → 保留任务、回落 `new` + warning | 仅手工 |
 | `model` | string | 缺席 | 非空字符串 | 形状非法 → 只丢该键、保留任务 + warning；运行期未在 `[harness].providers.<provider>.models` 声明 → 本次回落 provider 默认模型 + `config_warning`，任务不丢 | 仅手工 |
+| `paused` | 布尔 | `false` | `true` / `false` | 形状非法 → 保留任务、回落 `false` + warning；`true` = 守护不派发（判定函数加「未暂停」条件），MUST NOT 存进 `cron-state.json` | 仅手工 |
 | `harness.subagents.enabled` | boolean | `true` | `true` / `false` | 每次发送时由命令入口重读配置（中枢每回合同步）⇒ 改动下一个回合生效，不需要重启：`false` 时 `task` 工具不注册、面板任务区不出现，定义与内建 `explore` 保留（关掉可随时打开，不需要删定义） | 受保护（只能手工改） |
 | `harness.subagents.max_turns` | number | `20` | 闭区间 `[1, 64]` | 同上；既是定义未写 `max_turns` 时的缺省预算，也是定义值的上限（冲突取小） | AI 可改 |
 | `harness.subagents.max_tokens` | number | `200000` | 闭区间 `[1, 10000000]` | 同上（token 闸） | AI 可改 |

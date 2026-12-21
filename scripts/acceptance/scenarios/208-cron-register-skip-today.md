@@ -15,6 +15,7 @@ config:
   cron:
     tasks:
       - id: "acc-cron-control"
+        name: "acc-cron-control"
         vault: "$vault"
         at: "$pastMinute"
         prompt: "CRON-CONTROL-PROBE 对照组：到点投通知。"

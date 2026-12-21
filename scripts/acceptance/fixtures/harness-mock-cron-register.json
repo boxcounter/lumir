@@ -7,7 +7,7 @@
         {
           "id": "call_cron_register",
           "name": "cron_task_create",
-          "arguments": "{\"id\":\"acc-cron-register\",\"at\":\"$nextMinute\",\"prompt\":\"CRON-REG-PROBE 每天记一笔今日进度，写入 daily-log.md。\"}"
+          "arguments": "{\"id\":\"acc-cron-register\",\"at\":\"$nextMinute\",\"prompt\":\"CRON-REG-PROBE 每天记一笔今日进度，写入 daily-log.md。\",\"name\":\"验收注册\"}"
         }
       ]
     },

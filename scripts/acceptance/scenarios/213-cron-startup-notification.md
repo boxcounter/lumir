@@ -13,6 +13,7 @@ config:
       # 本地拒绝（MainThreadNotRunning）而请求根本没发出去；M620 前的投递封装又把这个错误吞成
       # 恒 Ok。
       - id: "acc-cron-startup"
+        name: "acc-cron-startup"
         vault: "$vault"
         at: "$pastMinute"
         prompt: "CRON-PROBE-STARTUP 这条任务在应用冷启动的同一刻到点。"
