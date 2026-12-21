@@ -6,10 +6,11 @@
 
 - [ ] 1.1 `CronTask` 增加可选 `every_hours: Option<u16>`；单条校验加字段口径（整数 1..=23，非法丢弃 + `field = every_hours`，
       与 `at` 同口径）；ts-rs 重导出 `src/bindings/**`
-- [ ] 1.2 应触发时刻集合派生函数（`at` + `every_hours` 逐日重新起算）与 `latest_due_moment`（今天、weekday ∈ `days`、≤ now
-      的最大时刻）；`decide` / `next_fire` / `plan_reload` 种子全部改用它，不各写一份
-- [ ] 1.3 单测：每日任务退化为单时刻、`every_hours=1` 逐整点、逐日从 `at` 重新起算、`days` 过滤、`latest_due_moment` 的
-      未到点 / 已过点 / 跨日三态
+- [ ] 1.2 应触发时刻集合派生函数（以 `at` 为相位、`at + k × every_hours` 的连续均匀网格，跨日连续）与 `latest_due_moment`
+      （满足 `last_fired < f ≤ now` 且 weekday ∈ `days` 的最晚一个 `f`）；`decide` / `next_fire` / `plan_reload` 种子全部改用它，
+      不各写一份
+- [ ] 1.3 单测：每日任务退化为单时刻、`every_hours=1` 逐整点、跨日连续网格（`at=22:00,every_hours=4` 落在 02:00/06:00/…）、
+      `days` 过滤、`latest_due_moment` 的未到点 / 已过点 / 跨日取最晚一个
 - [ ] 1.4 `every_hours` 非法形态（`0` / 负数 / `2.5` / `24` / 非整数）在装载期与 `cron_task_create` 两侧各丢项 + 同一文案
       （反向必红：`every_hours=24` 判红、`23` 判绿）
 
@@ -18,13 +19,13 @@
 - [ ] 2.1 `CronTaskRecord.last_fired` 改时刻键 `YYYY-MM-DD HH:MM`；`STATE_VERSION` 升 2；`mark_fired` 收时刻串
 - [ ] 2.2 `load_state` 保持「版本不符 ⇒ 无状态 + warning」：旧档（version 1）自动落入该分支，零迁移代码；单测断言旧档读作
       无状态且 warning 含版本不符文案（反向必红：改 version 为 2 时该 warning 消失）
-- [ ] 2.3 `plan_reload` 种子 / 恢复种子改为 `latest_due_moment`：注册/恢复时已过点写最近一个时刻，未过点不写；单测覆盖小时级
-      注册种子（15:30 注册 `at=09:00,every_hours=1` ⇒ 种子 15:00）
+- [ ] 2.3 `plan_reload` 种子 / 恢复种子改为 `latest_due_moment`：注册/恢复时已过点把「现在及之前的所有应触发时刻」视为
+      已播种（写最晚一个 ≤ 现在的时刻），未过点不写；单测覆盖小时级注册种子（15:30 注册 `at=09:00,every_hours=1` ⇒ 种子 15:00）
 
 ## 3. 触达与重载口径
 
-- [ ] 3.1 `decide` 三档 + `due_now` 语义随时刻集合更新；「同一应触发时刻至多一次」「错过多次只补最近一次」「跨日不补」
-      由 `latest_due_moment` 自然成立，单测钉死（含错过 6 个时刻只补第 6 个）
+- [ ] 3.1 `decide` 收窄为 `NotDue` / `Fire` 两档；「同一应触发时刻至多一次」「错过多个只补最晚一个（跨日也如此）」
+      由 `latest_due_moment` 自然成立，单测钉死（含错过 6 个时刻只补第 6 个、跨日只补最晚一个）
 - [ ] 3.2 「三档触达策略」的「当日已触发」口径改「该时刻已触发」；「同一本地日期内不自动重试」改「同一应触发时刻内」；
       单测断言失败后下一时刻照常派发
 
@@ -52,7 +53,8 @@
 
 ## 7. 验收
 
-- [ ] 7.1 新增或更新验收场景：小时级到点触发、错过多次只补最近一次、注册/恢复种子为最近时刻、今日 token 求和与列表回显；
+- [ ] 7.1 新增或更新验收场景：小时级到点触发、错过多次只补最晚一个（含跨日）、注册/恢复种子为最晚一个 ≤ 现在的时刻、
+      今日 token 求和与列表回显；
       场景文件随实现同 PR
 - [ ] 7.2 回扫既有「当日去重」相关场景的期望（当日 → 应触发时刻），逐条改准
 - [ ] 7.3 `scripts/gate.sh all` 全绿；`node scripts/acceptance/run.mjs` 新场景 PASS；冷启动读数对照 <300ms 未退化
