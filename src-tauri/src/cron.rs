@@ -39,7 +39,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use chrono::{DateTime, Datelike, FixedOffset, Local, Timelike};
+use chrono::{DateTime, Datelike, FixedOffset, Local, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 
 use crate::commands::CommandError;
@@ -1104,8 +1104,8 @@ impl RunStatus {
     }
 }
 
-/// 一条运行记录。字段只含开始时间、来源、终态、会话标识（spec「运行记录」）——MUST NOT 记录
-/// prompt、运行正文或 vault 路径。
+/// 一条运行记录。字段只含开始时间、来源、终态、会话标识与失败归类（spec「运行记录」）——
+/// MUST NOT 记录 prompt、运行正文或 vault 路径。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunRecord {
     /// 开始时间（unix 毫秒）。
@@ -1115,55 +1115,151 @@ pub struct RunRecord {
     /// 该次运行落到的会话 id（结果通知点击恢复靠它；到点通知的 `notified` 记录没有）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// 失败归类（闭集合码；仅 `failed` 记录在场）。旧文件缺键读作 `None`，不做迁移。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<RunFailure>,
+    /// 该次运行由「再试一次」发起（时间线行据此标「重试成功」）。缺省 `false`。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub retry: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// 一次失败「卡在哪一步」（change add-cron-task-visibility-dec20 v2）：闭集合，由回执错误码
+/// 归类，不携带任何自由文本。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureStep {
+    /// 还没开始跑：打开 vault / 会话槽位 / 发送前检查就失败。
+    Start,
+    /// 跑起来了，中途出错或被中止。
+    Run,
+}
+
+impl FailureStep {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FailureStep::Start => "start",
+            FailureStep::Run => "run",
+        }
+    }
+}
+
+/// 失败原因（闭集合）：前端按码给人话文案；机制 MUST NOT 记录 prompt、文档正文或 vault 路径。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureReason {
+    /// 会话槽位正忙，没接上这次运行。
+    Busy,
+    /// 目标 vault 打不开 / 不是当前 vault。
+    Vault,
+    /// 模型服务没连上或模型报错（含空响应、超时、拒答）。
+    Model,
+    /// 运行被中止（用户停止 / 审查熔断）。
+    Stopped,
+    /// 其它原因（归不进上面四类）。
+    Other,
+}
+
+impl FailureReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FailureReason::Busy => "busy",
+            FailureReason::Vault => "vault",
+            FailureReason::Model => "model",
+            FailureReason::Stopped => "stopped",
+            FailureReason::Other => "other",
+        }
+    }
+}
+
+/// 一条失败记录的归类结果（写进 `runs`，只含两个闭集合码）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunFailure {
+    pub step: FailureStep,
+    pub reason: FailureReason,
+}
+
+/// 回执错误码 → 失败归类的**唯一**归类点。错误码本身不进 `cron-state.json`（它可能带上游
+/// 服务的细节），落盘的只有这两个闭集合码。
+pub fn classify_failure(code: &str) -> RunFailure {
+    let step = match code {
+        "harness_busy"
+        | "vault_not_open"
+        | "harness_session_invalid"
+        | "harness_no_session"
+        | "cron_run_failed" => FailureStep::Start,
+        _ if code.starts_with("vault_") => FailureStep::Start,
+        _ => FailureStep::Run,
+    };
+    let reason = match code {
+        "harness_busy" => FailureReason::Busy,
+        "aborted" | "harness_review_breaker" => FailureReason::Stopped,
+        "harness_network_failed"
+        | "harness_http_error"
+        | "harness_timeout"
+        | "harness_empty_response"
+        | "harness_refusal"
+        | "harness_pause_turn_unsupported" => FailureReason::Model,
+        _ if code.starts_with("vault_") => FailureReason::Vault,
+        _ if code.starts_with("llm_") || code.starts_with("provider_") => FailureReason::Model,
+        _ => FailureReason::Other,
+    };
+    RunFailure { step, reason }
 }
 
 /// 每任务运行记录的上限：新记录挤出最旧的（spec「运行记录」）。
 pub const RUNS_MAX: usize = 10;
 
-/// modeline 指示钮的三态（change add-cron-task-visibility-dec20 design §3）：
-/// 空闲 / 有任务运行中 / 有未读失败。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CronIndicator {
-    Idle,
-    Running,
-    UnreadFailure,
+/// 指示钮与面板标题汇总共用的两个计数——**都由 `runs` 派生**，MUST NOT 另立第二套运行状态。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CronCounts {
+    /// 今天尚未解决的失败次数（指示钮的红色数字）。
+    pub failed: usize,
+    /// 今天提醒过、还没处理的条数（指示钮的空心环）。
+    pub pending: usize,
 }
 
-impl CronIndicator {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            CronIndicator::Idle => "idle",
-            CronIndicator::Running => "running",
-            CronIndicator::UnreadFailure => "unread_failure",
-        }
-    }
+/// 一条记录的本地日期（`YYYY-MM-DD`）；时刻不可解析时返回空串（按「不是今天」处理）。
+pub fn local_date_of(millis: i64) -> String {
+    Local
+        .timestamp_millis_opt(millis)
+        .single()
+        .map(|dt| dt.date_naive().to_string())
+        .unwrap_or_default()
 }
 
-/// 从 `runs` 段派生指示钮三态（design §3）：运行中 = 任一 `in_flight` 记录；未读失败 = 任一起始
-/// 时间晚于 `seen_after` 的 `failed` 记录（`seen_after = None` 视为「从未看过」——重启后从 runs 重算，
-/// 最多多亮一次）。优先级：未读失败 > 运行中 > 空闲。
-pub fn indicator(state: &CronState, seen_after: Option<i64>) -> CronIndicator {
-    let mut running = false;
-    let mut unread = false;
+/// 今天的两个计数：
+/// - 未解决的失败 = 今天的 `failed` 记录，其后同一任务**没有**再完成过一次（「再试一次」成功后
+///   计数随之归零）；
+/// - 还没处理的提醒 = 今天的 `notified` 记录，其后同一任务**没有任何**后续记录（点击 / 运行即
+///   视为已处理）。
+pub fn counts(state: &CronState, today: &str) -> CronCounts {
+    let mut out = CronCounts::default();
     for records in state.runs.values() {
-        for record in records {
-            if record.status == RunStatus::InFlight {
-                running = true;
+        for (index, record) in records.iter().enumerate() {
+            if local_date_of(record.started_at) != today {
+                continue;
             }
-            if record.status == RunStatus::Failed
-                && seen_after.is_none_or(|seen| record.started_at > seen)
-            {
-                unread = true;
+            let later = &records[index + 1..];
+            match record.status {
+                RunStatus::Failed => {
+                    if !later.iter().any(|next| next.status == RunStatus::Completed) {
+                        out.failed += 1;
+                    }
+                }
+                RunStatus::Notified => {
+                    if later.is_empty() {
+                        out.pending += 1;
+                    }
+                }
+                _ => {}
             }
         }
     }
-    if unread {
-        CronIndicator::UnreadFailure
-    } else if running {
-        CronIndicator::Running
-    } else {
-        CronIndicator::Idle
-    }
+    out
 }
 
 /// 立即运行在途互斥的判定（change add-cron-task-visibility-dec20 design §2）：纯函数，接线层只执行。
@@ -1250,22 +1346,38 @@ impl CronState {
     }
 
     /// 运行发起：追加一条 `in_flight` 记录（新记录挤出最旧，至多 [`RUNS_MAX`] 条）。
-    pub fn record_run_start(&mut self, task: &str, source: RunSource, started_at: i64) {
+    /// `retry` = 这次运行由失败详情里的「再试一次」发起。
+    pub fn record_run_start(
+        &mut self,
+        task: &str,
+        source: RunSource,
+        started_at: i64,
+        retry: bool,
+    ) {
         let records = self.runs.entry(task.to_string()).or_default();
         records.push(RunRecord {
             started_at,
             source,
             status: RunStatus::InFlight,
             session_id: None,
+            failure: None,
+            retry,
         });
         while records.len() > RUNS_MAX {
             records.remove(0);
         }
     }
 
-    /// 运行终态：把该任务最新一条 `in_flight` 记录更新为 `completed` / `failed` 并写会话标识。
+    /// 运行终态：把该任务最新一条 `in_flight` 记录更新为 `completed` / `failed` 并写会话标识
+    /// 与失败归类（闭集合码；成功时恒为 `None`）。
     /// 同一任务同一时刻至多一个在途运行（并发互斥），「最新一条 in_flight」就是唯一的那条。
-    pub fn record_run_finish(&mut self, task: &str, ok: bool, session_id: Option<String>) {
+    pub fn record_run_finish(
+        &mut self,
+        task: &str,
+        ok: bool,
+        session_id: Option<String>,
+        failure: Option<RunFailure>,
+    ) {
         let Some(records) = self.runs.get_mut(task) else {
             return;
         };
@@ -1280,6 +1392,7 @@ impl CronState {
             .find(|record| record.status == RunStatus::InFlight)
         {
             record.status = status;
+            record.failure = if ok { None } else { failure };
             if session_id.is_some() {
                 record.session_id = session_id;
             }
@@ -1294,6 +1407,8 @@ impl CronState {
             source: RunSource::Scheduled,
             status: RunStatus::Notified,
             session_id: None,
+            failure: None,
+            retry: false,
         });
         while records.len() > RUNS_MAX {
             records.remove(0);
@@ -1975,6 +2090,22 @@ pub struct CronTaskSummary {
     pub runs: Vec<RunRecord>,
 }
 
+/// 一条运行记录的 JSON 形态（列表行与工具回执共用的**唯一**写法）：只含开始时间、来源、终态、
+/// 会话标识、失败归类与重试标记——MUST NOT 带 prompt、运行正文或 vault 路径。
+fn run_json(run: &RunRecord) -> serde_json::Value {
+    serde_json::json!({
+        "started_at": run.started_at,
+        "source": run.source.as_str(),
+        "status": run.status.as_str(),
+        "session_id": run.session_id,
+        "retry": run.retry,
+        "failure": run.failure.map(|failure| serde_json::json!({
+            "step": failure.step.as_str(),
+            "reason": failure.reason.as_str(),
+        })),
+    })
+}
+
 impl CronTaskSummary {
     /// 列表行与工具回执共用的 JSON 形态（`cron_task_list` 回执 + 前端 `cron_list` 命令）。
     pub fn to_json(&self) -> serde_json::Value {
@@ -1992,18 +2123,8 @@ impl CronTaskSummary {
                 "date": next.date,
                 "minutes": next.minutes,
             })),
-            "last_run": self.last_run.as_ref().map(|run| serde_json::json!({
-                "started_at": run.started_at,
-                "source": run.source.as_str(),
-                "status": run.status.as_str(),
-                "session_id": run.session_id,
-            })),
-            "runs": self.runs.iter().map(|run| serde_json::json!({
-                "started_at": run.started_at,
-                "source": run.source.as_str(),
-                "status": run.status.as_str(),
-                "session_id": run.session_id,
-            })).collect::<Vec<_>>(),
+            "last_run": self.last_run.as_ref().map(run_json),
+            "runs": self.runs.iter().map(run_json).collect::<Vec<_>>(),
         })
     }
 }
@@ -3803,27 +3924,98 @@ mod tests {
     fn run_records_cap_at_ten_and_update_terminal_status() {
         let mut state = CronState::default();
         for i in 0..12 {
-            state.record_run_start("t", RunSource::Scheduled, 1000 + i);
+            state.record_run_start("t", RunSource::Scheduled, 1000 + i, false);
         }
         assert_eq!(state.runs("t").len(), RUNS_MAX);
         assert_eq!(state.runs("t")[0].started_at, 1002, "最旧两条被挤出");
-        state.record_run_finish("t", true, Some("s-9".to_string()));
+        state.record_run_finish("t", true, Some("s-9".to_string()), None);
         let last = state.runs("t").last().unwrap();
         assert_eq!(last.status, RunStatus::Completed);
         assert_eq!(last.session_id.as_deref(), Some("s-9"));
+        assert!(last.failure.is_none(), "成功记录不带失败归类");
         state.record_notified("t", 2000);
         assert_eq!(state.runs("t").last().unwrap().status, RunStatus::Notified);
     }
 
     #[test]
-    fn indicator_derives_running_and_unread_failure() {
+    fn failed_record_carries_closed_set_failure_and_retry_flag() {
         let mut state = CronState::default();
-        assert_eq!(indicator(&state, None), CronIndicator::Idle);
-        state.record_run_start("a", RunSource::Scheduled, 1000);
-        assert_eq!(indicator(&state, None), CronIndicator::Running);
-        state.record_run_finish("a", false, None);
-        assert_eq!(indicator(&state, None), CronIndicator::UnreadFailure);
-        assert_eq!(indicator(&state, Some(2000)), CronIndicator::Idle);
+        state.record_run_start("a", RunSource::Manual, 1000, true);
+        state.record_run_finish("a", false, None, Some(classify_failure("harness_network_failed")));
+        let last = state.runs("a").last().unwrap();
+        assert_eq!(last.status, RunStatus::Failed);
+        assert!(last.retry, "「再试一次」发起的运行带标记");
+        assert_eq!(
+            last.failure,
+            Some(RunFailure {
+                step: FailureStep::Run,
+                reason: FailureReason::Model,
+            })
+        );
+    }
+
+    #[test]
+    fn failure_classification_is_a_closed_set() {
+        assert_eq!(
+            classify_failure("harness_busy"),
+            RunFailure {
+                step: FailureStep::Start,
+                reason: FailureReason::Busy
+            }
+        );
+        assert_eq!(
+            classify_failure("vault_not_open"),
+            RunFailure {
+                step: FailureStep::Start,
+                reason: FailureReason::Vault
+            }
+        );
+        assert_eq!(
+            classify_failure("llm_upstream"),
+            RunFailure {
+                step: FailureStep::Run,
+                reason: FailureReason::Model
+            }
+        );
+        assert_eq!(
+            classify_failure("aborted"),
+            RunFailure {
+                step: FailureStep::Run,
+                reason: FailureReason::Stopped
+            }
+        );
+        assert_eq!(
+            classify_failure("no_terminal"),
+            RunFailure {
+                step: FailureStep::Run,
+                reason: FailureReason::Other
+            }
+        );
+    }
+
+    #[test]
+    fn counts_count_todays_unresolved_failures_and_unhandled_reminders() {
+        let mut state = CronState::default();
+        let today_millis = Local::now().timestamp_millis();
+        let yesterday = today_millis - 24 * 60 * 60 * 1000;
+        let today = local_date_of(today_millis);
+        // 昨天的失败不计入今天。
+        state.record_run_start("old", RunSource::Scheduled, yesterday, false);
+        state.record_run_finish("old", false, None, Some(classify_failure("aborted")));
+        assert_eq!(counts(&state, &today), CronCounts::default());
+        // 今天的失败：未解决 ⇒ 1。
+        state.record_run_start("a", RunSource::Scheduled, today_millis, false);
+        state.record_run_finish("a", false, None, Some(classify_failure("aborted")));
+        assert_eq!(counts(&state, &today).failed, 1);
+        // 「再试一次」成功后归零。
+        state.record_run_start("a", RunSource::Manual, today_millis + 1, true);
+        state.record_run_finish("a", true, None, None);
+        assert_eq!(counts(&state, &today).failed, 0);
+        // 今天的提醒：没有后续记录 ⇒ 1；点击发起运行后 ⇒ 0。
+        state.record_notified("b", today_millis);
+        assert_eq!(counts(&state, &today).pending, 1);
+        state.record_run_start("b", RunSource::Click, today_millis + 1, false);
+        assert_eq!(counts(&state, &today).pending, 0);
     }
 
     #[test]

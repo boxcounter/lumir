@@ -1853,27 +1853,21 @@ pub fn cron_bridge_ready(app: tauri::AppHandle) -> Result<(), CommandError> {
 }
 
 /// 前端列表只读查询（change add-cron-task-visibility-dec20）：合并配置与 `cron-state.json`，
-/// 返回列表行、指示钮三态与是否有任务。与 `cron_task_list` 复用同一查询（design §1）。
+/// 返回列表行、今天两个计数与是否有任务。与 `cron_task_list` 复用同一查询（design §1）。
 #[tauri::command(rename_all = "snake_case")]
-pub fn cron_list(app: tauri::AppHandle) -> Result<serde_json::Value, CommandError> {
+pub fn cron_list(_app: tauri::AppHandle) -> Result<serde_json::Value, CommandError> {
     let dir = crate::config::config_dir()?;
     let config_path = dir.join("config.json");
     let state_path = crate::cron::state_path(&dir);
     let (summaries, state) = crate::cron::cron_snapshot(&config_path, &state_path);
-    let seen = app.state::<crate::CronRuntime>().failure_seen_after();
-    let indicator = crate::cron::indicator(&state, seen);
+    let counts = crate::cron::counts(&state, &crate::cron::LocalNow::now().date);
     Ok(serde_json::json!({
         "has_tasks": !summaries.is_empty(),
-        "indicator": indicator.as_str(),
+        "failed_count": counts.failed,
+        "pending_count": counts.pending,
+        "runs_max": crate::cron::RUNS_MAX,
         "tasks": summaries.iter().map(|summary| summary.to_json()).collect::<Vec<_>>(),
     }))
-}
-
-/// 打开列表：清除「未读失败」（已看推进到当下）并重推指示钮三态（design §3）。
-#[tauri::command(rename_all = "snake_case")]
-pub fn cron_list_opened(app: tauri::AppHandle) -> Result<(), CommandError> {
-    app.state::<crate::CronRuntime>().mark_failures_seen();
-    Ok(())
 }
 
 /// 暂停 / 恢复（change add-cron-task-visibility-dec20）：与 `cron_task_pause` 共用同一个写入
@@ -1896,10 +1890,25 @@ pub fn cron_pause(
     }))
 }
 
-/// 「立即运行」（change add-cron-task-visibility-dec20）：工作项交给守护线程，线程内查在途互斥。
+/// 「立即运行」/「再试一次」（change add-cron-task-visibility-dec20）：工作项交给守护线程，
+/// 线程内查在途互斥。`retry` = 这次运行由失败详情里的「再试一次」发起（时间线行据此标
+/// 「重试成功」）；其余语义与「立即运行」逐字相同。
 #[tauri::command(rename_all = "snake_case")]
-pub fn cron_run_now(app: tauri::AppHandle, id: String) -> Result<(), CommandError> {
-    app.state::<crate::CronRuntime>().run_now(id);
+pub fn cron_run_now(
+    app: tauri::AppHandle,
+    id: String,
+    retry: Option<bool>,
+) -> Result<(), CommandError> {
+    app.state::<crate::CronRuntime>().run_now(id, retry.unwrap_or(false));
+    Ok(())
+}
+
+/// 「现在运行」（change add-cron-task-visibility-dec20 v2）：待处理提醒的主动作——语义等同
+/// 点击那条到点通知（唤起窗口、必要时打开目标 vault、在交互会话槽位发起运行；同日已跑过则
+/// 只打开已有会话）。
+#[tauri::command(rename_all = "snake_case")]
+pub fn cron_run_notified(app: tauri::AppHandle, id: String) -> Result<(), CommandError> {
+    app.state::<crate::CronRuntime>().run_notified(id);
     Ok(())
 }
 

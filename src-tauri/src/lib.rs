@@ -264,11 +264,11 @@ pub fn run() {
             // 补跑启动早期因监听器不在场而被 `not_ready` 延后的无人值守运行。
             commands::cron_bridge_ready,
             // 前端 cron 可见面（change add-cron-task-visibility-dec20）：列表只读查询、
-            // 打开列表清除未读失败、暂停 / 恢复、立即运行。
+            // 暂停 / 恢复、立即运行 / 再试一次、「现在运行」（待处理提醒的主动作）。
             commands::cron_list,
-            commands::cron_list_opened,
             commands::cron_pause,
             commands::cron_run_now,
+            commands::cron_run_notified,
             // composer 草稿（change composer-draft-persistence）：按 vault 一份的草稿读写
             // （落点 harness/drafts/<vault 稳定 id>.json，MUST NOT 触碰 vault；落点只由调用方
             // 传入的 vault_id 决定，不读当前 scope——归属在出发时绑定，见 change
@@ -1108,10 +1108,6 @@ pub struct CronRuntime {
     /// 前端接线层已就绪（main.ts 的 `cron:run` 监听器已在场）：未就绪时无人值守运行按
     /// `not_ready` 延后——启动早期的交接事件会在 webview JS 订阅之前被静默丢弃。
     bridge_ready: std::sync::atomic::AtomicBool,
-    /// 「未读失败」的已看标记（内存态，不落盘，design §3）：打开列表时写「当下时刻」，
-    /// 指示钮三态里 `failed.started_at > seen` 的失败才算「未读」。重启后为 `None`，
-    /// 从 `runs` 重算会让已看过的失败最多再亮一次（可接受）。
-    failure_seen_after: Mutex<Option<i64>>,
 }
 
 struct CronRuntimeInner {
@@ -1140,9 +1136,9 @@ enum CronMessage {
     Reload { ack: Sender<cron::ReloadOutcome> },
     /// 「立即运行」（列表按钮）：线程内查在途互斥后在交互会话槽位发起（change
     /// add-cron-task-visibility-dec20）。载荷只有任务 id——目标 vault / prompt 由线程按任务集取。
-    RunNow { task_id: String },
-    /// 打开列表：清除「未读失败」并重推一次指示钮三态（design §3）。
-    ListOpened,
+    RunNow { task_id: String, retry: bool },
+    /// 「现在运行」（待处理提醒的主动作）：语义等同点击那条到点通知。
+    RunNotified { task_id: String },
 }
 
 /// 工具侧等待重载回执的上限（design §3.1）：工具跑在 LLM 线程上，不阻塞 UI；线程处理一次
@@ -1166,7 +1162,6 @@ impl CronRuntime {
                 last_focus_poke: None,
             }),
             bridge_ready: std::sync::atomic::AtomicBool::new(false),
-            failure_seen_after: Mutex::new(None),
         }
     }
 
@@ -1215,26 +1210,14 @@ impl CronRuntime {
         reply.recv_timeout(RELOAD_TIMEOUT).ok()
     }
 
-    /// 「未读失败」的已看标记读数（指示钮三态的判据输入之一）。
-    pub(crate) fn failure_seen_after(&self) -> Option<i64> {
-        *self
-            .failure_seen_after
-            .lock()
-            .expect("cron runtime poisoned")
+    /// 「立即运行」/「再试一次」：把一个手动运行工作项交给守护线程（线程是唯一判定在途的地方）。
+    pub(crate) fn run_now(&self, task_id: String, retry: bool) {
+        self.send(CronMessage::RunNow { task_id, retry });
     }
 
-    /// 打开列表：把「已看」推进到当下（清除未读失败），并补投一次指示钮刷新。
-    pub(crate) fn mark_failures_seen(&self) {
-        *self
-            .failure_seen_after
-            .lock()
-            .expect("cron runtime poisoned") = Some(cron::unix_millis());
-        self.send(CronMessage::ListOpened);
-    }
-
-    /// 「立即运行」：把一个手动运行工作项交给守护线程（线程是唯一判定在途的地方）。
-    pub(crate) fn run_now(&self, task_id: String) {
-        self.send(CronMessage::RunNow { task_id });
+    /// 「现在运行」：待处理提醒的主动作，交给守护线程按点击到点通知的同一段处置执行。
+    pub(crate) fn run_notified(&self, task_id: String) {
+        self.send(CronMessage::RunNotified { task_id });
     }
 }
 
@@ -1491,8 +1474,8 @@ fn cron_loop(app: &tauri::AppHandle, rx: Receiver<CronMessage>) {
                 runner.reload(ack);
                 runner.emit_indicator();
             }
-            Ok(CronMessage::RunNow { task_id }) => runner.run_now(&task_id),
-            Ok(CronMessage::ListOpened) => runner.emit_indicator(),
+            Ok(CronMessage::RunNow { task_id, retry }) => runner.run_now(&task_id, retry),
+            Ok(CronMessage::RunNotified { task_id }) => runner.run_notified(&task_id),
             Err(RecvTimeoutError::Timeout) => runner.evaluate(cron::Trigger::Timer),
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -1816,6 +1799,7 @@ impl CronRunner {
                     &task.id,
                     cron::RunSource::Scheduled,
                     cron::unix_millis(),
+                    false,
                 );
                 self.mark_fired(&task.id, &now.date);
                 self.emit_indicator();
@@ -1852,9 +1836,16 @@ impl CronRunner {
                 .set_session(&run.task, result.session_id.as_deref());
         }
         // 运行记录终态（change add-cron-task-visibility-dec20）：最新一条 in_flight →
-        // completed / failed，并写会话标识。
+        // completed / failed，并写会话标识与失败归类（闭集合码；错误码原文不进状态文件）。
+        let failure = if result.ok {
+            None
+        } else {
+            Some(cron::classify_failure(
+                result.error.as_deref().unwrap_or_default(),
+            ))
+        };
         self.state
-            .record_run_finish(&run.task, result.ok, session_id.clone());
+            .record_run_finish(&run.task, result.ok, session_id.clone(), failure);
         // 终态的唯一产出点（design §6.1 / §11）：成功与否只来自这次回执。
         logging::cron_run_finished(&run.task, result.ok, result.error.as_deref());
         // `run-then-notify` 的结果通知在终态之后（design §5.2）；通知通道未就绪时这次投递
@@ -2158,8 +2149,12 @@ impl CronRunner {
                         },
                     },
                 );
-                self.state
-                    .record_run_start(&task.id, cron::RunSource::Click, cron::unix_millis());
+                self.state.record_run_start(
+                    &task.id,
+                    cron::RunSource::Click,
+                    cron::unix_millis(),
+                    false,
+                );
                 self.persist_state();
                 self.emit_indicator();
                 logging::cron_click(&task.id, true, "run", source, None);
@@ -2359,16 +2354,14 @@ impl CronRunner {
         }
     }
 
-    /// 重推指示钮三态（`cron:state`）：任务集 / 运行记录 / 已看标记任一变化时调用。
-    /// 只带 `has_tasks` 与三态字面量，不带任务表 / 记录（design §1）。
+    /// 重推指示钮读数（`cron:state`）：任务集 / 运行记录任一变化时调用。
+    /// 只带 `has_tasks` 与今天两个计数，不带任务表 / 记录（design §1）。
     fn emit_indicator(&self) {
-        let indicator = cron::indicator(
-            &self.state,
-            self.app.state::<CronRuntime>().failure_seen_after(),
-        );
+        let counts = cron::counts(&self.state, &cron::LocalNow::now().date);
         let payload = serde_json::json!({
             "has_tasks": !self.tasks.is_empty(),
-            "indicator": indicator.as_str(),
+            "failed_count": counts.failed,
+            "pending_count": counts.pending,
         });
         let _ = self.app.emit(CRON_STATE_EVENT, payload);
     }
@@ -2376,7 +2369,7 @@ impl CronRunner {
     /// 「立即运行」（change add-cron-task-visibility-dec20）：线程内查在途互斥——已有在途运行时
     /// 打开该会话，不重复发起；否则经点击通知的同一段发起实现在交互会话槽位运行（来源 `manual`，
     /// 不读写 `last_fired`）。已暂停的任务仍可立即运行（暂停只管定时派发）。
-    fn run_now(&mut self, task_id: &str) {
+    fn run_now(&mut self, task_id: &str, retry: bool) {
         let Some(scheduled) = self
             .tasks
             .iter()
@@ -2394,7 +2387,7 @@ impl CronRunner {
             .find(|run| run.task == task.id)
             .map(|run| run.session_id.as_deref());
         match cron::plan_run_now(inflight_session) {
-            cron::RunNowPlan::Start => self.start_manual_run(&task),
+            cron::RunNowPlan::Start => self.start_manual_run(&task, retry),
             cron::RunNowPlan::OpenSession(session_id) => self.open_session(
                 &task,
                 &session_id,
@@ -2408,9 +2401,36 @@ impl CronRunner {
         }
     }
 
+    /// 「现在运行」（change add-cron-task-visibility-dec20 v2）：待处理提醒的主动作——语义
+    /// 等同点击那条到点通知：走**同一段**点击处置（[`Self::handle_click`]），因此同日已跑过
+    /// 只打开已有会话、在途只聚焦、接线层未就绪按同一口径处置。上下文是合成的到点通知上下文
+    /// （request id 只进诊断，不进台账）。
+    fn run_notified(&mut self, task_id: &str) {
+        if !self
+            .tasks
+            .iter()
+            .any(|scheduled| scheduled.task.id == task_id)
+        {
+            return;
+        }
+        let now = cron::LocalNow::now();
+        let context = cron::ClickContext::from_delivery(
+            &format!("ui-{}", cron::unix_millis()),
+            task_id,
+            cron::NoticeKind::Trigger,
+            None,
+            &now.date,
+        );
+        self.handle_click(
+            &context,
+            cron::ClickSource::InProcess,
+            cron::NotReadyPolicy::Reject,
+        );
+    }
+
     /// 立即运行的实际发起：与点击通知同一段发起实现（[`cron::Trigger::Manual`] ⇒ Interactive
     /// 槽位 + 交互批准），但**不写** `clicked_today` / `last_fired`（手动运行不吃掉当日定时触发）。
-    fn start_manual_run(&mut self, task: &config::CronTask) {
+    fn start_manual_run(&mut self, task: &config::CronTask, retry: bool) {
         let run_id = cron::new_run_id();
         let payload = cron::handoff(&cron::HandoffInput {
             task,
@@ -2425,8 +2445,12 @@ impl CronRunner {
         });
         match self.app.emit(CRON_RUN_EVENT, payload) {
             Ok(()) => {
-                self.state
-                    .record_run_start(&task.id, cron::RunSource::Manual, cron::unix_millis());
+                self.state.record_run_start(
+                    &task.id,
+                    cron::RunSource::Manual,
+                    cron::unix_millis(),
+                    retry,
+                );
                 self.persist_state();
                 self.inflight.insert(
                     run_id,
