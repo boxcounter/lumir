@@ -219,13 +219,10 @@ export function createShell(mount: HTMLElement): AppShell {
   modelineCron.setAttribute("aria-haspopup", "true");
   modelineCron.setAttribute("aria-controls", "lumir-cron-popover");
   modelineCron.setAttribute("aria-expanded", "false");
-  const cronIcon = document.createElement("span");
-  cronIcon.setAttribute("aria-hidden", "true");
-  cronIcon.className = "modeline-cron-icon";
-  cronIcon.textContent = "◷";
+  // 图标走 CSS ::before（装饰性字形，不进 DOM 文本 / 可访问名），label 只承载状态词。
   const cronLabel = document.createElement("span");
   cronLabel.className = "modeline-cron-label";
-  modelineCron.append(cronIcon, cronLabel);
+  modelineCron.append(cronLabel);
   const modelineContentWidth = document.createElement("button");
   modelineContentWidth.type = "button";
   modelineContentWidth.className = "modeline-content-width";

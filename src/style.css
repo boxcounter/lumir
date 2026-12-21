@@ -902,13 +902,14 @@ body {
   min-width: 24px;
   min-height: 24px;
 }
-.modeline-cron-icon {
+.modeline-cron::before {
+  content: "◷";
   line-height: 1;
 }
-.modeline-cron[data-state="unread_failure"] .modeline-cron-icon {
+.modeline-cron[data-state="unread_failure"]::before {
   color: var(--danger);
 }
-.modeline-cron[data-state="running"] .modeline-cron-icon {
+.modeline-cron[data-state="running"]::before {
   color: var(--accent);
 }
 @media (max-width: 759px) {
