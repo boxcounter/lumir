@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { adoptRelaunchedPid, channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, MANUAL_CLICK_GRACE_MS, manualClickConfig, pickMenuBarClock, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { adoptRelaunchedPid, channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, defaultManualTransientSample, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, MANUAL_CLICK_GRACE_MS, manualClickConfig, manualTransientSampler, pickMenuBarClock, transientAxObserved, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { copyFixture, fixturesDir, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
@@ -54,6 +54,7 @@ function stubCtx(root, opts = {}) {
     readFrontmostPid: opts.readFrontmostPid,
     lane: opts.lane,
     pid: opts.pid ?? 0,
+    manualTransientSample: opts.manualTransientSample,
     repoRoot: repoRoot(),
     foregroundNote: undefined,
     evidence: {
@@ -4430,6 +4431,123 @@ test("waitManualClick：since 每次进入重取（缺省宽限 3s）：前次�
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("transientAxObserved：短暂 UI 命中判据（出现过判真、从未出现判假、正则同口径）", () => {
+  const seen = '- [3] AXStaticText = "这条提醒对应的任务已删除"';
+  assert.equal(transientAxObserved([seen], "这条提醒对应的任务已删除"), true);
+  assert.equal(transientAxObserved([], "这条提醒对应的任务已删除"), false);
+  assert.equal(transientAxObserved(undefined, "这条提醒对应的任务已删除"), false);
+  assert.equal(transientAxObserved(['- [3] AXStaticText = "别的提示"'], "这条提醒对应的任务已删除"), false);
+  assert.equal(transientAxObserved([seen], "/任务已删除/"), true, "正则形态同口径");
+  assert.equal(transientAxObserved([seen], "/未出现/"), false);
+});
+
+test("manualTransientSampler：只在发现新 pid 时采样缓存，读取失败静默跳过", async () => {
+  const dump = (line) =>
+    [
+      "# Lumir App State",
+      "- app: Lumir",
+      "- pid: 9",
+      "- window_bounds: x=8 y=40 w=1200 h=800 (screen points)",
+      "- screenshot: none",
+      "- coords: bbox @x,y w×h are WINDOW-LOCAL POINTS",
+      '- [0] AXApplication "Lumir"',
+      '  - [1] AXWindow "Lumir" @0,0 1200×800',
+      '    - [2] AXWebArea (Lumir)',
+      '      - [3] AXStaticText = "' + line + '"',
+    ].join("\n");
+  const samples = [];
+  const readPids = [];
+  const cu = { state: async (pid) => { readPids.push(pid); return { text: dump("这条提醒对应的任务已删除"), image: null }; } };
+  let currentPid = null;
+  const sampler = manualTransientSampler({ cu, samples, findPid: () => currentPid, entry: "/app", previousPid: 111 });
+  await sampler();
+  assert.equal(samples.length, 0, "尚未拉起新实例：不采样");
+  currentPid = 111;
+  await sampler();
+  assert.equal(samples.length, 0, "仍是旧实例 pid：不采样");
+  currentPid = 999;
+  await sampler();
+  assert.equal(samples.length, 1, "新实例：采样一次并缓存正文");
+  assert.match(samples[0], /这条提醒对应的任务已删除/);
+  assert.deepEqual(readPids, [999]);
+  const boom = manualTransientSampler({ cu: { state: async () => { throw new Error("读不到"); } }, samples, findPid: () => 888, entry: "/app", previousPid: 111 });
+  await boom();
+  assert.equal(samples.length, 1, "读取失败不得抛、不得增缓存");
+});
+
+test("defaultManualTransientSample：无 bundle 返回 null（不采样）", () => {
+  assert.equal(defaultManualTransientSample({ cu: {}, samples: [], previousPid: 1 }), null);
+});
+
+test("人工点击短暂 UI：提示在确认前出现并消失 ⇒ ax.has 判 PASS；从未出现 ⇒ 仍 FAIL", async () => {
+  const dump = (line) =>
+    [
+      "# Lumir App State",
+      "- app: Lumir",
+      "- pid: 0",
+      "- window_bounds: x=8 y=40 w=1200 h=800 (screen points)",
+      "- screenshot: none",
+      "- coords: bbox @x,y w×h are WINDOW-LOCAL POINTS",
+      '- [0] AXApplication "Lumir"',
+      '  - [1] AXWindow "Lumir" @0,0 1200×800',
+      '    - [2] AXWebArea (Lumir)',
+      '      - [3] AXStaticText = "' + line + '"',
+    ].join("\n");
+  const TOAST = "这条提醒对应的任务已删除";
+  const liveText = dump("普通界面");
+  const scenario = {
+    steps: [
+      {
+        name: "人工点击",
+        do: "clickNotification",
+        title: "acc-transient",
+        body: "到点",
+        expect: [{ label: "短暂提示曾在等待窗口出现", ax: { has: TOAST } }],
+      },
+    ],
+  };
+  const prev = {
+    manual: process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK,
+    marker: process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER,
+    timeout: process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS,
+  };
+  const restore = () => {
+    if (prev.manual === undefined) delete process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK;
+    else process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK = prev.manual;
+    if (prev.marker === undefined) delete process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER;
+    else process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER = prev.marker;
+    if (prev.timeout === undefined) delete process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS;
+    else process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS = prev.timeout;
+  };
+  process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK = "1";
+  process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK_TIMEOUT_MS = "3000";
+  try {
+    const appearedDir = tmpRoot("transient-appeared");
+    useTmpEnv(appearedDir);
+    process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER = path.join(appearedDir, "done");
+    setTimeout(() => fs.writeFileSync(path.join(appearedDir, "done"), ""), 30);
+    const appeared = await drive(appearedDir, scenario, {
+      cu: { state: async () => ({ text: liveText, image: null }) },
+      manualTransientSample: ({ samples }) => async () => { samples.push(dump(TOAST)); },
+    });
+    assert.equal(appeared.status, "PASS", "出现又消失应当判 PASS");
+    assert.ok(appeared.records.some((r) => r.label.includes("短暂提示") && r.ok === true), "采样兜底命中的那条断言应 PASS");
+
+    const neverDir = tmpRoot("transient-never");
+    useTmpEnv(neverDir);
+    process.env.LUMIR_ACCEPTANCE_MANUAL_CLICK_MARKER = path.join(neverDir, "done");
+    setTimeout(() => fs.writeFileSync(path.join(neverDir, "done"), ""), 30);
+    const never = await drive(neverDir, scenario, {
+      cu: { state: async () => ({ text: liveText, image: null }) },
+      manualTransientSample: ({ samples }) => async () => { samples.push(dump("别的提示")); },
+    });
+    assert.equal(never.status, "FAIL", "从未出现仍应判 FAIL");
+    assert.ok(never.records.some((r) => r.label.includes("短暂提示") && r.ok === false), "该断言应当 FAIL");
+  } finally {
+    restore();
+  }
+});
+
 test("do: clickNotification（动作级）：索引失效被拒发后重读再点一次，证据留痕", async (t) => {
   try {
     execFileSync("/usr/bin/pgrep", ["-x", "NotificationCenter"], { encoding: "utf8" });
@@ -5881,4 +5999,3 @@ test("252：count 判据里含 .* 的模式必须是 /正则/ 形态（子串形
   assert.ok(matcher('/"action":"run","event":"cron_click".*"ok":"true".*"source":"relaunch"/').test(line));
   assert.ok(!matcher('"action":"run","event":"cron_click".*"ok":"true"').test(line));
 });
-

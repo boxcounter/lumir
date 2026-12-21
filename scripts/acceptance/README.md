@@ -1523,6 +1523,11 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
   提示打印前 3s 内就 touch 的标记照样认，不会被吞；用掉即删）；超时判 INVALID（人没到场是环境项）。判据**不放宽**：点击之后的 `cron_click` / 运行 /
   `attachRelaunched` 断言原样执行，人点了但没有 `cron_click` 照样 FAIL。
 
+  **短暂 UI（toast）兜底**：toast 只停约 3.5s，人点完、`touch` 标记、`attachRelaunched` 之后它早就消失——
+  其后才读 AX 的 `ax.has` 断言会假 FAIL（252 判据 6 现场）。因此等待标记期间后台采样被拉起的新实例 AX、把「首次命中」
+  缓存给后续 `ax.has` 断言兜底（`transientAxObserved` / `manualTransientSampler`）：只放宽「曾在等待窗口真实出现」这一种
+  情形，从没采到命中的文本时照旧 FAIL；自动模式不采样，行为不变。
+
   ```bash
   LUMIR_ACCEPTANCE_MANUAL_CLICK=1 LUMIR_CU_BIN=… LUMIR_ACCEPTANCE_BUNDLE=… node scripts/acceptance/run.mjs 252
   # 终端出现「>>> 人工点击：…」时去点那条通知，点完在另一个终端执行它打印的 touch 命令

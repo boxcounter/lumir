@@ -16,6 +16,8 @@ import { clickNativeMenuItem } from "./native-menu.mjs";
 import {
   attachRelaunchedBundle,
   bundleBinary,
+  bundleEntryPath,
+  findBundleAppPid,
   fixturesDir,
   listOtherBundleInstances,
   quitBundleApp,
@@ -3539,6 +3541,12 @@ export async function runScenario(ctx, scenario) {
       if (spec.has !== undefined) {
         const m = matcher(spec.has);
         if (m.test(ax.text)) return pass(label);
+        // 人工点击模式的「短暂 UI」兜底：live 读取时 toast 已消失，但它在点击等待窗口里被采样过
+        // （命中即缓存进 vars.transientAx）。只放宽「曾在等待窗口真实出现」这一种情形，不放宽
+        // 「从未出现」——缓存为空时照旧 FAIL。自动模式不填缓存，行为不变。
+        if (transientAxObserved(vars.transientAx, spec.has)) {
+          return pass(label, "短暂 UI（人工点击等待窗口采样命中，live 读取时已消失）");
+        }
         return fail(`${label}（期望 AX 含 ${m.show}）`, tailAround(ax.text), ax);
       }
       if (spec.not !== undefined) {
@@ -4765,6 +4773,56 @@ export function adoptRelaunchedPid(ctx, vars, pid) {
 export const MANUAL_CLICK_GRACE_MS = 3_000;
 
 /**
+ * 人工点击等待窗口里采样到的 AX 正文片段（每段一次采样）上，判「短暂 UI」文本是否曾出现：
+ * 任一段命中即算出现。不把多段拼成一个串再判——跨采样边界的子串 / 跨行正则会因此假命中
+ * （REVIEW.md「断言等价于子串」条的同族：判据要跑在真实采样形态上，不是拼接后的形状）。
+ */
+export function transientAxObserved(samples, pattern) {
+  if (!Array.isArray(samples) || samples.length === 0) return false;
+  const m = matcher(pattern);
+  return samples.some((text) => typeof text === "string" && m.test(text));
+}
+
+/**
+ * 人工点击等待期间的后台 AX 采样器：发现「点击拉起的新 bundle 实例」后读它的 AX，把每次采样的
+ * 正文 push 进 samples（供 transientAxObserved 给后续 ax.has 断言兜底）。采样失败
+ * （pid 尚未出现 / 新实例 AX 未就绪 / 主窗不可判定）静默跳过——这只是「尽量多看一眼」，最终判据
+ * 仍由 live 读取兜底，不放宽判据（从没采到命中的文本，断言照旧 FAIL）。
+ *
+ * findPid / entry / previousPid 可注入（自测用）：生产调用点是 findBundleAppPid +
+ * bundleEntryPath() + 点击前的 ctx.pid。只认「新出现的、不同于点击前实例」的 pid，避免把
+ * 点击前仍在运行的旧实例界面当成本次点击的短暂 UI。
+ */
+export function manualTransientSampler({ cu, samples, findPid, entry, previousPid }) {
+  return async () => {
+    let pid = null;
+    try {
+      pid = findPid(entry);
+    } catch {
+      return;
+    }
+    if (pid === null || pid === previousPid) return;
+    try {
+      const ax = await readAx(cu, pid);
+      samples.push(ax.text);
+    } catch {
+      /* 采样失败静默跳过 */
+    }
+  };
+}
+
+/**
+ * 人工点击「短暂 UI」采样器的**缺省装配**：无 bundle（bundleEntryPath() 为 null）时返回 null（不采样），
+ * 否则用 findBundleAppPid 发现点击拉起的新实例并采样。生产走这里；自测用 ctx.manualTransientSample
+ * 注入替身（与 ctx.injectDrag / ctx.tryForeground 同一口径），不必碰真实 ps / bundle。
+ */
+export function defaultManualTransientSample({ cu, samples, previousPid }) {
+  const entry = bundleEntryPath();
+  if (entry === null) return null;
+  return manualTransientSampler({ cu, samples, findPid: findBundleAppPid, entry, previousPid });
+}
+
+/**
  * 人工点击的等待：等标记文件出现；超时抛 InfraError（INVALID）。
  *
  * 新旧判据按 **mtime** 而不是「进入时先删」：人点得快、在提示打印出来之前就 touch 了（陪同的
@@ -4782,6 +4840,7 @@ export async function waitManualClick({
   evidence,
   since = Date.now() - MANUAL_CLICK_GRACE_MS,
   print = (t) => process.stderr.write(t),
+  sample = null,
 }) {
   const fresh = () => {
     try {
@@ -4799,6 +4858,13 @@ export async function waitManualClick({
   evidence.record({ kind: "note", text: `clickNotification 人工模式：等人点击 ${what}，标记文件 ${marker}` });
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (sample) {
+      try {
+        await sample();
+      } catch {
+        /* 采样失败不打断等待：它只是给「短暂 UI」断言多一次看到的机会 */
+      }
+    }
     if (fresh()) {
       await rm(marker, { force: true });
       evidence.record({ kind: "note", text: "clickNotification 人工模式：收到人工点击确认（标记文件出现）" });
@@ -5876,7 +5942,27 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // 定位不到照旧判 FAIL。判据只认「未发送动作」那一族（见 [`isStaleIndexError`]）。
       let node = found?.node ?? null;
       if (manual) {
-        await waitManualClick({ title: spec.title, body: spec.body, ...manual, evidence });
+        // 人工模式下「短暂 UI」（toast 只停约 3.5s）会在人点完、agent touch 标记、attachRelaunched
+        // 之后早就消失——其后才读 AX 的 ax.has 断言必然假 FAIL（252 判据 6 现场）。因此等待期间
+        // 后台采样被拉起的新实例 AX，把「首次命中」缓存进 vars.transientAx，供后续 ax.has 断言兜底；
+        // 自动模式不采样，行为不变。每次点击先复位缓存，防止上一次点击的采样漏进下一次断言。
+        vars.transientAx = [];
+        const makeSample = ctx.manualTransientSample ?? defaultManualTransientSample;
+        const sample = makeSample({ cu, samples: vars.transientAx, previousPid: pid() });
+        evidence.record({
+          kind: "note",
+          text:
+            sample === null
+              ? "clickNotification 人工模式：未配置 bundle，等待期间不做短暂 UI 采样"
+              : "clickNotification 人工模式：等待期间后台采样新实例 AX，缓存短暂 UI 首次命中供后续 ax.has 断言",
+        });
+        await waitManualClick({
+          title: spec.title,
+          body: spec.body,
+          ...manual,
+          evidence,
+          sample,
+        });
       } else {
         let out;
         for (let attempt = 1; ; attempt += 1) {
