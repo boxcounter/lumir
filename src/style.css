@@ -1074,13 +1074,21 @@ body {
   box-sizing: border-box;
 }
 .cron-ic.is-wait::before {
-  border: 1.6px solid var(--pending);
+  border: 2px solid var(--pending);
 }
 .cron-ic.is-next::before {
-  border: 1.4px solid var(--text-3);
+  border: 1px solid var(--text-3);
 }
 .cron-ic.is-off::before {
-  border: 1.4px dashed var(--text-3);
+  border: 1px dashed var(--text-3);
+}
+/* 亚像素线宽只在 eink 作用域出现（强调档改由线宽承担，规则⑧）：light / dark 用整数线宽。 */
+:root[data-theme="eink"] .cron-ic.is-wait::before {
+  border-width: 1.6px;
+}
+:root[data-theme="eink"] .cron-ic.is-next::before,
+:root[data-theme="eink"] .cron-ic.is-off::before {
+  border-width: 1.4px;
 }
 .cron-ic.is-run::before {
   background: var(--accent);
