@@ -96,7 +96,7 @@
 | released | 否：本批不打包 |
 | machine PASS | `bash scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual，依赖未装）；`check-suite.sh` 553 项全过；`run.mjs --check` 408 场景通过；`openspec validate --all --strict` 37 项全过 |
 | native PASS | 见下三组真机读数（DSH 0.3.0-rc.4）。后台跑道（安装版在场）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-20-lanes-A-background/`，101/109 PASS；双条件对照：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-20-lanes-B-dual/`，108 个场景 103 个后台与前台读数一致、5 个降回前台；core 批：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-20-lanes-C-core-branch/`，39/39 PASS（后台 7 次 / 前台 32 次） |
-| archived | 否：待归档 |
+| archived | 是：2026-12-21 归档（`node scripts/openspec-archive.mjs` PASS）；独立评审 r1 not clean → r2 / r3 clean/merge 绑 `d84d25d1`，合并 master 只解测试文件两侧新增用例的并列冲突，合并后 quick 门禁 17/17 PASS（SKIP 1）；`--archived` 审计见归档提交后记录 |
 
 真机读数要点：
 - 启动抢焦点：后台跑道全部场景「否」（A 组 108 个已起实例的场景、B 组 108 个后台对照全为否，0 个为是）；前台守卫触发 0 次；外来实例（安装版 pid 77299）跑前跑后存活且 pid / 路径不变。
