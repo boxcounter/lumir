@@ -144,6 +144,8 @@ import {
 import type { ContentWidthControls } from "./content-width";
 import { createContentWidthPopover } from "./content-width-popover";
 import { createCronUi } from "./cron-panel";
+import { createCronIcon } from "./cron-icon";
+import { cronRejectionPlan, isCronClickRejection } from "./cron-rejection";
 import {
   DEFAULT_SIDEBAR_WIDTH,
   SIDEBAR_HIDDEN_CLASS,
@@ -1922,6 +1924,16 @@ const cronUi = createCronUi({
   },
 });
 
+// 面板开合时同步 cron 提示条堆叠的位置（change fix-cron-rejection-notice-dec21 的面板让位）：
+// 面板打开时提示上移到面板上方，关闭时回到紧贴锚点上沿。堆叠懒建（首条被拒提示出现才在），
+// 这里只在它已在场时同步。
+document.getElementById("lumir-cron-popover")?.addEventListener("toggle", () => {
+  const stack = document.querySelector<HTMLElement>(
+    `.${TOAST_STACK_CLASS}.${CRON_TOAST_STACK_CLASS}`,
+  );
+  if (stack !== null) syncCronToastStack(stack);
+});
+
 // 左栏宽度（change add-sidebar-resize-hide-and-root-create，design §1）——唯一运行期真源 =
 // `documentElement` 上的 `--layout-sidebar-w`；`.app-shell` 的网格首列与 `.titlebar-traffic`
 // 的宽读同一 token，两处因此像素对齐（不存在第二份宽度数值）。
@@ -2107,6 +2119,11 @@ interface ToastOptions {
   dismissLabel?: string;
   /** 关闭后若先前焦点已失效，回落的合理工作位置（不传则不移焦；旧调用零变化）。 */
   focusFallback?: () => HTMLElement | null;
+  /** 归属的提示条堆叠容器（change fix-cron-rejection-notice-dec21 的 cron 提示专用）；
+   *  不传时按 owner 找 / 建 pane 堆叠。 */
+  stack?: HTMLElement;
+  /** 文案之前的前置图标节点（cron 时钟）；缺省只有语气字形（success ✓ / error ✕）。 */
+  leadingIcon?: HTMLElement;
 }
 
 /** toast 的归属挂载元素（M420）：提示锚定到**发起它的 pane** 右下角，不跨 pane。
@@ -2229,7 +2246,7 @@ function showToast(
   onDismiss?: () => void,
   options: ToastOptions = {},
 ): HTMLElement {
-  const stack = toastStackOf(owner);
+  const stack = options.stack ?? toastStackOf(owner);
   const hasActions = actions.length > 0;
   const kind = toastKindOf(sticky, hasActions);
   if (kind === "persistent" && hasActions) {
@@ -2332,6 +2349,11 @@ function showToast(
     glyph.setAttribute("aria-hidden", "true");
     glyph.textContent = "✕";
     el.append(glyph);
+  }
+  if (options.leadingIcon !== undefined) {
+    // cron 时钟图标（neutral 语气的被拒提示）：纯装饰，可访问名在文案里（「定时任务：」前缀）。
+    options.leadingIcon.setAttribute("aria-hidden", "true");
+    el.append(options.leadingIcon);
   }
   const span = document.createElement("span");
   span.textContent = text;
@@ -4412,6 +4434,84 @@ async function handleCronOpenSession(payload: { vault: string; session_id: strin
   }
 }
 
+// ---------------------------------------------------------------------------
+// cron 被拒点击提示（change fix-cron-rejection-notice-dec21）：两条点击被拒 code 换 cron 锚点，
+// 归属定时任务（图标 + 「定时任务：」前缀），收口按「有无有效任务」分两档。
+// ---------------------------------------------------------------------------
+
+/** cron 提示条堆叠的修饰类名（基础类 `lumir-toast-stack` 之外叠加）。 */
+const CRON_TOAST_STACK_CLASS = "lumir-toast-stack--cron";
+/** 面板让位时提示条与面板之间的间隙（--sp-4 = 8px）。 */
+const CRON_TOAST_YIELD_GAP = 8;
+
+/** cron 提示的锚点：cron 指示钮在场（有有效任务）时锚它，不在场（无任何有效任务）时回退
+ *  modeline 右段（始终存在）。MUST NOT 回落正文区（正文区底部正是本次要修的误读）。判据在
+ *  src/cron-rejection.ts 的 cronRejectionPlan，这里只把结果落到 DOM。 */
+function cronToastAnchor(): HTMLElement {
+  const plan = cronRejectionPlan(!shell.modelineCron.hidden);
+  if (plan.anchor === "indicator") return shell.modelineCron;
+  const right = shell.modeline.querySelector<HTMLElement>(".modeline-right");
+  return right ?? shell.modeline;
+}
+
+/** cron 提示条堆叠：全 app 一个，position: fixed 挂在 document.body（与 cron 面板同坐标系），
+ *  右对齐锚点右缘、自锚点上沿向上堆叠。 */
+function cronToastStack(): HTMLElement {
+  const existing = document.querySelector<HTMLElement>(
+    `.${TOAST_STACK_CLASS}.${CRON_TOAST_STACK_CLASS}`,
+  );
+  if (existing !== null) return existing;
+  const stack = document.createElement("div");
+  stack.className = `${TOAST_STACK_CLASS} ${CRON_TOAST_STACK_CLASS}`;
+  stack.setAttribute("role", "status");
+  stack.setAttribute("aria-atomic", "false");
+  document.body.append(stack);
+  return stack;
+}
+
+/** 按锚点定位 cron 堆叠：右下对齐锚点右缘与上沿；面板打开时让位到面板上方（间隙 --sp-4）。 */
+function syncCronToastStack(stack: HTMLElement): void {
+  const anchor = cronToastAnchor();
+  const anchorRect = anchor.getBoundingClientRect();
+  let top = anchorRect.top;
+  const popover = document.getElementById("lumir-cron-popover");
+  if (popover !== null && popover.matches(":popover-open")) {
+    top = popover.getBoundingClientRect().top - CRON_TOAST_YIELD_GAP;
+  }
+  stack.style.right = `${window.innerWidth - anchorRect.right}px`;
+  stack.style.bottom = `${window.innerHeight - top}px`;
+}
+
+/** 上屏一条被拒点击提示（neutral 语气）：图标 + 「定时任务：」前缀已含在文案里（D873 / D874）。
+ *  有有效任务 → 带「打开定时任务」动作钮（neutral × 有动作 = 8 秒）；无有效任务 → 无动作钮 +
+ *  sticky + dismissible（常驻可关闭，用户点关闭钮或 Esc 才消失）。 */
+function showCronRejectionToast(text: string): void {
+  const stack = cronToastStack();
+  const icon = document.createElement("span");
+  icon.className = "toast-cron-icon";
+  icon.append(createCronIcon());
+  const plan = cronRejectionPlan(!shell.modelineCron.hidden);
+  if (plan.hasAction) {
+    showToast(
+      shell.modeline,
+      text,
+      [{ label: t("D1437"), run: () => cronUi.open() }],
+      false,
+      "neutral",
+      undefined,
+      { stack, leadingIcon: icon },
+    );
+  } else {
+    showToast(shell.modeline, text, [], plan.sticky, "neutral", undefined, {
+      stack,
+      leadingIcon: icon,
+      dismissible: plan.dismissible,
+      dismissLabel: t("D961"),
+    });
+  }
+  syncCronToastStack(stack);
+}
+
 async function installCronBridge(): Promise<void> {
   // 四条订阅都装好之后才向 Rust 报告「接线层就绪」——`listen` 是异步注册，提前置位会让启动
   // 补跑的 `cron:run` 仍然落空。
@@ -4434,8 +4534,14 @@ async function installCronBridge(): Promise<void> {
     listen<CronNoticePayload>("cron:notice", (event) => {
       const text = cronNoticeText(event.payload);
       // 空串不上屏：没有文案的提示等于一条空白 toast（`message` 缺省只可能来自构造疏漏）。
-      // 语气按码分（cronNoticeTone）：投递连续失败 → error，点击被拒等回执 → neutral。
-      if (text !== "") void showToast(harnessPaneMount(), text, [], false, cronNoticeTone(event.payload));
+      if (text === "") return;
+      // 按 code 分流：两条点击被拒 code 走 cron 锚点（归属定时任务）；其余（投递连续失败）仍走
+      // harnessPaneMount()，保持原锚点与 error 语气（不在本 change 改动面内）。
+      if (isCronClickRejection(event.payload.code)) {
+        showCronRejectionToast(text);
+        return;
+      }
+      void showToast(harnessPaneMount(), text, [], false, cronNoticeTone(event.payload));
     }).catch(() => {}),
   ]);
 }

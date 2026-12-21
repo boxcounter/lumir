@@ -1650,6 +1650,15 @@ body {
   z-index: 10;
   pointer-events: none;
 }
+/* cron 被拒提示条堆叠（change fix-cron-rejection-notice-dec21）：锚在 modeline cron 指示钮上方
+   （无指示钮时锚 modeline 右端），不压正文。与既有 pane 角锚不同坐标：position: fixed 相对视口
+   （与 cron 面板同坐标系），bottom / right 由 main.ts 按锚点 inline 写入；面板打开时 main.ts
+   把 bottom 提高（提示让位到面板上方）。这里只覆写「定位 + 宽度」，其余（flex 纵向堆叠、
+   右对齐、gap、live region）沿用基础类。 */
+.lumir-toast-stack--cron {
+  position: fixed;
+  max-width: 70vw;
+}
 .lumir-toast,
 .toast-surface {
   /* 定位交给堆叠容器；提示条是容器里的普通 flex 子项（上限 = 容器宽）。 */
@@ -1724,6 +1733,17 @@ body {
 .toast-glyph {
   flex: none;
   font-weight: var(--fw-label);
+}
+/* 被拒点击提示条（change fix-cron-rejection-notice-dec21）的归属图标：与 modeline cron 指示钮
+   同款时钟 SVG（src/cron-icon.ts），按 toast 字级缩放、与正文同基线。 */
+.toast-cron-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.toast-cron-icon svg {
+  width: 13px;
+  height: 13px;
 }
 
 /* 错误态的非色彩标记——共享层（change add-eink-error-markers-dec11，ui-design-system「错误态的

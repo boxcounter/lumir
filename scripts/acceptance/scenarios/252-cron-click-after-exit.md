@@ -279,7 +279,7 @@ steps:
           path: "env:logs/*.jsonl"
           count: { pattern: '"error":"task_unknown","event":"cron_click"', exact: 1 }
       - label: 任务已删除时给了一句人话提示（不当静默失败）
-        ax: { has: "这条提醒对应的任务已删除" }
+        ax: { has: "定时任务：这条提醒对应的任务已删除" }
       - label: 不发起运行
         file:
           path: "env:logs/*.jsonl"
@@ -336,9 +336,9 @@ steps:
           count: { pattern: '/"event":"cron_run_started".*"trigger":"click"/', exact: 1 }
       # notice_unknown 刻意不上屏（旧版本遗留 / 被裁剪的通知属正常噪声）：两条点击提示都不该出现。
       - label: 台账外点击不上屏提示（判据 8）
-        ax: { not: "这条提醒对应的任务已删除" }
+        ax: { not: "定时任务：这条提醒对应的任务已删除" }
       - label: 台账外点击不上屏「已过期」提示
-        ax: { not: "这条提醒已过期" }
+        ax: { not: "定时任务：这条提醒已过期" }
       - shot: 台账外点击后的界面
 
   # ---- 正向证据：整场结束后真实配置目录逐项未变（r1 P2-1） ---------------------------------

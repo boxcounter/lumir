@@ -2233,12 +2233,12 @@ const COPY_TABLE = {
   // 只发 code，MUST NOT 持有可见文案）。`notice_unknown`（台账外 request id）刻意没有条目：
   // 旧版本遗留 / 被裁剪的通知被点属正常噪声，弹一条提示只会吵人。
   D873: {
-    zh: "这条提醒对应的任务已删除",
-    en: "The task for this reminder has been deleted",
+    zh: "定时任务：这条提醒对应的任务已删除",
+    en: "Scheduled task: The task for this reminder has been deleted",
   },
   D874: {
-    zh: "这条提醒已过期，今天到点会再提醒",
-    en: "This reminder has expired — you'll be reminded again when it's due today",
+    zh: "定时任务：这条提醒已过期，今天到点会再提醒",
+    en: "Scheduled task: This reminder has expired — you'll be reminded again when it's due today",
   },
   // D875–D881：子代理可见面重做（change rework-harness-delegation-ux-nov02）。取号接 D874
   // 的末位（D477–D522 是首版任务区条目，其中一部分随本次重做退场，编号不复用）。消费点
@@ -3617,6 +3617,10 @@ const COPY_TABLE = {
   // D1436：「近 7 天」按天汇总里「没有失败、但有没跑完的运行（in_flight 残留）」的说法——
   // 这天不得说「全部完成」（D1426 只在当天每条运行都是 completed 时才用）。
   D1436: { zh: "{count} 次运行，{unfinished} 次没有跑完", en: "{count} runs, {unfinished} did not finish" },
+  // D1437：被拒点击提示的动作钮「打开定时任务」（change fix-cron-rejection-notice-dec21）：有有效
+  // 任务时（cron 指示钮在场）被拒提示带这个动作按钮，点击打开 cron 任务面板（src/cron-panel.ts
+  // 的 CronUi.open）。无有效任务时（指示钮隐藏）不带该动作按钮。
+  D1437: { zh: "打开定时任务", en: "Open scheduled tasks" },
 
 } satisfies Record<string, CopyEntry>;
 

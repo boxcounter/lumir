@@ -38,6 +38,9 @@ export interface CronUi {
   /** 拉全量并渲染面板（打开时调用）。 */
   refresh(): Promise<void>;
   close(): void;
+  /** 打开面板（change fix-cron-rejection-notice-dec21 的「打开定时任务」动作钮调用）。调用前
+   *  已判有有效任务（指示钮在场）；面板开着时不重复打开。 */
+  open(): void;
   isOpen(): boolean;
 }
 
@@ -581,5 +584,5 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     },
   ).catch(() => {});
 
-  return { refresh, close, isOpen: () => open };
+  return { refresh, close, open: show, isOpen: () => open };
 }

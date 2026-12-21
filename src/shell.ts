@@ -6,6 +6,7 @@ import {
   SIDEBAR_WIDTH_MIN,
 } from "./sidebar-width";
 import { onRelabel, t } from "./copy";
+import { createCronIcon } from "./cron-icon";
 // 只建容器：标题栏（traffic 灯区 + 标签 + 产品标识块）/ 侧栏 / 编辑器 / modeline 四区，
 // 与文件树 / 编辑器的挂载点。文件树由 src/tree.ts 挂载（add-vault-workspace）；大纲的
 // 当前位置指示段与浮层由 src/toc.ts 维护（M148，M211 从已删除的标题区迁到 modeline）；
@@ -221,21 +222,8 @@ export function createShell(mount: HTMLElement): AppShell {
   modelineCron.setAttribute("aria-controls", "lumir-cron-popover");
   modelineCron.setAttribute("aria-expanded", "false");
   // 图标与徽标都是装饰性的（不进 DOM 文本 / 可访问名）：可访问名由 cron-panel.ts 写进
-  // `title` 与 `aria-label`。
-  const cronIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  cronIcon.setAttribute("viewBox", "0 0 16 16");
-  cronIcon.setAttribute("fill", "none");
-  cronIcon.setAttribute("stroke", "currentColor");
-  cronIcon.setAttribute("stroke-width", "1.5");
-  cronIcon.setAttribute("aria-hidden", "true");
-  const cronFace = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-  cronFace.setAttribute("cx", "8");
-  cronFace.setAttribute("cy", "8");
-  cronFace.setAttribute("r", "6.2");
-  const cronHands = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  cronHands.setAttribute("d", "M8 4.6V8l2.3 1.5");
-  cronHands.setAttribute("stroke-linecap", "round");
-  cronIcon.append(cronFace, cronHands);
+  // `title` 与 `aria-label`。时钟 SVG 与被拒提示条共用一份（src/cron-icon.ts）。
+  const cronIcon = createCronIcon();
   const cronBadge = document.createElement("span");
   cronBadge.className = "modeline-cron-badge";
   cronBadge.setAttribute("aria-hidden", "true");
