@@ -28,6 +28,10 @@
 #     跑时钉 `--update-snapshots=none`，缺失基线也不会被写出。非零退出即表示存在过期、
 #     缺失或真回归基线。
 #
+# 缺省比对（compare）模式同样显式钉 `--update-snapshots=none`：Playwright 默认 `missing` 会把
+# 缺失基线的实际截图写成新基线文件（同时判该条失败），随后一次 `git add -A` 就可能把未经
+# 人肉裁决的基线带进提交——绕过「基线更新是人肉裁决点」。缺省只判失败、不写文件。
+#
 # 整页像素对比归**本地**：CI（visual.yml）置 LUMIR_VISUAL_STRUCTURAL=1，只跑结构 / 计算属性断言。
 # 所以动了视觉相关代码后必须跑一次本脚本，「CI 绿」不再代表像素层没回归（依据见 tests/visual/README.md）。
 set -euo pipefail
@@ -205,10 +209,10 @@ if [[ "${LUMIR_VISUAL_PLAN_ONLY:-0}" == "1" ]]; then
   case "$mode" in
     compare)
       if [[ "${LUMIR_VISUAL_LANES:-1}" == "0" ]]; then
-        printf '[plan] pnpm --dir tests/visual test %s\n' "$*"
+        printf '[plan] pnpm --dir tests/visual test --update-snapshots=none %s\n' "$*"
       else
-        printf '[plan] LUMIR_VISUAL_LANE=parallel pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests --output test-results/parallel %s\n' "$*"
-        printf '[plan] LUMIR_VISUAL_LANE=serial pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests --output test-results/serial %s\n' "$*"
+        printf '[plan] LUMIR_VISUAL_LANE=parallel pnpm --dir tests/visual test --update-snapshots=none --reporter=list,json,html --pass-with-no-tests --output test-results/parallel %s\n' "$*"
+        printf '[plan] LUMIR_VISUAL_LANE=serial pnpm --dir tests/visual test --update-snapshots=none --reporter=list,json,html --pass-with-no-tests --output test-results/serial %s\n' "$*"
         printf '[plan] node scripts/visual/merge-reports.mjs --require-tests <合并报告> <parallel> <serial>\n'
       fi
       ;;
@@ -270,7 +274,7 @@ run_lane() {
   # 同时保留 list 输出与各段独立的 HTML 报告。
   LUMIR_VISUAL_LANE="$lane" PLAYWRIGHT_JSON_OUTPUT_FILE="$report" \
     PLAYWRIGHT_HTML_OUTPUT_DIR="playwright-report/${lane}" PLAYWRIGHT_HTML_OPEN=never \
-    pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests \
+    pnpm --dir tests/visual test --update-snapshots=none --reporter=list,json,html --pass-with-no-tests \
     --output "test-results/${lane}" "$@" || lane_status=$?
   echo "[visual] 跑道 ${lane} 结束：exit=${lane_status}，$((SECONDS - lane_start))s"
   return "$lane_status"
@@ -304,9 +308,9 @@ case "$mode" in
     # 覆盖 config 里的 list+html（html 报告对门禁无益，还多写一个 playwright-report 目录）。
     if [[ -n "${LUMIR_VISUAL_JSON_REPORT:-}" ]]; then
       PLAYWRIGHT_JSON_OUTPUT_FILE="$LUMIR_VISUAL_JSON_REPORT" \
-        pnpm --dir tests/visual test --reporter=list,json "$@"
+        pnpm --dir tests/visual test --update-snapshots=none --reporter=list,json "$@"
     else
-      pnpm --dir tests/visual test "$@"
+      pnpm --dir tests/visual test --update-snapshots=none "$@"
     fi
     ;;
   update-changed)

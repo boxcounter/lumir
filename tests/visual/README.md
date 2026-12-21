@@ -490,6 +490,11 @@ change `app-splash-screen` 把入口换成启动层（`src/boot.ts`）：先读�
 `LUMIR_VISUAL_STRUCTURAL=1` 时本脚本会拒绝 `--update`：那种模式下像素断言整个不执行，
 `--update` 会「成功」却什么都不刷新——静默空跑比报错更难发现。
 
+缺省比对（compare）模式（`scripts/visual/run.sh` 不带 `--update*`）显式钉 `--update-snapshots=none`：
+缺失基线只判失败、不写文件。Playwright 默认 `missing` 会把缺失基线的实际截图写成新基线（同时判该
+条失败），随后一次 `git add -A` 就可能把未经人肉裁决的基线带进提交——绕过本节的裁决点。缺省只判
+失败，不落新文件；刷新基线仍走 `--update` / `--update-all`（见下）。
+
 ### 容差内的过期基线：`--update-all <spec...>`（按「基线更新分两种」核对后的动作）
 
 `--update` 用的是 Playwright 的 `changed` 语义：只重写**按容差判定失败**的快照。变化落在

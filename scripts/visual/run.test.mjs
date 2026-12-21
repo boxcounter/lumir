@@ -40,27 +40,48 @@ function plan(args, env = {}) {
 
 // --- 参数处理 ---
 
-test("默认模式：两条跑道先 parallel 后 serial，位置过滤器透传给两段，不带任何 update 开关", () => {
+test("默认模式：两条跑道先 parallel 后 serial，位置过滤器透传给两段，钉 --update-snapshots=none", () => {
   const result = plan([SPEC]);
   assert.equal(result.status, 0);
   const par = result.stdout.indexOf(
-    `[plan] LUMIR_VISUAL_LANE=parallel pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests --output test-results/parallel ${SPEC}`,
+    `[plan] LUMIR_VISUAL_LANE=parallel pnpm --dir tests/visual test --update-snapshots=none --reporter=list,json,html --pass-with-no-tests --output test-results/parallel ${SPEC}`,
   );
   const ser = result.stdout.indexOf(
-    `[plan] LUMIR_VISUAL_LANE=serial pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests --output test-results/serial ${SPEC}`,
+    `[plan] LUMIR_VISUAL_LANE=serial pnpm --dir tests/visual test --update-snapshots=none --reporter=list,json,html --pass-with-no-tests --output test-results/serial ${SPEC}`,
   );
   const merge = result.stdout.indexOf("[plan] node scripts/visual/merge-reports.mjs --require-tests");
   assert.ok(par >= 0 && ser > par && merge > ser, result.stdout);
-  assert.ok(!result.stdout.includes("--update-snapshots"), result.stdout);
+  assert.ok(result.stdout.includes("--update-snapshots=none"), result.stdout);
+  for (const mode of ["=all", "=changed", "=missing"]) {
+    assert.ok(!result.stdout.includes(`--update-snapshots${mode}`), result.stdout);
+  }
   // 必须拒绝的同型输入：默认模式不得再出现不带跑道的整库单次调用。
   assert.ok(!result.stdout.includes(`[plan] pnpm --dir tests/visual test ${SPEC}`), result.stdout);
 });
 
-test("LUMIR_VISUAL_LANES=0：回到整库单次串行调用（对照读数用），不出现跑道", () => {
+test("LUMIR_VISUAL_LANES=0：回到整库单次串行调用（对照读数用），不出现跑道，仍钉 --update-snapshots=none", () => {
   const result = plan([SPEC], { LUMIR_VISUAL_LANES: "0" });
   assert.equal(result.status, 0);
-  assert.ok(result.stdout.includes(`[plan] pnpm --dir tests/visual test ${SPEC}`), result.stdout);
+  assert.ok(result.stdout.includes(`[plan] pnpm --dir tests/visual test --update-snapshots=none ${SPEC}`), result.stdout);
   assert.ok(!result.stdout.includes("LUMIR_VISUAL_LANE="), result.stdout);
+});
+
+test("缺省比对钉 --update-snapshots=none；--update 仍是 changed；--update-all 仍是 all", () => {
+  const def = plan([SMALL_SPEC]);
+  assert.equal(def.status, 0);
+  assert.ok(def.stdout.includes("--update-snapshots=none"), def.stdout);
+  assert.ok(!def.stdout.includes("--update-snapshots=changed"), def.stdout);
+  assert.ok(!def.stdout.includes("--update-snapshots=all"), def.stdout);
+
+  const upd = plan(["--update", SMALL_SPEC]);
+  assert.equal(upd.status, 0);
+  assert.ok(upd.stdout.includes("--update-snapshots=changed"), upd.stdout);
+  assert.ok(!upd.stdout.includes("--update-snapshots=none"), upd.stdout);
+
+  const all = plan(["--update-all", SMALL_SPEC]);
+  assert.equal(all.status, 0);
+  assert.ok(all.stdout.includes("--update-snapshots=all"), all.stdout);
+  assert.ok(!all.stdout.includes("--update-snapshots=none"), all.stdout);
 });
 
 test("merge-reports：两段报告拼接 suites、计数相加；缺一段报告退出码 1 且留顶层 error", () => {
