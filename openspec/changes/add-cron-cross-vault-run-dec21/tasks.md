@@ -1,0 +1,85 @@
+# Tasks: add-cron-cross-vault-run-dec21
+
+> 节点 1 待 Alex 裁决（proposal 的「已定方案（代裁）」D1–D7 可逐条否决）。依赖 `add-cron-task-visibility-dec20` 先归档，
+> 归档前不开工。
+>
+> 每项标注验收通道：**机器** = `cargo test` / `pnpm test` / 视觉门禁 / 静态门禁可判；**真机** = `node scripts/acceptance/run.mjs`
+> 在真实 WKWebView 下判；**人工** = Alex 过目。
+
+## 1. 后端：按目标 vault 装配（不读当前 vault）
+
+- [ ] 1.1 新增不读 `VaultState` 的 `VaultScope` 构造点：root = 目标 vault 规范化路径；policy = `IgnorePolicy::load`；
+      vault_id = 注册表只读查找。**机器**：单测断言构造出的 scope 不触碰 `VaultState`（无 `state::<VaultState>` 调用路径）。
+- [ ] 1.2 注册表补只读查找稳定 id 的入口（`vault_registry.rs`）；MUST NOT 走 `reconcile_vault`、MUST NOT 写盘。
+      **机器**：单测断言查找前后注册表目录逐字节不变。
+- [ ] 1.3 未登记的目标 vault：不构造 scope、不发起运行、不写注册表、不写 `last_fired`，落 `cron_run_skipped(vault_unregistered)`。
+      **机器**：单测。
+- [ ] 1.4 目标目录不存在 / 不可读、目标 vault 策略文件不可读 / 非法：各落一条可区分的 `cron_run_skipped`。
+      **机器**：单测（每个原因一条）。
+
+## 2. 后端：起跑入口与终态回执（不经前端）
+
+- [ ] 2.1 无人值守运行的后端起跑入口：接 `cron::handoff` 的运行契约，`Runtime::isolated()` + `start_turn`；MUST NOT 另写
+      一套发送 / 装配逻辑。**机器**：单测断言走的是 `start_turn` 这条实现。
+- [ ] 2.2 守护线程不再为无人值守运行 emit `cron:run`、不再要求主窗口在场；`last_fired` 在起跑被接受时写。
+      **机器**：单测。
+- [ ] 2.3 终态回执由 completion 闭包直接投 `CronMessage::RunResult`；`cron_run_finished` 仍只有守护线程一处产出、
+      `cron_run_started` 仍只在交接被接受时产出一次。**机器**：单测（终态唯一产出点的既有测试不得变红）。
+- [ ] 2.4 点击 / 手动发起的运行保持现状（前端 + 交互会话槽位 + 允许切 vault）。**机器**：既有场景与单测不回归。
+
+## 3. 判定与可派发性
+
+- [ ] 3.1 `plan` 去掉 `current_vault` / `frontend_ready` 输入与 `vault_not_current` / 相应 `not_ready` 分支；`busy` 对所有
+      无人值守运行一律判。**机器**：替换钉住旧行为的单测，改为「目标非当前 / 无当前 vault 时 `Plan::Handoff`」。
+- [ ] 3.2 交接前的可派发性检查独立成一步：读注册表 / 目标目录 / 策略文件，MUST NOT 写盘、MUST NOT 写 `last_fired`、
+      MUST NOT 改变任务集。**机器**：单测（触发判定仍不读盘）。
+- [ ] 3.3 `SkipReason` 闭集合扩展 + `logging.rs` 的原因文案同步。**机器**：单测。
+- [ ] 3.4 拉取触发（启动 / 焦点 / 目标 vault 打开成功）保留：未登记的 vault 被打开一次后，同日下一次拉取触发重新评估
+      并运行。**机器**：单测。
+
+## 4. 并发与隔离
+
+- [ ] 4.1 同一任务至多一个在途（不变）；不同任务可同时在途；不新增后台运行总数上限。**机器**：单测。
+- [ ] 4.2 后台运行不占交互 `TurnSlot`、不发 `harness:event`、不参与 steer 收口。**机器**：单测（交互仍可并发 2 轮）。
+- [ ] 4.3 沙箱逃逸用例进 `cargo test`（macOS 真实 `sandbox-exec`）：以 B 为根的后台运行读 A 的文件、写 A 的文件、
+      写 A 的 `.lumir/` 全部以权限错误失败；B 的 deny 路径读不到（错误与「不存在」同形）；B 的 `grants` 授权 A 时才可读
+      （A 自己的 deny 仍生效）。**机器**。
+- [ ] 4.4 绝不切换当前 vault：一次跨 vault 后台运行前后，`VaultState` 的 root / 世代号 / watcher / graph 不变。
+      **机器**（后端断言）+ **真机**（前端 `loadedRoot`、A 的文件树与标签不变）。
+
+## 5. 可见面与文案
+
+- [ ] 5.1 `cron-state.json` 的 `runs` 记录增加目标 vault 的显示名（注册表 `name`，vault 目录名）；MUST NOT 记绝对路径；
+      不作归属 / 派发判据。**机器**：单测。
+- [ ] 5.2 面板任务行与运行记录在目标 vault ≠ 当前 vault 时以次要文字显示显示名；当前 vault 的任务不显示。
+      **机器**：前端单测 + 视觉场景结构断言；**人工**：基线 `--update` 前截图交 Alex 过目（原型未覆盖）。
+- [ ] 5.3 文案表新增条目（中 / 英）：未登记 vault 的那一句人话、失败可见面里跨 vault 的措辞。**机器**：文案键存在性。
+- [ ] 5.4 未登记 vault 的面板提示上屏。**真机**。
+
+## 6. 验收场景（新增 + 回扫）
+
+- [ ] 6.1 新增验收场景：跨 vault `silent-run` 一条、跨 vault `run-then-notify` 一条，均含「用户正在 A 里编辑未保存内容」
+      的情形；另有未登记 vault 跳过 + 面板提示一条。场景文件随实现同 PR。**真机**。
+- [ ] 6.2 回扫既有 cron 验收场景的闸期望（派发闸语义已变）：169 / 170 / 171 / 172 / 173 / 174 / 175 / 207–213 / 252 / 270
+      逐条核对是否还断言「目标 vault 未打开即延后 / `not_ready` / `vault_not_current`」，过期期望一律改准。
+      **机器**（场景静态校验）+ **真机**（复跑）。
+- [ ] 6.3 新断言的反向必红实测：逐条构造必须让它 FAIL 的输入并实测判红，恢复后再判绿；两次读数进证据。**机器** / **真机**。
+
+## 7. AI 入口
+
+- [ ] 7.1 「定时任务」固定段（`src-tauri/src/harness/prompts/cron-reference.md`）与 `cron_task_create` 工具说明补一句：
+      任务的目标 vault 从未在 Lumir 里打开过时任务不会运行，让用户先打开一次。**机器**：装配清单 / 文案自测。
+- [ ] 7.2 确认 `cron_task_*` 四件工具的参数与校验口径不变（不新增工具、不改参数）。**机器**：既有工具单测不回归。
+- [ ] 7.3 `lumir` skill：归档时由 `scripts/openspec-archive.mjs` 重新生成并 `--check`；实现期若直接改了 living spec 需同步重新
+      生成。**机器**：`node scripts/gen-lumir-skill.mjs --check`。
+
+## 8. 门禁与收尾
+
+- [ ] 8.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS。**机器**。
+- [ ] 8.2 `bash scripts/docs-check.sh` PASS。**机器**。
+- [ ] 8.3 `scripts/gate.sh all` 全绿（照抄 `GATE RESULT` 原文行 + 退出码）。**机器**。
+- [ ] 8.4 冷启动读数对照 <300ms 未退化（可派发性检查只在交接前做，不进启动路径）。**机器**。
+- [ ] 8.5 探针：两个独立 Runtime 同持一个 vault 时 `vault_patch` 的 revision CAS 与会话级读账本是否等价；provider 闸在
+      多个后台运行并发时的排队；超大 vault 上后台运行首次全量枚举耗时。三项结论写进实现期记录。**机器** / **人工**。
+- [ ] 8.6 在 `docs/backlog.md` 归档跟踪队列落一条本 change 的记录；在 `proposal.md` 节点 2 块记录归档前五要件读数。
+      **机器**（归档队列门禁）。
