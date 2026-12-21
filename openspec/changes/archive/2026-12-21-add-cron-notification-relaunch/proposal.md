@@ -137,3 +137,13 @@
 3. **tasks 完成**：tasks.md 全勾；6.4（252）与 6.5（169/170/213）已验并就地写证据指针，6.6（节点 2 记录）已执行；171 未勾项就地写明放弃理由（点击段 macOS 27.3 不可自动驱动，跨进程同义面由 252 判据 9 覆盖）；「重复点击同一条的跨进程链路不可构造」由 `cron.rs` 单测守住，已就地写明。
 4. **门禁与真机证据**：machine PASS 与 native PASS 见状态分列（不互相替代）。native 证据落在 `.local/`（git 外、可 `ls`）：252 跨进程点击 / 快照会话 / 四类拒绝，170 跨 vault 点击，213 冷启动投递；Alex 2026-12-21 裁决（原话「采纳 A。」）以真机截图 `alex-deleted-task-toast.png` 作 252「任务已删除给了一句人话提示」一项的证据（套件 FAIL 归因人工模式确认晚于 3.5s 提示消失，非产品缺陷）。
 5. **规格对账（归档前读数）**：`cron` 两个 MODIFIED（通知的投递与点击唤起、触发去重状态与持久化）+ 一个 ADDED（进程退出后的通知点击恢复）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`bash scripts/docs-check.sh` 通过（含 `scripts/openspec-archive-check.mjs` 门禁模式无静默丢段）；`docs/backlog.md` 归档跟踪队列落本 change 一条（唯一）。
+### 归档后 — 2026-12-21：
+
+- 归档提交：`2aaa65fc`；归档目录 `openspec/changes/archive/2026-12-21-add-cron-notification-relaunch/`，并入后的 living spec `openspec/specs/cron/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs add-cron-notification-relaunch`，exit 0）：`Task status: ✓ Complete`（proposal Why 超 1000 字为 non-blocking warning）；`cron: update`（`+ 1 added`、`~ 2 modified`）；`Totals: + 1, ~ 2, - 0, → 0`；`Change 'add-cron-notification-relaunch' archived as '2026-12-21-add-cron-notification-relaunch'`；`openspec-links: PASS（校验 784 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 3 条相对链接）`。
+- lumir skill 读数：`openspec-archive: lumir skill 无变化`（实现期已随本 change 重生成并入 master，归档时 living spec 并入未产生新差异）。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-21-add-cron-notification-relaunch：2 条 MODIFIED，对比 36 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-21）。
+- 新建 capability Purpose 核对：不适用（只改既有 `cron`，无新建 living spec）。
+- 依赖交接：`add-cron-task-visibility-dec20` 的 MODIFIED「通知的投递与点击唤起」以本 change 归档后的 living 文本为底稿（只改标题两处：`id` → `name`）；归档后按流程跑 validate / docs-check 核对无失配（见批次收尾）。
+- 归档后门禁：最终 `scripts/gate.sh quick` 读数见批次收尾（两 change 归档完成后统一跑，见批次报告）。
