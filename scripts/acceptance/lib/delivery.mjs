@@ -34,6 +34,9 @@ const NO_INPUT_ACTIONS = new Set([
   "restart", "configWrite", "open",
 ]);
 
+/** 无输入需求、但会重启 / 重开实例或换 vault，编辑器焦点随之丢失的动作。 */
+const FOCUS_MOVING_NO_INPUT = new Set(["restart", "configWrite", "open", "vaultOpenPath", "imeDrive"]);
+
 /** 套件自带的系统级输入通道（CGEvent / 系统事件 / 原生菜单 helper）：与工具无关，一律需要前台。 */
 const SYSTEM_CHANNEL_ACTIONS = new Map([
   ["modifier", { classes: [], why: "系统键盘事件通道" }],
@@ -60,7 +63,7 @@ const SYSTEM_CHANNEL_ACTIONS = new Map([
  *   - foreground：该步无论工具如何都要前台（套件自带的系统级通道），或动作未知——**未知动作 = 需要前台**；
  *   - reasons：foreground 为真的原因（给 --list 与报告看）。
  */
-export function stepCapabilities(step) {
+export function stepCapabilities(step, ctx = { editorFocused: false }) {
   const out = { classes: new Set(), foreground: false, reasons: [] };
   const need = (...classes) => classes.forEach((c) => out.classes.add(c));
   const front = (why) => {
@@ -86,7 +89,11 @@ export function stepCapabilities(step) {
       if (step.channel !== undefined) front(`${name}：channel ${step.channel}（系统键盘事件通道）`);
       break;
     case "type":
+      // 驱动的实际投递路径：套件的 type 动作一律对编辑器节点带 index 调 type_text，驱动在目标已聚焦时不点、
+      // 未聚焦时点「元素 × 窗口可见交集」中心建立焦点（指针点击，后台不生效）。所以只有「编辑器已被前面的
+      // type 步骤聚焦、且其间没有别的动作挪走焦点」时才是纯键盘；否则是键盘 + 指针点击。
       need("keyboard");
+      if (!ctx.editorFocused) need("pointer-click");
       break;
     case "typeInNode": {
       need("press", "keyboard");
@@ -133,15 +140,34 @@ function finish(out) {
   return { classes: [...out.classes].sort(), foreground: out.foreground, reasons: out.reasons };
 }
 
+/**
+ * 一组步骤的逐步能力（带编辑器焦点跟踪，只服务 type 的形态推导）：type 步骤之后焦点留在编辑器；
+ * key / keys / 纯读写盘类动作不挪焦点；其余任何有输入的动作、重启 / 打开 / 改配置都当作焦点可能被挪走。
+ * 起点未聚焦（含 front-matter open：打开文件后焦点留在文件树按钮上，真机读数）。
+ */
+export function stepsCapabilities(steps) {
+  const keeps = (step) =>
+    step.do === undefined ||
+    step.do === "type" ||
+    step.do === "key" ||
+    step.do === "keys" ||
+    (NO_INPUT_ACTIONS.has(step.do) && !FOCUS_MOVING_NO_INPUT.has(step.do));
+  let editorFocused = false;
+  return steps.map((step) => {
+    const c = stepCapabilities(step, { editorFocused });
+    if (step.do === "type") editorFocused = true;
+    else if (!keeps(step)) editorFocused = false;
+    return c;
+  });
+}
+
 /** 一个场景（含 teardown 的动作步 / front-matter 的 open）所需能力的并集。 */
 export function scenarioCapabilities(scenario) {
   const classes = new Set();
   const reasons = [];
   let foreground = false;
-  const steps = [...(scenario.steps ?? []), ...(scenario.teardown ?? [])];
   if (scenario.open) classes.add("press");
-  for (const step of steps) {
-    const c = stepCapabilities(step);
+  for (const c of stepsCapabilities([...(scenario.steps ?? []), ...(scenario.teardown ?? [])])) {
     c.classes.forEach((x) => classes.add(x));
     if (c.foreground) foreground = true;
     for (const r of c.reasons) if (!reasons.includes(r)) reasons.push(r);

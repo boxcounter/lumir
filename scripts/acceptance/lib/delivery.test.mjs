@@ -18,6 +18,7 @@ import {
   manifestProblems,
   readingOf,
   scenarioCapabilities,
+  stepsCapabilities,
   setDeliveryMode,
   stepCapabilities,
 } from "./delivery.mjs";
@@ -40,6 +41,9 @@ function manifest(bg = {}) {
 
 test("动作 → 能力类：典型动作", () => {
   assert.deepEqual(stepCapabilities({ do: "key", key: "a" }).classes, ["keyboard"]);
+  // type：编辑器未聚焦 ⇒ 键盘 + 指针点击（驱动要点击才能聚焦）；已被前面的 type 聚焦 ⇒ 纯键盘
+  assert.deepEqual(stepCapabilities({ do: "type", text: "x" }).classes, ["keyboard", "pointer-click"]);
+  assert.deepEqual(stepCapabilities({ do: "type", text: "x" }, { editorFocused: true }).classes, ["keyboard"]);
   assert.equal(stepCapabilities({ do: "key", key: "ctrl+a", channel: "cgevent" }).foreground, true);
   assert.deepEqual(stepCapabilities({ do: "click", target: { role: "AXButton", name: "x" } }).classes, ["press"]);
   assert.deepEqual(stepCapabilities({ do: "click", target: { x: 1, y: 2 } }).classes, ["pointer-click"]);
@@ -77,6 +81,33 @@ test("scenarioCapabilities：并集含 teardown 与 front-matter open", () => {
   });
   assert.deepEqual(caps.classes, ["keyboard", "press", "scroll"]);
   assert.equal(caps.foreground, false);
+});
+
+test("type 的形态推导按场景内焦点跟踪：首个 type / 焦点被挪走后的 type 要点击，连续 type 不要（反向必红）", () => {
+  const needsClick = (steps) => stepsCapabilities(steps).map((c) => c.classes.includes("pointer-click"));
+  const T = { do: "type", text: "x" };
+  assert.deepEqual(needsClick([T]), [true], "场景起点未聚焦");
+  // 前一个 type 已聚焦；key / waitFor / 写盘不挪焦点 ⇒ 后续 type 纯键盘
+  assert.deepEqual(needsClick([T, { do: "key", key: "a" }, { do: "waitFor" }, { do: "vaultWrite" }, T]), [true, false, false, false, false]);
+  // 反向必红：press / 指针 / 重启 / 打开 / 改配置 / 通知 之后焦点可能被挪走 ⇒ 再 type 又要点击
+  for (const mover of [
+    { do: "click", target: { role: "AXButton", name: "x" } },
+    { do: "click", target: { x: 1, y: 2 } },
+    { do: "restart" },
+    { do: "open", file: "a.md" },
+    { do: "configWrite" },
+    { do: "scroll", dy: 1 },
+    { do: "typeInNode", target: { role: "AXTextArea" } },
+  ]) {
+    const flags = needsClick([T, mover, T]);
+    assert.equal(flags[2], true, `${mover.do} 之后的 type 必须重新要点击`);
+  }
+  // 只有 key 在前：焦点没保证，type 照样要点击
+  assert.deepEqual(needsClick([{ do: "key", key: "a" }, T]), [false, true]);
+  // 场景并集：含 type 的场景在无指针点击清单里只能走前台
+  const m = manifest({ keyboard: true, press: true });
+  assert.equal(deriveLane({ steps: [T] }, m).lane, "foreground");
+  assert.match(deriveLane({ steps: [T] }, m).blockers.join("|"), /pointer-click/);
 });
 
 test("清单校验：合法 / 缺项 / 缺 evidence / 未知类", () => {

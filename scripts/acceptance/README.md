@@ -771,6 +771,7 @@ app 进程的定位用**进程组**（`pnpm tauri dev` 以 detached 起，自成
 
 场景**不手写声明**：`do:` 步骤按 `lib/delivery.mjs` 的 `stepCapabilities` 推导能力类。映射描述「动作是什么」，与工具无关。两条安全缺省：
 
+- **`type` 按驱动实际投递路径推导**：套件的 `type` 对编辑器节点带 index 注入，目标未聚焦时驱动要点击才能聚焦（指针点击，后台不生效）。因此编辑器没被前面的 `type` 聚焦（场景起点、或之间有 press / 指针 / 重启 / 打开 / 改配置）时记「键盘 + 指针点击」，连续 `type` 才是纯键盘。
 - **未知动作 = 需要前台**。新增动作没进映射表，`lib/delivery.test.mjs` 里的「每个已登记动作都已归类」判红。
 - 套件自带的系统级通道（`doubleClick` / `hover` / `drag` / `pointer` / `modifier` / `focusWindow` / 通知中心 / `channel: cgevent` 等）与工具无关，一律需要前台，即使清单里对应能力类后台可用。
 

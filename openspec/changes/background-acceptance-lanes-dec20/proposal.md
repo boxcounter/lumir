@@ -100,6 +100,7 @@
 
 真机读数要点：
 - 启动抢焦点：后台跑道全部场景「否」（A 组 108 个已起实例的场景、B 组 108 个后台对照全为否，0 个为是）；前台守卫触发 0 次；外来实例（安装版 pid 77299）跑前跑后存活且 pid / 路径不变。
-- 双条件对照降回前台的场景：07-recovery-paths、119s-toast-stack-two-sticky、19-vault-switch-guard（后台下 `type_text` 需要指针点击才能聚焦，驱动如实拒发，属静态映射把 `type` 只记成键盘的缺口）；203-subagent-chain-limit（后台 / 前台各有 PASS 与 FAIL，读数不稳定）；877-first-run-onboarding（后台 29 条断言 / 前台 39 条，后台提前中止）。
+- 双条件对照降回前台的场景：07-recovery-paths、119s-toast-stack-two-sticky、19-vault-switch-guard（后台下 `type_text` 需要指针点击才能聚焦，驱动如实拒发）；877-first-run-onboarding（后台 29 条断言 / 前台 39 条，后台提前中止，同样含 `type`）；203-subagent-chain-limit（后台 / 前台各有 PASS 与 FAIL，读数不稳定，**只登记、不在本 change 修**）。
+- 推导层漏判已修（编排方 2026-12-21 代裁，确定性缺陷、不改任何断言）：动作 → 能力类对 `type` 按驱动实际投递路径推导——编辑器未被前面的 `type` 聚焦时记「键盘 + 指针点击」，连续 `type` 才是纯键盘（`lib/delivery.mjs` 的 `stepsCapabilities`，单测含反向必红）。修后 `--list` 后台场景 109 → 105：07 / 119s / 19 / 877 现在直接推导为前台，无新增后台场景；台账里这 4 条的「differs」记录与新推导重复，按实现口径（跑道推导先于台账）不再起作用，保留作为实测史实。
 - 与跑道无关、两种条件下都稳定失败的 3 个场景：230b-lazy-and-external-readonly、240-harness-subagent-vault-switch、877-first-run-onboarding 的 AX 文本断言（modeline「vault 外 · 只读」/ 控制区行 / tips「知识链接」）；未在 master 对照，归因待定。915-harness-anthropic-wire-stub 是环境类 INVALID（本地桩没起）。
 - 能力清单中「后台可用」的 keyboard / press / set-value / scroll 与手工读数对账见 tasks 2.4；pointer-click 后台不可用与手工读数一致。
