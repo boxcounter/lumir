@@ -211,8 +211,9 @@ function openSession(id,rid){var d=TASK_DEF[id];var r=rid&&M.runs.find(function(
  M.hp={title:d.name,html:'<div class="hp-msg user">（任务提示）'+esc(d.name)+'：按约定完成今天这一次。</div><div class="hp-tool">'+icon("ok")+'<span>vault_read 约定文档</span></div><div class="hp-tool">'+icon(failed?"fail":"ok")+'<span>'+(failed?"模型请求失败：没连上模型服务":"vault_write "+esc(d.file))+'</span></div>'+(failed?'<div class="hp-msg">这次没做成：没连上模型服务。可以在任务列表里点「再试一次」。</div>':'<div class="hp-msg">已完成，结果写在 '+esc(d.file)+'。</div>')};render()}
 function runNow(id,from){var r=add(id,tick(),"run");render();toast("已开始运行："+TASK_DEF[id].name);
  setTimeout(function(){r.status="ok";render();refocus(from)},1200)}
-function retry(rid){var r=M.runs.find(function(x){return x.id===rid});if(!r)return;r.status="run";M.detail=null;render();refocus('[data-rid="'+rid+'"] .row-main');
- setTimeout(function(){if(S.retry==="ok"){r.status="ok";r.t=tick();r.note="重试成功"}else{r.status="fail";r.retries+=1;M.detail=rid}render();refocus('[data-rid="'+rid+'"] .row-main')},1200)}
+function retry(rid){var r=M.runs.find(function(x){return x.id===rid});if(!r)return;M.detail=null;
+ var nr=add(r.task,tick(),"run",{step:r.step,reason:r.reason,retries:(r.retries||0)+1});render();refocus('[data-rid="'+nr.id+'"] .row-main');
+ setTimeout(function(){if(S.retry==="ok"){nr.status="ok";nr.t=tick();nr.note="重试成功";r.status="ok";r.note="已由重试解决"}else{nr.status="fail";M.detail=nr.id}render();refocus('[data-rid="'+nr.id+'"] .row-main')},1200)}
 var CMDS=[["打开定时任务列表","cron"],["切换主题","theme"],["打开 / 收起 Harness","harness"],["快速打开文件","quick"]];
 var palSel=0;
 function palRender(){var v=$("palIn").value.trim();var list=CMDS.filter(function(c){return !v||c[0].indexOf(v)>=0});$("palList").innerHTML=list.map(function(c,i){return '<li role="option" data-cmd="'+c[1]+'" class="'+(i===palSel?"on":"")+'">'+esc(c[0])+(c[1]==="cron"?"<small>无任务时也可用</small>":"")+"</li>"}).join("")}
