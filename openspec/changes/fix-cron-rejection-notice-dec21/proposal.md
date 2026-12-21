@@ -17,14 +17,14 @@
 - 它锚在正文区右下角，长得像「正文出了错」，联想不到与定时任务有关；
 - 它是中性语气、3.5 秒就消失，冷启动场景下看不清。
 
-本 change 把这两条提示改成**归属定时任务**的形态：加定时任务图标与「定时任务」前缀、锚到 modeline 右下的 cron 指示钮上方（不压正文）、8 秒停留、措辞补上「定时任务」归属。改的只是**呈现**，不碰「点击被拒」的判定语义，也不碰「就绪前暂存、就绪后补发」的机制。
+本 change 把这两条提示改成**归属定时任务**的形态：加定时任务图标与「定时任务」前缀、锚到 modeline 右下的 cron 指示钮上方（不压正文）、带「打开定时任务」动作按钮、8 秒停留、措辞补上「定时任务」归属。改的只是**呈现**，不碰「点击被拒」的判定语义，也不碰「就绪前暂存、就绪后补发」的机制。
 
 ## Why
 
 事实来源：
 
 - Alex 2026-12-21 真机反馈（见上方留痕）：位置误读为正文出错、3.5 秒不够看清。
-- 诊断 [`.local/reports/diag-toast-dec21.md`](../../../../.local/reports/diag-toast-dec21.md)（2026-12-21）确认：这两条提示现在是中性语气（3500 ms），挂在 `harnessPaneMount()`（冷启动无 harness pane 时回落到正文区右下角的 `.editor-pane`），所以「浮在正文区底部」是现状；error 档才是 8000 ms。
+- 诊断 [`.local/reports/diag-toast-dec21.md`](../../../../.local/reports/diag-toast-dec21.md)（2026-12-21）确认：这两条提示现在是中性语气（3500 ms），挂在 `harnessPaneMount()`（冷启动无 harness pane 时回落到正文区右下角的 `.editor-pane`），所以「浮在正文区底部」是现状；时长映射在 `src/toast-stack.ts` 的 `LIFETIME_MS` 唯一表里，neutral 带动作按钮才是 8000 ms。
 - 真机验收场景 [`scripts/acceptance/scenarios/252-cron-click-after-exit.md`](../../../../scripts/acceptance/scenarios/252-cron-click-after-exit.md) 已用 `ax.has "这条提醒对应的任务已删除"` / `ax.not "这条提醒已过期"` 锁住现有文案，改动措辞须同步回扫。
 
 （诊断里的「冷启动提示丢失」主因已由 `add-cron-notification-relaunch` 的 `reject_notice` + `pending_notices.route` 修掉——拒绝提示与放行点击同样受 `bridge_ready` 约束、就绪前暂存、就绪后补发。本 change 不碰这一机制，只改提示的**归属 / 位置 / 时长 / 措辞**。）
@@ -40,14 +40,14 @@
    - 取舍：cron 指示钮与提示同属定时任务，锚同一点让「这条提示在说定时任务」一目了然；钮由 `add-cron-task-visibility-dec20` 提供（有有效任务时常驻；无有效任务时这两条被拒提示也不会发生）。
    - 与 cron 面板同源锚定：面板打开时提示**让位**——两者自 cron 指示钮向上纵向堆叠、互不遮盖（见 design.md）。被否掉的备选：叠在面板上（8 秒的提示会盖住面板里的暂停 / 立即运行按钮）。
    - 被否掉的备选：继续锚 harness pane（冷启动无 pane、回落到正文区，正是本次要修的误读）、新做一个「定时任务通知中心」（非目标：不引入命令面板 / 通知中心）。
-3. **时长**：8 秒，复用现有 error 语气档。
-   - 取舍：error 档就是 8 秒，且自带 ✕ / 竖条 / 关闭钮 / `role="alert"` 播报——被拒点击本就是一次失败反馈，这些 affordance 与 8 秒一起拿来，不另造一档时长。
-   - 被否掉的备选：5 秒新档（要改 `toast-stack.ts` 的时长唯一映射、多一档语气语义，代价大于收益）、保持 3.5 秒（Alex 已反馈不够看清）。
+3. **时长**：8 秒，保持 neutral 语气 + 带一个动作按钮「打开定时任务」（打开 cron 面板）。
+   - 取舍：被拒点击是信息性回执、不是错误，保留 `add-eink-error-markers-dec11` 的「信息性回执」口径（neutral 不带 ✕ / 竖条 / `role="alert"` / 关闭钮）；8 秒靠 toast-stack 既有规则「neutral × 有动作 = 8000ms」直接拿到，不另造时长档。动作按钮本身是合理的下一步：任务被删 → 打开面板看还剩什么；已过期 → 看今天什么时候再提醒。
+   - 被否掉的备选：error 档（连带 ✕ 与关闭钮、推翻既有「信息性回执」口径，且 ✕ 与 cron 图标并排观感嘈杂）、单独加时长（`LIFETIME_MS` 是时长唯一映射，不为两条文案开例外）、5 秒新档（要改时长唯一映射、多一档语气语义，代价大于收益）。
 4. **措辞**：「定时任务：这条提醒对应的任务已删除」「定时任务：这条提醒已过期，今天到点会再提醒」（即现有两条文案前加「定时任务：」前缀，正文语义不变；英文随既有 "Scheduled task" 术语改为 "Scheduled task: …"）。
 
 ## 依赖
 
-本 change 依赖在途 change `add-cron-task-visibility-dec20` 先合入 master：本 change 的锚点是它提供的 modeline cron 指示钮（`.modeline-cron`），它合入前本 change 不进入实现（写进 tasks.md）。
+本 change 依赖在途 change `add-cron-task-visibility-dec20` 先合入 master：本 change 的锚点是它提供的 modeline cron 指示钮（`.modeline-cron`），动作按钮「打开定时任务」的落点是它提供的 cron 面板打开路径。它合入前本 change 不进入实现（写进 tasks.md）。
 
 ## Non-goals
 
@@ -55,12 +55,12 @@
 - 台账外点击（`notice_unknown`）仍静默、不上屏（旧版本遗留 / 被裁剪的通知属正常噪声）。
 - 不改提示的暂存 / 就绪补发机制（`reject_notice` / `pending_notices`，已由 `add-cron-notification-relaunch` 落地）。
 - 不引入命令面板 / 通知中心；只把这两条提示挪到已有的 cron 指示钮上。
-- 不改「投递连续失败的可见提示」（`cron_notify_delivery_failed*`）的归属与位置——那是另一条通道、另一种失败，本次不动。
+- 不改「投递连续失败的可见提示」（`cron_notify_delivery_failed*`）的归属、位置与语气——那是另一条通道、另一种失败，本次不动（仍走 `harnessPaneMount()`、仍 error 语气）。
 
 ## Impact
 
 - 影响的 specs：`cron`（1 个 ADDED「被拒点击提示的归属与呈现」）。
-- 影响的代码：`src/copy-data.ts`（D873 / D874 文案加前缀）、`src/copy.ts`（`cronNoticeTone` 把两条点击被拒 code 归 error）、`src/main.ts`（新增 cron 指示钮锚点解析 + `cron:notice` 监听按 code 分流 + 归属图标渲染）、`src/style.css`（提示锚点 / 面板让位的定位）、视觉场景与真机场景 252 回扫。不碰 Rust 侧（后端只发 `code`，文案与呈现全在前端）。
+- 影响的代码：`src/copy-data.ts`（D873 / D874 文案加前缀 + 新增「打开定时任务」动作钮文案）、`src/main.ts`（新增 cron 指示钮锚点解析 + `cron:notice` 监听按 code 分流 + 给两条点击被拒提示加动作按钮 + 归属图标渲染）、`src/style.css`（提示锚点 / 面板让位的定位）、视觉场景与真机场景 252 回扫。不碰 Rust 侧（后端只发 `code`，文案与呈现全在前端）；不改 `src/copy.ts` 的 `cronNoticeTone`（两条点击被拒 code 保持 neutral）。
 - 关联约束：冷启动 <300ms 不受影响（提示在点击处置路径，不进启动测量）；不改写源文件铁律不受影响（不碰 vault）；「定时任务」英文沿用既有 "Scheduled task" 术语。
 
 ## 需要裁决的事项
