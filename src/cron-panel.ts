@@ -39,7 +39,7 @@ export function cronIndicatorView(input: {
   const state = t(INDICATOR_KEY[input.indicator]);
   return {
     hidden: false,
-    title: `${t("D1374")}：${state}`,
+    title: `${t("D1374")}：${state}`, // i18n-exempt: glyph（全角冒号分隔符）
     label: input.narrow ? "" : state,
   };
 }
@@ -102,7 +102,7 @@ function formatMinutes(minutes: number): string {
 function scheduleLabel(task: CronTaskRow): string {
   const allDays = task.days.length >= 7;
   if (allDays) return t("D1388").replace("{time}", task.at);
-  const days = task.days.map((day) => t(WEEKDAY_KEY[day] ?? "")).join("、");
+  const days = task.days.map((day) => t(WEEKDAY_KEY[day] ?? "")).join("、"); // i18n-exempt: glyph（列表分隔符）
   return t("D1390").replace("{time}", task.at).replace("{days}", days);
 }
 

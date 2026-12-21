@@ -267,6 +267,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
   { id: "goto-line", module: "src/goto-line.ts", kind: "non-list", owner: "editor", focusReturn: "the editor", exceptions: [] },
   { id: "settings-panel", module: "src/settings-panel.ts", kind: "non-list", owner: "global", focusReturn: "the editor", exceptions: [TAB_MODAL_EXCEPTION] },
   { id: "content-width-popover", module: "src/content-width-popover.ts", kind: "non-list", owner: "global", focusReturn: "the trigger button", exceptions: [] },
+  { id: "cron-popover", module: "src/cron-panel.ts", kind: "non-list", owner: "global", focusReturn: "the trigger button", exceptions: [] },
   { id: "table-fullscreen", module: "src/table-fullscreen.ts", kind: "non-list", owner: "global", focusReturn: "the editor", exceptions: [] },
   { id: "code-block-fullscreen", module: "src/code-block-fullscreen.ts", kind: "non-list", owner: "global", focusReturn: "the editor", exceptions: [] },
   { id: "tree-confirm", module: "src/tree-menu.ts", kind: "non-list", owner: "global", focusReturn: "the clicked tree row", exceptions: [] },

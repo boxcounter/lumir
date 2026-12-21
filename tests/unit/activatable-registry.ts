@@ -101,7 +101,7 @@ function controls(reason: string, selectors: readonly string[]): Control[] {
 
 export const CONTROLS: readonly Control[] = [
   ...controls("标签栏与标题栏的按钮", [".tab", ".tab-open", ".tab-close", ".titlebar-action"]),
-  ...controls("状态栏（modeline）的设置入口", [".modeline-section", ".modeline-content-width", ".modeline-theme", ".modeline-line-numbers"]),
+  ...controls("状态栏（modeline）的设置入口", [".modeline-section", ".modeline-content-width", ".modeline-theme", ".modeline-line-numbers", ".modeline-cron"]),
   ...controls("文件树 / vault 切换 / 标签与树的右键菜单 / 确认钮", [
     ".ft-vault", ".ft-row", ".ft-open-btn", ".ft-menu-item", ".tab-menu-item", ".ft-confirm-cancel", ".ft-confirm-ok",
     ".vault-row", ".vault-row-del", ".vault-row-confirm-yes", ".vault-row-confirm-no", ".vault-add",
@@ -134,6 +134,7 @@ export const CONTROLS: readonly Control[] = [
     ".lumir-hp-tool-summary", ".lumir-hp-compact summary", ".lumir-hp-think-head", ".lumir-hp-termwrap > .lumir-hp-tool-row[role=\"button\"]",
     ".lumir-hp-web-detail-toggle", ".lumir-hp-copy", ".lumir-hp-withdraw", ".lumir-hp-withdraw-yes", ".lumir-hp-withdraw-no",
   ]),
+  ...controls("cron 任务列表浮层的操作钮与展开头（<button>）", [".cron-row-head", ".cron-action"]),
   { selector: ".lumir-hp-qc-x", reason: "composer 卡片的移除按钮（<button>），控件不是内容里的可激活元素", contentScope: true },
   { selector: ".lumir-hp-qc-at", reason: "composer 卡片的「@ 引用」按钮（<button>），控件不是内容里的可激活元素", contentScope: true },
 ];
