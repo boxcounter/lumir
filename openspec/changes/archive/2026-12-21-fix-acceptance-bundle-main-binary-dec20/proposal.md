@@ -97,3 +97,12 @@ change `add-cron-notification-relaunch` 的真机验收（2026-12-20 下午）�
 3. **tasks 完成**：tasks.md 全勾；3.2（真机 K4 / K5）与 3.3（真机 K6）已就地写证据指针，无未勾项。
 4. **门禁与真机证据**：machine PASS 与 native PASS 见状态分列（不互相替代）。动过 `src-tauri/**` 隔离入口与 `scripts/acceptance/**`，本地 `scripts/gate.sh quick` 全绿；真机证据 252 跨进程点击（K6）与拉起隔离（K5）可 `ls` 复核。
 5. **规格对账（归档前读数）**：`app-startup` +1 ADDED（验收构建的配置隔离）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`bash scripts/docs-check.sh` 通过（含 `scripts/openspec-archive-check.mjs` 门禁模式无静默丢段）；`docs/backlog.md` 归档跟踪队列落本 change 一条（唯一）。
+### 归档后 — 2026-12-21：
+
+- 归档提交：`38a45caa`；归档目录 `openspec/changes/archive/2026-12-21-fix-acceptance-bundle-main-binary-dec20/`，并入后的 living spec `openspec/specs/app-startup/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-acceptance-bundle-main-binary-dec20`，exit 0）：`Task status: ✓ Complete`；`app-startup: update`（`+ 1 added`）；`Totals: + 1, ~ 0, - 0, → 0`；`Change 'fix-acceptance-bundle-main-binary-dec20' archived as '2026-12-21-fix-acceptance-bundle-main-binary-dec20'`；`openspec-links: PASS（校验 787 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 1 条相对链接）`。
+- lumir skill 读数：`openspec-archive: lumir skill 无变化`（本 change 只改验收构建与套件，模型接触不到，见 tasks 4.1 豁免）。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-21-fix-acceptance-bundle-main-binary-dec20：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-21）。
+- 新建 capability Purpose 核对：不适用（只改既有 `app-startup`，无新建 living spec）。
+- 归档后门禁：最终 `scripts/gate.sh quick` 读数见批次收尾（两 change 归档完成后统一跑，见批次报告）。
