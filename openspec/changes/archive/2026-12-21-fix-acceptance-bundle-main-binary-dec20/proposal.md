@@ -105,4 +105,4 @@ change `add-cron-notification-relaunch` 的真机验收（2026-12-20 下午）�
 - lumir skill 读数：`openspec-archive: lumir skill 无变化`（本 change 只改验收构建与套件，模型接触不到，见 tasks 4.1 豁免）。
 - `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-21-fix-acceptance-bundle-main-binary-dec20：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-21）。
 - 新建 capability Purpose 核对：不适用（只改既有 `app-startup`，无新建 living spec）。
-- 归档后门禁：最终 `scripts/gate.sh quick` 读数见批次收尾（两 change 归档完成后统一跑，见批次报告）。
+- 归档后门禁：两 change 归档完成后统一跑 `bash scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual，tests/visual 依赖未装）（2026-12-21）。

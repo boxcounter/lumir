@@ -146,4 +146,4 @@
 - `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-21-add-cron-notification-relaunch：2 条 MODIFIED，对比 36 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-21）。
 - 新建 capability Purpose 核对：不适用（只改既有 `cron`，无新建 living spec）。
 - 依赖交接：`add-cron-task-visibility-dec20` 的 MODIFIED「通知的投递与点击唤起」以本 change 归档后的 living 文本为底稿（只改标题两处：`id` → `name`）；归档后按流程跑 validate / docs-check 核对无失配（见批次收尾）。
-- 归档后门禁：最终 `scripts/gate.sh quick` 读数见批次收尾（两 change 归档完成后统一跑，见批次报告）。
+- 归档后门禁：两 change 归档完成后统一跑 `bash scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual，tests/visual 依赖未装）（2026-12-21）。
