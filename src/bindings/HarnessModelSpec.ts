@@ -25,6 +25,13 @@ effort: boolean,
  */
 vision: boolean, 
 /**
+ * 该模型是否已核实支持 JSON 输出模式（`text.format = {type: json_object}` /
+ * `response_format = {type: json_object}`；change harden-review-output-dec21）。审查调用
+ * 在 wire 方言支持（[`WireApi::supports_json_object`]）时据此发送该参数。未声明 /
+ * 未列出 = 不支持（保守默认，与 `effort` / `vision` 同侧）；非法类型按不支持处理但保留模型。
+ */
+json_object: boolean, 
+/**
  * 上下文窗口（tokens）：ctx% 读数的分母。
  */
 window: bigint, };

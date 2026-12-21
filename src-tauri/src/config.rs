@@ -771,6 +771,14 @@ impl WireApi {
             _ => None,
         }
     }
+
+    /// 该方言是否支持 JSON 输出模式（`text.format = {type: json_object}` /
+    /// `response_format = {type: json_object}`）：只有 Responses 与 Chat Completions 有该参数，
+    /// Anthropic Messages 没有（装配时忽略）。发送点还要过逐模型能力（见
+    /// [`HarnessConfig::json_object_supported`]），两个判据都过才写参数。
+    pub fn supports_json_object(self) -> bool {
+        matches!(self, WireApi::Responses | WireApi::ChatCompletions)
+    }
 }
 
 /// `anthropic_messages` 方言的缓存开关（change add-harness-anthropic-messages-dec08 design D7，
@@ -1081,6 +1089,11 @@ pub struct HarnessModelSpec {
     /// 键名 2026-10-10 由 `image` 改名 `vision`）。未声明 / 未列出 = 不支持
     /// （保守默认，与 `effort` 同侧）；发送闸（`harness_image_unsupported`）的判据。
     pub vision: bool,
+    /// 该模型是否已核实支持 JSON 输出模式（`text.format = {type: json_object}` /
+    /// `response_format = {type: json_object}`；change harden-review-output-dec21）。审查调用
+    /// 在 wire 方言支持（[`WireApi::supports_json_object`]）时据此发送该参数。未声明 /
+    /// 未列出 = 不支持（保守默认，与 `effort` / `vision` 同侧）；非法类型按不支持处理但保留模型。
+    pub json_object: bool,
     /// 上下文窗口（tokens）：ctx% 读数的分母。
     pub window: u64,
 }
@@ -1136,6 +1149,7 @@ pub fn test_provider(
             effort: *effort,
             vision: *vision,
             window: *window,
+            json_object: false,
         })
         .collect();
     entry.model = entry
@@ -1350,6 +1364,17 @@ impl HarnessConfig {
             .iter()
             .find(|spec| spec.id == model)
             .is_some_and(|spec| spec.vision)
+    }
+
+    /// 该 provider + model 是否已核实支持 JSON 输出模式（审查调用发送闸的判据，schema 读取点）：
+    /// 生效清单精确匹配取声明值；未列出 = 不支持（保守默认，与 `effort` / `vision` 同侧）。
+    /// 只有 wire 方言支持（[`WireApi::supports_json_object`]）时该能力才真正生效——发送点
+    /// 两个判据都过才写参数。mock 是 fixture 驱动档、没有 wire 面，不经过本判据。
+    pub fn json_object_supported(&self, provider: &str, model: &str) -> bool {
+        self.model_specs(provider)
+            .iter()
+            .find(|spec| spec.id == model)
+            .is_some_and(|spec| spec.json_object)
     }
 
     /// 命名调用的唯一解析口（change add-session-auto-naming，design D8 / 不变量 8；
@@ -4512,6 +4537,20 @@ fn validate_harness_model_specs(
                 continue;
             }
         };
+        // json_object 缺省 = 不支持且**不告警**（与 effort / vision 的「缺省即告警」不同：它是
+        // 审查增强开关，既有配置没写该键不视为坏值）；非法类型按不支持处理但**保留模型**。
+        let json_object = match map.get("json_object") {
+            None => false,
+            Some(serde_json::Value::Bool(value)) => *value,
+            Some(_) => {
+                sink.warn(
+                    "harness_model_json_object_invalid",
+                    Some(item_path.clone()),
+                    format!("配置项 {at}（id \"{id}\"）的 json_object 应为布尔值，已按不支持处理"),
+                );
+                false
+            }
+        };
         let window = match map.get("window") {
             None => {
                 sink.warn(
@@ -4542,6 +4581,7 @@ fn validate_harness_model_specs(
             id: id.to_string(),
             effort,
             vision,
+            json_object,
             window,
         });
     }
@@ -6905,6 +6945,48 @@ mod tests {
         assert!(!empty.effort_supported("", ""));
         assert!(!empty.vision_supported("", ""));
         assert!(!empty.is_mock(""));
+    }
+
+    /// 逐模型 json_object（change harden-review-output-dec21）：缺省 = 不支持且**不告警**（区别于
+    /// effort / vision 的「缺省即告警」）；非法类型 = 不支持 + warning 但**保留模型**（区别于
+    /// effort / vision 的「丢该项」）；能力读取按 (provider, model) 精确匹配，未列出 = 不支持。
+    #[test]
+    fn harness_model_json_object_declaration_and_capability() {
+        let harness = |json: &str| {
+            let mut providers = serde_json::Map::new();
+            providers.insert(
+                "probe".to_string(),
+                serde_json::from_str::<serde_json::Value>(json).unwrap(),
+            );
+            validate_harness(RawHarnessConfig {
+                providers: Some(providers),
+                ..Default::default()
+            })
+        };
+        // 缺省 json_object：不告警、按不支持。
+        let (h, d) = harness(
+            r#"{"preset":"generic","base_url":"http://x/v1","models":[{"id":"m","effort":false,"vision":false,"window":1024}]}"#,
+        );
+        assert!(!h.json_object_supported("probe", "m"));
+        assert!(d.is_empty(), "{d:?}");
+        // 显式声明 true：按声明读，无告警。
+        let (h, d) = harness(
+            r#"{"preset":"generic","base_url":"http://x/v1","models":[{"id":"m","effort":false,"vision":false,"window":1024,"json_object":true}]}"#,
+        );
+        assert!(h.json_object_supported("probe", "m"));
+        assert!(d.is_empty(), "{d:?}");
+        // 非法类型：按不支持 + warning，但保留模型（不丢项）。
+        let (h, d) = harness(
+            r#"{"preset":"generic","base_url":"http://x/v1","models":[{"id":"m","effort":false,"vision":false,"window":1024,"json_object":"yes"}]}"#,
+        );
+        assert_eq!(h.model_specs("probe").len(), 1, "非法 json_object 不丢项");
+        assert!(!h.json_object_supported("probe", "m"));
+        assert!(d
+            .iter()
+            .any(|diag| diag.code == "harness_model_json_object_invalid"));
+        // 未列出 / 其它 provider：不支持（保守默认），不跨 provider 猜能力。
+        assert!(!h.json_object_supported("probe", "missing"));
+        assert!(!h.json_object_supported("other", "m"));
     }
 
     /// mock 档：effort / vision 恒定支持，wire 归一为 `responses`，`configured` 看 fixture。

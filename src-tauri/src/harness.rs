@@ -5012,6 +5012,7 @@ mod tests {
             effort: false,
             vision,
             window: 262_144,
+            json_object: false,
         };
         // kimi + vision:true → 放行（含图消息正常入队）。
         let mut config = config::test_harness(
@@ -5855,6 +5856,7 @@ mod tests {
             effort: false,
             vision,
             window: 262_144,
+            json_object: false,
         };
         let mut config = config::test_harness(
             "kimi",

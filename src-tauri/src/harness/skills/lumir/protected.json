@@ -2,12 +2,12 @@
   {
     "pattern": "harness.review",
     "reason": "审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。",
-    "manual_entry": "设置面板的审查分区，或手编 config.json 的 harness.review"
+    "manual_entry": "手编 config.json 的 harness.review.provider / harness.review.model"
   },
   {
     "pattern": "harness.review.**",
     "reason": "审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。",
-    "manual_entry": "设置面板的审查分区，或手编 config.json 的 harness.review"
+    "manual_entry": "手编 config.json 的 harness.review.provider / harness.review.model"
   },
   {
     "pattern": "harness.web_access.approval",

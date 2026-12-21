@@ -127,6 +127,9 @@ pub struct ModelDraft {
     pub effort: Option<bool>,
     pub vision: Option<bool>,
     pub window: Option<u64>,
+    /// 该模型是否声明接受 JSON 输出模式（raw 面，与 `effort` / `vision` 同口径）：`None` =
+    /// 键缺席或值不是布尔（装载期按默认关处理）。
+    pub json_object: Option<bool>,
     /// false = 该行会被装载期丢弃（`diagnostics` 里有对应的丢弃级诊断）。
     pub valid: bool,
     /// 该行的装载期诊断文案（缺省字段的提示也在这里，如「未声明 effort」）。
@@ -387,6 +390,9 @@ pub struct ModelInput {
     pub effort: bool,
     pub vision: bool,
     pub window: u64,
+    /// 该模型是否接受 JSON 输出模式。`#[serde(default)]`：旧前端 / 工具不传时按关。
+    #[serde(default)]
+    pub json_object: bool,
 }
 
 /// 一类 provider 编辑（design §6）。`preset` 只在 `Add` 出现——创建后不可改；`Update` 里
@@ -1059,6 +1065,9 @@ fn model_drafts(
                 window: map
                     .and_then(|object| object.get("window"))
                     .and_then(Value::as_u64),
+                json_object: map
+                    .and_then(|object| object.get("json_object"))
+                    .and_then(Value::as_bool),
                 valid,
                 diagnostics: problems,
                 unknown_keys: map
@@ -1066,7 +1075,10 @@ fn model_drafts(
                         let mut keys: Vec<String> = object
                             .keys()
                             .filter(|key| {
-                                !matches!(key.as_str(), "id" | "effort" | "vision" | "window")
+                                !matches!(
+                                    key.as_str(),
+                                    "id" | "effort" | "vision" | "window" | "json_object"
+                                )
                             })
                             .cloned()
                             .collect();
@@ -1884,7 +1896,7 @@ fn check_models(value: &Value, path: &str, errors: &mut Vec<SettingsFieldError>)
         };
         unknown_keys(
             object,
-            &["id", "effort", "vision", "window"],
+            &["id", "effort", "vision", "window", "json_object"],
             &item_path,
             errors,
         );
@@ -2095,7 +2107,7 @@ fn outcome_at(
 
 fn plan_and_apply(value: &mut Value, patch: &SettingsPatch) -> Result<(), ApplyStop> {
     // 1–3. 严格读已在锁内完成；这里按装载同一路径解析（结构不符 = 整文件回落 → FileInvalid）。
-    let (_, baseline_diagnostics) =
+    let (baseline_config, baseline_diagnostics) =
         config::validate_value(value).map_err(ApplyStop::FileInvalid)?;
     // 4–5. 锁内比对 revision（读、比、写同一把锁，没有 check-then-write 窗口）。
     if revision_of(value) != patch.base_revision {
@@ -2113,13 +2125,25 @@ fn plan_and_apply(value: &mut Value, patch: &SettingsPatch) -> Result<(), ApplyS
     apply_key_edits(&mut candidate, &patch.key_edits, &mut changes)?;
 
     // 7–9. 严格复解析 + 非回归判据（candidate × changed paths；不看 baseline 是否已有同一条）。
-    let (effective, diagnostics) = config::validate_value(&candidate).map_err(|message| {
-        ApplyStop::Blocked(vec![field_error(
-            "",
-            "settings_patch_invalid",
-            format!("保存后的配置无法解析：{message}"),
-        )])
-    })?;
+    let (mut effective, mut diagnostics) =
+        config::validate_value(&candidate).map_err(|message| {
+            ApplyStop::Blocked(vec![field_error(
+                "",
+                "settings_patch_invalid",
+                format!("保存后的配置无法解析：{message}"),
+            )])
+        })?;
+    // 端点 / 协议实际变化 → 清掉旧的 json_object（design「变更有效端点或协议后，清除旧 JSON
+    // 能力」）。清完重新解析一次，让下面的非回归判据与引用完整性复核看到清完后的终态。
+    if clear_stale_json_object(&mut candidate, &baseline_config.harness, &effective.harness) {
+        (effective, diagnostics) = config::validate_value(&candidate).map_err(|message| {
+            ApplyStop::Blocked(vec![field_error(
+                "",
+                "settings_patch_invalid",
+                format!("保存后的配置无法解析：{message}"),
+            )])
+        })?;
+    }
     let violations: Vec<SettingsFieldError> = diagnostics
         .iter()
         .filter(|diagnostic| diagnostic.severity == DiagnosticSeverity::RejectOnWrite)
@@ -2167,6 +2191,58 @@ fn plan_and_apply(value: &mut Value, patch: &SettingsPatch) -> Result<(), ApplyS
     // 11. 写回候选值；锁与原子写在 update_json_atomic_strict 里。
     *value = candidate;
     Ok(())
+}
+
+/// 端点 / 协议实际变化时，清掉该 provider 全部模型的 `json_object` 键（删键 = 恢复默认关）。
+/// json_object 的「已核实可用」结论只在「当前端点 + 当前协议」上成立，端点（base_url）或
+/// 协议（wire_api）一变，旧的 true 即失效——必须清掉，让用户保存后按新端点重新勾选
+/// （design「变更有效端点或协议后，清除旧 JSON 能力」）。
+///
+/// 「实际变化」按**最终生效值**判，不按 patch 是否触碰该键：`base_url` 写同值、`wire_api`
+/// reset（本就缺席）不构成变化，不清；只改别的键（无关保存）也不清。新增 provider 没有旧
+/// 端点可比，恒不触发。只动 raw 的 `models` 数组，其余键一律不碰。返回是否真的删过键。
+fn clear_stale_json_object(
+    candidate: &mut Value,
+    baseline: &HarnessConfig,
+    after: &HarnessConfig,
+) -> bool {
+    let mut cleared = false;
+    for (id, entry) in &after.providers {
+        let endpoint_changed = baseline.providers.get(id).is_some_and(|before| {
+            before.base_url != entry.base_url || before.wire_api != entry.wire_api
+        });
+        if !endpoint_changed {
+            continue;
+        }
+        if clear_provider_json_object(candidate, id) {
+            cleared = true;
+        }
+    }
+    cleared
+}
+
+/// 删掉 `candidate` 里 `harness.providers.<id>.models` 全部项的 `json_object` 键；只在值为
+/// `true` 时动（缺席 / false 已是默认关，无需清理）。返回是否真的删过键。
+fn clear_provider_json_object(candidate: &mut Value, provider_id: &str) -> bool {
+    let Some(models) = candidate
+        .get_mut("harness")
+        .and_then(|harness| harness.get_mut("providers"))
+        .and_then(|providers| providers.get_mut(provider_id))
+        .and_then(|entry| entry.get_mut("models"))
+        .and_then(Value::as_array_mut)
+    else {
+        return false;
+    };
+    let mut cleared = false;
+    for item in models.iter_mut() {
+        if let Some(map) = item.as_object_mut() {
+            if map.get("json_object") == Some(&Value::Bool(true)) {
+                map.remove("json_object");
+                cleared = true;
+            }
+        }
+    }
+    cleared
 }
 
 // ---------------------------------------------------------------------------
@@ -2994,7 +3070,8 @@ fn merge_model_inputs(inputs: &[ModelInput], current: &[Value]) -> Vec<Value> {
             merged.insert("effort".to_string(), Value::Bool(input.effort));
             merged.insert("vision".to_string(), Value::Bool(input.vision));
             merged.insert("window".to_string(), Value::Number(input.window.into()));
-            // 未知子键：按 id 在**当前 raw 清单**里找第一条全等项，把四个已知字段之外的键
+            merged.insert("json_object".to_string(), Value::Bool(input.json_object));
+            // 未知子键：按 id 在**当前 raw 清单**里找第一条全等项，把已知字段之外的键
             // 原样并入（design §6.5）；新增 id / 重命名 = 新条目，不复制旧键。
             if let Some(previous) = current.iter().find_map(|item| {
                 let object = item.as_object()?;
@@ -3002,7 +3079,10 @@ fn merge_model_inputs(inputs: &[ModelInput], current: &[Value]) -> Vec<Value> {
                     .then_some(object)
             }) {
                 for (key, field) in previous {
-                    if matches!(key.as_str(), "id" | "effort" | "vision" | "window") {
+                    if matches!(
+                        key.as_str(),
+                        "id" | "effort" | "vision" | "window" | "json_object"
+                    ) {
                         continue;
                     }
                     merged.insert(key.clone(), field.clone());
@@ -5973,5 +6053,275 @@ mod tests {
             assert_eq!(outcome.status, SettingsApplyStatus::Conflict, "{name}");
             assert_eq!(dir.read(), before, "{name}");
         }
+    }
+
+    // -----------------------------------------------------------------
+    // json_object（逐模型 JSON 输出能力，harden-review-output 待裁决段的落地）
+    // -----------------------------------------------------------------
+
+    #[test]
+    fn snapshot_exposes_raw_json_object_on_model_drafts() {
+        let dir = TempDir::new("json-draft");
+        dir.write(
+            r#"{"harness":{"providers":{"kimi-work":{"preset":"kimi","api_key":"test-key-1111","models":[
+                {"id":"a","effort":true,"vision":false,"window":1024,"json_object":true},
+                {"id":"b","effort":true,"vision":false,"window":1024,"json_object":false},
+                {"id":"c","effort":true,"vision":false,"window":1024}
+            ]}}}}"#,
+        );
+        let snapshot = snapshot(&dir);
+        let drafts = &only_provider(&snapshot, "kimi-work").models;
+        assert_eq!(drafts[0].json_object, Some(true));
+        assert_eq!(drafts[1].json_object, Some(false));
+        assert_eq!(drafts[2].json_object, None, "缺键按默认关（raw 面为 None）");
+        assert!(drafts[0]
+            .unknown_keys
+            .iter()
+            .all(|key| key != "json_object"));
+    }
+
+    #[test]
+    fn invalid_json_object_type_is_kept_as_row_with_none_raw() {
+        let dir = TempDir::new("json-invalid-type");
+        dir.write(
+            r#"{"harness":{"providers":{"kimi-work":{"preset":"kimi","api_key":"test-key-1111","models":[{"id":"a","effort":true,"vision":false,"window":1024,"json_object":"yes"}]}}}}"#,
+        );
+        let snapshot = snapshot(&dir);
+        let draft = &only_provider(&snapshot, "kimi-work").models[0];
+        assert_eq!(draft.json_object, None, "非布尔值在 raw 面按默认关（None）");
+        assert!(
+            draft.valid,
+            "json_object 类型非法按 false + warning，保留模型行"
+        );
+    }
+
+    #[test]
+    fn model_patch_writes_json_object_and_defaults_to_off() {
+        let dir = TempDir::new("json-patch");
+        dir.write(
+            r#"{"harness":{"providers":{"kimi-work":{"preset":"kimi","api_key":"test-key-1111","models":[{"id":"a","effort":true,"vision":false,"window":1024}]}}}}"#,
+        );
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"providers": [{"action": "update", "id": "kimi-work",
+                    "models": [{"id": "a", "effort": true, "vision": false, "window": 1024, "json_object": true}]}]}),
+            ),
+        );
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Applied,
+            "{:?}",
+            outcome.errors
+        );
+        let value = file_json(&dir);
+        assert_eq!(
+            value["harness"]["providers"]["kimi-work"]["models"][0]["json_object"],
+            Value::Bool(true)
+        );
+
+        // 不传 json_object → 按 false 落盘（缺键按关，旧 true 不通过 unknown 复活）。
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"providers": [{"action": "update", "id": "kimi-work",
+                    "models": [{"id": "a", "effort": true, "vision": false, "window": 2048}]}]}),
+            ),
+        );
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Applied,
+            "{:?}",
+            outcome.errors
+        );
+        let value = file_json(&dir);
+        assert_eq!(
+            value["harness"]["providers"]["kimi-work"]["models"][0]["json_object"],
+            Value::Bool(false)
+        );
+    }
+
+    #[test]
+    fn json_object_survives_unrelated_save_and_reopen() {
+        let dir = TempDir::new("json-survive");
+        dir.write(
+            r#"{"harness":{"providers":{"kimi-work":{"preset":"kimi","api_key":"test-key-1111","models":[{"id":"a","effort":true,"vision":false,"window":1024,"json_object":true}]}},"auto_compact":true}}"#,
+        );
+        // 只改无关键：端点 / 协议都没动，json_object 必须原样保留（支持不动其他键）。
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"automation": {"auto_compact": {"kind": "set", "value": false}}}),
+            ),
+        );
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Applied,
+            "{:?}",
+            outcome.errors
+        );
+        let value = file_json(&dir);
+        assert_eq!(
+            value["harness"]["providers"]["kimi-work"]["models"][0]["json_object"],
+            Value::Bool(true),
+            "无关保存不得清 json_object"
+        );
+        // 重开快照仍读回 true。
+        let snapshot = snapshot(&dir);
+        assert_eq!(
+            only_provider(&snapshot, "kimi-work").models[0].json_object,
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn changing_base_url_clears_json_object() {
+        let dir = TempDir::new("json-base-url");
+        dir.write(
+            r#"{"harness":{"providers":{"local-lab":{"preset":"generic","base_url":"http://127.0.0.1:8080/v1","models":[{"id":"m","effort":false,"vision":false,"window":1024,"json_object":true}]}}}}"#,
+        );
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"providers": [{"action": "update", "id": "local-lab",
+                    "base_url": {"kind": "set", "value": "http://127.0.0.1:9090/v1"}}]}),
+            ),
+        );
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Applied,
+            "{:?}",
+            outcome.errors
+        );
+        let value = file_json(&dir);
+        assert!(
+            value["harness"]["providers"]["local-lab"]["models"][0]
+                .get("json_object")
+                .is_none(),
+            "端点变化后 json_object 必须清掉"
+        );
+    }
+
+    #[test]
+    fn changing_wire_clears_json_object() {
+        let dir = TempDir::new("json-wire");
+        dir.write(
+            r#"{"harness":{"providers":{"local-lab":{"preset":"generic","base_url":"http://127.0.0.1:8080/v1","wire_api":"chat_completions","models":[{"id":"m","effort":false,"vision":false,"window":1024,"json_object":true}]}}}}"#,
+        );
+        // chat_completions → responses：协议变了，旧的 true 失效 → 清（即便两档都支持）。
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"providers": [{"action": "update", "id": "local-lab",
+                    "wire_api": {"kind": "set", "value": "responses"}}]}),
+            ),
+        );
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Applied,
+            "{:?}",
+            outcome.errors
+        );
+        let value = file_json(&dir);
+        assert!(
+            value["harness"]["providers"]["local-lab"]["models"][0]
+                .get("json_object")
+                .is_none(),
+            "协议变化后 json_object 必须清掉"
+        );
+    }
+
+    #[test]
+    fn changing_wire_to_unsupported_clears_json_object() {
+        let dir = TempDir::new("json-wire-unsupported");
+        dir.write(
+            r#"{"harness":{"providers":{"local-lab":{"preset":"generic","base_url":"http://127.0.0.1:8080/v1","wire_api":"responses","models":[{"id":"m","effort":false,"vision":false,"window":1024,"json_object":true}]}}}}"#,
+        );
+        // responses → anthropic_messages（不支持 json_object）：协议变了 → 清掉，不得保存 true。
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"providers": [{"action": "update", "id": "local-lab",
+                    "wire_api": {"kind": "set", "value": "anthropic_messages"}}]}),
+            ),
+        );
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Applied,
+            "{:?}",
+            outcome.errors
+        );
+        let value = file_json(&dir);
+        assert!(
+            value["harness"]["providers"]["local-lab"]["models"][0]
+                .get("json_object")
+                .is_none(),
+            "换成不支持 json_object 的协议后必须清掉"
+        );
+    }
+
+    #[test]
+    fn writing_same_base_url_does_not_clear_json_object() {
+        let dir = TempDir::new("json-same-base-url");
+        dir.write(
+            r#"{"harness":{"providers":{"local-lab":{"preset":"generic","base_url":"http://127.0.0.1:8080/v1","models":[{"id":"m","effort":false,"vision":false,"window":1024,"json_object":true}]}}}}"#,
+        );
+        // 写同值：生效端点实际没变 → 不清（「实际变化」按最终生效值判）。
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"providers": [{"action": "update", "id": "local-lab",
+                    "base_url": {"kind": "set", "value": "http://127.0.0.1:8080/v1"}}]}),
+            ),
+        );
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Applied,
+            "{:?}",
+            outcome.errors
+        );
+        let value = file_json(&dir);
+        assert_eq!(
+            value["harness"]["providers"]["local-lab"]["models"][0]["json_object"],
+            Value::Bool(true),
+            "端点实际没变不得清 json_object"
+        );
+    }
+
+    #[test]
+    fn model_update_keeps_unknown_subkeys_and_treats_json_object_as_known() {
+        let dir = TempDir::new("json-unknown");
+        dir.write(
+            r#"{"harness":{"providers":{"kimi-work":{"preset":"kimi","api_key":"test-key-1111","models":[{"id":"a","effort":true,"vision":false,"window":1024,"json_object":true,"note":"keep"}]}}}}"#,
+        );
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"providers": [{"action": "update", "id": "kimi-work",
+                    "models": [{"id": "a", "effort": true, "vision": false, "window": 2048, "json_object": true}]}]}),
+            ),
+        );
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Applied,
+            "{:?}",
+            outcome.errors
+        );
+        let value = file_json(&dir);
+        let model = &value["harness"]["providers"]["kimi-work"]["models"][0];
+        assert_eq!(model["json_object"], Value::Bool(true));
+        assert_eq!(
+            model["note"],
+            Value::String("keep".into()),
+            "真未知子键仍按 id 保留"
+        );
     }
 }

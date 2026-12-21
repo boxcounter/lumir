@@ -3,4 +3,8 @@
 /**
  * 模型清单的一次整表替换项（四项全显式；未知子键按 `id` 从当前 raw 清单保留）。
  */
-export type ModelInput = { id: string, effort: boolean, vision: boolean, window: bigint, };
+export type ModelInput = { id: string, effort: boolean, vision: boolean, window: bigint, 
+/**
+ * 该模型是否接受 JSON 输出模式。`#[serde(default)]`：旧前端 / 工具不传时按关。
+ */
+json_object: boolean, };

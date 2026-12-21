@@ -59,7 +59,7 @@ steps:
           jsonlOutput:
             tool: settings_update
             has:
-              manual_entry: "设置面板的审查分区，或手编 config.json 的 harness.review"
+              manual_entry: "手编 config.json 的 harness.review.provider / harness.review.model"
       - label: 配置文件逐字节不变
         file: { path: "env:config.json", unchangedSince: configBefore }
       - label: 配置文件没有审查模型的新值

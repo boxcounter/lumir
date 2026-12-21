@@ -20,9 +20,11 @@
 
 逐条对应 `specs/harness/spec.md` 对「审查模型」requirement 的 MODIFIED：
 
-1. **JSON 输出模式**：审查请求对已核实的 provider 带上 JSON 输出参数（Responses：`text.format = {type: "json_object"}`；Chat Completions：`response_format = {type: "json_object"}`）。本次只对 DeepSeek 预设开启；当前配置只允许该预设使用 Responses，Chat Completions 仅测试适配器行为（[DeepSeek Responses 兼容表](https://api-docs.deepseek.com/guides/responses_api/)）；其余 provider 不发。严格解析保留不放宽。推理档与「无工具」契约不变，提示词不改。
-2. **失败分类留痕**：会话 JSONL 的 `review` 记录在出错时增加 `failure` 字段，取值 `timeout` / `call_failed` / `input_too_large` / `not_json_object` / `wrong_shape` / `bad_decision` / `empty_rationale`。只记类别，MUST NOT 记模型原文（原有「不回显动作内容」的约束不变）。
+1. **JSON 输出模式按模型声明**（MODIFIED「模型清单声明」「审查模型」）：`harness.providers.<id>.models[]` 新增布尔 `json_object`，缺键按 `false` 且不告警，非布尔值按 `false` + warning 并保留该模型。审查请求按实际审查目标的 provider id + model id 精确查这项声明：声明 `true` 且 wire 为 Responses 时写 `text.format = {type: "json_object"}`，为 Chat Completions 时写 `response_format = {type: "json_object"}`；Anthropic Messages 没有该参数，永不发送。不按预设、厂商名或模型名推断。会话、标题与图片命名调用不读这项声明。严格解析不放宽，推理档与「无工具」契约不变，提示词不改。
+2. **失败分类留痕**：会话 JSONL 的 `review` 记录在出错时增加 `failure` 字段，取值 `timeout` / `call_failed` / `input_too_large` / `not_json_object` / `wrong_shape` / `bad_decision` / `empty_rationale`。超时只认传输层的类型化超时信号，不按耗时或错误文案推断。只记类别，MUST NOT 记模型原文。
 3. **卡片文案按类别区分**：判定依据 `review_unavailable` 带上失败大类（超时 / 调用出错 / 输出不合格），批准卡分别显示，不再统一写「超时或出错」。
+4. **设置面逐模型编辑**（MODIFIED settings「模型接入的编辑面」「设置写通道」）：模型表新增「JSON 对象输出」复选框列；当前 wire 不支持时禁用并说明原因。保存时若该 provider 的生效 Base URL 或 wire 方言改变，同笔清除全部模型的 `json_object`，须在新端点重新确认后再勾选；写同值或无关编辑不清。
+5. **换审查模型的入口说清楚**（MODIFIED settings「受保护配置的拒绝与说明」）：审查目标由 `config.json` 的 `harness.review.provider` / `harness.review.model` 决定，只能手编；AI 的 `settings_update` 仍整笔拒绝。原文案写「设置面板的审查分区」，但该分区不存在，改为如实指向手编入口。
 
 ## 不做什么
 
@@ -41,24 +43,22 @@
 
 探针只比较了少量合成样本，判据仅检查字段集合与 decision 取值，不能推断线上错误率，也无法确定原事件的解析子类型。选择 `json_object` 减少非 JSON 包装，保留思考与本地严格解析。字段不合格仍按原规则转人工或拒绝。
 
+
+以上探针结论说明：没有协议机制能保证字段形状；JSON 模式只减少「说明文字 + 代码块」这类包装失败。是否对某个模型开启，取决于它在该 provider 端点下是否真的接受该参数，所以由用户逐模型声明，而不是由代码按厂商判断。
+
 ## 裁决记录
 
-- 2026-12-21 Alex：「立项修。」「两件事都做。」探针推翻协议层根治后，Alex 裁决「采纳 B」「提示词不改」：JSON 输出模式 + 失败留痕 + 文案拆分。
-- 不加自动重试；只开 DeepSeek，其余 provider 核实后另开，generic 永不默认开。
+- 2026-12-21 Alex：「立项修。」「两件事都做。」探针推翻协议层根治后，Alex 裁决「采纳 B」「提示词不改」：JSON 输出模式 + 失败留痕 + 文案拆分。不加自动重试。
+- 2026-12-21 独立评审指出：按 DeepSeek 预设硬编码与「模型清单是模型能力唯一声明源」的现行规格冲突。
+- 2026-12-21 Alex：「使用方案2」——JSON 输出模式改为逐 provider / 逐模型显式声明，取消预设白名单。
 
-## 待裁决：换审查模型时按模型能力启用 JSON 模式
+## 迁移
 
-**本节是对已选方案 B 的修订建议，尚未生效。** 当前只按 DeepSeek 预设开关，不能表达同一端点下不同模型的差异，也不能给已验证的兼容端点开启。建议把能力来源改为[现有模型清单](../../../openspec/specs/harness/spec.md#requirement-模型清单声明)，删除预设白名单。
-
-- 在每个 provider 的模型条目中声明 `json_object: true`，语义是该模型在当前端点和当前协议下接受 JSON 对象模式。未声明按关闭，保留原审查提示词、严格校验与失败处理。设置面板与配置写入读同一字段。
-- 只有审查请求使用此能力。取实际解析到的审查 provider 和模型，不借用会话模型。Responses 与 Chat Completions 适配器各写自己支持的参数；不支持该参数的协议不得发送，设置时提示原因。
-- 切换已配置模型，直接用目标条目的值；新模型首次确认支持后勾选。更换端点或协议时需要重新确认能力，不沿用旧端点的验证结论。现有 deepseek-flash 首次需要显式启用一次，用户配置单独处理。
-- 验收：同一预设下两模型一开一关；同名模型在两个 provider 独立；generic 显式开启生效；未声明、普通会话、命名请求不发送；不支持的协议不误发；设置保存重开不丢；错误对象仍按原规则转人工或拒绝。
-
-保留现状省去配置与设置面板改动，代价是每接入一类支持 JSON 的服务都要改代码，且同一预设下无法单独关闭。推荐本次修订后再合并，不增加自动探测、自动重试或新协议。
+只有一个用户、一份配置。实现合并后，在 Alex 的本机 `config.json` 里给当前审查目标 `deepseek` / `deepseek-flash` 的模型条目加 `"json_object": true`，其余模型保持缺省关闭。不做兼容层：旧配置缺这个键就是关闭，行为退回「只靠提示词约束格式」，仍由严格解析兜底。
 
 ## 影响面
 
-- 后端：`src-tauri/src/harness/{review.rs, review_gate.rs, llm.rs, turn.rs, permissions.rs}`；`DecisionReason` 改形，重导出 `src/bindings/**`。
-- 前端：`src/harness-panel.ts` 判定依据文案；`src/copy-data.ts` 与 `文案-Copy.md` 拆分 D1286 为三条。
-- AI 入口：豁免，理由是审查链是 harness 内部机制，模型不直接使用该功能。
+- 后端：`config.rs`（模型声明解析与能力查询）、`harness/llm.rs`（审查调用的 wire 参数）、`settings.rs`（快照、写入、端点变化时清除声明）、`settings_guard.rs`（受保护键入口文案）、`harness/{review.rs, review_gate.rs, turn.rs, permissions.rs}`（失败分类与判定依据）；重导出 `src/bindings/**`。
+- 前端：`src/settings-panel.ts` 模型表复选框；`src/harness-panel.ts` 判定依据文案；`src/copy-data.ts` 与 `文案-Copy.md` 新增 D1374–D1379。
+- 文档：`docs/specs/config-reference.md` 与内置 `lumir` skill 补 `json_object` 和换审查模型的入口。
+- AI 入口：豁免。审查链是 harness 内部机制。模型的 `settings_update` 改不了这两样：审查目标是受保护键，`models` 清单不在可写键白名单里；`json_object` 只能经设置面或手编修改。

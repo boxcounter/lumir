@@ -265,18 +265,19 @@ fn responses_wire_body_has_no_assistant_or_tool_content() {
     );
 }
 
-/// 走实际审查 client 与本地 HTTP 桩。会话预设和 provider id 保持不变，只替换审查预设。
+/// 审查 JSON 输出模式按**逐模型声明**决定，不再按 provider 预设白名单：generic 预设 +
+/// Responses / Chat Completions 两档都显式启用时，只有声明 `json_object: true` 的模型发送。
 #[test]
-fn review_json_mode_is_scoped_to_the_selected_deepseek_provider_and_dialect() {
+fn review_json_mode_follows_model_declaration_across_both_wire_dialects() {
     for wire in [WireApi::Responses, WireApi::ChatCompletions] {
-        for preset in [ProviderPreset::Deepseek, ProviderPreset::Generic] {
+        for declared in [false, true] {
             let (base, recorded) = serve(match wire {
                 WireApi::Responses => responses_sse(),
                 WireApi::ChatCompletions => chat_sse(),
                 WireApi::AnthropicMessages => unreachable!(),
             });
             let mut config = config_for(&base, wire);
-            config.providers.get_mut("ds").unwrap().preset = preset;
+            config.providers.get_mut("ds").unwrap().models[0].json_object = declared;
             assert!(matches!(run_review(&config), ReviewOutcome::Verdict(_)));
             let log = recorded.lock().unwrap();
             assert_eq!(log.len(), 1, "审查不重试");
@@ -284,20 +285,17 @@ fn review_json_mode_is_scoped_to_the_selected_deepseek_provider_and_dialect() {
             assert_clean(request);
             let body = &request.body;
             assert_eq!(body["tools"], json!([]));
-            let json_mode =
-                (preset == ProviderPreset::Deepseek).then(|| json!({"type": "json_object"}));
+            let json_mode = declared.then(|| json!({"type": "json_object"}));
             match wire {
                 WireApi::Responses => {
                     assert_eq!(request.path, "/responses");
                     assert_eq!(body.pointer("/text/format"), json_mode.as_ref());
                     assert!(body.get("response_format").is_none());
-                    assert_eq!(body["reasoning"]["effort"], "low");
                 }
                 WireApi::ChatCompletions => {
                     assert_eq!(request.path, "/chat/completions");
                     assert_eq!(body.get("response_format"), json_mode.as_ref());
                     assert!(body.get("text").is_none());
-                    assert_eq!(body["thinking"]["effort"], "low");
                 }
                 WireApi::AnthropicMessages => unreachable!(),
             }
@@ -305,11 +303,130 @@ fn review_json_mode_is_scoped_to_the_selected_deepseek_provider_and_dialect() {
     }
 }
 
+/// 同名模型 id 在不同 provider 里声明相反：能力按 (provider, model) 解析，不按全局 id 猜。
 #[test]
-fn deepseek_non_review_clients_do_not_request_json() {
+fn json_object_resolves_by_provider_not_global_model_id() {
     let (base, recorded) = serve(responses_sse());
     let mut config = config_for(&base, WireApi::Responses);
-    config.providers.get_mut("ds").unwrap().preset = ProviderPreset::Deepseek;
+    {
+        let ds = config.providers.get_mut("ds").unwrap();
+        ds.models[0].id = "m".to_string();
+        ds.models[0].json_object = true;
+        ds.model = "m".to_string();
+        ds.recompute_configured();
+    }
+    let mut plain = test_provider(ProviderPreset::Generic, REVIEW_KEY, &[]);
+    plain.base_url = Some(base.to_string());
+    plain.wire_api = WireApi::Responses;
+    plain.models = vec![config::HarnessModelSpec {
+        id: "m".to_string(),
+        effort: false,
+        vision: false,
+        window: 128_000,
+        json_object: false,
+    }];
+    plain.model = "m".to_string();
+    plain.recompute_configured();
+    config.providers.insert("plain".to_string(), plain);
+
+    config.review.provider = Some("ds".to_string());
+    assert!(matches!(run_review(&config), ReviewOutcome::Verdict(_)));
+    {
+        let log = recorded.lock().unwrap();
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log[0].body.pointer("/text/format"),
+            Some(&json!({"type": "json_object"}))
+        );
+    }
+
+    let (base2, recorded2) = serve(responses_sse());
+    config.review.provider = Some("plain".to_string());
+    config.providers.get_mut("plain").unwrap().base_url = Some(base2.to_string());
+    assert!(matches!(run_review(&config), ReviewOutcome::Verdict(_)));
+    {
+        let log = recorded2.lock().unwrap();
+        assert_eq!(log.len(), 1);
+        assert!(log[0].body.get("text").is_none());
+    }
+}
+
+/// 同一预设、同一 provider 下多个模型：只按被选中的模型声明发送。
+#[test]
+fn json_object_resolves_per_model_within_one_provider() {
+    let (base, recorded) = serve(responses_sse());
+    let mut config = config_for(&base, WireApi::Responses);
+    let ds = config.providers.get_mut("ds").unwrap();
+    ds.models = vec![
+        config::HarnessModelSpec {
+            id: "json-model".to_string(),
+            effort: false,
+            vision: false,
+            window: 128_000,
+            json_object: true,
+        },
+        config::HarnessModelSpec {
+            id: "plain-model".to_string(),
+            effort: false,
+            vision: false,
+            window: 128_000,
+            json_object: false,
+        },
+    ];
+    ds.model = "json-model".to_string();
+    ds.recompute_configured();
+
+    config.review.model = Some("json-model".to_string());
+    assert!(matches!(run_review(&config), ReviewOutcome::Verdict(_)));
+    {
+        let log = recorded.lock().unwrap();
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            log[0].body.pointer("/text/format"),
+            Some(&json!({"type": "json_object"}))
+        );
+    }
+
+    let (base2, recorded2) = serve(responses_sse());
+    config.review.model = Some("plain-model".to_string());
+    config.providers.get_mut("ds").unwrap().base_url = Some(base2.to_string());
+    assert!(matches!(run_review(&config), ReviewOutcome::Verdict(_)));
+    {
+        let log = recorded2.lock().unwrap();
+        assert_eq!(log.len(), 1);
+        assert!(log[0].body.get("text").is_none());
+    }
+}
+
+/// anthropic_messages 方言没有 JSON 输出参数：即使审查模型声明 json_object=true 也不发送。
+#[test]
+fn anthropic_messages_wire_never_sends_json_mode() {
+    let (base, recorded) = serve(responses_sse());
+    let mut config = config_for(&base, WireApi::AnthropicMessages);
+    config.providers.get_mut("ds").unwrap().models[0].json_object = true;
+    let target = config.review_target(&config.provider);
+    let mut client = llm::review_client(&config, &target, "stub-vault", 0).unwrap();
+    let request = llm::Request {
+        system: "synthetic".into(),
+        input: vec![item("user", "synthetic")],
+        tools: vec![],
+        effort: Default::default(),
+    };
+    let _ = client.complete(&request, &llm::DiscardStreamSink);
+    let log = recorded.lock().unwrap();
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].path, "/v1/messages");
+    assert!(log[0].body.get("response_format").is_none());
+    assert!(log[0].body.get("text").is_none());
+    assert!(!log[0].body.to_string().contains("json_object"));
+}
+
+/// 非审查调用（会话 / 标题 / 语义命名）即使模型声明 json_object=true 也不请求 JSON 输出。
+#[test]
+fn non_review_clients_do_not_request_json() {
+    let (base, recorded) = serve(responses_sse());
+    let mut config = config_for(&base, WireApi::Responses);
+    config.providers.get_mut("ds").unwrap().models[0].json_object = true;
     config.providers.get_mut("ds").unwrap().models[0].vision = true;
     config.provider = "ds".to_string();
     let target = config.title_target(&config.provider);

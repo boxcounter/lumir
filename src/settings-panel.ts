@@ -117,6 +117,9 @@ const C = {
   modelEffort: "D743",
   modelVision: "D744",
   modelWindow: "D745",
+  modelJson: "D1377",
+  jsonUnsupported: "D1378",
+  jsonStale: "D1379",
   modelsEmpty: "D746",
   modelsHint: "D747",
   modelMissing: "D748",
@@ -302,6 +305,7 @@ export interface DraftModelRow {
   id: string;
   effort: boolean | null;
   vision: boolean | null;
+  json_object: boolean | null;
   window: number | null;
   /** 装载期诊断（坏行必须可见，MUST NOT 从编辑面消失）。 */
   notes: readonly string[];
@@ -535,6 +539,7 @@ export function createDraft(snapshot: SettingsSnapshot): Draft {
       id: model.id,
       effort: model.effort,
       vision: model.vision,
+      json_object: model.json_object,
       window: model.window === null ? null : Number(model.window),
       notes: model.diagnostics,
       valid: model.valid,
@@ -721,6 +726,51 @@ export function draftProviderDirty(provider: DraftProvider): boolean {
   );
 }
 
+/** Wire 方言是否支持 JSON 模式（契约：仅 Responses / ChatCompletions；与 Rust
+ *  WireApi::supports_json_object 同源。前端只做渲染禁用，不另做校验）。 */
+export function wireSupportsJsonObject(wire: WireApi): boolean {
+  return wire === "responses" || wire === "chat_completions";
+}
+
+/** 去尾斜杠（与 isCustomBase 的端点归一化同口径）。 */
+function trimTrailingSlash(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end -= 1;
+  return value.slice(0, end);
+}
+
+/** 草稿当前生效的 Base URL（端点是否改变的判据）：显式值优先，否则预设官方地址；
+ *  与保存基线都按「trim + 去尾斜杠」归一化后比较（契约「基于有效值比较」）。 */
+function draftEffectiveBaseUrl(provider: DraftProvider): string {
+  const value = trimTrailingSlash(provider.baseUrlValue.trim());
+  if (value !== "") return value;
+  return trimTrailingSlash((provider.presetCapability?.officialBaseUrl ?? "").trim());
+}
+
+/** 保存时的有效 Base URL（快照事实，草稿编辑不改它）。 */
+function savedEffectiveBaseUrl(provider: DraftProvider): string {
+  return trimTrailingSlash((provider.baseUrlEffective ?? "").trim());
+}
+
+/** 端点（Base URL）或协议（Wire）相对保存基线是否已改变。新 provider 没有基线，不受限。 */
+export function endpointOrProtocolChanged(provider: DraftProvider): boolean {
+  if (provider.added) return false;
+  return (
+    provider.wireValue !== provider.wireEffective ||
+    draftEffectiveBaseUrl(provider) !== savedEffectiveBaseUrl(provider)
+  );
+}
+
+/** 模型 JSON 模式的渲染闸门：unsupported = 当前协议不支持（禁选 + 提示）；stale =
+ *  端点/协议已改变、旧 JSON 授权失效（禁选 + 提示，须先保存再重选）；ok = 正常可编辑。 */
+export type JsonObjectGate = "ok" | "unsupported" | "stale";
+
+export function jsonObjectGate(provider: DraftProvider): JsonObjectGate {
+  if (!wireSupportsJsonObject(provider.wireValue)) return "unsupported";
+  if (endpointOrProtocolChanged(provider)) return "stale";
+  return "ok";
+}
+
 /** 输入框内容 → Key 的草稿编辑意图。空串的含义取决于**盘上**是否有 Key：有 ⇒ 清除（删键），
  *  没有 ⇒ 什么都不改。判据用 `keyWasSet`（快照事实）而不是 `hasKey`（显示态）——
  *  「清除 → 输入替换值 → 再清空」这条链里 `hasKey` 早就是 false 了，按它判会把清除意图丢掉，
@@ -886,11 +936,18 @@ function providerUpdate(provider: DraftProvider): ProviderEdit | null {
         : { kind: "replace", value: provider.keyEdit.value };
     touched = true;
   }
-  if (provider.modelsEdit !== null) {
-    edit.models = provider.modelsEdit.map((row) => ({
+  // 模型清单：用户编辑过 → modelsEdit；端点/协议改变且有 JSON 能力待清 → 当前草稿清单
+  // （json_object 强制清 false，旧授权不随旧端点/协议残留；前端 patch 恒带 bool）。
+  const jsonGated = jsonObjectGate(provider) !== "ok";
+  const modelsPatch =
+    provider.modelsEdit ??
+    (jsonGated && provider.models.some((row) => row.json_object === true) ? provider.models : null);
+  if (modelsPatch !== null) {
+    edit.models = modelsPatch.map((row) => ({
       id: row.id.trim(),
       effort: row.effort === true,
       vision: row.vision === true,
+      json_object: row.json_object === true && !jsonGated,
       // ts-rs 把 u64 导出成 bigint，IPC 载荷是 JSON 数字；边界处按数字发送。
       window: Math.trunc(row.window ?? 0) as unknown as bigint,
     })) satisfies ModelInput[];
@@ -2757,7 +2814,14 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     addModelButton.disabled = locked();
     addModelButton.addEventListener("click", () => addModelRow(provider));
     head.append(addModelButton);
-    field.append(head, renderModelTable(provider));
+    field.append(head);
+    const jsonGate = jsonObjectGate(provider);
+    if (jsonGate === "unsupported") {
+      field.append(element("p", "lumir-set-inline-warning", t(C.jsonUnsupported)));
+    } else if (jsonGate === "stale") {
+      field.append(element("p", "lumir-set-inline-warning", t(C.jsonStale)));
+    }
+    field.append(renderModelTable(provider));
     field.append(
       element(
         "p",
@@ -2785,7 +2849,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     const table = element("div", "lumir-set-model-table");
     const headRow = element("div", "lumir-set-model-head");
     headRow.setAttribute("aria-hidden", "true");
-    for (const label of [t(C.modelId), t(C.modelEffort), t(C.modelVision), t(C.modelWindow), ""]) {
+    for (const label of [t(C.modelId), t(C.modelEffort), t(C.modelVision), t(C.modelJson), t(C.modelWindow), ""]) {
       headRow.append(element("span", "lumir-set-model-head-cell", label));
     }
     table.append(headRow);
@@ -2828,6 +2892,16 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
         markModelsEdited(provider);
         markDirty();
       });
+      const json = element("input", "lumir-set-cb");
+      json.type = "checkbox";
+      json.checked = rowModel.json_object === true;
+      json.setAttribute("aria-label", t(C.modelJson));
+      json.disabled = locked() || jsonObjectGate(provider) !== "ok";
+      json.addEventListener("change", () => {
+        rowModel.json_object = json.checked;
+        markModelsEdited(provider);
+        markDirty();
+      });
       const windowInput = element("input", "lumir-set-mi lumir-set-win");
       windowInput.type = "number";
       windowInput.step = "1";
@@ -2855,7 +2929,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
         markDirty();
         render();
       });
-      row.append(idInput, effort, vision, windowInput, remove);
+      row.append(idInput, effort, vision, json, windowInput, remove);
       const missing = (["effort", "vision", "window"] as const)
         .filter((fieldName) => rowModel[fieldName] === null)
         .map((fieldName) =>
@@ -2894,7 +2968,15 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
 
   function addModelRow(provider: DraftProvider): void {
     const fallback = snapshot === null ? 131072 : Number(snapshot.defaults.model_window);
-    provider.models.push({ id: "", effort: false, vision: false, window: fallback, notes: [], valid: true });
+    provider.models.push({
+      id: "",
+      effort: false,
+      vision: false,
+      json_object: false,
+      window: fallback,
+      notes: [],
+      valid: true,
+    });
     markModelsEdited(provider);
     markDirty();
     render();
@@ -2903,9 +2985,9 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   }
 
   function isCustomBase(provider: DraftProvider): boolean {
-    const value = provider.baseUrlValue.trim().replace(/\/+$/, "");
+    const value = trimTrailingSlash(provider.baseUrlValue.trim());
     if (value === "") return false;
-    const official = (provider.presetCapability?.officialBaseUrl ?? "").trim().replace(/\/+$/, "");
+    const official = trimTrailingSlash((provider.presetCapability?.officialBaseUrl ?? "").trim());
     return official === "" || value !== official;
   }
 

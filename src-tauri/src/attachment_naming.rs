@@ -1012,6 +1012,7 @@ mod tests {
             effort: false,
             vision: true,
             window: 262_144,
+            json_object: false,
         }];
         assert!(qualifies(&vision), "有 vision");
         let mut off = vision.clone();

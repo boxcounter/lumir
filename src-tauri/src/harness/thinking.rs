@@ -173,6 +173,7 @@ mod tests {
             effort,
             vision: false,
             window: 262_144,
+            json_object: false,
         };
         let harness = declared(vec![
             spec("kimi-k3", true),

@@ -1722,24 +1722,28 @@ fn snapshot_thinking_capability_follows_provider_and_model() {
                 id: "kimi-k3".into(),
                 effort: true,
                 vision: true,
+                json_object: false,
                 window: 1_048_576,
             },
             HarnessModelSpec {
                 id: "kimi-k2.6".into(),
                 effort: false,
                 vision: false,
+                json_object: false,
                 window: 262_144,
             },
             HarnessModelSpec {
                 id: "kimi-k2.7-code".into(),
                 effort: false,
                 vision: false,
+                json_object: false,
                 window: 262_144,
             },
             HarnessModelSpec {
                 id: "kimi-k2".into(),
                 effort: false,
                 vision: false,
+                json_object: false,
                 window: 131_072,
             },
         ];

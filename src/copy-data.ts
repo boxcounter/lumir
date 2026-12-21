@@ -3563,6 +3563,22 @@ const COPY_TABLE = {
     zh: "{cause}。审查模型输出不合格，转交你确认",
     en: "{cause}. The review model returned an invalid answer, so it is handed to you",
   },
+  D1377: {
+    zh: "JSON 对象输出",
+    en: "JSON object output",
+  },
+  D1378: {
+    zh: "当前协议不支持 JSON 对象输出",
+    en: "The current protocol does not support JSON object output",
+  },
+  D1379: {
+    zh: "服务地址或协议已变更。保存后请重新确认 JSON 对象输出能力。",
+    en: "The endpoint or protocol changed. Save, then re-check JSON object output support.",
+  },
+  D1380: {
+    zh: "模型清单这一项的 json_object 不是布尔值，已按不支持 JSON 对象输出处理；模型保留",
+    en: "json_object in this models entry isn't true / false, so JSON object output counts as unsupported; the model is kept",
+  },
 
 } satisfies Record<string, CopyEntry>;
 
@@ -3813,6 +3829,7 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   harness_model_effort_invalid: "D916",
   harness_model_effort_missing: "D917",
   harness_model_vision_invalid: "D918",
+  harness_model_json_object_invalid: "D1380",
   harness_model_vision_missing: "D919",
   harness_model_window_invalid: "D920",
   harness_model_window_missing: "D921",

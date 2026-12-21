@@ -745,7 +745,7 @@
 .lumir-set-model-head,
 .lumir-set-model-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 64px 64px 110px 28px;
+  grid-template-columns: minmax(0, 1fr) 64px 64px 64px 110px 28px;
   gap: 6px;
   align-items: center;
   padding: 4px 6px;

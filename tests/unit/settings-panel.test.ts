@@ -25,6 +25,9 @@ import {
   draftIsDirty,
   draftProviderDirty,
   draftReferences,
+  endpointOrProtocolChanged,
+  jsonObjectGate,
+  wireSupportsJsonObject,
   keyEditForInput,
   emptyFieldErrors,
   errorCount,
@@ -96,12 +99,18 @@ const PRESETS = [
 
 function modelDraft(
   id: string,
-  fields: { effort?: boolean | null; vision?: boolean | null; window?: number | null } = {},
+  fields: {
+    effort?: boolean | null;
+    vision?: boolean | null;
+    window?: number | null;
+    json_object?: boolean | null;
+  } = {},
 ): ModelDraft {
   return {
     id,
     effort: fields.effort === undefined ? true : fields.effort,
     vision: fields.vision === undefined ? false : fields.vision,
+    json_object: fields.json_object === undefined ? null : fields.json_object,
     window: (fields.window === undefined ? 262144 : fields.window) as unknown as bigint,
     valid: true,
     diagnostics: [],
@@ -127,7 +136,7 @@ function provider(id: string, fields: Partial<ProviderSettings> = {}): ProviderS
       official_base_url: official,
       base_url: official,
       wire_api: "responses",
-      models: [{ id: "k3-256k", effort: true, vision: true, window: 262144 as unknown as bigint }],
+      models: [{ id: "k3-256k", effort: true, vision: true, json_object: false, window: 262144 as unknown as bigint }],
     },
     references: { active: false, session_naming: false, attachment_naming: false },
     unknown_keys: [],
@@ -325,7 +334,7 @@ test("buildPatch：编辑只带脏字段（Key 替换 / 清空、模型整表、
   const draft = createDraft(base);
   const entry = draft.providers[0]!;
   entry.keyEdit = { kind: "replace", value: "test-key-1234" };
-  entry.models = [{ id: "m1", effort: false, vision: true, window: 8192, notes: [], valid: true }];
+  entry.models = [{ id: "m1", effort: false, vision: true, json_object: false, window: 8192, notes: [], valid: true }];
   entry.modelsEdit = [...entry.models];
   entry.baseUrlEdit = { kind: "reset", value: "" };
   entry.wireEdit = { kind: "set", value: "chat_completions" };
@@ -335,7 +344,7 @@ test("buildPatch：编辑只带脏字段（Key 替换 / 清空、模型整表、
       action: "update",
       id: "kimi-work",
       api_key: { kind: "replace", value: "test-key-1234" },
-      models: [{ id: "m1", effort: false, vision: true, window: 8192 }],
+      models: [{ id: "m1", effort: false, vision: true, json_object: false, window: 8192 }],
       base_url: { kind: "reset" },
       wire_api: { kind: "set", value: "chat_completions" },
     },
@@ -1045,7 +1054,7 @@ test("buildPatch：同一笔「新增 + 继续填字段」→ Add 后跟 Update�
   const draft = createDraft(base);
   const added = addProviderDraft(draft, "kimi-work", "kimi", metaOf("kimi-work", "kimi"));
   added.keyEdit = { kind: "replace", value: "test-key-1234" };
-  added.models = [{ id: "k3-256k", effort: true, vision: false, window: 262144, notes: [], valid: true }];
+  added.models = [{ id: "k3-256k", effort: true, vision: false, json_object: false, window: 262144, notes: [], valid: true }];
   added.modelsEdit = [...added.models];
   const patch = buildPatch(draft, base, base.revision!);
   assert.deepEqual(patch.providers, [
@@ -1054,7 +1063,7 @@ test("buildPatch：同一笔「新增 + 继续填字段」→ Add 后跟 Update�
       action: "update",
       id: "kimi-work",
       api_key: { kind: "replace", value: "test-key-1234" },
-      models: [{ id: "k3-256k", effort: true, vision: false, window: 262144 }],
+      models: [{ id: "k3-256k", effort: true, vision: false, json_object: false, window: 262144 }],
     },
   ]);
 });
@@ -1342,7 +1351,7 @@ test("namingRowModel：valid:false 的 raw 行不算有效声明——vision 不
   // 草稿里这一行会被装载期丢弃（valid = false）。
   const draft = createDraft(base);
   draft.providers[0]!.models = [
-    { id: "broken-vision", effort: true, vision: true, window: 0, notes: ["窗口非法"], valid: false },
+    { id: "broken-vision", effort: true, vision: true, json_object: false, window: 0, notes: ["窗口非法"], valid: false },
   ];
   draft.providers[0]!.effectiveModel = "broken-vision";
   draft.naming.attachment = { provider: "kimi-work", model: "broken-vision" };
@@ -1364,8 +1373,8 @@ test("draftEffectiveModel(validOnly)：跳过 valid:false 的行", () => {
   const base = snapshot();
   const draft = createDraft(base);
   draft.providers[0]!.models = [
-    { id: "bad", effort: true, vision: false, window: 1, notes: [], valid: false },
-    { id: "good", effort: true, vision: false, window: 1, notes: [], valid: true },
+    { id: "bad", effort: true, vision: false, json_object: false, window: 1, notes: [], valid: false },
+    { id: "good", effort: true, vision: false, json_object: false, window: 1, notes: [], valid: true },
   ];
   draft.providers[0]!.effectiveModel = "";
   assert.equal(draftEffectiveModel(draft.providers[0]!, { validOnly: true }), "good");
@@ -1677,4 +1686,127 @@ test("fieldErrorEntries：逐条列出全部错误、次序跟视觉次序，N �
   assert.equal(errorCount(errors), entries.length);
   // 反向：空错误 = 零条
   assert.equal(fieldErrorEntries(emptyFieldErrors()).length, 0);
+});
+// ── 逐模型 JSON 输出能力（lead 批准：逐模型 json_object 取代 DeepSeek 白名单） ──
+
+test("wireSupportsJsonObject：仅 Responses / ChatCompletions 支持 JSON 对象输出", () => {
+  assert.equal(wireSupportsJsonObject("responses"), true);
+  assert.equal(wireSupportsJsonObject("chat_completions"), true);
+  assert.equal(wireSupportsJsonObject("anthropic_messages"), false);
+});
+
+test("createDraft：模型 json_object 原样落到草稿（null = 未声明，true/false = 显式）", () => {
+  const base = snapshot({
+    providers: [
+      provider("kimi-work", {
+        models: [
+          modelDraft("json-on", { json_object: true }),
+          modelDraft("json-off", { json_object: false }),
+          modelDraft("json-absent", { json_object: null }),
+        ],
+      }),
+    ],
+  });
+  const rows = createDraft(base).providers[0]!.models;
+  assert.equal(rows[0]!.json_object, true);
+  assert.equal(rows[1]!.json_object, false);
+  assert.equal(rows[2]!.json_object, null);
+});
+
+test("保存重开：json_object 显式 true 经 createDraft → buildPatch 往返保留", () => {
+  const saved = snapshot({
+    providers: [
+      provider("kimi-work", {
+        models: [modelDraft("k3-256k", { effort: true, vision: true, window: 262144, json_object: true })],
+      }),
+    ],
+  });
+  const draft = createDraft(saved);
+  assert.equal(draft.providers[0]!.models[0]!.json_object, true);
+  draft.providers[0]!.modelsEdit = draft.providers[0]!.models.map((row) => ({ ...row }));
+  const patch = buildPatch(draft, saved, saved.revision!);
+  assert.deepEqual(patch.providers, [
+    { action: "update", id: "kimi-work", models: [{ id: "k3-256k", effort: true, vision: true, json_object: true, window: 262144 }] },
+  ]);
+  // 后端回读快照仍带 true → 再次 createDraft 读到 true（不因保存静默清掉）。
+  assert.equal(createDraft(saved).providers[0]!.models[0]!.json_object, true);
+});
+
+test("buildPatch：逐模型 json_object 隔离 + 未声明按默认 false 显式写入", () => {
+  const base = snapshot();
+  const draft = createDraft(base);
+  const entry = draft.providers[0]!;
+  entry.models = [
+    { id: "a", effort: false, vision: false, json_object: true, window: 8192, notes: [], valid: true },
+    { id: "b", effort: false, vision: false, json_object: null, window: 8192, notes: [], valid: true },
+  ];
+  entry.modelsEdit = [...entry.models];
+  const patch = buildPatch(draft, base, base.revision!);
+  assert.deepEqual(patch.providers, [
+    {
+      action: "update",
+      id: "kimi-work",
+      models: [
+        { id: "a", effort: false, vision: false, json_object: true, window: 8192 },
+        { id: "b", effort: false, vision: false, json_object: false, window: 8192 },
+      ],
+    },
+  ]);
+});
+
+test("jsonObjectGate：anthropic_messages → unsupported；responses / chat_completions 未改 → ok", () => {
+  const anthropic = snapshot({
+    providers: [
+      provider("claude", {
+        preset: "anthropic",
+        effective: {
+          official_base_url: "https://api.anthropic.com",
+          base_url: "https://api.anthropic.com",
+          wire_api: "anthropic_messages",
+          models: [],
+        },
+      }),
+    ],
+  });
+  assert.equal(jsonObjectGate(createDraft(anthropic).providers[0]!), "unsupported");
+  const kimi = snapshot();
+  assert.equal(jsonObjectGate(createDraft(kimi).providers[0]!), "ok");
+});
+
+test("jsonObjectGate：改 Wire 或 Base URL → stale；新 provider 无基线不受限 → ok", () => {
+  const base = snapshot();
+  const draft = createDraft(base);
+  const entry = draft.providers[0]!;
+  assert.equal(jsonObjectGate(entry), "ok");
+  entry.wireEdit = { kind: "set", value: "chat_completions" };
+  entry.wireValue = "chat_completions";
+  assert.equal(jsonObjectGate(entry), "stale");
+  // 新 provider（added）没有基线：改 wire 不判 stale。
+  const added = addProviderDraft(draft, "new-lab", "kimi", metaOf("new-lab", "kimi"));
+  added.wireValue = "chat_completions";
+  added.wireEdit = { kind: "set", value: "chat_completions" };
+  assert.equal(jsonObjectGate(added), "ok");
+});
+
+test("buildPatch：改 Base URL 使旧 JSON 授权失效 → 即便未碰模型清单，json_object 也强制清 false", () => {
+  const base = snapshot({
+    providers: [
+      provider("kimi-work", {
+        models: [modelDraft("k3-256k", { effort: true, vision: true, window: 262144, json_object: true })],
+      }),
+    ],
+  });
+  const draft = createDraft(base);
+  const entry = draft.providers[0]!;
+  entry.baseUrlEdit = { kind: "set", value: "https://other.example.com/v1" };
+  entry.baseUrlValue = "https://other.example.com/v1";
+  const patch = buildPatch(draft, base, base.revision!);
+  assert.deepEqual(patch.providers, [
+    {
+      action: "update",
+      id: "kimi-work",
+      models: [{ id: "k3-256k", effort: true, vision: true, json_object: false, window: 262144 }],
+      base_url: { kind: "set", value: "https://other.example.com/v1" },
+    },
+  ]);
 });

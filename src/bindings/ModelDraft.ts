@@ -7,6 +7,11 @@
  */
 export type ModelDraft = { id: string, effort: boolean | null, vision: boolean | null, window: bigint | null, 
 /**
+ * 该模型是否声明接受 JSON 输出模式（raw 面，与 `effort` / `vision` 同口径）：`None` =
+ * 键缺席或值不是布尔（装载期按默认关处理）。
+ */
+json_object: boolean | null, 
+/**
  * false = 该行会被装载期丢弃（`diagnostics` 里有对应的丢弃级诊断）。
  */
 valid: boolean, 

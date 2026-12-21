@@ -190,6 +190,7 @@ warning，显式 `null` 与键缺席同义、不告警（AGENTS.md「变更默�
 | `.prompt_cache` | string 枚举 | `auto`（**可选键，不写即缺省**；只在 `config.json` 手写，设置面板不提供控件，保存时原样保留） | `auto` \| `off`；仅 `anthropic_messages` 方言消费。`auto` = 请求带顶层 `cache_control:{"type":"ephemeral"}`，`off` = 不带。`anthropic` 预设恒 `auto`（写 `off` 回落 + warning）；非该方言写它 ⇒ 忽略 + warning；非法值 ⇒ 缺省 + warning。端点拒绝该字段时，错误文案会点名本键并说明设为 `"off"` | `PromptCache`、`validate_prompt_cache` |
 | `.max_tokens` | 整数 | `32000`（**可选键**，同上只手写） | `1..=128000`；仅 `anthropic_messages` 方言消费（该协议每个请求必带 `max_tokens`，思考 tokens 计入它）。越界 / 非整数 ⇒ 缺省 + warning；非该方言写它 ⇒ 忽略 + warning | `DEFAULT_ANTHROPIC_MAX_TOKENS`、`validate_max_tokens` |
 | `.models[].effort` 在 `anthropic_messages` 方言下的含义 | — | — | 声明 `effort: true` ⇒ 请求带 `thinking:{type:"adaptive"}` + `output_config.effort`。**Claude Opus 4.5 / Sonnet 4.5 / Haiku 4.5 这类只支持手动扩展思考的 4.5 系旧型号不要声明 `effort: true`**：它们对 `adaptive` 返回 400，声明即每个请求都失败（官方 Thinking 页的型号 × thinking 值表）；不声明则不发这两个字段，旧型号按无思考使用（Alex 2026-12-08「可以。」）。Opus 5.5 / MiniMax-M4 这类思考不可关闭的型号则应声明 | `thinking::apply_effort`、`AnthropicMessagesClient::build_wire_body` |
+| `.models[].json_object` | boolean | `false`（缺键不告警） | `true` = 该模型在**本 provider 的当前端点与 wire 方言下**接受 JSON 对象输出模式；非布尔值按 `false` + warning、保留该模型 | 只被**审查调用**消费：审查目标模型声明 `true` 且 wire 为 `responses`（写 `text.format.type=json_object`）或 `chat_completions`（写 `response_format.type=json_object`）时才发送；`anthropic_messages` 永不发送。会话、标题与图片命名调用不读本键。经设置面保存时，若本 provider 的生效 Base URL 或 wire 方言改变，同笔清除全部模型的本键（须在新端点重新确认后再勾选）；手编文件时同样需要自行重新确认 | `HarnessConfig::json_object_supported`、`WireApi::supports_json_object`、`settings::clear_stale_json_object` |
 | `.fixture` | string | 无 | 仅 `mock` 预设消费（fixture 脚本路径）；其余预设该键无效 | `HarnessProviderConfig` |
 | 未知子键 | — | — | 装载期忽略；经设置面板保存时**原样保留**（模型项按 `id` 匹配保留），MUST NOT 被静默删除 | `settings.rs` |
 
@@ -505,6 +506,8 @@ Tavily Key 归本表的 `tavily.api_key`（Tavily 不是 LLM provider），origi
 |---|---|---|---|---|---|
 | `harness.review.provider` | string \| null | `null` | `providers` 表内的任意 provider id；`null` = 会话当前 provider | 每次审查取配置快照 ⇒ 改动**下一次审查**生效；id 不在映射内（含条目被装载期忽略）⇒ 装载期回落 `null` + 人话 warning | `config.rs` 的 `ReviewConfig`、`validate_review`、`HarnessConfig::review_target` |
 | `harness.review.model` | string \| null | `null` | 非空字符串，且须在**选定 provider** 的 `harness.providers.<id>.models` 清单内声明；`null` = 该 provider 的生效模型 | 同上 | 同上 |
+
+**怎么换审查模型**：手编 `config.json`，改 `harness.review.provider`（provider id）与 `harness.review.model`（该 provider 清单内的模型 id），下一次审查生效。设置面板目前没有这两个键的控件；AI 的 `settings_update` 对它们整笔拒绝（受保护键，见 settings spec「受保护配置的拒绝与说明」）。换过去的模型是否用 JSON 输出模式，取决于它在自己 provider 清单里的 `json_object` 声明，与审查目标的选择相互独立。
 
 口径：
 

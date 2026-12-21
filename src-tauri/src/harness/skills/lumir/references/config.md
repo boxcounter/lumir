@@ -33,6 +33,7 @@ config.json 的全部键（真源：config-reference §1）。点开头的键（
 | `.wire_api` | string 枚举 | 随预设（见下表） | `responses` \| `chat_completions` \| `anthropic_messages`；该预设不支持的档位回落缺省 + warning | — | — |
 | `.prompt_cache` | string 枚举 | `auto`（可选键，不写即缺省；只在 `config.json` 手写，设置面板不提供控件，保存时原样保留） | `auto` \| `off`；仅 `anthropic_messages` 方言消费。`auto` = 请求带顶层 `cache_control:{"type":"ephemeral"}`，`off` = 不带。`anthropic` 预设恒 `auto`（写… | — | — |
 | `.max_tokens` | 整数 | `32000`（可选键，同上只手写） | `1..=128000`；仅 `anthropic_messages` 方言消费（该协议每个请求必带 `max_tokens`，思考 tokens 计入它）。越界 / 非整数 ⇒ 缺省 + warning；非该方言写它 ⇒ 忽略 + warning | — | — |
+| `.models[].json_object` | boolean | `false`（缺键不告警） | `true` = 该模型在本 provider 的当前端点与 wire 方言下接受 JSON 对象输出模式；非布尔值按 `false` + warning、保留该模型 | 只被审查调用消费：审查目标模型声明 `true` 且 wire 为 `responses`（写 `text.format.type=json_object`）或 `chat_completions`（写 `response_format.type=json_o… | — |
 | `.fixture` | string | 无 | 仅 `mock` 预设消费（fixture 脚本路径）；其余预设该键无效 | — | — |
 | `kimi` | `https://api.moonshot.cn/v1` | 是 | `responses` | 两档（`responses` / `chat_completions`） | 仅手工 |
 | `deepseek` | `https://api.deepseek.com` | 是 | `responses` | 仅 `responses`（chat 档 v1 未实现） | 仅手工 |

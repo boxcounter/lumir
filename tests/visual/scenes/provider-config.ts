@@ -34,6 +34,7 @@ export function providerEntry(preset: ProviderPreset, fields: ProviderFields = {
     id: item.id,
     effort: item.effort === true,
     vision: item.vision === true,
+    json_object: false,
     window: (item.window ?? 131072) as unknown as bigint,
   }));
   const entry: HarnessProviderConfig = {

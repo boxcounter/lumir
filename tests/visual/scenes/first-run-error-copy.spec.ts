@@ -245,6 +245,7 @@ function diagnosticSettingsSnapshot(): SnapshotJson<SettingsSnapshot> {
       id: "k3-256k",
       effort: true,
       vision: true,
+      json_object: null,
       window: 262144,
       // 这一行会被装载期丢弃：notes 是 Rust message，code 在 snapshot.diagnostics 里按同一路径给。
       valid: false,
@@ -287,7 +288,7 @@ function diagnosticSettingsSnapshot(): SnapshotJson<SettingsSnapshot> {
           official_base_url: "https://api.moonshot.cn/v1",
           base_url: "https://api.moonshot.cn/v1",
           wire_api: "responses",
-          models: [{ id: "k3-256k", effort: true, vision: true, window: 262144 }],
+          models: [{ id: "k3-256k", effort: true, vision: true, json_object: false, window: 262144 }],
         },
         references: { active: true, session_naming: false, attachment_naming: false },
         unknown_keys: [],

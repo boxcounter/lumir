@@ -804,6 +804,7 @@ mod tests {
                 effort: false,
                 vision: false,
                 window: 100_000,
+                json_object: false,
             })
             .collect();
         config

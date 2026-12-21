@@ -1072,17 +1072,9 @@ struct AuxCall {
     mock_queue: &'static str,
     mock_start: usize,
     /// 是否请求 provider 的 JSON 输出模式（change harden-review-output-dec21）：审查调用为真；
-    /// 实际是否发送还要过 [`json_output_supported`] 的 provider 白名单。
+    /// 实际是否发送还要过 wire 方言支持面（[`crate::config::WireApi::supports_json_object`]）与
+    /// 逐模型能力（[`HarnessConfig::json_object_supported`]）。
     json_output: bool,
-}
-
-/// provider 的 JSON 输出模式（Responses `text.format = {type: json_object}` / Chat Completions
-/// `response_format = {type: json_object}`）是否已核实可用（change harden-review-output-dec21）。
-/// 只开官方文档写明支持且实测生效的 DeepSeek（[Responses 兼容表](https://api-docs.deepseek.com/guides/responses_api/)；
-/// 2026-12-21 实测：开启后输出不再夹带说明文字与代码块）。其余 provider 未核实前 MUST NOT 发送；
-/// generic 端点能力不可知，永不默认开。anthropic_messages 方言没有该参数，装配时忽略。
-pub fn json_output_supported(preset: crate::config::ProviderPreset) -> bool {
-    preset == crate::config::ProviderPreset::Deepseek
 }
 
 /// [`title_client`] 与 [`review_client`] 共用的装配：校验顺序、错误码与 `network_client` 口径
@@ -1154,7 +1146,9 @@ fn aux_client(
     let preset = protocol_preset(target.preset);
     let base = base.trim_end_matches('/');
     let http = http_client(call.timeout)?;
-    let json_output = call.json_output && json_output_supported(target.preset);
+    let json_output = call.json_output
+        && target.wire_api.supports_json_object()
+        && config.json_object_supported(&target.provider, &target.model);
     Ok(network_client(
         config,
         &target.provider,
@@ -1253,7 +1247,8 @@ struct ResponsesClient {
     effort_supported: bool,
     /// kimi 支持 `store` ⇒ 显式 false 声明不留副本；deepseek 不支持（恒 false），不发。
     store_false: bool,
-    /// 写 `text.format = {type: json_object}`（审查调用 + 已核实的 provider，见 [`json_output_supported`]）。
+    /// 写 `text.format = {type: json_object}`（审查调用 + wire 方言支持 + 逐模型能力，见
+    /// [`crate::config::WireApi::supports_json_object`] / [`HarnessConfig::json_object_supported`]）。
     json_output: bool,
     /// 当前会话作用域的 vault 稳定 id：wire 展开（附件引用 → data URL）的落点解析
     /// （design §4.3——只在发送前展开一次，JSONL 留存恒为引用形态）。
@@ -3133,6 +3128,7 @@ mod tests {
             effort: true,
             vision: false,
             window: 262_144,
+            json_object: false,
         }];
         assert!(client(&config, "vault-test-1").is_ok());
 
@@ -5044,22 +5040,17 @@ data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":3}}
         assert!(messages.contains("UNIQUE-SKILL-WIRE-BODY"));
     }
 
-    /// change harden-review-output-dec21：JSON 输出模式只由审查调用请求、只对已核实的 provider 发送，
-    /// 两种方言各写自己的参数；关闭时请求体不出现该字段。
+    /// change harden-review-output-dec21：JSON 输出模式只由审查调用请求、只对方言支持的
+    /// Responses / Chat Completions 发送（Anthropic Messages 没有该参数）；两种方言各写自己的
+    /// 参数；关闭时请求体不出现该字段。
     #[test]
-    fn json_output_mode_is_review_only_and_provider_gated() {
-        use crate::config::ProviderPreset;
+    fn json_output_mode_is_review_only_and_wire_gated() {
+        use crate::config::WireApi;
         assert!(review_call(0).json_output);
         assert!(!title_call(0).json_output);
-        assert!(json_output_supported(ProviderPreset::Deepseek));
-        for preset in [
-            ProviderPreset::Kimi,
-            ProviderPreset::Anthropic,
-            ProviderPreset::Generic,
-            ProviderPreset::Mock,
-        ] {
-            assert!(!json_output_supported(preset), "{preset:?}");
-        }
+        assert!(WireApi::Responses.supports_json_object());
+        assert!(WireApi::ChatCompletions.supports_json_object());
+        assert!(!WireApi::AnthropicMessages.supports_json_object());
         let mut responses = ResponsesClient {
             http: reqwest::blocking::Client::new(),
             endpoint: "https://example.invalid".into(),
