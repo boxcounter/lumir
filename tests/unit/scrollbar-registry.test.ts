@@ -93,7 +93,7 @@ const REGISTRY: RegistryEntry[] = [
       ".lumir-link-suggest-list",
       ".lumir-hp-transcript",
       ".lumir-hp-composer",
-      ".cron-popover",
+      ".cron-popover-body",
     ],
     note:
       "纵向阅读面与浮层列表：右缘 ≥8px 是留白 / 空轨道，overlay 条不压可点件；改档会让全部" +
@@ -397,7 +397,7 @@ test("注册表覆盖盘点出的全部滚动容器（25 个面 = 26 个选择�
       ".cm-lp-math-block",
       ".cm-lp-mermaid",
       ".cm-lp-table-scroll",
-      ".cron-popover",
+      ".cron-popover-body",
       ".lumir-bindings-body",
       ".lumir-codeblock-fs-panel",
       ".lumir-hp-argv",

@@ -1,0 +1,283 @@
+// src/cron-view.ts 的纯视图模型层：指示钮三态、标题汇总、「等你处理」色块、「今天」时间线、
+// 「接下来」行、「近 7 天」按天汇总、失败详情映射与保留上限提示。数据只来自后端 `cron_list`
+// 的读数，本层不碰 DOM（DOM 行为归 tests/visual 的 cron-modeline.spec.ts）。
+//
+// 语言档钉 zh（`setLanguageRoot`），断言读的是中文列。
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { setLanguageRoot } from "../../src/copy.ts";
+import {
+  attentionRows,
+  buildPanelModel,
+  cronIndicatorView,
+  failureDetail,
+  nextRow,
+  retentionHint,
+  taskRows,
+  todayRows,
+  weekRows,
+} from "../../src/cron-view.ts";
+import type { CronListResponse, CronRun, CronTask } from "../../src/cron-view.ts";
+
+setLanguageRoot(() => ({ lang: "zh" }));
+
+/** 「现在」= 本地时间 2026-12-21 16:50（周五）。 */
+const NOW = new Date(2026, 11, 21, 16, 50).getTime();
+const at = (hour: number, minute: number, dayOffset = 0): number =>
+  new Date(2026, 11, 21 + dayOffset, hour, minute).getTime();
+
+function run(overrides: Partial<CronRun> = {}): CronRun {
+  return {
+    started_at: at(9, 0),
+    source: "scheduled",
+    status: "completed",
+    session_id: "s-1",
+    retry: false,
+    failure: null,
+    ...overrides,
+  };
+}
+
+function task(runs: CronRun[], overrides: Partial<CronTask> = {}): CronTask {
+  return {
+    id: "digest",
+    name: "晨间摘要",
+    vault: "/tmp/synthetic-vault",
+    at: "08:30",
+    days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+    delivery: "run-then-notify",
+    paused: false,
+    next_fire: null,
+    last_run: runs.length > 0 ? runs[runs.length - 1] : null,
+    runs,
+    ...overrides,
+  };
+}
+
+function response(tasks: CronTask[], overrides: Partial<CronListResponse> = {}): CronListResponse {
+  return {
+    has_tasks: tasks.length > 0,
+    failed_count: 0,
+    pending_count: 0,
+    runs_max: 10,
+    tasks,
+    ...overrides,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 指示钮三态
+// ---------------------------------------------------------------------------
+
+test("指示钮：没有有效任务时整颗隐藏", () => {
+  const view = cronIndicatorView({ hasTasks: false, failedCount: 3, pendingCount: 1 });
+  assert.equal(view.hidden, true);
+  assert.equal(view.title, "");
+  assert.equal(view.badge, "");
+});
+
+test("指示钮：有失败显示红色数字，有提醒显示空心环，全部正常只有图标", () => {
+  const failed = cronIndicatorView({ hasTasks: true, failedCount: 2, pendingCount: 1 });
+  assert.equal(failed.hidden, false);
+  assert.equal(failed.state, "failed");
+  assert.equal(failed.badge, "2");
+  assert.equal(failed.title, "定时任务：2 次运行失败");
+
+  const pending = cronIndicatorView({ hasTasks: true, failedCount: 0, pendingCount: 1 });
+  assert.equal(pending.state, "pending");
+  assert.equal(pending.badge, "", "空心环不带数字");
+  assert.equal(pending.title, "定时任务：有提醒等你处理");
+
+  const ok = cronIndicatorView({ hasTasks: true, failedCount: 0, pendingCount: 0 });
+  assert.equal(ok.state, "ok");
+  assert.equal(ok.badge, "");
+  assert.equal(ok.title, "定时任务：一切正常");
+});
+
+// ---------------------------------------------------------------------------
+// 「今天」时间线
+// ---------------------------------------------------------------------------
+
+test("时间线：只列今天的记录，按开始时间升序，昨天的记录不进来", () => {
+  const rows = todayRows(
+    [
+      task([
+        run({ started_at: at(12, 0), status: "completed", source: "manual" }),
+        run({ started_at: at(8, 31), status: "completed" }),
+        run({ started_at: at(9, 0, -1), status: "completed" }),
+      ]),
+    ],
+    NOW,
+  );
+  assert.deepEqual(
+    rows.map((row) => row.time),
+    ["08:31", "12:00"],
+  );
+});
+
+test("时间线：手动运行与重试成功各带一条备注，失败被重试解决后标已解决", () => {
+  const rows = todayRows(
+    [
+      task([
+        run({ started_at: at(12, 0), status: "failed", failure: { step: "run", reason: "model" }, session_id: null }),
+        run({ started_at: at(12, 5), status: "completed", source: "manual", retry: true }),
+        run({ started_at: at(13, 0), status: "completed", source: "manual" }),
+      ]),
+    ],
+    NOW,
+  );
+  assert.equal(rows[0].result, "运行失败 · 已由重试解决");
+  assert.equal(rows[1].result, "已完成 · 重试成功");
+  assert.equal(rows[2].result, "已完成 · 手动运行");
+  assert.equal(rows[0].action, "why");
+  assert.equal(rows[1].action, "open");
+});
+
+test("时间线：待处理提醒的主动作是「现在运行」，运行中行没有会话时不带动作", () => {
+  const rows = todayRows(
+    [
+      task([
+        run({ started_at: at(16, 30), status: "notified", session_id: null }),
+        run({ started_at: at(16, 40), status: "in_flight", session_id: null }),
+      ]),
+    ],
+    NOW,
+  );
+  assert.equal(rows[0].kind, "wait");
+  assert.equal(rows[0].action, "now-run");
+  assert.equal(rows[0].actionLabel, "现在运行");
+  assert.equal(rows[1].kind, "run");
+  assert.equal(rows[1].action, null);
+});
+
+// ---------------------------------------------------------------------------
+// 「等你处理」与汇总
+// ---------------------------------------------------------------------------
+
+test("等你处理：只放今天提醒过且之后没有任何后续记录的事项", () => {
+  const rows = attentionRows(
+    [
+      task([run({ started_at: at(16, 30), status: "notified", session_id: null })], { id: "review", name: "每日复盘" }),
+      task(
+        [
+          run({ started_at: at(9, 0), status: "notified", session_id: null }),
+          run({ started_at: at(9, 5), status: "in_flight", source: "click", session_id: null }),
+        ],
+        { id: "clicked", name: "已点过" },
+      ),
+      task([run({ started_at: at(9, 0, -1), status: "notified", session_id: null })], { id: "old", name: "昨天的" }),
+    ],
+    NOW,
+  );
+  assert.deepEqual(
+    rows.map((row) => row.taskName),
+    ["每日复盘"],
+  );
+  assert.equal(rows[0].line2, "16:30 提醒过你，还没处理");
+  assert.equal(rows[0].actionLabel, "现在运行");
+});
+
+test("汇总：待处理优先，其次今天的失败，都没事说下一件", () => {
+  const tasks = [
+    task([], { id: "weekly", name: "周报草稿", at: "17:30", next_fire: { date: "2026-12-21", minutes: 17 * 60 + 30 } }),
+  ];
+  assert.equal(
+    buildPanelModel(response(tasks, { pending_count: 2 }), NOW).summary,
+    "2 件事等你处理",
+  );
+  assert.equal(
+    buildPanelModel(response(tasks, { failed_count: 1 }), NOW).summary,
+    "今天 1 次运行失败",
+  );
+  assert.equal(
+    buildPanelModel(response(tasks), NOW).summary,
+    "今天都好 · 下一件 17:30 周报草稿",
+  );
+  assert.equal(buildPanelModel(response([]), NOW).summary, "今天都好");
+});
+
+test("接下来：用后端给的 next_fire，暂停的任务与明天的不算", () => {
+  const next = nextRow(
+    [
+      task([], { id: "paused", name: "已暂停", paused: true, next_fire: null }),
+      task([], { id: "tomorrow", name: "明天", next_fire: { date: "2026-12-22", minutes: 9 * 60 } }),
+      task([], { id: "later", name: "晚些", next_fire: { date: "2026-12-21", minutes: 20 * 60 } }),
+      task([], { id: "soon", name: "马上", next_fire: { date: "2026-12-21", minutes: 17 * 60 } }),
+    ],
+    NOW,
+  );
+  assert.equal(next?.taskId, "soon");
+  assert.equal(next?.line1, "接下来：马上");
+  assert.equal(next?.line2, "今天 17:00 · 跑完通知你");
+});
+
+// ---------------------------------------------------------------------------
+// 「近 7 天」按天汇总
+// ---------------------------------------------------------------------------
+
+test("近 7 天：按天一行汇总，只列有记录的日子，今天不重复", () => {
+  const days = weekRows(
+    [
+      task([
+        run({ started_at: at(9, 0), status: "completed" }),
+        run({ started_at: at(9, 0, -1), status: "completed" }),
+        run({ started_at: at(13, 5, -1), status: "failed", failure: { step: "run", reason: "model" } }),
+        run({ started_at: at(9, 0, -2), status: "completed" }),
+        run({ started_at: at(9, 0, -9), status: "completed" }),
+      ]),
+    ],
+    NOW,
+  );
+  assert.deepEqual(
+    days.map((day) => [day.dateKey, day.kind, day.summary]),
+    [
+      ["2026-12-20", "fail", "2 次运行，1 次失败"],
+      ["2026-12-19", "ok", "1 次运行全部完成"],
+    ],
+  );
+  assert.equal(days[0].runs.length, 2, "展开可看当天每次运行");
+});
+
+// ---------------------------------------------------------------------------
+// 失败详情与保留上限
+// ---------------------------------------------------------------------------
+
+test("失败详情：时间 / 卡在哪一步 / 原因来自闭集合，已重试次数由当天记录推", () => {
+  const failed = run({ started_at: at(12, 0), status: "failed", failure: { step: "run", reason: "model" } });
+  const retried = run({ started_at: at(12, 5), status: "failed", source: "manual", retry: true, failure: { step: "run", reason: "model" } });
+  const subject = task([failed, retried]);
+  assert.deepEqual(failureDetail(subject, 0), {
+    time: "今天 12:00",
+    step: "跑到一半",
+    reason: "没连上模型服务，或模型报错了",
+    retries: 1,
+  });
+  assert.equal(failureDetail(subject, 1).retries, null, "没有重试记录时不显示这一项");
+});
+
+test("失败详情：没开始跑的失败与未知归类如实显示，不编原因", () => {
+  const busy = task([run({ status: "failed", failure: { step: "start", reason: "busy" }, session_id: null })]);
+  assert.equal(failureDetail(busy, 0).step, "还没开始跑");
+  assert.equal(failureDetail(busy, 0).reason, "会话正忙，没接上这次运行");
+
+  const legacy = task([run({ status: "failed", failure: null, session_id: null })]);
+  assert.equal(failureDetail(legacy, 0).step, null, "后端没给归类时不显示这一步");
+  assert.equal(failureDetail(legacy, 0).reason, "其它原因");
+});
+
+test("保留上限提示：某任务记录顶到上限时给出，没有则不给", () => {
+  const many = Array.from({ length: 10 }, (_unused, index) => run({ started_at: at(9, index) }));
+  assert.equal(retentionHint([task(many)], 10), "每个任务只保留最近 10 次运行，更早的记录不在这里");
+  assert.equal(retentionHint([task(many.slice(0, 3))], 10), null);
+});
+
+test("全部任务行：名称 +「频率 · 做法」，暂停的行带标签", () => {
+  const rows = taskRows([
+    task([], { id: "a", name: "每日复盘", at: "16:30", days: ["mon", "tue", "wed", "thu", "fri"], delivery: "notify-then-run" }),
+    task([], { id: "b", name: "收件箱整理", at: "12:00", delivery: "silent-run", paused: true }),
+  ]);
+  assert.equal(rows[0].line2, "周一、周二、周三、周四、周五 16:30 · 到点先提醒你");
+  assert.equal(rows[1].line2, "每天 12:00 · 跑完不提醒你");
+  assert.equal(rows[1].paused, true);
+});

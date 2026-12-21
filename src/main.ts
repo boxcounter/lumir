@@ -1912,15 +1912,14 @@ const contentWidthPopover = createContentWidthPopover({
   controls: contentWidthControls,
 });
 
-// cron 指示钮与任务列表（change add-cron-task-visibility-dec20）：打开会话复用结果通知点击的
-// 恢复实现（handleCronOpenSession），窄窗判据与栏宽标签同阈值（759px）。
+// cron 指示钮与任务面板（change add-cron-task-visibility-dec20，v2）：打开会话复用结果通知
+// 点击的恢复实现（handleCronOpenSession）。指示钮形态与面板结构见 src/cron-view.ts。
 const cronUi = createCronUi({
   mount: document.body,
   trigger: shell.modelineCron,
   openSession: (vault, sessionId) => {
     void handleCronOpenSession({ vault, session_id: sessionId });
   },
-  isNarrow: () => window.matchMedia("(max-width: 759px)").matches,
 });
 
 // 左栏宽度（change add-sidebar-resize-hide-and-root-create，design §1）——唯一运行期真源 =

@@ -76,6 +76,12 @@ const REGISTRY: RegistryEntry[] = [
     note: "vault 切换浮层：`min(320px, 100vw − 16px)`——窗口能缩到比浮层窄（本仓无最小窗口尺寸）。",
   },
   {
+    tier: "list",
+    shape: "relative",
+    selectors: [".cron-popover"],
+    note: "定时任务面板（change add-cron-task-visibility-dec20 v2）：`min(380px, 100vw − 28px)`——窗口能缩到比面板窄，窄窗下靠夹取收缩。",
+  },
+  {
     tier: "compact",
     shape: "fixed",
     selectors: [".lumir-goto"],
@@ -341,12 +347,13 @@ test("浮层宽度注册表与源码双向对齐，且各档声明实际成立",
   );
 });
 
-test("注册表覆盖盘点出的全部浮层壳（18 个选择器）", () => {
+test("注册表覆盖盘点出的全部浮层壳（19 个选择器）", () => {
   const detected = [...floatingSelectors(rulesOf(realWorld()))].sort();
   assert.deepEqual(
     detected,
     [
       ".content-width-popover",
+      ".cron-popover",
       ".ft-menu",
       ".lumir-goto",
       ".lumir-gutter-copy-menu",

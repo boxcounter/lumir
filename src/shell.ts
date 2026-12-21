@@ -210,8 +210,9 @@ export function createShell(mount: HTMLElement): AppShell {
   const modelineVersion = document.createElement("span");
   modelineVersion.className = "modeline-version";
   modelineVersion.hidden = true;
-  // cron 指示钮（change add-cron-task-visibility-dec20）：排在栏宽入口之前。图标 + 状态词；
-  // 初始 hidden——没有有效任务时永远不显示。三态 / 浮层接线在 src/cron-panel.ts。
+  // cron 指示钮（change add-cron-task-visibility-dec20，v2）：排在栏宽入口之前。只显示时钟
+  // 图标——有失败时加红色数字、有等你处理的提醒时加空心环、全部正常只有图标；初始 hidden，
+  // 没有有效任务时永远不显示（无空态入口）。三态 / 浮层接线在 src/cron-panel.ts。
   const modelineCron = document.createElement("button");
   modelineCron.type = "button";
   modelineCron.className = "modeline-cron";
@@ -219,10 +220,26 @@ export function createShell(mount: HTMLElement): AppShell {
   modelineCron.setAttribute("aria-haspopup", "true");
   modelineCron.setAttribute("aria-controls", "lumir-cron-popover");
   modelineCron.setAttribute("aria-expanded", "false");
-  // 图标走 CSS ::before（装饰性字形，不进 DOM 文本 / 可访问名），label 只承载状态词。
-  const cronLabel = document.createElement("span");
-  cronLabel.className = "modeline-cron-label";
-  modelineCron.append(cronLabel);
+  // 图标与徽标都是装饰性的（不进 DOM 文本 / 可访问名）：可访问名由 cron-panel.ts 写进
+  // `title` 与 `aria-label`。
+  const cronIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  cronIcon.setAttribute("viewBox", "0 0 16 16");
+  cronIcon.setAttribute("fill", "none");
+  cronIcon.setAttribute("stroke", "currentColor");
+  cronIcon.setAttribute("stroke-width", "1.5");
+  cronIcon.setAttribute("aria-hidden", "true");
+  const cronFace = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  cronFace.setAttribute("cx", "8");
+  cronFace.setAttribute("cy", "8");
+  cronFace.setAttribute("r", "6.2");
+  const cronHands = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  cronHands.setAttribute("d", "M8 4.6V8l2.3 1.5");
+  cronHands.setAttribute("stroke-linecap", "round");
+  cronIcon.append(cronFace, cronHands);
+  const cronBadge = document.createElement("span");
+  cronBadge.className = "modeline-cron-badge";
+  cronBadge.setAttribute("aria-hidden", "true");
+  modelineCron.append(cronIcon, cronBadge);
   const modelineContentWidth = document.createElement("button");
   modelineContentWidth.type = "button";
   modelineContentWidth.className = "modeline-content-width";

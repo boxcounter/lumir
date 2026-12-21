@@ -134,7 +134,13 @@ export const CONTROLS: readonly Control[] = [
     ".lumir-hp-tool-summary", ".lumir-hp-compact summary", ".lumir-hp-think-head", ".lumir-hp-termwrap > .lumir-hp-tool-row[role=\"button\"]",
     ".lumir-hp-web-detail-toggle", ".lumir-hp-copy", ".lumir-hp-withdraw", ".lumir-hp-withdraw-yes", ".lumir-hp-withdraw-no",
   ]),
-  ...controls("cron 任务列表浮层的操作钮与展开头（<button>）", [".cron-row-head", ".cron-action"]),
+  ...controls("cron 任务面板的行主动作、行尾菜单、折叠头与失败详情动作（<button>）", [
+    ".cron-row-main",
+    ".cron-more",
+    ".cron-menu-item",
+    ".cron-toggle",
+    ".cron-detail-btn",
+  ]),
   { selector: ".lumir-hp-qc-x", reason: "composer 卡片的移除按钮（<button>），控件不是内容里的可激活元素", contentScope: true },
   { selector: ".lumir-hp-qc-at", reason: "composer 卡片的「@ 引用」按钮（<button>），控件不是内容里的可激活元素", contentScope: true },
 ];

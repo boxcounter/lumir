@@ -1,0 +1,452 @@
+// 定时任务面板 v2「今日动态」的**纯视图模型层**（change add-cron-task-visibility-dec20，
+// Alex 2026-12-21 确认方向 A）。
+//
+// 分层（tests/unit 纪律：本层纯逻辑不造 DOM 替身）：
+//   - 本模块：后端 `cron_list` 的读数 → 面板结构（指示钮三态、标题汇总、「等你处理」色块、
+//     「今天」时间线、「接下来」行、「近 7 天」按天汇总、「全部任务」行、失败详情、保留上限
+//     提示）。全部是纯函数，单测在这一层断言。
+//   - src/cron-panel.ts：DOM 适配（浮层装配、行内菜单、焦点与 Escape 纪律）。
+//
+// 数据只有两个真源（后端 `cron_list` 合并后的读数）：配置与 `cron-state.json`。前端不另存
+// 任务表或运行记录，也不在这里重算调度——「接下来」用后端给的 `next_fire`。
+
+import { t } from "./copy";
+import type { CopyKey } from "./copy";
+
+/** 一条运行记录（后端 `cron_list` 的形状；字段与 `cron-state.json` 的 `runs` 段同源）。 */
+export interface CronRun {
+  started_at: number;
+  source: string;
+  status: string;
+  session_id: string | null;
+  /** 该次运行由「再试一次」发起。 */
+  retry: boolean;
+  /** 失败归类（闭集合码）；成功 / 未终态记录为 null。 */
+  failure: { step: string; reason: string } | null;
+}
+
+export interface CronTask {
+  id: string;
+  name: string;
+  vault: string;
+  at: string;
+  days: string[];
+  delivery: string;
+  paused: boolean;
+  next_fire: { date: string; minutes: number } | null;
+  last_run: CronRun | null;
+  runs: CronRun[];
+}
+
+export interface CronListResponse {
+  has_tasks: boolean;
+  failed_count: number;
+  pending_count: number;
+  runs_max: number;
+  tasks: CronTask[];
+}
+
+// ---------------------------------------------------------------------------
+// 指示钮
+// ---------------------------------------------------------------------------
+
+export type CronIndicatorState = "ok" | "pending" | "failed";
+
+export interface CronIndicatorView {
+  hidden: boolean;
+  state: CronIndicatorState;
+  /** 完整可访问名（进 `title` 与 `aria-label`；WKWebView 下 AX 可读的唯一载体）。 */
+  title: string;
+  /** 红色数字的内容；无失败时为空串（徽标不显示）。 */
+  badge: string;
+}
+
+/** 「有任务 × 今天两个计数」→ 指示钮视图模型。没有有效任务时整钮隐藏（无空态入口）。 */
+export function cronIndicatorView(input: {
+  hasTasks: boolean;
+  failedCount: number;
+  pendingCount: number;
+}): CronIndicatorView {
+  if (!input.hasTasks) return { hidden: true, state: "ok", title: "", badge: "" };
+  const state: CronIndicatorState =
+    input.failedCount > 0 ? "failed" : input.pendingCount > 0 ? "pending" : "ok";
+  const word =
+    state === "failed"
+      ? t("D1391", { count: input.failedCount })
+      : state === "pending"
+        ? t("D1392")
+        : t("D1393");
+  return {
+    hidden: false,
+    state,
+    title: `${t("D1374")}：${word}`, // i18n-exempt: glyph（全角冒号分隔符）
+    badge: state === "failed" ? String(input.failedCount) : "",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 时间与标签
+// ---------------------------------------------------------------------------
+
+/** `Date#getDay()` 的下标 → 星期词（0 = 周日）。 */
+const WEEKDAY_BY_INDEX: readonly CopyKey[] = ["D543", "D537", "D538", "D539", "D540", "D541", "D542"];
+
+const WEEKDAY_BY_NAME: Record<string, CopyKey> = {
+  mon: "D537",
+  tue: "D538",
+  wed: "D539",
+  thu: "D540",
+  fri: "D541",
+  sat: "D542",
+  sun: "D543",
+};
+
+/** 本地日期键 `YYYY-MM-DD`（与后端 `last_fired` / `next_fire.date` 同一口径）。 */
+export function dateKey(millis: number): string {
+  const date = new Date(millis);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** 本地时刻 `HH:MM`。 */
+export function clock(millis: number): string {
+  const date = new Date(millis);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+/** 触达策略的人话标签（与批准卡同一份文案 D529–D531）。 */
+export function deliveryLabel(delivery: string): string {
+  const key: CopyKey =
+    delivery === "run-then-notify" ? "D530" : delivery === "silent-run" ? "D531" : "D529";
+  return t(key);
+}
+
+/** 频率（`days` 缺省 / 全周 = 每天；否则星期名拼接）。 */
+export function frequencyLabel(task: CronTask): string {
+  if (task.days.length >= 7) return t("D1433", { time: task.at });
+  const days = task.days.map((day) => t(WEEKDAY_BY_NAME[day] ?? "D537")).join("、"); // i18n-exempt: glyph（顿号分隔符）
+  return t("D1434", { days, time: task.at });
+}
+
+interface FlatRun {
+  task: CronTask;
+  run: CronRun;
+  index: number;
+}
+
+function flatRuns(tasks: readonly CronTask[]): FlatRun[] {
+  const out: FlatRun[] = [];
+  for (const task of tasks) {
+    task.runs.forEach((run, index) => out.push({ task, run, index }));
+  }
+  return out;
+}
+
+/** 该任务的这条记录之后是否还有记录（提醒是否已被处理、失败是否已被重试解决）。 */
+function laterRuns(task: CronTask, index: number): CronRun[] {
+  return task.runs.slice(index + 1);
+}
+
+// ---------------------------------------------------------------------------
+// 失败详情
+// ---------------------------------------------------------------------------
+
+export interface FailureDetail {
+  /** 时间读数（今天 HH:MM）。 */
+  time: string;
+  /** 卡在哪一步；后端没给归类时为 null（不编）。 */
+  step: string | null;
+  /** 原因（闭集合码的人话文案）。 */
+  reason: string;
+  /** 已重试几次；推不出（0 次）时为 null，这一项不显示。 */
+  retries: number | null;
+}
+
+const FAILURE_STEP_KEY: Record<string, CopyKey> = { start: "D1416", run: "D1417" };
+const FAILURE_REASON_KEY: Record<string, CopyKey> = {
+  busy: "D1418",
+  vault: "D1419",
+  model: "D1420",
+  stopped: "D1421",
+  other: "D1422",
+};
+
+/** 失败详情（时间 / 卡在哪一步 / 原因 / 已重试几次）——全部由记录推，不编造。 */
+export function failureDetail(task: CronTask, index: number): FailureDetail {
+  const run = task.runs[index];
+  const stepKey = run.failure === null ? undefined : FAILURE_STEP_KEY[run.failure.step];
+  const retries = laterRuns(task, index).filter(
+    (next) => next.retry && dateKey(next.started_at) === dateKey(run.started_at),
+  ).length;
+  return {
+    time: t("D1423", { time: clock(run.started_at) }),
+    step: stepKey === undefined ? null : t(stepKey),
+    reason: t(FAILURE_REASON_KEY[run.failure?.reason ?? "other"] ?? "D1422"),
+    retries: retries > 0 ? retries : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 面板模型
+// ---------------------------------------------------------------------------
+
+export type RowAction = "open" | "why" | "now-run" | "session";
+
+export interface TimelineRow {
+  /** 行键（任务 id + 记录下标；同一次运行在时间线与按天展开里共用）。 */
+  key: string;
+  taskId: string;
+  taskName: string;
+  time: string;
+  kind: "ok" | "fail" | "wait" | "run";
+  /** 一句人话结果（含备注）。 */
+  result: string;
+  action: RowAction | null;
+  actionLabel: string;
+  sessionId: string | null;
+  detail: FailureDetail | null;
+}
+
+export interface AttentionRow {
+  key: string;
+  taskId: string;
+  taskName: string;
+  line2: string;
+  action: "now-run";
+  actionLabel: string;
+}
+
+export interface NextRow {
+  taskId: string;
+  taskName: string;
+  time: string;
+  line1: string;
+  line2: string;
+}
+
+export interface WeekDayRow {
+  dateKey: string;
+  label: string;
+  kind: "ok" | "fail";
+  summary: string;
+  runs: TimelineRow[];
+}
+
+export interface TaskRow {
+  taskId: string;
+  name: string;
+  paused: boolean;
+  /** 「频率 · 做法」。 */
+  line2: string;
+  frequency: string;
+  how: string;
+  runs: TimelineRow[];
+}
+
+export interface CronPanelModel {
+  summary: string;
+  attention: AttentionRow[];
+  today: TimelineRow[];
+  next: NextRow | null;
+  week: WeekDayRow[];
+  tasks: TaskRow[];
+  /** 保留上限提示（某任务记录已顶到上限时在场；否则 null）。 */
+  retentionHint: string | null;
+}
+
+function rowOf(flat: FlatRun): TimelineRow {
+  const { task, run, index } = flat;
+  const key = `${task.id}:${index}`;
+  const time = clock(run.started_at);
+  const sessionId = run.session_id;
+  if (run.status === "completed") {
+    const note = run.retry ? t("D1406") : run.source === "manual" ? t("D1405") : null;
+    return {
+      key,
+      taskId: task.id,
+      taskName: task.name,
+      time,
+      kind: "ok",
+      result: note === null ? t("D1389") : `${t("D1389")} · ${note}`,
+      action: sessionId === null ? null : "open",
+      actionLabel: t("D1408"),
+      sessionId,
+      detail: null,
+    };
+  }
+  if (run.status === "failed") {
+    const resolved = laterRuns(task, index).some((next) => next.status === "completed");
+    return {
+      key,
+      taskId: task.id,
+      taskName: task.name,
+      time,
+      kind: "fail",
+      result: resolved ? `${t("D1384")} · ${t("D1407")}` : t("D1384"),
+      action: "why",
+      actionLabel: t("D1409"),
+      sessionId,
+      detail: failureDetail(task, index),
+    };
+  }
+  if (run.status === "notified") {
+    return {
+      key,
+      taskId: task.id,
+      taskName: task.name,
+      time,
+      kind: "wait",
+      result: t("D1379"),
+      action: "now-run",
+      actionLabel: t("D1404"),
+      sessionId: null,
+      detail: null,
+    };
+  }
+  return {
+    key,
+    taskId: task.id,
+    taskName: task.name,
+    time,
+    kind: "run",
+    result: t("D1376"),
+    action: sessionId === null ? null : "session",
+    actionLabel: t("D1381"),
+    sessionId,
+    detail: null,
+  };
+}
+
+function byStartedAt(left: FlatRun, right: FlatRun): number {
+  return left.run.started_at - right.run.started_at;
+}
+
+/** 「等你处理」色块：今天提醒过、之后没有任何后续记录的事项（主动作「现在运行」）。 */
+export function attentionRows(tasks: readonly CronTask[], now: number): AttentionRow[] {
+  const today = dateKey(now);
+  const rows: AttentionRow[] = [];
+  for (const task of tasks) {
+    task.runs.forEach((run, index) => {
+      if (run.status !== "notified") return;
+      if (dateKey(run.started_at) !== today) return;
+      if (laterRuns(task, index).length > 0) return;
+      rows.push({
+        key: `${task.id}:${index}`,
+        taskId: task.id,
+        taskName: task.name,
+        line2: t("D1403", { time: clock(run.started_at) }),
+        action: "now-run",
+        actionLabel: t("D1404"),
+      });
+    });
+  }
+  return rows;
+}
+
+/** 「今天」时间线：今天的每条记录一行，按开始时间升序。 */
+export function todayRows(tasks: readonly CronTask[], now: number): TimelineRow[] {
+  const today = dateKey(now);
+  return flatRuns(tasks)
+    .filter((flat) => dateKey(flat.run.started_at) === today)
+    .sort(byStartedAt)
+    .map(rowOf);
+}
+
+/** 「接下来」行：今天还要跑的第一件（用后端给的 `next_fire`，前端不重算调度）。 */
+export function nextRow(tasks: readonly CronTask[], now: number): NextRow | null {
+  const today = dateKey(now);
+  const candidates = tasks
+    .filter((task) => !task.paused && task.next_fire !== null && task.next_fire.date === today)
+    .sort((left, right) => (left.next_fire?.minutes ?? 0) - (right.next_fire?.minutes ?? 0));
+  const task = candidates[0];
+  if (task === undefined || task.next_fire === null) return null;
+  const minutes = task.next_fire.minutes;
+  const time = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  return {
+    taskId: task.id,
+    taskName: task.name,
+    time,
+    line1: t("D1424", { name: task.name }),
+    line2: t("D1425", { time, how: deliveryLabel(task.delivery) }),
+  };
+}
+
+/** 「近 7 天」：今天之前的 7 个本地日，按天一行汇总（只列有记录的日子，最近的在前）。 */
+export function weekRows(tasks: readonly CronTask[], now: number): WeekDayRow[] {
+  const all = flatRuns(tasks);
+  const today = dateKey(now);
+  const days: WeekDayRow[] = [];
+  for (let offset = 1; offset <= 7; offset += 1) {
+    const dayMillis = now - offset * 24 * 60 * 60 * 1000;
+    const key = dateKey(dayMillis);
+    if (key === today) continue;
+    const runs = all.filter((flat) => dateKey(flat.run.started_at) === key).sort(byStartedAt);
+    if (runs.length === 0) continue;
+    const failed = runs.filter((flat) => flat.run.status === "failed").length;
+    days.push({
+      dateKey: key,
+      label: t(WEEKDAY_BY_INDEX[new Date(dayMillis).getDay()] ?? "D537"),
+      kind: failed > 0 ? "fail" : "ok",
+      summary:
+        failed > 0
+          ? t("D1427", { count: runs.length, failed })
+          : t("D1426", { count: runs.length }),
+      runs: runs.map(rowOf),
+    });
+  }
+  return days;
+}
+
+/** 「全部任务」：每任务一行（名称、「频率 · 做法」、行尾菜单），可再展开看频率 / 做法 / 最近几次。 */
+export function taskRows(tasks: readonly CronTask[]): TaskRow[] {
+  return tasks.map((task) => {
+    const frequency = frequencyLabel(task);
+    const how = deliveryLabel(task.delivery);
+    return {
+      taskId: task.id,
+      name: task.name,
+      paused: task.paused,
+      line2: `${frequency} · ${how}`,
+      frequency,
+      how,
+      runs: task.runs.map((run, index) => rowOf({ task, run, index })),
+    };
+  });
+}
+
+/** 保留上限提示：某任务的记录数已顶到后端给的上限（更早的记录已被挤出）。 */
+export function retentionHint(tasks: readonly CronTask[], runsMax: number): string | null {
+  const truncated = tasks.some((task) => task.runs.length >= runsMax);
+  return truncated ? t("D1428", { max: runsMax }) : null;
+}
+
+/** 标题右侧的一句汇总：有待处理先说待处理，其次今天的失败，都没事说下一件。 */
+export function summaryText(input: {
+  pendingCount: number;
+  failedCount: number;
+  next: NextRow | null;
+}): string {
+  if (input.pendingCount > 0) return t("D1394", { count: input.pendingCount });
+  if (input.failedCount > 0) return t("D1395", { count: input.failedCount });
+  if (input.next !== null) return t("D1396", { time: input.next.time, name: input.next.taskName });
+  return t("D1397");
+}
+
+/** 后端读数 → 面板模型（纯函数；`now` 由调用方注入，单测不读系统时钟）。 */
+export function buildPanelModel(data: CronListResponse, now: number): CronPanelModel {
+  const next = nextRow(data.tasks, now);
+  return {
+    summary: summaryText({
+      pendingCount: data.pending_count,
+      failedCount: data.failed_count,
+      next,
+    }),
+    attention: attentionRows(data.tasks, now),
+    today: todayRows(data.tasks, now),
+    next,
+    week: weekRows(data.tasks, now),
+    tasks: taskRows(data.tasks),
+    retentionHint: retentionHint(data.tasks, data.runs_max),
+  };
+}
