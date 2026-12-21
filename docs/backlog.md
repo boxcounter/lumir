@@ -64,4 +64,3 @@
 - 左栏拖拽（场景 159）→ 下一动作：Alex 手拖复验根落点（M538）。
 - `M455 收尾复跑`（138/140/144/145 与 hover 族 76/87/131/132/133/134）→ 下一动作：真机复跑并登记读数（145 的 `mod+z` 同族观察留给 change 属主裁）。
 ## 归档跟踪队列（oct24 批剩余；口径见 `docs/process/openspec-workflow.md`）
-- **`add-cron-notification-relaunch`**（2026-10-28 实现批）：delta = cron / harness 等 4 条 capability 增量，详见 change。节点 1 已裁（Alex 2026-10-28「按推荐」）。真机：169 PASS；213 / 252-cron 未通过——① 验收 bundle 的 fail-closed 隔离包装自身有缺陷（`build-bundle.mjs:95` 的 `case` 模式与套件隔离根不匹配 ⇒ 任何拉起都被拒；拒绝分支 `set -u` 下崩溃），见 finding `20261028-worker-automated-acceptance-ev-bug-bundle-case-env-set-u-bundle-invalid.md`；② 绕开①后通知授权被拒（`UNErrorDomain error 1`），到点通知从未投递；③ 点击段按 README「cron 通知点击在当前 macOS 构建上不可自动驱动」条仍不可自动驱动（170 人工段按任务显式跳过）。冷启动本机读数 median 175.65ms / p95 181.57ms（`.local/perf/cold-start.json`），对照合同 <300ms 未退化。**非 macOS 编译未验证（本机只有 macOS 目标链，见 tasks 同名记录）**。**6.4 / 6.5 未通过前不得归档。**

@@ -116,3 +116,24 @@
 - 关联约束：ADR 0002 第 6 条冷启动 <300ms（delegate 安装 MUST NOT 在启动路径上做跨进程查询）；
   「不改写源文件」铁律不受影响（本 change 不碰 vault）；进程内机制、不装系统守护（cron living
   spec「运行时定时守护」）。
+## 节点 2：归档记录（实现完成后填写）
+
+> **归档前记录（2026-12-21）**：五要件与状态分列如下；archived 留待编排方归档后补「归档后」节。本 change 是有序链的后一环：先归档 `fix-acceptance-bundle-main-binary-dec20`（本 change 的 design §8.2 包装方案由它取代，6.4 的真机证据依赖它落地）。
+
+### 状态分列
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是（合并 master，`f42d92cd`（主实现）→ `0e500f0a` / `fa07ddb5` / `3af3cb9d` / `229dcd4b`（真机场景与 docs 收尾）） | 独立 reviewer clean / merge，tip 见「五要件 2」 |
+| released | 是：随 0.31.0（`311f7d27`，父 `229dcd4b`） | `.local/releases/release-0.31.0/index.md`（「通知重启点击修复」在列） |
+| machine PASS | 是（`scripts/gate.sh quick` 全绿） | 实现期（`fa07ddb5`）`GATE RESULT: 17/17 PASS（SKIP 1，沿用 0）`，退出码 0，`.local/acceptance/2026-12-20-relaunch-sign-fix/gate-quick-2.log`；归档后最终读数见「归档后」节 |
+| native PASS | 是：252 30/31（1 项 Alex 裁决）+ 170 / 169 PASS + 213 判定项 PASS | `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-21-relaunch-final/`（README.txt + 252/170 steps.md + `alex-deleted-task-toast.png`）；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-20-relaunch-sign-fix/selftest-213/` |
+| archived | 否：待归档 | 归档提交后补 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 已通过（Alex 2026-10-28 逐字「理解了，那我对『进程退出后点击旧通知的诊断』没有异议，请你安排处理。」——三条候选里选定 A 支持进程退出后的旧通知点击，C 明确不选，B 不作方向；见 proposal「裁决留痕」）。实现期无静默扩 scope——diff 只在通知平台层（`src-tauri/src/notify/**`）、cron 状态与守护线程、前端接线层、`src/bindings/**` 与验收套件，与「What Changes / Non-goals」一致。
+2. **独立 reviewer**：非作者 reviewer。主实现 `f42d92cd` 由 reviewer-cron-notification-relaunch-implementatio-r4 审，结论 clean / merge（`.tower/comms/reviews/review-feat-cron-notification-relaunch-implementatio-reviewer-cron-notification-rel-r1-4.md`，reviewed_commit `f42d92cd`）；后续真机场景与 docs 收尾提交 `0e500f0a`（场景 170 竞态）、`fa07ddb5`（重启点击装配抽出 state_session_today + 装配层单测）、`3af3cb9d`（ctx.pid 切新实例 + 252 count 判据正则形态）、`229dcd4b`（拒绝提示停留时长改为待真机手感判断）经独立 reviewer clean / merge 后合入 master。
+3. **tasks 完成**：tasks.md 全勾；6.4（252）与 6.5（169/170/213）已验并就地写证据指针，6.6（节点 2 记录）已执行；171 未勾项就地写明放弃理由（点击段 macOS 27.3 不可自动驱动，跨进程同义面由 252 判据 9 覆盖）；「重复点击同一条的跨进程链路不可构造」由 `cron.rs` 单测守住，已就地写明。
+4. **门禁与真机证据**：machine PASS 与 native PASS 见状态分列（不互相替代）。native 证据落在 `.local/`（git 外、可 `ls`）：252 跨进程点击 / 快照会话 / 四类拒绝，170 跨 vault 点击，213 冷启动投递；Alex 2026-12-21 裁决（原话「采纳 A。」）以真机截图 `alex-deleted-task-toast.png` 作 252「任务已删除给了一句人话提示」一项的证据（套件 FAIL 归因人工模式确认晚于 3.5s 提示消失，非产品缺陷）。
+5. **规格对账（归档前读数）**：`cron` 两个 MODIFIED（通知的投递与点击唤起、触发去重状态与持久化）+ 一个 ADDED（进程退出后的通知点击恢复）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`bash scripts/docs-check.sh` 通过（含 `scripts/openspec-archive-check.mjs` 门禁模式无静默丢段）；`docs/backlog.md` 归档跟踪队列落本 change 一条（唯一）。

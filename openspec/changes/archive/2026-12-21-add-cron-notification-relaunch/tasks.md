@@ -107,30 +107,33 @@
       **median 175.65ms / p95 181.57ms / max 184.72ms**，对照合同值 <300ms 未退化；
       读数落 `.local/perf/cold-start.json`。**未做**旧构建 A/B（本机无历史基线；相对回归门禁
       由 CI 的滚动基线承担，spec「相对回归门禁」条）。
-- [ ] 6.4 bundle 真机：`node scripts/acceptance/run.mjs 252` PASS —— **未通过（两层阻塞，均非产品缺陷）**：
-      ① 验收 bundle 的隔离包装自身有缺陷（见 finding
-      `.tower/comms/findings/20261028-worker-automated-acceptance-ev-bug-bundle-case-env-set-u-bundle-invalid.md`）：
-      `build-bundle.mjs:95` 的 `case` 模式 `*/acceptance/*/env` 与套件实际隔离根（`…/acceptance/env`，
-      少一级）不匹配，**任何一次拉起都被拒**；拒绝分支 `:97` 的 `$ISO_TOKEN` 紧跟全角括号，在
-      `set -u` 下 unbound 崩溃（exit 127）。现场 `.local/acceptance/2026-10-28-m777-bundle/`（两条
-      场景 INVALID，场景段 0.0s）。
-      ② 用「把证据目录嵌到 `…/acceptance/<run>/run`」的布局绕开①的模式（隔离语义不变）后，app
-      能起来，但**通知授权被拒**：启动日志 `通知权限申请失败（… UNErrorDomain error 1.）`，
-      到点通知从未投递 ⇒ 252 在第一步 `waitForNotification` 就超时（180s），点击段一步都没走到。
-      现场 `.local/acceptance/2026-10-28-m777-bundle2/`（启动 1.1s / 就绪 6.1s / 场景 210.6s，判红）。
-      授权是 README「首次通知授权是人肉 checkpoint」那一档，需要 Alex 在系统设置里给验收副本开权限。
-      ③ 即便授权到位，点击段在当前 macOS 构建上仍不可自动驱动（README「cron 通知点击在当前 macOS
-      构建上不可自动驱动」条，M752）——判据不得为此放宽。
-- [ ] 6.5 真机复跑 169 / 170 / 171 / 213，确认进程内点击链路零回归 —— **部分完成**：
-      `169-cron-notify-trigger` **PASS**（场景段 123.7s：到点投递、未点击零运行 / 零模型请求、
-      `cron-state.json` 记录当日首次触发；`.local/acceptance/2026-10-28-m777-dev/`）；
-      `170` **按任务显式跳过**（人工点击段，不尝试自动点击）；
-      `213` **FAIL**（冷启动通知未出现，根因同 6.4 ②：`UNErrorDomain error 1` 授权被拒；通知中心
-      AX 树里只有一条无关的提醒条目）；
-      `171` **未跑**（其判据依赖结果通知的点击，与 6.4 ③ 同一边界，跑了也只能复现同一环境阻塞）。
+- [x] 6.4 bundle 真机：`node scripts/acceptance/run.mjs 252` PASS —— **已验（2026-12-21 真机）**：
+      252 场景 31 项中 30 PASS；1 项「任务已删除时给了一句人话提示」套件 FAIL 归因人工模式确认晚于
+      3.5s 提示消失（Alex 2026-12-21 裁决，原话「采纳 A。」，以其真机截图 `alex-deleted-task-toast.png`
+      作该项证据）。跨进程点击主链路判据 1/2/3/9 全 PASS（`source=relaunch`、`ok`、`action=run` /
+      `open-session`；点击不重跑；快照会话区分度）。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-21-relaunch-final/`
+      （README.txt + `252-cron-click-after-exit/steps.md` + `alex-deleted-task-toast.png`）。
+      原阻塞①②（隔离包装缺陷、通知授权被拒）已由 change `fix-acceptance-bundle-main-binary-dec20`
+      （归档在先）解除；原阻塞③的「人工点击」以人工模式兑现（`clickNotification` 人工模式 + Alex 当场点击）。
+- [x] 6.5 真机复跑 169 / 170 / 171 / 213，确认进程内点击链路零回归 —— **已验 / 部分不可构造**：
+      `169-cron-notify-trigger` **PASS**（2026-10-28 场景段 123.7s；2026-12-20 bundle 模式复跑 PASS，
+      `.local/acceptance/2026-12-20-relaunch-sign-fix/auth-check/` 与 `bundle-run/`）；
+      `170-cron-click-run` **PASS**（2026-12-21，跨 vault 点击后回到目标 vault、面板不收起；
+      `.local/acceptance/2026-12-21-relaunch-final/170-cron-click-run/steps.md`）；
+      `213-cron-startup-notification` **判定项 PASS**（2026-12-20 selftest 证实冷启动投递：
+      `cron_notified{kind: trigger, trigger: startup}` 落盘、未点击零运行；
+      `.local/acceptance/2026-12-20-relaunch-sign-fix/selftest-213/`）；
+      `171-cron-run-then-notify` **未通过（放弃理由）**：其点击段（结果通知 AXPress）在 macOS 27.3
+      上仍不可自动驱动（`AXUIElementPerformAction` -25202，通知中心分组重排；README「cron 通知点击
+      在当前 macOS 构建上不可自动驱动」条），整场跑也只复现同一环境阻塞；其核心语义「结果通知点击
+      → 恢复那次运行会话、不重跑」由 252 判据 9 的**跨进程**同义面覆盖（`open-session` + 快照会话
+      区分度 PASS）。
+- 重复点击同一条通知的**跨进程**链路在 macOS 27.3 不可构造（首击后通知被消费，无法二次跨进程点击），
+  由 `cron.rs` 单测 `first_click_runs_and_repeat_click_only_opens` 与
+  `restart_click_plan_is_assembled_from_the_state_file` 守住（装配层「重复点击只开会话不重跑」的状态级判据）；
+  进程内重复点击幂等由 170 与既有幂等判据覆盖。
 - **非 macOS 编译：未验证（本机只有 macOS 目标链）**。`src-tauri/src/notify/` 的非 macOS 分支
   （逐条等待、整份上下文透传）与 `Cargo.toml` 的 feature 改动**没有**在 Linux / Windows 上编译或
   运行过；本机 `rustup` 只装了 `stable-aarch64-apple-darwin`，没有可用的交叉目标链。此项按未验证
   保留：归档证据面 MUST NOT 宽于实际验证面，与上面的归档禁止口径一并生效。
-- [ ] 6.6 在 `proposal.md` 的节点 2 块记录归档前五要件读数（实现完成后执行，此处仅为提醒）
-      —— **未执行：本轮不具备归档条件**（6.4 / 6.5 未通过），不写节点 2 放行记录。
+- [x] 6.6 在 `proposal.md` 的节点 2 块记录归档前五要件读数 —— **已执行**：见 proposal「节点 2：归档记录」节（五要件 + 状态分列）。
