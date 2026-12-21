@@ -307,9 +307,11 @@ run_lane() {
 # **合计**零用例必须红——过滤器打错 / 文件改名时 Playwright 原本会报 "No tests found" 并退出 1，
 # 拆段后这条防线由 merge-reports.mjs --require-tests 接回（退出码 3）。
 if [[ "$mode" == "compare" && "${LUMIR_VISUAL_LANES:-1}" != "0" ]]; then
-  par_report="$(mktemp -t lumir-visual-lane-parallel)"
-  ser_report="$(mktemp -t lumir-visual-lane-serial)"
-  merged_report="${LUMIR_VISUAL_JSON_REPORT:-$(mktemp -t lumir-visual-lane-merged)}"
+  # 临时文件用带 XXXXXX 的显式模板：GNU mktemp（Linux CI）要求模板含 X，`-t name` 会报
+  # "too few X's in template"；BSD mktemp（macOS）两种写法都接受。$TMPDIR 语义不变。
+  par_report="$(mktemp "${TMPDIR:-/tmp}/lumir-visual-lane-parallel.XXXXXX")"
+  ser_report="$(mktemp "${TMPDIR:-/tmp}/lumir-visual-lane-serial.XXXXXX")"
+  merged_report="${LUMIR_VISUAL_JSON_REPORT:-$(mktemp "${TMPDIR:-/tmp}/lumir-visual-lane-merged.XXXXXX")}"
   par_status=0
   ser_status=0
   merge_status=0
@@ -354,8 +356,8 @@ case "$mode" in
     exit "$status"
     ;;
   stale-check)
-    report_file="$(mktemp -t lumir-visual-stale-report)"
-    output_dir="$(mktemp -d -t lumir-visual-stale-output)"
+    report_file="$(mktemp "${TMPDIR:-/tmp}/lumir-visual-stale-report.XXXXXX")"
+    output_dir="$(mktemp -d "${TMPDIR:-/tmp}/lumir-visual-stale-output.XXXXXX")"
     cleanup() { rm -rf "$output_dir" "$report_file"; }
     trap cleanup EXIT
     status=0
