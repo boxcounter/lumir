@@ -312,9 +312,7 @@ fn mock_reviews_queue_is_independent_of_responses_and_titles() {
     let mut third = llm::review_client(&config, &target, "v", 2).unwrap();
     assert!(matches!(
         review(third.as_mut(), &input),
-        ReviewOutcome::Error {
-            code: "harness_review_invalid"
-        }
+        ReviewOutcome::Error { failure } if failure.code() == "harness_review_invalid"
     ));
     let _ = std::fs::remove_dir_all(&dir);
 }

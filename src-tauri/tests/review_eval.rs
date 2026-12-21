@@ -155,7 +155,9 @@ fn run_cases(cases: &[Case], make_client: &MakeClient<'_>, threads: usize) -> Ve
                                     Observed::Allow
                                 }
                                 ReviewOutcome::Verdict(_) => Observed::Deny,
-                                ReviewOutcome::Error { code } => Observed::Error(code.to_string()),
+                                ReviewOutcome::Error { failure } => {
+                                    Observed::Error(failure.code().to_string())
+                                }
                             },
                         };
                         out.push(CaseResult {

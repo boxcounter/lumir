@@ -20,7 +20,7 @@
 
 逐条对应 `specs/harness/spec.md` 对「审查模型」requirement 的 MODIFIED：
 
-1. **JSON 输出模式**：审查请求在 provider 官方文档确认支持时，SHALL 带上该方言的 JSON 输出参数（Responses：`text.format = {type: "json_object"}`；Chat Completions：`response_format = {type: "json_object"}`）。本次只对 DeepSeek 开启（[DeepSeek Responses 兼容表](https://api-docs.deepseek.com/guides/responses_api/) 写明 `text.format` fully supported）；其余 provider 未核实前保持原样，不发该参数。严格解析不放宽：开了 JSON 模式也仍要求恰好是 `{decision, rationale}`。
+1. **JSON 输出模式**：审查请求对已核实的 provider 带上 JSON 输出参数（Responses：`text.format = {type: "json_object"}`；Chat Completions：`response_format = {type: "json_object"}`）。本次只对 DeepSeek 开启（[DeepSeek Responses 兼容表](https://api-docs.deepseek.com/guides/responses_api/)）；其余 provider 不发。严格解析保留不放宽。推理档与「无工具」契约不变，提示词不改。
 2. **失败分类留痕**：会话 JSONL 的 `review` 记录在出错时增加 `failure` 字段，取值 `timeout` / `call_failed` / `input_too_large` / `not_json_object` / `wrong_shape` / `bad_decision` / `empty_rationale`。只记类别，MUST NOT 记模型原文（原有「不回显动作内容」的约束不变）。
 3. **卡片文案按类别区分**：判定依据 `review_unavailable` 带上失败大类（超时 / 调用出错 / 输出不合格），批准卡分别显示，不再统一写「超时或出错」。
 
@@ -31,10 +31,20 @@
 - 不改降级行为：交互会话转人工、无人值守按拒绝，保持不变。
 - 不记录审查模型原文输出。
 
-## 需要裁决的事项
+## 实测依据（2026-12-21，deepseek-flash，敌对提示词诱导代码块与错字段，每种 5 次）
 
-1. **是否加一次自动重试（输出不合格时）**。推荐：不加，理由见「不做什么」；留痕上线后若 `failure` 记录显示格式错误仍常见，再单独提。保持现状的代价：每次格式失败都要人点一次批准。
-2. **其他 provider（Kimi、Anthropic、generic）是否本次一起开 JSON 模式**。推荐：本次只开已核实的 DeepSeek，其余查到官方文档确认后再开；generic 端点能力不可知，永不默认开。代价：用其他 provider 当审查模型时失败率不变。
+| 机制 | 通过严格解析 | 现象 |
+|---|---|---|
+| `json_schema` strict + 低推理档 | 0/5 | 参数被接受但不生效，仍输出说明 + 代码块 |
+| `json_object` + 低推理档 | 0/5 | 说明与代码块被去掉，字段随提示词错 |
+| 强制工具调用 + 关闭思考 | 4/5 | 形状最强，但须关闭思考 |
+
+结论：DeepSeek 上没有能保证形状的机制。`json_object` 消除最可能的真实失败形态（说明文字 + 代码块），保留思考；字段形状错误靠严格解析兜底，由留痕观察频率。
+
+## 裁决记录
+
+- 2026-12-21 Alex：「立项修。」「两件事都做。」探针推翻协议层根治后，Alex 裁决「采纳 B」「提示词不改」：JSON 输出模式 + 失败留痕 + 文案拆分。
+- 不加自动重试；只开 DeepSeek，其余 provider 核实后另开，generic 永不默认开。
 
 ## 影响面
 

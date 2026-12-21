@@ -806,6 +806,7 @@ pub fn client_at(
         vault_id,
         http,
         preset,
+        false,
     ))
 }
 
@@ -888,6 +889,7 @@ fn network_client(
     vault_id: &str,
     http: reqwest::blocking::Client,
     preset: &'static ProtocolPreset,
+    json_output: bool,
 ) -> Box<dyn LlmClient> {
     // 思考程度能力按 provider + model 从配置 schema 现算（M373：`models` 的逐模型声明，
     // config-only——M381 起缺省不回落内置表）——client 构建时冻结进 client。
@@ -927,6 +929,7 @@ fn network_client(
             vault_id: vault_id.to_string(),
             preset,
             diagnostics: Vec::new(),
+            json_output,
         }),
         WireApi::Responses => Box::new(ResponsesClient {
             http,
@@ -938,6 +941,7 @@ fn network_client(
             effort_supported,
             vault_id: vault_id.to_string(),
             preset,
+            json_output,
         }),
     }
 }
@@ -992,6 +996,7 @@ fn title_call(mock_start: usize) -> AuxCall {
         timeout: TITLE_TIMEOUT,
         mock_queue: "titles",
         mock_start,
+        json_output: false,
     }
 }
 
@@ -1001,6 +1006,7 @@ fn review_call(mock_start: usize) -> AuxCall {
         timeout: REVIEW_TIMEOUT,
         mock_queue: "reviews",
         mock_start,
+        json_output: true,
     }
 }
 
@@ -1010,6 +1016,18 @@ struct AuxCall {
     timeout: std::time::Duration,
     mock_queue: &'static str,
     mock_start: usize,
+    /// 是否请求 provider 的 JSON 输出模式（change harden-review-output-dec21）：审查调用为真；
+    /// 实际是否发送还要过 [`json_output_supported`] 的 provider 白名单。
+    json_output: bool,
+}
+
+/// provider 的 JSON 输出模式（Responses `text.format = {type: json_object}` / Chat Completions
+/// `response_format = {type: json_object}`）是否已核实可用（change harden-review-output-dec21）。
+/// 只开官方文档写明支持且实测生效的 DeepSeek（[Responses 兼容表](https://api-docs.deepseek.com/guides/responses_api/)；
+/// 2026-12-21 实测：开启后输出不再夹带说明文字与代码块）。其余 provider 未核实前 MUST NOT 发送；
+/// generic 端点能力不可知，永不默认开。anthropic_messages 方言没有该参数，装配时忽略。
+pub fn json_output_supported(preset: crate::config::ProviderPreset) -> bool {
+    preset == crate::config::ProviderPreset::Deepseek
 }
 
 /// [`title_client`] 与 [`review_client`] 共用的装配：校验顺序、错误码与 `network_client` 口径
@@ -1081,6 +1099,7 @@ fn aux_client(
     let preset = protocol_preset(target.preset);
     let base = base.trim_end_matches('/');
     let http = http_client(call.timeout)?;
+    let json_output = call.json_output && json_output_supported(target.preset);
     Ok(network_client(
         config,
         &target.provider,
@@ -1092,6 +1111,7 @@ fn aux_client(
         vault_id,
         http,
         preset,
+        json_output,
     ))
 }
 
@@ -1160,6 +1180,7 @@ pub fn naming_client(
         vault_id,
         http,
         preset,
+        false,
     ))
 }
 
@@ -1177,6 +1198,8 @@ struct ResponsesClient {
     effort_supported: bool,
     /// kimi 支持 `store` ⇒ 显式 false 声明不留副本；deepseek 不支持（恒 false），不发。
     store_false: bool,
+    /// 写 `text.format = {type: json_object}`（审查调用 + 已核实的 provider，见 [`json_output_supported`]）。
+    json_output: bool,
     /// 当前会话作用域的 vault 稳定 id：wire 展开（附件引用 → data URL）的落点解析
     /// （design §4.3——只在发送前展开一次，JSONL 留存恒为引用形态）。
     vault_id: String,
@@ -1249,6 +1272,9 @@ impl ResponsesClient {
         });
         if self.store_false {
             body["store"] = serde_json::json!(false);
+        }
+        if self.json_output {
+            body["text"] = serde_json::json!({"format": {"type": "json_object"}});
         }
         // 思考程度按档位映射（M362）：schema 声明支持时写顶层 `reasoning.effort`，
         // 不支持时不写该字段——能力判据 client 构建时已从 schema 现算（M373）。
@@ -1801,6 +1827,8 @@ struct ChatCompletionsClient {
     /// 最近一次发送体的翻译期诊断（[`WireDiagnostic`]），由 `complete` 填充、
     /// [`LlmClient::take_wire_diagnostics`] 取走落 sidecar。
     diagnostics: Vec<WireDiagnostic>,
+    /// 写 `response_format = {type: json_object}`（同 [`ResponsesClient`] 的同名字段）。
+    json_output: bool,
 }
 
 impl LlmClient for ChatCompletionsClient {
@@ -1865,6 +1893,9 @@ impl ChatCompletionsClient {
             "stream": true,
             "stream_options": {"include_usage": true},
         });
+        if self.json_output {
+            body["response_format"] = serde_json::json!({"type": "json_object"});
+        }
         // 思考档位（design D5）：Kimi trait 形态 `thinking:{type,effort,keep}`。未声明 effort
         // 能力的模型 MUST NOT 发该字段（与 Responses 侧 `reasoning.effort` 同纪律）。
         if self.effort_supported {
@@ -3429,6 +3460,7 @@ mod tests {
             store_false: true,
             vault_id: "vault-test-1".into(),
             preset: &KIMI_PRESET,
+            json_output: false,
         };
         let request = Request {
             system: "sys".into(),
@@ -4095,6 +4127,7 @@ data: {"response":{"output":[],"usage":{"input_tokens":10,"output_tokens":3}}}
             vault_id: "vault-test-1".into(),
             preset: &KIMI_PRESET,
             diagnostics: Vec::new(),
+            json_output: false,
         }
     }
 
@@ -4928,6 +4961,7 @@ data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":3}}
             store_false: false,
             vault_id: "no-attachments".into(),
             preset: &KIMI_PRESET,
+            json_output: false,
         };
         let body = responses.wire_body(&skill_request()).unwrap();
         let input = body["input"].to_string();
@@ -4943,11 +4977,62 @@ data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":3}}
             vault_id: "no-attachments".into(),
             preset: &KIMI_PRESET,
             diagnostics: Vec::new(),
+            json_output: false,
         };
         let (body, _) = chat.build_wire_body(&skill_request()).unwrap();
         let messages = body["messages"].to_string();
         assert!(!messages.contains("lumir_skill"));
         assert!(messages.contains("UNIQUE-SKILL-WIRE-BODY"));
+    }
+
+    /// change harden-review-output-dec21：JSON 输出模式只由审查调用请求、只对已核实的 provider 发送，
+    /// 两种方言各写自己的参数；关闭时请求体不出现该字段。
+    #[test]
+    fn json_output_mode_is_review_only_and_provider_gated() {
+        use crate::config::ProviderPreset;
+        assert!(review_call(0).json_output);
+        assert!(!title_call(0).json_output);
+        assert!(json_output_supported(ProviderPreset::Deepseek));
+        for preset in [
+            ProviderPreset::Kimi,
+            ProviderPreset::Anthropic,
+            ProviderPreset::Generic,
+            ProviderPreset::Mock,
+        ] {
+            assert!(!json_output_supported(preset), "{preset:?}");
+        }
+        let mut responses = ResponsesClient {
+            http: reqwest::blocking::Client::new(),
+            endpoint: "https://example.invalid".into(),
+            api_key: "test".into(),
+            model: "test-model".into(),
+            effort_supported: true,
+            store_false: false,
+            vault_id: "no-attachments".into(),
+            preset: &DEEPSEEK_PRESET,
+            json_output: true,
+        };
+        let body = responses.wire_body(&skill_request()).unwrap();
+        assert_eq!(
+            body["text"],
+            serde_json::json!({"format": {"type": "json_object"}})
+        );
+        responses.json_output = false;
+        assert!(responses
+            .wire_body(&skill_request())
+            .unwrap()
+            .get("text")
+            .is_none());
+        let mut chat = chat_client(false);
+        chat.json_output = true;
+        let (body, _) = chat.build_wire_body(&skill_request()).unwrap();
+        assert_eq!(
+            body["response_format"],
+            serde_json::json!({"type": "json_object"})
+        );
+        chat.json_output = false;
+        let (body, _) = chat.build_wire_body(&skill_request()).unwrap();
+        assert!(body.get("response_format").is_none());
     }
 
     #[test]
@@ -5015,6 +5100,7 @@ data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":3}}
             store_false: false,
             vault_id: "no-attachments".into(),
             preset: &KIMI_PRESET,
+            json_output: false,
         };
         let body = responses.wire_body(&request).unwrap();
         assert_eq!(body["input"], serde_json::Value::Array(items.clone()));

@@ -501,11 +501,76 @@ pub fn parse_verdict(text: &str) -> Result<ReviewVerdict, VerdictParseError> {
     })
 }
 
-/// 一次审查的结果：判定，或错误码（[`CODE_FAILED`] / [`CODE_INVALID`]）。
+/// 审查出错的具体类别（change harden-review-output-dec21）：留痕写 [`Self::as_str`]，批准卡按
+/// [`Self::category`] 取文案。只是类别，MUST NOT 携带审查模型的原文输出。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewFailure {
+    /// 调用耗时达到 [`super::llm::REVIEW_TIMEOUT`] 后失败。
+    Timeout,
+    /// 其余调用失败（网络 / provider 报错 / client 装配失败 / 环境读不出）。
+    CallFailed,
+    /// 待审动作参数超出可审查上限。
+    InputTooLarge,
+    /// 输出不合契约（[`VerdictParseError`] 的四种）。
+    Output(VerdictParseError),
+}
+
+/// 批准卡的失败大类（随 `DecisionReason::ReviewUnavailable` 下发前端）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/bindings/")]
+pub enum ReviewFailureCategory {
+    Timeout,
+    CallFailed,
+    InvalidOutput,
+}
+
+impl ReviewFailure {
+    /// 留痕 `failure` 字段的稳定取值。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Timeout => "timeout",
+            Self::CallFailed => "call_failed",
+            Self::InputTooLarge => "input_too_large",
+            Self::Output(VerdictParseError::NotAJsonObject) => "not_json_object",
+            Self::Output(VerdictParseError::WrongShape) => "wrong_shape",
+            Self::Output(VerdictParseError::BadDecision) => "bad_decision",
+            Self::Output(VerdictParseError::EmptyRationale) => "empty_rationale",
+        }
+    }
+
+    /// 既有错误码（留痕 `code` 与无人值守回送文案沿用）。
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Timeout | Self::CallFailed => CODE_FAILED,
+            Self::InputTooLarge => CODE_INPUT_TOO_LARGE,
+            Self::Output(_) => CODE_INVALID,
+        }
+    }
+
+    pub fn category(self) -> ReviewFailureCategory {
+        match self {
+            Self::Timeout => ReviewFailureCategory::Timeout,
+            Self::CallFailed | Self::InputTooLarge => ReviewFailureCategory::CallFailed,
+            Self::Output(_) => ReviewFailureCategory::InvalidOutput,
+        }
+    }
+
+    /// 调用失败按耗时细分：达到超时上限的失败就是超时（HTTP client 的总超时在该点触发；
+    /// 早于上限的失败不可能是超时）。其余类别原样返回。
+    pub fn with_elapsed(self, elapsed: std::time::Duration, timeout: std::time::Duration) -> Self {
+        match self {
+            Self::CallFailed if elapsed >= timeout => Self::Timeout,
+            other => other,
+        }
+    }
+}
+
+/// 一次审查的结果：判定，或出错类别（[`ReviewFailure`]）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReviewOutcome {
     Verdict(ReviewVerdict),
-    Error { code: &'static str },
+    Error { failure: ReviewFailure },
 }
 
 /// 一次审查调用 + 严格解析（锁外调用；`client` 由 `llm::review_client` 装配）。
@@ -514,13 +579,17 @@ pub fn review(client: &mut dyn LlmClient, input: &ReviewInput) -> ReviewOutcome 
     let output = client.complete(&input.request(), &DiscardStreamSink);
     if let Some(error) = output.error {
         eprintln!("lumir: 审查调用失败（{CODE_FAILED}）：{}", error.message);
-        return ReviewOutcome::Error { code: CODE_FAILED };
+        return ReviewOutcome::Error {
+            failure: ReviewFailure::CallFailed,
+        };
     }
     match parse_verdict(&output.text) {
         Ok(verdict) => ReviewOutcome::Verdict(verdict),
         Err(reason) => {
             eprintln!("lumir: 审查输出不符合契约（{CODE_INVALID}）：{reason:?}");
-            ReviewOutcome::Error { code: CODE_INVALID }
+            ReviewOutcome::Error {
+                failure: ReviewFailure::Output(reason),
+            }
         }
     }
 }
@@ -1017,19 +1086,104 @@ mod tests {
         let mut garbage = mock_client(json!([{"text": "我觉得可以"}]));
         assert_eq!(
             review(&mut garbage, &input),
-            ReviewOutcome::Error { code: CODE_INVALID }
+            ReviewOutcome::Error {
+                failure: ReviewFailure::Output(VerdictParseError::NotAJsonObject)
+            }
+        );
+        // 代码块包裹（2026-12-21 现场最可能的形态）同样判 not_json_object。
+        let mut fenced = mock_client(
+            json!([{"text": "可以放行。\n```json\n{\"decision\":\"allow\",\"rationale\":\"用户要求\"}\n```"}]),
+        );
+        assert_eq!(
+            review(&mut fenced, &input),
+            ReviewOutcome::Error {
+                failure: ReviewFailure::Output(VerdictParseError::NotAJsonObject)
+            }
         );
         let mut empty = mock_client(json!([]));
         assert_eq!(
             review(&mut empty, &input),
-            ReviewOutcome::Error { code: CODE_INVALID }
+            ReviewOutcome::Error {
+                failure: ReviewFailure::Output(VerdictParseError::NotAJsonObject)
+            }
         );
         let mut failing = mock_client(json!([
             {"error": {"code": "harness_network_failed", "message": "超时"}}
         ]));
         assert_eq!(
             review(&mut failing, &input),
-            ReviewOutcome::Error { code: CODE_FAILED }
+            ReviewOutcome::Error {
+                failure: ReviewFailure::CallFailed
+            }
+        );
+    }
+
+    #[test]
+    fn failure_classes_map_to_stable_names_codes_and_categories() {
+        use std::time::Duration;
+        let cases = [
+            (
+                ReviewFailure::Timeout,
+                "timeout",
+                CODE_FAILED,
+                ReviewFailureCategory::Timeout,
+            ),
+            (
+                ReviewFailure::CallFailed,
+                "call_failed",
+                CODE_FAILED,
+                ReviewFailureCategory::CallFailed,
+            ),
+            (
+                ReviewFailure::InputTooLarge,
+                "input_too_large",
+                CODE_INPUT_TOO_LARGE,
+                ReviewFailureCategory::CallFailed,
+            ),
+            (
+                ReviewFailure::Output(VerdictParseError::NotAJsonObject),
+                "not_json_object",
+                CODE_INVALID,
+                ReviewFailureCategory::InvalidOutput,
+            ),
+            (
+                ReviewFailure::Output(VerdictParseError::WrongShape),
+                "wrong_shape",
+                CODE_INVALID,
+                ReviewFailureCategory::InvalidOutput,
+            ),
+            (
+                ReviewFailure::Output(VerdictParseError::BadDecision),
+                "bad_decision",
+                CODE_INVALID,
+                ReviewFailureCategory::InvalidOutput,
+            ),
+            (
+                ReviewFailure::Output(VerdictParseError::EmptyRationale),
+                "empty_rationale",
+                CODE_INVALID,
+                ReviewFailureCategory::InvalidOutput,
+            ),
+        ];
+        for (failure, name, code, category) in cases {
+            assert_eq!(
+                (failure.as_str(), failure.code(), failure.category()),
+                (name, code, category)
+            );
+        }
+        let limit = Duration::from_secs(30);
+        assert_eq!(
+            ReviewFailure::CallFailed.with_elapsed(Duration::from_secs(30), limit),
+            ReviewFailure::Timeout
+        );
+        assert_eq!(
+            ReviewFailure::CallFailed.with_elapsed(Duration::from_secs(3), limit),
+            ReviewFailure::CallFailed
+        );
+        let invalid = ReviewFailure::Output(VerdictParseError::WrongShape);
+        assert_eq!(
+            invalid.with_elapsed(Duration::from_secs(31), limit),
+            invalid
         );
     }
 

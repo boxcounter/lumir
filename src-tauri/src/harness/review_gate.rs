@@ -215,7 +215,7 @@ pub fn call_review(
                 eprintln!("lumir: 审查 client 装配失败：{}", error.message);
                 (
                     ReviewOutcome::Error {
-                        code: review::CODE_FAILED,
+                        failure: review::ReviewFailure::CallFailed,
                     },
                     0,
                     None,
@@ -228,11 +228,19 @@ pub fn call_review(
             let _ = runtime.with_session(scope, |session| session.set_review_cursor(next));
         }
     }
+    let elapsed = started.elapsed();
+    // 调用失败按耗时细分出超时（change harden-review-output-dec21）。
+    let outcome = match outcome {
+        ReviewOutcome::Error { failure } => ReviewOutcome::Error {
+            failure: failure.with_elapsed(elapsed, llm::REVIEW_TIMEOUT),
+        },
+        verdict => verdict,
+    };
     ReviewRun {
         outcome,
         provider: target.provider.clone(),
         model: target.model.clone(),
-        duration_ms: started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
+        duration_ms: elapsed.as_millis().min(u128::from(u64::MAX)) as u64,
     }
 }
 
@@ -259,9 +267,11 @@ pub fn record_payload(
             });
             payload["rationale"] = json!(verdict.rationale);
         }
-        (ReviewOutcome::Error { code }, _) => {
+        (ReviewOutcome::Error { failure }, _) => {
             payload["decision"] = json!("error");
-            payload["code"] = json!(code);
+            payload["code"] = json!(failure.code());
+            // 失败类别（change harden-review-output-dec21）：只记类别，不记审查模型原文。
+            payload["failure"] = json!(failure.as_str());
         }
     }
     if let Some(code) = extra_error {
@@ -269,4 +279,42 @@ pub fn record_payload(
         payload["code"] = json!(code);
     }
     payload
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::harness::review::{ReviewFailure, VerdictParseError};
+
+    /// change harden-review-output-dec21：出错记录写稳定的失败类别与原错误码，不含模型原文字段。
+    #[test]
+    fn error_record_carries_failure_class_without_model_text() {
+        let run = ReviewRun {
+            outcome: ReviewOutcome::Error {
+                failure: ReviewFailure::Output(VerdictParseError::NotAJsonObject),
+            },
+            provider: "deepseek".into(),
+            model: "deepseek-flash".into(),
+            duration_ms: 2891,
+        };
+        let payload = record_payload("c1", "vault_delete", &run, None);
+        assert_eq!(payload["decision"], "error");
+        assert_eq!(payload["code"], review::CODE_INVALID);
+        assert_eq!(payload["failure"], "not_json_object");
+        let keys: Vec<&String> = payload.as_object().unwrap().keys().collect();
+        assert_eq!(
+            keys,
+            [
+                "call_id",
+                "code",
+                "decision",
+                "duration_ms",
+                "failure",
+                "kind",
+                "model",
+                "provider",
+                "tool"
+            ]
+        );
+    }
 }

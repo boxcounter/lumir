@@ -1050,7 +1050,7 @@ export function reviewLineText(verdict: ReviewVerdict): string {
  *  `undefined`——调用方据此不出该行，MUST NOT 伪造依据（旧载荷 / 未来新增 kind 的降级面）。 */
 export function parseDecisionReason(value: unknown): DecisionReason | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const raw = value as { kind?: unknown; cause?: unknown; rule?: unknown; approval?: unknown };
+  const raw = value as { kind?: unknown; cause?: unknown; rule?: unknown; approval?: unknown; failure?: unknown };
   const cause =
     raw.cause === "rule" ||
     raw.cause === "unsegmentable" ||
@@ -1061,9 +1061,22 @@ export function parseDecisionReason(value: unknown): DecisionReason | undefined 
   const rule = typeof raw.rule === "string" && raw.rule !== "" ? raw.rule : undefined;
   switch (raw.kind) {
     case "tier_ask":
-    case "review_unavailable":
       if (cause === undefined) return undefined;
       return rule === undefined ? { kind: raw.kind, cause } : { kind: raw.kind, cause, rule };
+    case "review_unavailable": {
+      if (cause === undefined) return undefined;
+      // 失败大类（change harden-review-output-dec21）：未知取值按缺席处理，退回通用文案。
+      const failure =
+        raw.failure === "timeout" || raw.failure === "call_failed" || raw.failure === "invalid_output"
+          ? raw.failure
+          : undefined;
+      return {
+        kind: "review_unavailable",
+        cause,
+        ...(rule === undefined ? {} : { rule }),
+        ...(failure === undefined ? {} : { failure }),
+      };
+    }
     case "user_requested":
       return { kind: "user_requested" };
     case "cron_change":
@@ -1112,8 +1125,19 @@ export function approvalReasonText(reason: DecisionReason | undefined): string |
         tier: tierFullName("ask"),
         desc: tierDescription("ask"),
       });
-    case "review_unavailable":
-      return t("D1286", { cause: boundaryCauseText(reason.cause, reason.rule) });
+    case "review_unavailable": {
+      const cause = boundaryCauseText(reason.cause, reason.rule);
+      switch (reason.failure) {
+        case "timeout":
+          return t("D1374", { cause });
+        case "call_failed":
+          return t("D1375", { cause });
+        case "invalid_output":
+          return t("D1376", { cause });
+        default:
+          return t("D1286", { cause });
+      }
+    }
     case "user_requested":
       return t("D1287");
     case "cron_change":

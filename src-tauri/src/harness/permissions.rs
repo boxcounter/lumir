@@ -92,12 +92,16 @@ pub enum DecisionReason {
         #[ts(optional)]
         rule: Option<String>,
     },
-    /// 审查模型超时 / 出错，交互会话转人工。
+    /// 审查模型超时 / 出错，交互会话转人工。`failure` = 失败大类（change harden-review-output-dec21），
+    /// 批准卡据此区分超时 / 调用出错 / 输出不合格。
     ReviewUnavailable {
         cause: BoundaryCause,
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         rule: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        failure: Option<super::review::ReviewFailureCategory>,
     },
     /// 模型带 `ask_user: true` 重发：直接进人的批准卡（任何档位）。
     UserRequested,
@@ -3956,8 +3960,17 @@ mod tests {
                 DecisionReason::ReviewUnavailable {
                     cause: BoundaryCause::Unsegmentable,
                     rule: Some("x".into()),
+                    failure: None,
                 },
                 serde_json::json!({"kind": "review_unavailable", "cause": "unsegmentable", "rule": "x"}),
+            ),
+            (
+                DecisionReason::ReviewUnavailable {
+                    cause: BoundaryCause::Delete,
+                    rule: None,
+                    failure: Some(crate::harness::review::ReviewFailureCategory::InvalidOutput),
+                },
+                serde_json::json!({"kind": "review_unavailable", "cause": "delete", "failure": "invalid_output"}),
             ),
             (
                 DecisionReason::UserRequested,

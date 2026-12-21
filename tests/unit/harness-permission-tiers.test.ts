@@ -157,6 +157,16 @@ test("parseDecisionReason：新集合逐形状接受，旧三个 kind 与不上�
     kind: "review_unavailable",
     cause: "escalate",
   });
+  assert.deepEqual(parseDecisionReason({ kind: "review_unavailable", cause: "delete", failure: "invalid_output" }), {
+    kind: "review_unavailable",
+    cause: "delete",
+    failure: "invalid_output",
+  });
+  // 未知失败类别按缺席处理（退回通用文案），不整条丢弃。
+  assert.deepEqual(parseDecisionReason({ kind: "review_unavailable", cause: "delete", failure: "mystery" }), {
+    kind: "review_unavailable",
+    cause: "delete",
+  });
   assert.deepEqual(parseDecisionReason({ kind: "user_requested" }), { kind: "user_requested" });
   assert.deepEqual(parseDecisionReason({ kind: "cron_change" }), { kind: "cron_change" });
   assert.deepEqual(parseDecisionReason({ kind: "policy_change" }), { kind: "policy_change" });
@@ -204,7 +214,15 @@ test("approvalReasonText：tier_ask 点名成因并带出「逐个问我」与�
     assert.equal(approvalReasonText({ kind: "command_forbidden", rule: "x" }), null);
     assert.equal(approvalReasonText(undefined), null);
   });
+  inLanguage("zh", () => {
+    // change harden-review-output-dec21：按失败大类分别说明。
+    assert.equal(approvalReasonText({ kind: "review_unavailable", cause: "delete", failure: "timeout" })?.endsWith("审查模型超时，转交你确认"), true);
+    assert.equal(approvalReasonText({ kind: "review_unavailable", cause: "delete", failure: "call_failed" })?.endsWith("审查模型调用出错，转交你确认"), true);
+    assert.equal(approvalReasonText({ kind: "review_unavailable", cause: "delete", failure: "invalid_output" })?.endsWith("审查模型输出不合格，转交你确认"), true);
+  });
   inLanguage("en", () => {
+    assert.match(approvalReasonText({ kind: "review_unavailable", cause: "delete", failure: "invalid_output" }) ?? "", /returned an invalid answer/);
+    assert.match(approvalReasonText({ kind: "review_unavailable", cause: "delete", failure: "timeout" }) ?? "", /timed out, so/);
     assert.match(approvalReasonText({ kind: "tier_ask", cause: "rule", rule: "git push" }) ?? "", /Ask me each time/);
   });
 });

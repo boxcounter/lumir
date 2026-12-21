@@ -3551,6 +3551,18 @@ const COPY_TABLE = {
   // 复制菜单的两项——「复制相对路径」/「复制绝对路径」。成功提示仍用 D947，失败复用 D155。
   D1372: { zh: "复制相对路径", en: "Copy relative path" },
   D1373: { zh: "复制绝对路径", en: "Copy absolute path" },
+  D1374: {
+    zh: "{cause}。审查模型超时，转交你确认",
+    en: "{cause}. The review model timed out, so it is handed to you",
+  },
+  D1375: {
+    zh: "{cause}。审查模型调用出错，转交你确认",
+    en: "{cause}. The review model call failed, so it is handed to you",
+  },
+  D1376: {
+    zh: "{cause}。审查模型输出不合格，转交你确认",
+    en: "{cause}. The review model returned an invalid answer, so it is handed to you",
+  },
 
 } satisfies Record<string, CopyEntry>;
 

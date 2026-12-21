@@ -4054,7 +4054,7 @@ mod tests {
         assert_eq!(json["source"]["kind"], "subrun");
         assert_eq!(
             json["reason"],
-            serde_json::json!({"kind": "review_unavailable", "cause": "delete"})
+            serde_json::json!({"kind": "review_unavailable", "cause": "delete", "failure": "call_failed"})
         );
         assert!(f.scope.root.join("a.md").exists(), "批准前零副作用");
         f.runtime

@@ -2663,8 +2663,12 @@ fn review_execute<C: RunContext>(
     );
     let assembled = match &environment {
         Some(environment) => review::assemble_review_input(&messages, &action, environment)
-            .map_err(|error| error.code()),
-        None => Err(review::CODE_FAILED),
+            .map_err(|error| match error {
+                review::ReviewInputError::ArgumentsTooLarge { .. } => {
+                    review::ReviewFailure::InputTooLarge
+                }
+            }),
+        None => Err(review::ReviewFailure::CallFailed),
     };
     let run = match assembled {
         Ok(input) => match ctx.run_review(&input) {
@@ -2672,8 +2676,8 @@ fn review_execute<C: RunContext>(
             // 审查调用等待期间本轮被停止：不执行，也不留审查记录（没有结论）。
             None => return (not_executed_after_stop(), None, None),
         },
-        Err(code) => review_gate::ReviewRun {
-            outcome: review::ReviewOutcome::Error { code },
+        Err(failure) => review_gate::ReviewRun {
+            outcome: review::ReviewOutcome::Error { failure },
             provider: String::new(),
             model: String::new(),
             duration_ms: 0,
@@ -2723,7 +2727,8 @@ fn review_execute<C: RunContext>(
                 }
             }
         }
-        review::ReviewOutcome::Error { code } => {
+        review::ReviewOutcome::Error { failure } => {
+            let code = failure.code();
             if ctx.approval_policy() == super::run::ApprovalPolicy::RejectUnavailable {
                 // 无人值守：审查不可用 ⇒ 按拒绝回送，运行继续。
                 return (
@@ -2746,6 +2751,7 @@ fn review_execute<C: RunContext>(
                     reason: Some(permissions::DecisionReason::ReviewUnavailable {
                         cause: boundary.cause,
                         rule: boundary.rule,
+                        failure: Some(failure.category()),
                     }),
                 },
             );
@@ -4471,9 +4477,9 @@ mod tests {
     /// 人批准后照常执行，且批准记录没有 remember / persist_rule。出错不计入熔断。
     #[test]
     fn review_error_or_invalid_output_hands_over_to_the_human_gate_in_interactive_runs() {
-        for (name, fixture) in [
-            ("failed", serde_json::json!({"responses": [], "reviews": [{"error": {"code": "harness_timeout", "message": "超时"}}]}).to_string()),
-            ("invalid", review_script(&["这不是 JSON"])),
+        for (name, fixture, failure) in [
+            ("failed", serde_json::json!({"responses": [], "reviews": [{"error": {"code": "harness_timeout", "message": "超时"}}]}).to_string(), "call_failed"),
+            ("invalid", review_script(&["这不是 JSON"]), "invalid_output"),
         ] {
             let (root, scope, config, runtime, _xdg) =
                 bench(&format!("review-human-{name}"), r#"{"deny": []}"#, Some(&fixture), false);
@@ -4487,7 +4493,7 @@ mod tests {
             let json = serde_json::to_value(&pending).unwrap();
             assert_eq!(
                 json["reason"],
-                serde_json::json!({"kind": "review_unavailable", "cause": "delete"}),
+                serde_json::json!({"kind": "review_unavailable", "cause": "delete", "failure": failure}),
                 "{name}"
             );
             assert!(json.get("remember").is_none() && json.get("persist_rule").is_none());
