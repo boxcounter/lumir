@@ -3614,6 +3614,9 @@ const COPY_TABLE = {
   D1434: { zh: "{days} {time}", en: "{days} {time}" },
   // D1435：「近 7 天」按天汇总里「那天只有没处理的提醒、没有任何运行」的说法（不声称运行）。
   D1435: { zh: "{count} 条提醒等你处理", en: "{count} reminders need you" },
+  // D1436：「近 7 天」按天汇总里「没有失败、但有没跑完的运行（in_flight 残留）」的说法——
+  // 这天不得说「全部完成」（D1426 只在当天每条运行都是 completed 时才用）。
+  D1436: { zh: "{count} 次运行，{unfinished} 次没有跑完", en: "{count} runs, {unfinished} did not finish" },
 
 } satisfies Record<string, CopyEntry>;
 

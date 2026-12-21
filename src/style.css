@@ -1066,7 +1066,8 @@ body {
 .cron-ic.is-wait::before,
 .cron-ic.is-next::before,
 .cron-ic.is-off::before,
-.cron-ic.is-run::before {
+.cron-ic.is-run::before,
+.cron-ic.is-unfinished::before {
   content: "";
   width: 7px;
   height: 7px;
@@ -1082,12 +1083,17 @@ body {
 .cron-ic.is-off::before {
   border: 1px dashed var(--text-3);
 }
+/* 「近 7 天」那天有没跑完的运行（in_flight 残留）：中性态空心环，不带完成 / 失败色。 */
+.cron-ic.is-unfinished::before {
+  border: 1px solid var(--text-3);
+}
 /* 亚像素线宽只在 eink 作用域出现（强调档改由线宽承担，规则⑧）：light / dark 用整数线宽。 */
 :root[data-theme="eink"] .cron-ic.is-wait::before {
   border-width: 1.6px;
 }
 :root[data-theme="eink"] .cron-ic.is-next::before,
-:root[data-theme="eink"] .cron-ic.is-off::before {
+:root[data-theme="eink"] .cron-ic.is-off::before,
+:root[data-theme="eink"] .cron-ic.is-unfinished::before {
   border-width: 1.4px;
 }
 .cron-ic.is-run::before {

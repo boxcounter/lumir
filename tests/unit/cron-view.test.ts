@@ -261,6 +261,41 @@ test("近 7 天：运行次数只数真正发生过的运行，只有未处理�
   );
 });
 
+test("近 7 天：只有全部 completed 才说「全部完成」；有 in_flight 残留改说没跑完，有失败仍按失败口径", () => {
+  const days = weekRows(
+    [
+      task([
+        // 12-19：两条都完成。
+        run({ started_at: at(9, 0, -2), status: "completed" }),
+        run({ started_at: at(13, 0, -2), status: "completed" }),
+        // 12-18：一条完成 + 一条没跑完（运行中途进程崩溃、终态回执丢失的残留）。
+        run({ started_at: at(9, 0, -3), status: "completed" }),
+        run({ started_at: at(13, 0, -3), status: "in_flight", session_id: null }),
+        // 12-17：只有一条没跑完的残留。
+        run({ started_at: at(9, 0, -4), status: "in_flight", session_id: null }),
+        // 12-16：一条失败 + 一条没跑完的残留。
+        run({ started_at: at(9, 0, -5), status: "failed", failure: { step: "run", reason: "model" } }),
+        run({ started_at: at(13, 0, -5), status: "in_flight", session_id: null }),
+      ]),
+    ],
+    NOW,
+  );
+  assert.deepEqual(
+    days.map((day) => [day.dateKey, day.kind, day.summary]),
+    [
+      ["2026-12-19", "ok", "2 次运行全部完成"],
+      ["2026-12-18", "unfinished", "2 次运行，1 次没有跑完"],
+      ["2026-12-17", "unfinished", "1 次运行，1 次没有跑完"],
+      ["2026-12-16", "fail", "2 次运行，1 次失败"],
+    ],
+  );
+  for (const day of days) {
+    if (day.kind !== "ok") {
+      assert.ok(!day.summary.includes("全部完成"), `${day.dateKey} 不是全部完成却说了「全部完成」`);
+    }
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 失败详情与保留上限
 // ---------------------------------------------------------------------------

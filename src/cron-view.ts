@@ -228,8 +228,9 @@ export interface NextRow {
 export interface WeekDayRow {
   dateKey: string;
   label: string;
-  /** `wait` = 那天只有没处理的提醒、没有任何运行。 */
-  kind: "ok" | "fail" | "wait";
+  /** `wait` = 那天只有没处理的提醒、没有任何运行；
+   *  `unfinished` = 没有失败、但有没跑完的运行（`in_flight` 残留）——中性态，不声称完成。 */
+  kind: "ok" | "fail" | "wait" | "unfinished";
   summary: string;
   runs: TimelineRow[];
 }
@@ -391,16 +392,22 @@ export function weekRows(tasks: readonly CronTask[], now: number): WeekDayRow[] 
     const runCount = runs.filter((flat) => RUN_STATUSES.includes(flat.run.status)).length;
     const failed = runs.filter((flat) => flat.run.status === "failed").length;
     const pending = runs.filter((flat) => flat.run.status === "notified").length;
+    const unfinished = runs.filter((flat) => flat.run.status === "in_flight").length;
     days.push({
       dateKey: key,
       label: t(WEEKDAY_BY_INDEX[new Date(dayMillis).getDay()] ?? "D537"),
-      kind: failed > 0 ? "fail" : runCount === 0 ? "wait" : "ok",
+      kind: failed > 0 ? "fail" : runCount === 0 ? "wait" : unfinished > 0 ? "unfinished" : "ok",
+      // 「全部完成」只在当天每一条运行都是 completed 时才说：有失败先按失败口径（D1427，本就不声称
+      // 完成）；没有失败但留着 in_flight（运行中途进程崩溃、终态回执丢失的残留）时改说 D1436，
+      // 不把「没跑完」说成「全部完成」。
       summary:
         failed > 0
           ? t("D1427", { count: runCount, failed })
           : runCount === 0
             ? t("D1435", { count: pending })
-            : t("D1426", { count: runCount }),
+            : unfinished > 0
+              ? t("D1436", { count: runCount, unfinished })
+              : t("D1426", { count: runCount }),
       runs: runs.map(rowOf),
     });
   }

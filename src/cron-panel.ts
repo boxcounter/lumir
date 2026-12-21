@@ -43,7 +43,7 @@ export interface CronUi {
 
 const POPOVER_ID = "lumir-cron-popover";
 
-type IconKind = "ok" | "fail" | "wait" | "run" | "next" | "off";
+type IconKind = "ok" | "fail" | "wait" | "run" | "next" | "off" | "unfinished";
 
 function el(tag: string, className: string, text?: string): HTMLElement {
   const node = document.createElement(tag);
@@ -61,8 +61,8 @@ function button(className: string, text?: string): HTMLButtonElement {
 }
 
 /** 状态图标：完成 / 失败复用 harness pane 的工具调用图标（同一份资源与颜色 token）；
- *  待处理 = 空心环、接下来 / 已暂停 = 空心环、运行中 = 实心点（形状承载语义，墨水屏下
- *  颜色退场）。 */
+ *  待处理 = 空心环、接下来 / 已暂停 = 空心环、运行中 = 实心点、没跑完 = 中性空心环（不用完成
+ *  对勾——那天有 in_flight 残留，不声称完成）（形状承载语义，墨水屏下颜色退场）。 */
 function iconOf(kind: IconKind): HTMLElement {
   const wrap = el("span", `cron-ic is-${kind}`);
   wrap.setAttribute("aria-hidden", "true");
