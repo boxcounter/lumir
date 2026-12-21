@@ -1924,15 +1924,19 @@ const cronUi = createCronUi({
   },
 });
 
-// 面板开合时同步 cron 提示条堆叠的位置（change fix-cron-rejection-notice-dec21 的面板让位）：
-// 面板打开时提示上移到面板上方，关闭时回到紧贴锚点上沿。堆叠懒建（首条被拒提示出现才在），
-// 这里只在它已在场时同步。
-document.getElementById("lumir-cron-popover")?.addEventListener("toggle", () => {
-  const stack = document.querySelector<HTMLElement>(
-    `.${TOAST_STACK_CLASS}.${CRON_TOAST_STACK_CLASS}`,
-  );
-  if (stack !== null) syncCronToastStack(stack);
-});
+// 面板开合 / 尺寸变化时同步 cron 提示条堆叠（change fix-cron-rejection-notice-dec21 的面板让位）：
+// ResizeObserver 覆盖开合（0↔实际尺寸）与内容填充（refresh 异步渲染改变高度）两种尺寸变化，
+// 且回调在尺寸变化**之后**触发——`:popover-open` 到那时已稳定，避开 toggle 事件里读伪类的时序坑。
+// 堆叠懒建（首条被拒提示出现才在），这里只在它已在场时同步。
+const cronPopoverEl = document.getElementById("lumir-cron-popover");
+if (cronPopoverEl !== null) {
+  new ResizeObserver(() => {
+    const stack = document.querySelector<HTMLElement>(
+      `.${TOAST_STACK_CLASS}.${CRON_TOAST_STACK_CLASS}`,
+    );
+    if (stack !== null) syncCronToastStack(stack);
+  }).observe(cronPopoverEl);
+}
 
 // 左栏宽度（change add-sidebar-resize-hide-and-root-create，design §1）——唯一运行期真源 =
 // `documentElement` 上的 `--layout-sidebar-w`；`.app-shell` 的网格首列与 `.titlebar-traffic`
@@ -4469,14 +4473,20 @@ function cronToastStack(): HTMLElement {
   return stack;
 }
 
+/** 面板当前是否打开（`:popover-open` 是唯一真源）。 */
+function isCronPanelOpen(): boolean {
+  const popover = document.getElementById("lumir-cron-popover");
+  return popover !== null && popover.matches(":popover-open");
+}
+
 /** 按锚点定位 cron 堆叠：右下对齐锚点右缘与上沿；面板打开时让位到面板上方（间隙 --sp-4）。 */
-function syncCronToastStack(stack: HTMLElement): void {
+function syncCronToastStack(stack: HTMLElement, panelOpen: boolean = isCronPanelOpen()): void {
   const anchor = cronToastAnchor();
   const anchorRect = anchor.getBoundingClientRect();
   let top = anchorRect.top;
-  const popover = document.getElementById("lumir-cron-popover");
-  if (popover !== null && popover.matches(":popover-open")) {
-    top = popover.getBoundingClientRect().top - CRON_TOAST_YIELD_GAP;
+  if (panelOpen) {
+    const popover = document.getElementById("lumir-cron-popover");
+    if (popover !== null) top = popover.getBoundingClientRect().top - CRON_TOAST_YIELD_GAP;
   }
   stack.style.right = `${window.innerWidth - anchorRect.right}px`;
   stack.style.bottom = `${window.innerHeight - top}px`;
