@@ -12,14 +12,14 @@
 ## 2. 锚点与归属渲染
 
 - [x] 2.1 新增 cron 锚点解析：`.modeline-cron` 在场 → 锚它；不在场（无有效任务）→ 回退锚 modeline 右端（MUST NOT 回落正文区）；`cron:notice` 监听按 `payload.code` 分流：两条点击被拒 code 走 cron 锚点，其余走 `harnessPaneMount()`（投递失败保持原锚点与 error 语气）
-- [x] 2.2 新增 cron 提示堆叠定位模式（`.lumir-toast-stack--cron`，向上堆叠、右对齐锚点右缘）；不污染既有 pane 角锚几何。**实现偏离**：未用 design §1 的「容器相对锚点 `bottom: 100%`」，改用 `position: fixed`（与 cron 面板同坐标系）+ main.ts 按锚点 inline 写 right / bottom——避免把 `div` 堆叠容器塞进 `.modeline-cron` `<button>`（非法 HTML + 点击冒泡到按钮切换面板）。视觉结果一致（右下对齐锚点右缘与上沿）
+- [x] 2.2 新增 cron 提示堆叠定位模式（`.lumir-toast-stack--cron`）：`position: fixed` 挂 `document.body`，`right` / `bottom` 由 main.ts 按锚点 `getBoundingClientRect()` inline 写入（右下对齐锚点右缘与上沿、向上堆叠）；不污染既有 pane 角锚几何（见 design.md §1）
 - [x] 2.3 归属图标：cron 图标字形（与 modeline cron 指示钮同款、`aria-hidden`）插到文案之前（共享 `src/cron-icon.ts` 的 `createCronIcon`，`src/shell.ts` 同源）
 - [x] 2.4 视觉场景（断言先行）：有有效任务 → 提示锚在 cron 指示钮上方、不压正文，归属图标 + 「定时任务：」前缀 + 「打开定时任务」动作钮在场、无 ✕；无有效任务 → 提示锚在 modeline 右端、带关闭钮、不自动消失；1200 / 700 / 560 宽 modeline 无溢出（`tests/visual/scenes/cron-rejection-notice.spec.ts`，结构 / 几何断言已绿）
 - [ ] 2.5 视觉基线 `--update` 前截图交 Alex 过目（无原型核对，按 AGENTS.md 基线纪律）。**待 Alex**：原型截图已生成（`.local/reviews/rejection-notice-dec21/`），基线未 `--update`
 
 ## 3. 面板让位
 
-- [x] 3.1 面板打开时提示让位（堆叠容器 `bottom` 提高，提示上移到面板上方），二者纵向堆叠、互不遮盖；面板关闭时回位（监听 `#lumir-cron-popover` 的 `toggle` 事件重新定位）
+- [x] 3.1 面板打开时提示让位（堆叠容器 `bottom` 提高到面板上沿上方），二者纵向堆叠、互不遮盖；面板关闭时回位。实现：对 `#lumir-cron-popover` 挂 `ResizeObserver`（开合 0↔实际尺寸、内容填充改变高度都触发，回调在尺寸变化之后、`:popover-open` 已稳定，避开 toggle 事件里读伪类的时序坑）重新定位；间隙唯一真源 CSS token `--sp-4`
 - [x] 3.2 视觉场景：面板打开 + 提示同时在场的堆叠布局（同 2.4 的 spec）
 
 ## 4. 验收

@@ -4,8 +4,9 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
-import { stubTauri } from "./tauri-stub";
+import { externalDelete, fireFsEvent, stubTauri } from "./tauri-stub";
 // Guards: openspec:cron/被拒点击提示的归属与呈现
+// Guards: openspec:ui-design-system/提示条的纵向堆叠、同文本合并与瞬态数量上限
 
 const DOC = "# Alpha\n\n正文一段。";
 
@@ -139,22 +140,24 @@ test("面板打开时提示让位到面板上方、互不遮盖", async ({ page 
   await fireNotice(page, "cron_click_task_deleted");
   const toast = page.locator(".lumir-toast");
   await expect(toast).toHaveCount(1);
+  await expectFlushWithIndicator(page);
   // 打开面板。
   await page.locator(".modeline-cron").click();
   const panel = page.locator("#lumir-cron-popover");
   await expect(panel).toBeVisible();
-  // 让位：提示整体在面板上方，两者矩形不相交。
-  const pr = await panel.boundingBox();
-  const tr = await toast.boundingBox();
-  expect(pr).not.toBeNull();
-  expect(tr).not.toBeNull();
-  expect(tr!.y + tr!.height).toBeLessThanOrEqual(pr!.y + 0.5);
+  // 让位：提示整体在面板上方，两者矩形不相交（重新定位异步，轮询到让位为止）。
+  await page.waitForFunction(() => {
+    const p = document.querySelector("#lumir-cron-popover");
+    const t = document.querySelector(".lumir-toast-stack--cron > .lumir-toast");
+    if (p === null || t === null) return false;
+    const pr = p.getBoundingClientRect();
+    const tr = t.getBoundingClientRect();
+    return tr.bottom <= pr.top + 0.5;
+  });
   // 关闭面板后回位到紧贴锚点上沿。
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
-  const ir = await page.locator(".modeline-cron").boundingBox();
-  const tr2 = await toast.boundingBox();
-  expect(Math.abs(tr2!.y + tr2!.height - ir!.y)).toBeLessThan(1.5);
+  await expectFlushWithIndicator(page);
 });
 
 test("1200 / 700 / 560 宽：提示不溢出视口", async ({ page }) => {
@@ -174,4 +177,81 @@ test("1200 / 700 / 560 宽：提示不溢出视口", async ({ page }) => {
     expect(tr!.x + tr!.width).toBeLessThanOrEqual(width + 0.5);
     expect(tr!.y + tr!.height).toBeLessThanOrEqual(600 + 0.5);
   }
+});
+
+/** 等 cron 提示右下对齐 cron 指示钮上沿（重新同步是异步的，这里轮询到贴住为止）。 */
+async function expectFlushWithIndicator(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const ind = document.querySelector(".modeline-cron");
+    const toast = document.querySelector(".lumir-toast-stack--cron > .lumir-toast");
+    if (ind === null || toast === null) return false;
+    const ir = ind.getBoundingClientRect();
+    const tr = toast.getBoundingClientRect();
+    return Math.abs(tr.right - ir.right) < 1.5 && Math.abs(tr.bottom - ir.top) < 1.5;
+  });
+}
+
+/** 等 cron 提示右下对齐 modeline 右段上沿。 */
+async function expectFlushWithRight(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const right = document.querySelector(".modeline-right");
+    const toast = document.querySelector(".lumir-toast-stack--cron > .lumir-toast");
+    if (right === null || toast === null) return false;
+    const rr = right.getBoundingClientRect();
+    const tr = toast.getBoundingClientRect();
+    return Math.abs(tr.right - rr.right) < 1.5 && Math.abs(tr.bottom - rr.top) < 1.5;
+  });
+}
+
+test("提示在场时改窗口宽度 / 换主题 / 切换指示钮显隐后仍贴着锚点", async ({ page }) => {
+  await boot(page);
+  await fireState(page, { has_tasks: true, failed_count: 0, pending_count: 0 });
+  await fireNotice(page, "cron_click_task_deleted");
+  const toast = page.locator(".lumir-toast");
+  await expect(toast).toHaveCount(1);
+  await expectFlushWithIndicator(page);
+
+  // 1) 改窗口宽度（跨媒体查询，modeline 右段布局变化）→ 仍贴指示钮。
+  await page.setViewportSize({ width: 560, height: 600 });
+  await expectFlushWithIndicator(page);
+
+  // 2) 换主题名（主题钮文案变宽 → 锚点右缘位移）→ 仍贴指示钮。
+  await page.evaluate(() => {
+    const theme = document.querySelector<HTMLElement>(".modeline-theme");
+    if (theme !== null) {
+      theme.hidden = false;
+      theme.textContent = "墨水屏";
+    }
+  });
+  await expectFlushWithIndicator(page);
+
+  // 3) 指示钮显隐（锚点解析切换）→ 无任务贴 modeline 右端，切回后贴指示钮。
+  await fireState(page, { has_tasks: false, failed_count: 0, pending_count: 0 });
+  await expect(page.locator(".modeline-cron")).toBeHidden();
+  await expectFlushWithRight(page);
+  await fireState(page, { has_tasks: true, failed_count: 0, pending_count: 0 });
+  await expect(page.locator(".modeline-cron")).toBeVisible();
+  await expectFlushWithIndicator(page);
+});
+
+test("pane 提示与 cron 提示同时在场：pane 提示让位上移、互不遮盖", async ({ page }) => {
+  await boot(page);
+  await fireState(page, { has_tasks: true, failed_count: 0, pending_count: 0 });
+  await fireNotice(page, "cron_click_task_deleted");
+  const cronToast = page.locator(".lumir-toast-stack--cron .lumir-toast");
+  await expect(cronToast).toHaveCount(1);
+  // 触发一条 pane 提示（外部删除的常驻提示）。
+  await externalDelete(page, "doc.md");
+  await fireFsEvent(page, [{ kind: "deleted", path: "doc.md", entry_kind: null }]);
+  const paneToast = page.locator(".editor-pane .lumir-toast");
+  await expect(paneToast).toHaveCount(1);
+  // 让位：pane 提示整体在 cron 提示上方，矩形不相交（重新定位异步，轮询到让位为止）。
+  await page.waitForFunction(() => {
+    const c = document.querySelector(".lumir-toast-stack--cron > .lumir-toast");
+    const p = document.querySelector(".editor-pane .lumir-toast");
+    if (c === null || p === null) return false;
+    const cb = c.getBoundingClientRect();
+    const pb = p.getBoundingClientRect();
+    return pb.bottom <= cb.top + 0.5;
+  });
 });

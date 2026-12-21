@@ -1639,7 +1639,8 @@ body {
  * `pointer-events: none`：空容器与容器的空白处不拦截鼠标，下面的正文照常可点；只有提示条本身接收点击。 */
 .lumir-toast-stack {
   position: absolute;
-  bottom: var(--sp-7);
+  /* cron 提示 / 面板在 modeline 右端上方时，pane 堆叠让位上移（main.ts 写 --toast-cron-lift）。 */
+  bottom: calc(var(--sp-7) + var(--toast-cron-lift, 0px));
   right: var(--sp-8);
   /* 宽度相对**本 pane**：分栏态下长文案按 pane 宽换行。 */
   max-width: 70%;

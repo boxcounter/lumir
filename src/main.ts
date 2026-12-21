@@ -452,6 +452,9 @@ const SPLITTER_LABEL = (): string => t("D368");
 /** 提示条堆叠容器的类名。**必须声明在 `createPaneLayout` 之前**：它在创建根 pane 句柄时就同步调用
  *  createPaneHandle → toastStackOf（pane 装配时建容器），模块级 const 晚于该调用声明会读到 TDZ / 未初始化值。 */
 const TOAST_STACK_CLASS = "lumir-toast-stack";
+/** cron 提示条堆叠的修饰类名（基础类 `lumir-toast-stack` 之外叠加）。同须早声明：装配期
+ *  `installCronToastSync`（在 cronUi 之后立即调用）建空容器时就要读它。 */
+const CRON_TOAST_STACK_CLASS = "lumir-toast-stack--cron";
 
 const paneLayout = createPaneLayout<EditorSession, PaneHandle>({
   createHandle: (paneId, kind) => createPaneHandle(paneId, kind),
@@ -1922,21 +1925,12 @@ const cronUi = createCronUi({
   openSession: (vault, sessionId) => {
     void handleCronOpenSession({ vault, session_id: sessionId });
   },
+  onIndicatorChange: () => syncCronToastNow(),
 });
 
-// 面板开合 / 尺寸变化时同步 cron 提示条堆叠（change fix-cron-rejection-notice-dec21 的面板让位）：
-// ResizeObserver 覆盖开合（0↔实际尺寸）与内容填充（refresh 异步渲染改变高度）两种尺寸变化，
-// 且回调在尺寸变化**之后**触发——`:popover-open` 到那时已稳定，避开 toggle 事件里读伪类的时序坑。
-// 堆叠懒建（首条被拒提示出现才在），这里只在它已在场时同步。
-const cronPopoverEl = document.getElementById("lumir-cron-popover");
-if (cronPopoverEl !== null) {
-  new ResizeObserver(() => {
-    const stack = document.querySelector<HTMLElement>(
-      `.${TOAST_STACK_CLASS}.${CRON_TOAST_STACK_CLASS}`,
-    );
-    if (stack !== null) syncCronToastStack(stack);
-  }).observe(cronPopoverEl);
-}
+// cron 提示条堆叠与同步观察者（change fix-cron-rejection-notice-dec21）：装配期建空容器（live region
+// 先于消息存在），并对面板 / 锚点 / modeline 右段 / 堆叠自身挂 ResizeObserver，任何几何变化都重同步。
+installCronToastSync();
 
 // 左栏宽度（change add-sidebar-resize-hide-and-root-create，design §1）——唯一运行期真源 =
 // `documentElement` 上的 `--layout-sidebar-w`；`.app-shell` 的网格首列与 `.titlebar-traffic`
@@ -1981,8 +1975,11 @@ createSidebarDrag({
 });
 
 // 窗口尺寸变化：按同一式子重钳**显示值**（不写盘——盘上存的是用户意图值）。只读意图值，
-// 不回写它：窗口恢复后侧栏自动回到用户拖出来的宽度。
-window.addEventListener("resize", () => applySidebarWidth(sidebarWidthIntent));
+// 不回写它：窗口恢复后侧栏自动回到用户拖出来的宽度。cron 提示堆叠也随窗口重同步（复用同一监听）。
+window.addEventListener("resize", () => {
+  applySidebarWidth(sidebarWidthIntent);
+  syncCronToastNow();
+});
 
 // 编辑器区域的"暂不支持预览 / 错误提示"覆盖层：显示提示时藏起**该 doc pane** 的编辑器本体。
 //
@@ -4443,11 +4440,6 @@ async function handleCronOpenSession(payload: { vault: string; session_id: strin
 // 归属定时任务（图标 + 「定时任务：」前缀），收口按「有无有效任务」分两档。
 // ---------------------------------------------------------------------------
 
-/** cron 提示条堆叠的修饰类名（基础类 `lumir-toast-stack` 之外叠加）。 */
-const CRON_TOAST_STACK_CLASS = "lumir-toast-stack--cron";
-/** 面板让位时提示条与面板之间的间隙（--sp-4 = 8px）。 */
-const CRON_TOAST_YIELD_GAP = 8;
-
 /** cron 提示的锚点：cron 指示钮在场（有有效任务）时锚它，不在场（无任何有效任务）时回退
  *  modeline 右段（始终存在）。MUST NOT 回落正文区（正文区底部正是本次要修的误读）。判据在
  *  src/cron-rejection.ts 的 cronRejectionPlan，这里只把结果落到 DOM。 */
@@ -4458,12 +4450,15 @@ function cronToastAnchor(): HTMLElement {
   return right ?? shell.modeline;
 }
 
-/** cron 提示条堆叠：全 app 一个，position: fixed 挂在 document.body（与 cron 面板同坐标系），
- *  右对齐锚点右缘、自锚点上沿向上堆叠。 */
+/** 找全 app 唯一的 cron 提示条堆叠（装配期已建好空容器；找不到返回 null）。 */
+function getCronStack(): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`.${TOAST_STACK_CLASS}.${CRON_TOAST_STACK_CLASS}`);
+}
+
+/** 建 cron 提示条堆叠（装配期调用，空容器 live region 先于消息存在——与 pane 堆叠同口径）：
+ *  position: fixed 挂 document.body（与 cron 面板同坐标系），右对齐锚点右缘、自锚点上沿向上堆叠。 */
 function cronToastStack(): HTMLElement {
-  const existing = document.querySelector<HTMLElement>(
-    `.${TOAST_STACK_CLASS}.${CRON_TOAST_STACK_CLASS}`,
-  );
+  const existing = getCronStack();
   if (existing !== null) return existing;
   const stack = document.createElement("div");
   stack.className = `${TOAST_STACK_CLASS} ${CRON_TOAST_STACK_CLASS}`;
@@ -4479,17 +4474,68 @@ function isCronPanelOpen(): boolean {
   return popover !== null && popover.matches(":popover-open");
 }
 
-/** 按锚点定位 cron 堆叠：右下对齐锚点右缘与上沿；面板打开时让位到面板上方（间隙 --sp-4）。 */
-function syncCronToastStack(stack: HTMLElement, panelOpen: boolean = isCronPanelOpen()): void {
+/** 按锚点定位 cron 堆叠：右下对齐锚点右缘与上沿；面板打开时让位到面板上方（间隙 var(--sp-4)）。 */
+function syncCronToastStack(stack: HTMLElement): void {
   const anchor = cronToastAnchor();
   const anchorRect = anchor.getBoundingClientRect();
-  let top = anchorRect.top;
-  if (panelOpen) {
-    const popover = document.getElementById("lumir-cron-popover");
-    if (popover !== null) top = popover.getBoundingClientRect().top - CRON_TOAST_YIELD_GAP;
-  }
   stack.style.right = `${window.innerWidth - anchorRect.right}px`;
-  stack.style.bottom = `${window.innerHeight - top}px`;
+  if (isCronPanelOpen()) {
+    const popover = document.getElementById("lumir-cron-popover");
+    if (popover !== null) {
+      const panelTop = popover.getBoundingClientRect().top;
+      stack.style.bottom = `calc(${window.innerHeight - panelTop}px + var(--sp-4))`;
+      return;
+    }
+  }
+  stack.style.bottom = `${window.innerHeight - anchorRect.top}px`;
+}
+
+/** 更新 pane 堆叠让位（`--toast-cron-lift`）：cron 提示条 / 面板在 modeline 右端上方时，pane
+ *  提示 bottom 上移避开它们，互不遮盖；两者都清空后恢复原值。挡位最高点相对 modeline 上沿的
+ *  高度转成 CSS calc（`var(--sp-7)` 是 pane 堆叠默认 bottom、`var(--sp-4)` 是间距，JS 不写死像素）。 */
+function syncPaneStackLift(): void {
+  const modelineTop = shell.modeline.getBoundingClientRect().top;
+  let obstructionTop = modelineTop;
+  const cronStack = getCronStack();
+  if (cronStack !== null && cronStack.childElementCount > 0) {
+    obstructionTop = Math.min(obstructionTop, cronStack.getBoundingClientRect().top);
+  }
+  const popover = document.getElementById("lumir-cron-popover");
+  if (popover !== null && popover.matches(":popover-open")) {
+    obstructionTop = Math.min(obstructionTop, popover.getBoundingClientRect().top);
+  }
+  if (obstructionTop >= modelineTop) {
+    document.documentElement.style.removeProperty("--toast-cron-lift");
+    return;
+  }
+  const rise = modelineTop - obstructionTop;
+  document.documentElement.style.setProperty(
+    "--toast-cron-lift",
+    `calc(${rise}px - var(--sp-7) + var(--sp-4))`,
+  );
+}
+
+/** 重同步 cron 堆叠定位 + pane 堆叠让位（观察者 / 事件共用的唯一入口）。 */
+function syncCronToastNow(): void {
+  const stack = getCronStack();
+  if (stack !== null) syncCronToastStack(stack);
+  syncPaneStackLift();
+}
+
+/** 装配期接线（在 cronUi 之后立即调用）：建空 cron 堆叠 + 对面板 / 锚点 / modeline 右段 /
+ *  堆叠自身挂观察者。任何几何变化都走 syncCronToastNow / syncPaneStackLift 重新同步。 */
+function installCronToastSync(): void {
+  const stack = cronToastStack();
+  // 面板开合 / 内容填充（refresh 异步渲染改变高度）→ 重新定位 + 更新 pane 让位。
+  const popover = document.getElementById("lumir-cron-popover");
+  if (popover !== null) new ResizeObserver(() => syncCronToastNow()).observe(popover);
+  // 锚点自身尺寸（指示钮显隐 / 徽标出现）→ 重新定位（锚点解析可能切换）。
+  new ResizeObserver(() => syncCronToastNow()).observe(shell.modelineCron);
+  // modeline 右段（主题名换字 / 行号钮显隐 / 窄窗版本号段进出导致锚点右缘位移）→ 重新定位。
+  const right = shell.modeline.querySelector<HTMLElement>(".modeline-right");
+  if (right !== null) new ResizeObserver(() => syncCronToastNow()).observe(right);
+  // cron 堆叠自身尺寸（提示增删 / 合并）→ 更新 pane 堆叠让位。
+  new ResizeObserver(() => syncPaneStackLift()).observe(stack);
 }
 
 /** 上屏一条被拒点击提示（neutral 语气）：图标 + 「定时任务：」前缀已含在文案里（D873 / D874）。
@@ -4519,7 +4565,7 @@ function showCronRejectionToast(text: string): void {
       dismissLabel: t("D961"),
     });
   }
-  syncCronToastStack(stack);
+  syncCronToastNow();
 }
 
 async function installCronBridge(): Promise<void> {

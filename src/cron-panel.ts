@@ -32,6 +32,8 @@ export interface CronUiDeps {
   trigger: HTMLButtonElement;
   /** 打开某次运行的会话（复用结果通知点击的恢复实现，main.ts 注入）。 */
   openSession: (vault: string, sessionId: string) => void;
+  /** 指示钮显隐 / 读数变化时通知（main.ts 用它重同步 cron 提示堆叠的锚点）。 */
+  onIndicatorChange?: () => void;
 }
 
 export interface CronUi {
@@ -474,6 +476,7 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     if (badge !== null) badge.textContent = view.badge;
     // 无任务 ⇒ 指示钮隐藏，浮层随之关闭，不残留陈旧面板。
     if (view.hidden) close();
+    deps.onIndicatorChange?.();
   }
 
   function handleEscape(): void {
