@@ -17,6 +17,6 @@
 
 ## 3. 验收
 
-- [ ] 3.1 `scripts/gate.sh quick` 与 `visual` 全绿
+- [x] 3.1 `scripts/gate.sh quick` 与 `visual` 全绿
 - [x] 3.2 真机：用 mock `reviews` 队列注入非 JSON 输出，批准卡显示「输出不合格」文案、会话记录含 `failure`；新增或更新验收场景
 - [x] 3.3 AI 入口：豁免（审查链为 harness 内部机制）
