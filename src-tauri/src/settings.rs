@@ -2209,7 +2209,8 @@ fn clear_stale_json_object(
     let mut cleared = false;
     for (id, entry) in &after.providers {
         let endpoint_changed = baseline.providers.get(id).is_some_and(|before| {
-            before.base_url != entry.base_url || before.wire_api != entry.wire_api
+            effective_endpoint(before) != effective_endpoint(entry)
+                || before.wire_api != entry.wire_api
         });
         if !endpoint_changed {
             continue;
@@ -2219,6 +2220,19 @@ fn clear_stale_json_object(
         }
     }
     cleared
+}
+
+/// 请求实际发往的地址（与 `llm::aux_client` 同口径）：trim、去尾斜杠，空值取预设官方地址。
+/// 等价写法（加尾斜杠、缺省与显式写官方地址）比较结果相同，不触发清除——与前端
+/// `endpointOrProtocolChanged` 的判据一致（REVIEW.md「同一语义两处真源」条）。
+fn effective_endpoint(entry: &crate::config::HarnessProviderConfig) -> Option<String> {
+    entry
+        .base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        .or_else(|| entry.preset.official_base_url())
+        .map(|url| url.trim_end_matches('/').to_string())
 }
 
 /// 删掉 `candidate` 里 `harness.providers.<id>.models` 全部项的 `json_object` 键；只在值为
@@ -6264,6 +6278,53 @@ mod tests {
                 .is_none(),
             "换成不支持 json_object 的协议后必须清掉"
         );
+    }
+
+    /// 等价地址不算端点变化（settings delta：「仅增加地址末尾斜杠则保留声明」）。
+    #[test]
+    fn equivalent_base_url_keeps_json_object() {
+        for (initial, next) in [
+            (
+                r#""base_url":"http://127.0.0.1:8080/v1","#,
+                "http://127.0.0.1:8080/v1/",
+            ),
+            ("", "https://api.deepseek.com"),
+        ] {
+            let preset = if initial.is_empty() {
+                "deepseek"
+            } else {
+                "generic"
+            };
+            let key = if initial.is_empty() {
+                r#""api_key":"test-key-1111","#
+            } else {
+                ""
+            };
+            let dir = TempDir::new("json-equivalent-base-url");
+            dir.write(&format!(
+                r#"{{"harness":{{"providers":{{"p":{{"preset":"{preset}",{key}{initial}"models":[{{"id":"m","effort":false,"vision":false,"window":1024,"json_object":true}}]}}}}}}}}"#
+            ));
+            let outcome = apply(
+                &dir,
+                patch_with(
+                    &dir,
+                    serde_json::json!({"providers": [{"action": "update", "id": "p",
+                        "base_url": {"kind": "set", "value": next}}]}),
+                ),
+            );
+            assert_eq!(
+                outcome.status,
+                SettingsApplyStatus::Applied,
+                "{:?}",
+                outcome.errors
+            );
+            let value: Value = serde_json::from_str(&dir.read()).unwrap();
+            assert_eq!(
+                value["harness"]["providers"]["p"]["models"][0]["json_object"],
+                Value::Bool(true),
+                "{preset} {next}：等价地址不得清 json_object"
+            );
+        }
     }
 
     #[test]
