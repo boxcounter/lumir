@@ -179,7 +179,8 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     trigger.dataset.state = payload.indicator;
     const label = trigger.querySelector<HTMLElement>(".modeline-cron-label");
     if (label !== null) label.textContent = view.label;
-    if (!view.hidden && !payload.has_tasks) {
+    // 无任务 ⇒ 指示钮隐藏，浮层随之关闭，不残留陈旧列表（原条件 !hidden && !has_tasks 恒假）
+    if (view.hidden) {
       close();
     }
   }
