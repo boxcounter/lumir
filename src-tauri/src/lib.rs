@@ -1403,6 +1403,7 @@ fn cron_loop(app: &tauri::AppHandle, rx: Receiver<CronMessage>) {
         notify_failures: cron::NotifyFailureStreak::default(),
         in_process: std::collections::VecDeque::new(),
         pending_click: cron::DeferredClick::default(),
+        pending_notices: cron::PendingNotices::default(),
     };
     // 通知权限（design §4.3）：**有有效任务时**检查一次；未决定申请一次；被拒落一条 warning
     // 且不反复申请。空表不检查——运行期注册引入的任务由重载补检（design §3.3 第 6 步）。
@@ -1484,6 +1485,8 @@ struct CronRunner {
     /// 本 change 起存**整份已校验上下文**（§6）：重放要恢复「被点那条」的会话，只留任务 id 会让
     /// 重放退化成「按最新会话重算」。同任务后到者覆盖前者、总数有上限（[`cron::DeferredClick`]）。
     pending_click: cron::DeferredClick,
+    /// 被拒点击的人话提示：前端就绪前暂存、就绪后补发（见 [`cron::PendingNotices`]）。
+    pending_notices: cron::PendingNotices,
 }
 
 impl CronRunner {
@@ -1899,9 +1902,20 @@ impl CronRunner {
                 logging::cron_click(&task, false, action, source, Some(rejection.as_str()));
                 // `notice_unknown` 不上屏（旧版本遗留 / 被裁剪的通知属正常噪声）。
                 if let Some(code) = rejection.notice_code() {
-                    notice_code(&self.app, code, serde_json::json!({}));
+                    self.reject_notice(code);
                 }
             }
+        }
+    }
+
+    /// 被拒点击的人话提示：同放行点击一样受 `bridge_ready` 约束，并置前窗口让用户看得到。
+    /// 未就绪时暂存（`app.emit` 会在监听器未装好时静默丢弃），就绪后由 [`Self::replay_pending_click`] 补发。
+    fn reject_notice(&mut self, code: &'static str) {
+        // 置前是尽力而为：窗口尚未就绪时失败不影响暂存，提示照样补发。
+        let _ = focus_main_window(&self.app);
+        let ready = self.app.state::<CronRuntime>().is_bridge_ready();
+        if let Some(code) = self.pending_notices.route(ready, code) {
+            notice_code(&self.app, code, serde_json::json!({}));
         }
     }
 
@@ -1926,7 +1940,7 @@ impl CronRunner {
         else {
             // 判据 3 已在接收时挡过一次；这里防的是「接受之后任务被删」（重放 / 重载竞态）。
             logging::cron_click(&context.task, false, action, source, Some("task_unknown"));
-            notice_code(&self.app, "cron_click_task_deleted", serde_json::json!({}));
+            self.reject_notice("cron_click_task_deleted");
             return;
         };
         let task = scheduled.task;
@@ -1962,11 +1976,7 @@ impl CronRunner {
             .get(&task.id)
             .filter(|clicked| clicked.date == now.date)
             .map(|clicked| clicked.session_id.clone());
-        let state_session_today = self
-            .state
-            .session_id(&task.id)
-            .filter(|session_id| cron::session_started_today(session_id, &now))
-            .map(str::to_string);
+        let state_session_today = cron::state_session_today(&self.state, &task.id, &now);
         let plan = cron::plan_click(&cron::ClickInput {
             delivery: task.delivery,
             kind: context.kind,
@@ -2088,6 +2098,13 @@ impl CronRunner {
     /// 保留的是**整份已校验上下文**，因此重放不需要（也不允许）按最新会话重算。就绪之后仍然
     /// 不能落地时按失败落地并提示，不留一条永远不执行的保留态。
     fn replay_pending_click(&mut self) {
+        let notices = self.pending_notices.take_all();
+        if !notices.is_empty() {
+            let _ = focus_main_window(&self.app);
+            for code in notices {
+                notice_code(&self.app, code, serde_json::json!({}));
+            }
+        }
         let pending = self.pending_click.take_all();
         if pending.is_empty() {
             return;

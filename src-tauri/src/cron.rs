@@ -404,6 +404,39 @@ pub fn plan_click(input: &ClickInput<'_>) -> ClickPlan {
     }
 }
 
+/// 接线层未就绪期间被拒点击的人话提示（文案 code）：`app.emit` 在前端监听器未注册时静默丢弃，
+/// 冷启动重放的被拒点击（task_unknown / notice_stale）会因此无声消失，违反「MUST NOT 静默」。
+/// 未就绪时暂存、就绪后补发一次；有界、同 code 去重，进程退出即丢弃。
+#[derive(Debug, Default)]
+pub struct PendingNotices(Vec<&'static str>);
+
+impl PendingNotices {
+    pub const LIMIT: usize = 4;
+
+    /// 就绪时返回 `Some(code)` 交调用方直接发；未就绪时暂存并返回 `None`。
+    pub fn route(&mut self, ready: bool, code: &'static str) -> Option<&'static str> {
+        if ready {
+            return Some(code);
+        }
+        if !self.0.contains(&code) {
+            while self.0.len() >= Self::LIMIT {
+                self.0.remove(0);
+            }
+            self.0.push(code);
+        }
+        None
+    }
+
+    /// 取走全部暂存提示（一次性）。
+    pub fn take_all(&mut self) -> Vec<&'static str> {
+        std::mem::take(&mut self.0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 /// 接线层未就绪期间被保留的点击：通知点掉后系统不会再给一次点击，丢弃等于把用户意图丢掉
 /// （M752）；本 change 起存的是**整份已校验上下文**——重放要恢复「被点那条」的会话，只留任务 id
 /// 会让重放退化成「按最新会话重算」（§6）。
@@ -1418,6 +1451,16 @@ pub fn session_started_today(session_id: &str, now: &LocalNow) -> bool {
         .unwrap_or(false)
 }
 
+/// 点击判定的「今日会话」输入（`ClickInput::state_session_today`）的唯一装配处：从持久状态
+/// （`cron-state.json` 的 `tasks.<id>.session_id`）取该任务的会话，只保留**今天开始**的那条。
+/// 进程重启后 `clicked_today` 丢失，同日再点能否只打开会话、不重跑，全靠这一步。
+pub fn state_session_today(state: &CronState, task: &str, now: &LocalNow) -> Option<String> {
+    state
+        .session_id(task)
+        .filter(|session_id| session_started_today(session_id, now))
+        .map(str::to_string)
+}
+
 // ---------------------------------------------------------------------------
 // 调度工具（cron_task_create / list / remove）的领域面
 // ---------------------------------------------------------------------------
@@ -2398,6 +2441,56 @@ mod tests {
         }
     }
 
+    /// 判据 5 的装配层（重启后同日再点）：从磁盘上的 cron-state.json 读回状态，经
+    /// `state_session_today` 装配 `ClickInput`——今天开始的会话 ⇒ 只打开不运行；昨天的会话 ⇒
+    /// 不压制今天的运行。`clicked_today` 置空，模拟进程重启后内存去重已丢。
+    #[test]
+    fn restart_click_plan_is_assembled_from_the_state_file() {
+        let now = LocalNow::now();
+        let now_millis = chrono::Local::now().timestamp_millis();
+        let today = format!("s{now_millis}-aaaa");
+        let yesterday = format!("s{}-bbbb", now_millis - 24 * 60 * 60 * 1000);
+        let dir = TempDir::new();
+        let path = state_path(dir.path());
+        std::fs::write(
+            &path,
+            serde_json::json!({
+                "version": STATE_VERSION,
+                "tasks": {
+                    "t-today": { "session_id": today },
+                    "t-yesterday": { "session_id": yesterday },
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let (state, warnings) = load_state(&path);
+        assert!(warnings.is_empty(), "{warnings:?}");
+
+        let plan_for = |task: &str| {
+            let session = state_session_today(&state, task, &now);
+            plan_click(&ClickInput {
+                state_session_today: session.as_deref(),
+                ..click_input(DeliveryPolicy::NotifyThenRun)
+            })
+        };
+        assert_eq!(
+            plan_for("t-today"),
+            ClickPlan::OpenSession(today.clone()),
+            "重启后同日再点：只打开今天那次会话，不重跑"
+        );
+        assert_eq!(
+            plan_for("t-yesterday"),
+            ClickPlan::Run,
+            "昨天的会话不压制今天的运行"
+        );
+        assert_eq!(
+            plan_for("t-absent"),
+            ClickPlan::Run,
+            "状态里没有会话 ⇒ 照常运行"
+        );
+    }
+
     #[test]
     fn missing_state_file_is_silently_empty() {
         let dir = TempDir::new();
@@ -3241,6 +3334,48 @@ mod tests {
             ClickSource::Relaunch,
             "来源也一起保留（诊断用）"
         );
+    }
+}
+
+#[cfg(test)]
+mod pending_notice_tests {
+    use super::*;
+
+    #[test]
+    fn not_ready_notice_is_held_not_emitted() {
+        let mut held = PendingNotices::default();
+        assert_eq!(held.route(false, "cron_click_task_deleted"), None);
+        assert!(!held.is_empty());
+    }
+
+    #[test]
+    fn held_notice_replays_exactly_once_after_ready() {
+        let mut held = PendingNotices::default();
+        held.route(false, "cron_click_notice_stale");
+        assert_eq!(held.take_all(), vec!["cron_click_notice_stale"]);
+        assert!(held.take_all().is_empty(), "补发后不再保留");
+    }
+
+    #[test]
+    fn ready_notice_emits_directly_and_holds_nothing() {
+        let mut held = PendingNotices::default();
+        assert_eq!(
+            held.route(true, "cron_click_task_deleted"),
+            Some("cron_click_task_deleted")
+        );
+        assert!(held.is_empty());
+    }
+
+    #[test]
+    fn held_notices_are_bounded_and_deduped() {
+        let mut held = PendingNotices::default();
+        held.route(false, "a");
+        held.route(false, "a");
+        assert_eq!(held.take_all(), vec!["a"], "同 code 只留一条");
+        for code in ["a", "b", "c", "d", "e"] {
+            held.route(false, code);
+        }
+        assert_eq!(held.take_all(), vec!["b", "c", "d", "e"], "超上限丢最旧");
     }
 }
 

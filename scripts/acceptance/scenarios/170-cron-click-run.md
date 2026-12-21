@@ -139,6 +139,9 @@ steps:
       # 若交接只唤起窗口而不切 vault，标题栏仍显示 `-b`，这条必红。
       - label: 点击后已回到任务的目标 vault（不是停在点击前的那个 vault）
         ax: { has: "vault：lumir-m102-acceptance（点击查看全部 vault）" }
+      # 2026-12-20：下面两条也判「切 vault 后的布局恢复晚到不收起面板」——目标 vault 存储布局
+      # 无 harness pane 时，恢复曾在面板打开后把它收起（prompt / 回答不在 AX 里，等满超时）。
+      # 修法是 ensureCronVault 等恢复收尾再开面板（src/cron-vault.ts）。
       - label: 面板出现任务 prompt（点击落地到交互会话）
         ax: { has: "CRON-PROBE-CLICK" }
       - label: 面板出现回答（同一会话里跑完一轮）

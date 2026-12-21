@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, MANUAL_CLICK_GRACE_MS, manualClickConfig, pickMenuBarClock, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { adoptRelaunchedPid, channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, MANUAL_CLICK_GRACE_MS, manualClickConfig, pickMenuBarClock, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { copyFixture, fixturesDir, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
@@ -5792,3 +5792,93 @@ test("前台守卫：前台是别的 app 放行；读不到前台算触发；前
   const fg = stubCtx(root, { pid: 77, lane: "foreground", readFrontmostPid: () => 77 });
   assert.equal((await runScenario(fg, scenario)).status, "PASS", "前台跑道里被测实例本来就该在前台");
 });
+// ── 通知中心面板开合的只读判定（2026-12-20 场景 170 人工模式 INVALID） ─────────────────
+import {
+  classifyNotificationCenterPanel,
+  parseNotificationCenterPanelFacts,
+  toggleNotificationCenter,
+  describeProbeFailure,
+} from "./execute.mjs";
+
+test("describeProbeFailure：超时与非零退出都留错误原文（swift 探针回退时进证据）", () => {
+  assert.match(describeProbeFailure({ signal: "SIGTERM", message: "spawnSync /usr/bin/swift ETIMEDOUT", stderr: "" }), /^超时/);
+  const t = describeProbeFailure({ status: 1, message: "Command failed", stderr: "读 AXWindows 失败：-25204" });
+  assert.match(t, /退出码 1/);
+  assert.match(t, /-25204/);
+});
+
+// 2026-12-20 macOS 27.3 面板关闭态的只读探查原样（ax-nc-panel.swift 输出）：常驻全屏窗 + 在屏提醒条目。
+const NC_CLOSED_27_3 = '{"subrole":"AXSystemDialog","w":1512,"h":982,"overlayW":0,"overlayH":0,"scrollItems":3}';
+
+test("classifyNotificationCenterPanel：27.3 常驻窗 + 0×0 overlay 判关闭，条目在场也不算打开", () => {
+  const v = classifyNotificationCenterPanel(parseNotificationCenterPanelFacts(NC_CLOSED_27_3));
+  assert.equal(v.open, false);
+  assert.match(v.why, /0×0/);
+  assert.equal(
+    classifyNotificationCenterPanel(parseNotificationCenterPanelFacts(NC_CLOSED_27_3.replace('"overlayW":0,"overlayH":0', '"overlayW":360,"overlayH":700'))).open,
+    true,
+  );
+  assert.equal(classifyNotificationCenterPanel([]).open, false, "无窗口 = 关闭");
+  assert.equal(classifyNotificationCenterPanel([{ w: 400, h: 900, overlayW: -1, overlayH: -1, scrollItems: 0 }]).open, true, "无 overlay 元素沿用旧判据");
+  assert.equal(classifyNotificationCenterPanel(parseNotificationCenterPanelFacts("{坏")).open, null);
+});
+
+test("classifyNotificationCenterPanel：27.3 真机对照——editorButton 为准，overlay 0×0 不再误判关闭", () => {
+  const open = '{"subrole":"AXSystemDialog","w":1512,"h":982,"overlayW":0,"overlayH":0,"scrollItems":3,"editorButton":true}';
+  const alertOnly = '{"subrole":"AXSystemDialog","w":1512,"h":982,"overlayW":0,"overlayH":0,"scrollItems":3,"editorButton":false}';
+  assert.equal(classifyNotificationCenterPanel(parseNotificationCenterPanelFacts(open)).open, true, "打开态：有编辑按钮");
+  assert.equal(classifyNotificationCenterPanel(parseNotificationCenterPanelFacts(alertOnly)).open, false, "常驻提醒窗：无编辑按钮 = 收起");
+  assert.equal(classifyNotificationCenterPanel([]).open, false, "无窗口 = 收起");
+});
+
+function ncHarness(states) {
+  const notes = [];
+  const clicks = [];
+  let i = 0;
+  return {
+    notes,
+    clicks,
+    opts: {
+      evidence: { record: (e) => notes.push(e.text ?? "") },
+      ncPid: 1,
+      pollMs: 1,
+      readPanel: async () => ({ open: states[Math.min(i++, states.length - 1)], why: "fake" }),
+      findClock: async () => ({ pid: 2, host: "MenuBarAgent", node: { index: 9, raw: "Clock" } }),
+    },
+    cu: { click: async (pid, o) => clicks.push([pid, o.index]), pressKey: async () => {} },
+  };
+}
+
+test("closeNotificationCenter：面板本就关闭（人工点完横幅）⇒ 只读判定后跳过，不点时钟", async () => {
+  const h = ncHarness([false]);
+  const r = await toggleNotificationCenter(h.cu, { want: false, action: "closeNotificationCenter", ...h.opts });
+  assert.equal(r, "notification-center-closed");
+  assert.deepEqual(h.clicks, [], "面板已关时点时钟会反把它打开");
+  assert.ok(h.notes.some((n) => n.includes("无需点击")));
+});
+
+test("closeNotificationCenter：面板确实打开 ⇒ 点时钟并核实关闭", async () => {
+  const h = ncHarness([true, true, false]);
+  const r = await toggleNotificationCenter(h.cu, { want: false, action: "closeNotificationCenter", ...h.opts });
+  assert.equal(r, "notification-center-closed");
+  assert.deepEqual(h.clicks, [[2, 9]]);
+});
+
+test("adoptRelaunchedPid：重新附着后 ctx.pid 切到新实例（AX/截图读新 pid）", () => {
+  const ctx = { pid: 24171 };
+  const vars = {};
+  adoptRelaunchedPid(ctx, vars, 24261);
+  assert.equal(ctx.pid, 24261);
+  assert.equal(vars.cronRelaunchPid, 24261);
+});
+
+test("252：count 判据里含 .* 的模式必须是 /正则/ 形态（子串形态永不命中，exact:0 还会空过）", () => {
+  const md = fs.readFileSync(path.join(repoRoot(), "scripts/acceptance/scenarios/252-cron-click-after-exit.md"), "utf8");
+  for (const m of md.matchAll(/pattern:\s*'([^']*\.\*[^']*)'/g)) {
+    assert.equal(parsePatternString(m[1]).kind, "regex", m[1]);
+  }
+  const line = '{"action":"run","event":"cron_click","level":"info","ok":"true","source":"relaunch","task":"t"}';
+  assert.ok(matcher('/"action":"run","event":"cron_click".*"ok":"true".*"source":"relaunch"/').test(line));
+  assert.ok(!matcher('"action":"run","event":"cron_click".*"ok":"true"').test(line));
+});
+
