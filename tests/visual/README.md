@@ -234,6 +234,11 @@ pnpm --dir tests/visual test
 服务的是 dist 构建产物而不是 src 编译结果——改了 `src/` 不重建则改动不生效，反向验证会假绿
 （REVIEW.md「测试污染真实环境」条的现场）。`run.sh` 与 `gate.sh visual` 自带构建，只有手动迭代才踩。
 
+**手动路径不受「缺省不写基线」的防线覆盖**：`pnpm --dir tests/visual test`（以及任何裸
+`playwright test`）不经 `scripts/visual/run.sh`，不会钉 `--update-snapshots=none`——缺基线时
+Playwright 默认 `missing` 会把实际截图写成新基线文件，随后一次 `git add -A` 就可能把未经裁决的
+基线带进提交。要跑比对请用 `scripts/visual/run.sh`（口径见「更新基线」节）。
+
 失败时 diff 制品在 `tests/visual/test-results/`（actual / expected / diff 三张图；`run.sh` 按跑道分
 `test-results/parallel/` 与 `test-results/serial/` 两个子目录），CI 会将其作为 artifact 上传。
 
@@ -493,7 +498,11 @@ change `app-splash-screen` 把入口换成启动层（`src/boot.ts`）：先读�
 缺省比对（compare）模式（`scripts/visual/run.sh` 不带 `--update*`）显式钉 `--update-snapshots=none`：
 缺失基线只判失败、不写文件。Playwright 默认 `missing` 会把缺失基线的实际截图写成新基线（同时判该
 条失败），随后一次 `git add -A` 就可能把未经人肉裁决的基线带进提交——绕过本节的裁决点。缺省只判
-失败，不落新文件；刷新基线仍走 `--update` / `--update-all`（见下）。
+失败，不落新文件；刷新基线仍走 `--update` / `--update-all`（见下）。缺省模式同样**不接受**
+`--update-snapshots` / `-u` 覆盖：后置开关会盖掉前置的 `=none`（实测
+`--update-snapshots=none --update-snapshots=all` 在缺基线时写出新基线并报通过），显式传了即报错退出。
+这条防线只覆盖经 `scripts/visual/run.sh` 的调用；手动路径（上一节的 `pnpm --dir tests/visual test`
+与裸 `playwright test`）不受覆盖，缺基线时仍会写新基线。
 
 ### 容差内的过期基线：`--update-all <spec...>`（按「基线更新分两种」核对后的动作）
 
