@@ -31,7 +31,8 @@ steps:
 
   - name: 点击指示钮打开任务面板
     do: click
-    target: { role: AXButton, name: "定时任务" }
+    # 指示钮用 popover API，WKWebView 把它暴露成 AXPopUpButton；可访问名带状态（如「定时任务：有提醒等你处理」）。
+    target: { role: AXPopUpButton, name: "^定时任务" }
     expect:
       - label: 面板显示任务名称（name，不是 id）
         ax: { has: "验收列表任务" }
@@ -49,7 +50,7 @@ steps:
 
   - name: 打开任务行尾的「…」菜单
     do: click
-    target: { role: AXButton, name: "更多操作：验收列表任务" }
+    target: { role: AXPopUpButton, name: "更多操作：验收列表任务" }
     expect:
       - label: 菜单提供暂停
         ax: { has: "暂停" }
@@ -58,21 +59,30 @@ steps:
 
   - name: 点「暂停」
     do: click
-    target: { role: AXButton, name: "^暂停$" }
+    target: { role: AXMenuItem, name: "^暂停$" }
+
+  - name: 等暂停写进配置（写盘异步，点完立刻断言会读到旧字节）
+    do: waitForFile
+    waitForFile: { path: "env:config.json", has: '"paused": true' }
+    timeoutMs: 15000
     expect:
       - label: "配置写入该任务的 paused: true"
         file: { path: "env:config.json", has: '"paused": true' }
 
   - name: 再开一次菜单
     do: click
-    target: { role: AXButton, name: "更多操作：验收列表任务" }
+    target: { role: AXPopUpButton, name: "更多操作：验收列表任务" }
     expect:
       - label: 已暂停的任务提供恢复
         ax: { has: "恢复" }
 
   - name: 点「恢复」
     do: click
-    target: { role: AXButton, name: "^恢复$" }
+    target: { role: AXMenuItem, name: "^恢复$" }
+
+  - name: 等恢复删键落地（删键异步；负向断言前留 2s 缺席窗口）
+    do: sleep
+    ms: 2000
     expect:
       - label: 恢复删键：配置不再出现该任务的 paused 键
         file: { path: "env:config.json", not: '"paused"' }
