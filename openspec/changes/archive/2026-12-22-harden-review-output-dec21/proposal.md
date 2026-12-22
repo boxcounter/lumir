@@ -69,3 +69,10 @@
 3. **tasks**：1.1–1.8、2.1–2.4、3.1、4.1–4.4 全部勾选，无放弃项。
 4. **门禁与真机**（证据目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/harden-review-output-dec21/`）：machine —— `quick-merged.log` `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`、`visual-merged.log` `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）`，均在 `f9dcf25b` 上；native —— `native-final-1323.log` 与 `native-final-1323/steps.md`，后台跑道 1/1 PASS，未登记前后台等效。真实 provider 合成验证 `probe.md` 只有 2 条样本，只证明调用链，不估计失败率。
 5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` PASS（10 份 delta、28 条 MODIFIED、517 段，无静默丢段）；`openspec validate --all --strict` 39 passed / 0 failed；`docs/backlog.md` 归档跟踪队列有且仅有一条本 change 的条目。
+## 节点 2：归档后记录
+
+- 归档提交：`4ea8244a`（归档目录 `openspec/changes/archive/2026-12-22-harden-review-output-dec21/`、并入后的 `openspec/specs/harness/spec.md` 与 `openspec/specs/settings/spec.md`、以及 `docs/backlog.md` 归档队列条目的移除）。
+- 包装器输出：`Totals: + 0, ~ 5, - 0, → 0`（harness 2 条、settings 3 条 MODIFIED），`Change 'harden-review-output-dec21' archived as '2026-12-22-harden-review-output-dec21'`。
+- 修链读数：归档后修链 1 处（`proposal.md` 的 ADR 链接由 `../../../` 改为 `../../../../`），`openspec-links: PASS（校验 793 条相对链接）`。
+- 内置 lumir skill：包装器重新生成后无变化。
+- 归档后审计：`node scripts/openspec-archive-check.mjs --archived harden-review-output-dec21` → `PASS（5 条 MODIFIED，对比 95 段；人工恢复 0 段，声明认领 0 段）`。
