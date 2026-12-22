@@ -26,7 +26,7 @@
 
 ## 4. 验收
 
-- [ ] 4.1 `scripts/gate.sh quick` 与 `visual` 全绿（方案 2 最终提交）
-- [x] 4.2 真机：mock `reviews` 注入非 JSON 输出，批准卡显示「输出不合格」、记录含 `failure`、不含原文
-- [ ] 4.3 本机配置：给当前审查目标 `deepseek` / `deepseek-flash` 声明 `json_object: true`，不改审查目标选择
+- [x] 4.1 `scripts/gate.sh quick`（18/18）与 `visual`（20/20）全绿，均在合并 master 后的提交上
+- [x] 4.2 真机（场景 `1323-review-output-invalid-dec21`，后台跑道）：mock `reviews` 注入非 JSON 输出，批准卡显示「输出不合格」、记录含 `failure`、不含原文；最终提交上重跑 PASS
+- [x] 4.3 本机配置：给当前审查目标 `deepseek` / `deepseek-flash` 的模型条目加 `json_object: true`（只加这一行；审查目标未改；原文件备份为 `config.json.bak-20261222`）
 - [x] 4.4 AI 入口：豁免（审查链为 harness 内部机制）

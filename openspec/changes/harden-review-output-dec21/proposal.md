@@ -62,3 +62,10 @@
 - 前端：`src/settings-panel.ts` 模型表复选框；`src/harness-panel.ts` 判定依据文案；`src/copy-data.ts` 与 `文案-Copy.md` 新增 D1446–D1453（原取 D1374–D1381，与已合入 master 的 cron 条目撞号，合并时顺延改号）。
 - 文档：`docs/specs/config-reference.md` 与内置 `lumir` skill 补 `json_object` 和换审查模型的入口。
 - AI 入口：豁免。审查链是 harness 内部机制。模型的 `settings_update` 改不了这两样：审查目标是受保护键，`models` 清单不在可写键白名单里；`json_object` 只能经设置面或手编修改。
+## 节点 2：归档前记录
+
+1. **方案已批准**：节点 1 Alex 2026-12-21「立项修。」「两件事都做。」「采纳 B」「提示词不改」；独立评审指出预设白名单与模型清单规格冲突后，Alex 裁决「使用方案2」；设置面板基线更新 Alex 2026-12-22「基线可以更新。」。实现期没有静默扩 scope：预设白名单改为逐模型声明是 Alex 的裁决；文案改号 D1446–D1453 与验收项改号 1323 是合并 master 时撞号的机械处理；等价地址比较是评审 P2 的修复。
+2. **独立 reviewer**：`review-s2`（非作者、只读）。结论 clean / merge，绑定 `f9dcf25b96db37ed71e6cb12671da511644658aa`（已并入 master `6ece91db` 的候选，范围 `git diff master...f9dcf25b`）。四轮记录见 `.local/missions/harden-review-output-dec21/review-final-f9dcf25b.md`：第一轮 1 条 P2（等价地址误判端点变化），修复后三轮均 clean。本记录与任务勾选是归档前唯一的增量，属文档层，同一 reviewer 的确认追加在同一份记录文件里。
+3. **tasks**：1.1–1.8、2.1–2.4、3.1、4.1–4.4 全部勾选，无放弃项。
+4. **门禁与真机**（证据目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/harden-review-output-dec21/`）：machine —— `quick-merged.log` `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`、`visual-merged.log` `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）`，均在 `f9dcf25b` 上；native —— `native-final-1323.log` 与 `native-final-1323/steps.md`，后台跑道 1/1 PASS，未登记前后台等效。真实 provider 合成验证 `probe.md` 只有 2 条样本，只证明调用链，不估计失败率。
+5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` PASS（10 份 delta、28 条 MODIFIED、517 段，无静默丢段）；`openspec validate --all --strict` 39 passed / 0 failed；`docs/backlog.md` 归档跟踪队列有且仅有一条本 change 的条目。
