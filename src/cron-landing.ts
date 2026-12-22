@@ -59,3 +59,26 @@ export function resolveLandingHeading(
   return { kind: "open-only", message: "D1444" };
 }
 
+/** 落地读失败（逃逸 / 不可读）的收口：fsReadSnapshot 抛出的 fs_path_escape（路径出界）与
+ *  fs_not_found（不存在 / deny / 非文件）都只给「运行结果指向的文件已不存在」一类人话，不打开任何
+ *  文件、不做模糊匹配；其它错误码不在此收口（回落到调用方的通用错误提示）。 */
+export function landingUnavailableMessage(errorCode: string | null): CopyKey | null {
+  return errorCode === "fs_path_escape" || errorCode === "fs_not_found" ? "D1440" : null;
+}
+
+/** 目标会话 dirty 的收口判定：dirty → 只打开不定位 + 一句人话（D1441），MUST NOT 触碰未保存内容。 */
+export function landingDirtyDecision(targetDirty: boolean): {
+  openOnly: boolean;
+  message: CopyKey | null;
+} {
+  return targetDirty
+    ? { openOnly: true, message: "D1441" }
+    : { openOnly: false, message: null };
+}
+
+/** cron:landing 事件的 mode 判定：prompt = 给带动作的提示、用户点了才落地；immediate = 直接落地
+ *  （结果通知点击本身就是用户动作，MUST NOT 再要用户点第二次）。 */
+export function landingModeIsPrompt(mode: "prompt" | "immediate"): boolean {
+  return mode === "prompt";
+}
+

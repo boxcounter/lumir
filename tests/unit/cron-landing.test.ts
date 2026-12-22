@@ -3,26 +3,27 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { landingPlan, resolveLandingHeading } from "../../src/cron-landing.ts";
+import {
+  landingDirtyDecision,
+  landingModeIsPrompt,
+  landingPlan,
+  landingUnavailableMessage,
+  resolveLandingHeading,
+} from "../../src/cron-landing.ts";
 
-// 落地「零字节改动」的机器断言（tasks 6.3）：落地揭示路径的落点事务 = selection + scrollIntoView
-// 效果（src/editor.ts 的 revealLineAt 唯一算式，jumpToLine / revealLine 都经它），按 CodeMirror
-// 语义这类事务恒不产生 docChanged、不进撤销栈、不改变文档内容。真 EditorView 需要 DOM（见
-// tests/unit/README.md），本层在真 EditorState 上对同一事务形状断言。
+// 落地「零字节改动」的机器断言（tasks 6.3）：直接 import 生产代码 revealLineSpec（src/editor.ts 的
+// revealLineAt 唯一事务构造，jumpToLine / revealLine 都经它），断言其事务恒不产生 docChanged、
+// 不进撤销栈、不改变文档内容。真 EditorView 需要 DOM（见 tests/unit/README.md），本层在真
+// EditorState 上驱动同一份生产事务。
 import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
 import { history, undoDepth } from "@codemirror/commands";
+import { revealLineSpec } from "../../src/landing-reveal.ts";
 
 test("落地揭示事务不改写文档：docChanged=false、撤销栈深度不变、文档逐字节不变", () => {
   const doc = "# 标题\n\n正文一段。";
   const state = EditorState.create({ doc, extensions: [history()] });
   const depthBefore = undoDepth(state);
-  // revealLineAt 的落点事务：pos = doc.line(n).from，selection + scrollIntoView effect。
-  const pos = state.doc.line(3).from;
-  const tr = state.update({
-    selection: { anchor: pos },
-    effects: EditorView.scrollIntoView(pos, { y: "center" }),
-  });
+  const tr = state.update(revealLineSpec(3, state.doc));
   assert.equal(tr.docChanged, false, "揭示事务不得产生 docChanged");
   assert.equal(tr.state.doc.toString(), doc, "文档内容逐字节不变");
   assert.equal(undoDepth(tr.state), depthBefore, "撤销栈深度不变");
@@ -88,5 +89,23 @@ test("resolveLandingHeading 多匹配 → 只打开并提示，不猜第一个",
     kind: "open-only",
     message: "D1444",
   });
+});
+
+test("landingUnavailableMessage 逃逸与不可读同收口到「文件已不存在」", () => {
+  // 逃逸（路径出界）与不可读（不存在 / deny / 非文件）都只给 D1440，不做模糊匹配。
+  assert.equal(landingUnavailableMessage("fs_path_escape"), "D1440");
+  assert.equal(landingUnavailableMessage("fs_not_found"), "D1440");
+  assert.equal(landingUnavailableMessage(null), null);
+  assert.equal(landingUnavailableMessage("fs_read_failed"), null, "其它错误码不在此收口");
+});
+
+test("landingDirtyDecision dirty 目标只打开不定位 + 一句人话", () => {
+  assert.deepEqual(landingDirtyDecision(true), { openOnly: true, message: "D1441" });
+  assert.deepEqual(landingDirtyDecision(false), { openOnly: false, message: null });
+});
+
+test("landingModeIsPrompt 两种取值：prompt 给提示、immediate 直接落地", () => {
+  assert.equal(landingModeIsPrompt("prompt"), true);
+  assert.equal(landingModeIsPrompt("immediate"), false);
 });
 

@@ -559,6 +559,7 @@ pub fn run_turn_for_with_skills(
 
 /// 单测入口：与 run_turn_for_with_skills 同一条循环，但注入落地位置回报端口（cron 交接契约槽位
 /// 的形态，change add-cron-run-landing-dec22）。生产装配走 run_turn_inner，这里只为单测。
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn run_turn_for_with_landing(
     sink: &dyn EventSink,

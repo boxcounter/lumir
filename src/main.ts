@@ -144,7 +144,13 @@ import {
 import type { ContentWidthControls } from "./content-width";
 import { createContentWidthPopover } from "./content-width-popover";
 import { createCronUi } from "./cron-panel";
-import { landingPlan, resolveLandingHeading } from "./cron-landing";
+import {
+  landingDirtyDecision,
+  landingModeIsPrompt,
+  landingPlan,
+  landingUnavailableMessage,
+  resolveLandingHeading,
+} from "./cron-landing";
 import type { LandingTarget } from "./cron-landing";
 import { createCronIcon } from "./cron-icon";
 import { CronIndicatorGate, cronRejectionPlan, isCronClickRejection } from "./cron-rejection";
@@ -4479,19 +4485,21 @@ async function landAt(vault: string, target: LandingTarget): Promise<void> {
     landingError(errorText(error));
     return;
   }
-  // 2. 读当前盘上 revision（文件不存在 → 收口，不做模糊匹配）。
+  // 2. 读当前盘上 revision（逃逸 / 不可读 → 收口，不做模糊匹配）。
   let snapshot: { content: string; revision: string };
   try {
     snapshot = await fsReadSnapshot(target.path);
-  } catch {
-    landingError(t("D1440"));
+  } catch (error) {
+    const message = landingUnavailableMessage(isCommandError(error) ? error.code : null);
+    if (message !== null) landingError(t(message));
     return;
   }
   // 3. 目标会话已打开且 dirty → 只打开不定位，不碰未保存内容。
   const existing = editor.sessionForPath(target.path);
-  if (existing !== undefined && existing.dirty) {
+  const dirty = landingDirtyDecision(existing !== undefined && existing.dirty);
+  if (dirty.openOnly) {
     const opened = await openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path);
-    if (opened) landingError(t("D1441"));
+    if (opened && dirty.message !== null) landingError(t(dirty.message));
     return;
   }
   // 三档降级判定（唯一实现，见 src/cron-landing.ts）：只判定、不打开。
@@ -4709,17 +4717,18 @@ async function installCronBridge(): Promise<void> {
         line: payload.line ?? null,
         revision: payload.revision,
       };
-      if (payload.mode === "immediate") {
-        void landAt(payload.vault, target);
+      if (landingModeIsPrompt(payload.mode)) {
+        void showToast(
+          harnessPaneMount(),
+          t("D1439", { path: payload.path }),
+          [{ label: t("D1438"), run: () => void landAt(payload.vault, target) }],
+          false,
+          "neutral",
+        );
         return;
       }
-      void showToast(
-        harnessPaneMount(),
-        t("D1439", { path: payload.path }),
-        [{ label: t("D1438"), run: () => void landAt(payload.vault, target) }],
-        false,
-        "neutral",
-      );
+      // immediate：结果通知点击本身就是用户动作，直接落地、不再提示。
+      void landAt(payload.vault, target);
     }).catch(() => {}),
   ]);
 }

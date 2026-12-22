@@ -873,13 +873,17 @@ pub fn validate_landing(
 fn vault_relative(root: &Path, canonical: &Path) -> Option<String> {
     let canon_root = root.canonicalize().ok()?;
     let rel = canonical.strip_prefix(&canon_root).ok()?;
-    let parts: Vec<&str> = rel
-        .components()
-        .filter_map(|component| match component {
-            std::path::Component::Normal(name) => name.to_str(),
-            _ => None,
-        })
-        .collect();
+    let mut parts: Vec<&str> = Vec::new();
+    for component in rel.components() {
+        match component {
+            std::path::Component::Normal(name) => {
+                // 任一组件非 UTF-8 就整条退回（filter_map 会静默少一段，拼出错的路径；P3-1）。
+                parts.push(name.to_str()?);
+            }
+            // canonicalize 之后不存在 CurDir / ParentDir / RootDir，其余形态防御性跳过。
+            _ => {}
+        }
+    }
     Some(parts.join("/"))
 }
 
@@ -2761,6 +2765,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// P3-1（change add-cron-run-landing-dec22）：canonical 路径含非 UTF-8 组件时，vault_relative 必须
+    /// 返回 None（走退回原样 path 的分支），MUST NOT 静默丢掉该组件拼出少一段的路径。
+    #[cfg(unix)]
+    #[test]
+    fn vault_relative_returns_none_on_non_utf8_component() {
+        use std::os::unix::ffi::OsStrExt;
+        let root =
+            std::env::temp_dir().join(format!("lumir-landing-nonutf8-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let canon_root = root.canonicalize().unwrap();
+        // 合成一条含非 UTF-8 组件的 canonical 路径（不落盘——macOS 文件系统不接受 \xff 文件名）。
+        let bad_name = std::ffi::OsStr::from_bytes(b"bad-\xff-name.md");
+        let canonical = canon_root.join(bad_name);
+        assert!(vault_relative(&root, &canonical).is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
     #[test]
     fn landing_handoff_whitelist_is_ten_and_excludes_subrun_boundary() {
         // TOOL_NAMES 保持 9 件不变——它是子运行定义白名单的界（tasks 2.2）。
@@ -2800,6 +2821,134 @@ mod tests {
             .allow
             .iter()
             .all(|name| TOOL_NAMES.contains(&name.as_str()) || name == LANDING_TOOL_NAME));
+    }
+
+    fn landing_report() -> LandingReport {
+        LandingReport {
+            path: "日志/2026-12-22.md".to_string(),
+            heading: Some("2026-12-22".to_string()),
+            line: Some(12),
+            revision: "abc123".to_string(),
+        }
+    }
+
+    /// tasks 3.4（change add-cron-run-landing-dec22）：终态把同一份落地目标写成两处快照——逐字相同、
+    /// 只含 vault 相对路径；无回报时两处都不带落地目标；裁剪 / 挤出整条进行；到点通知条目不被回填。
+    #[test]
+    fn landing_terminal_snapshots_share_one_source_and_are_pruned_whole() {
+        // 1. 两处快照逐字相同，且只含 vault 相对路径。
+        let mut state = CronState::default();
+        state.record_run_start("t", RunSource::Scheduled, 1000, false);
+        state.record_run_finish(
+            "t",
+            true,
+            Some("s-1".to_string()),
+            None,
+            Some(landing_report()),
+        );
+        let run_landing = state.last_run("t").unwrap().landing.clone().unwrap();
+        let click = ClickContext::from_delivery(
+            "req-1",
+            "t",
+            NoticeKind::Result,
+            Some("s-1"),
+            Some(landing_report()),
+            "2026-12-22",
+        );
+        let click_landing = click.notice().landing.clone().unwrap();
+        assert_eq!(run_landing, click_landing, "两处快照逐字相同");
+        assert_eq!(run_landing.path, "日志/2026-12-22.md");
+        assert!(
+            !run_landing.path.starts_with('/'),
+            "只落 vault 相对路径，不落绝对路径"
+        );
+
+        // 2. 无回报时两处都不带落地目标字段。
+        let mut state2 = CronState::default();
+        state2.record_run_start("t", RunSource::Scheduled, 1000, false);
+        state2.record_run_finish("t", true, Some("s-1".to_string()), None, None);
+        assert!(
+            state2.last_run("t").unwrap().landing.is_none(),
+            "无回报的运行记录不带落地目标"
+        );
+        let click2 = ClickContext::from_delivery(
+            "req-2",
+            "t",
+            NoticeKind::Result,
+            Some("s-1"),
+            None,
+            "2026-12-22",
+        );
+        assert!(
+            click2.notice().landing.is_none(),
+            "无回报的点击上下文不带落地目标"
+        );
+
+        // 3a. 运行记录挤出整条进行：落地目标随旧记录一起消失。
+        let mut state3 = CronState::default();
+        state3.record_run_start("t", RunSource::Scheduled, 1000, false);
+        state3.record_run_finish(
+            "t",
+            true,
+            Some("s-1".to_string()),
+            None,
+            Some(landing_report()),
+        );
+        assert!(state3.runs("t")[0].landing.is_some());
+        for index in 0..RUNS_MAX {
+            state3.record_run_start("t", RunSource::Scheduled, 2000 + index as i64, false);
+        }
+        assert_eq!(state3.runs("t").len(), RUNS_MAX);
+        assert!(
+            !state3
+                .runs("t")
+                .iter()
+                .any(|record| record.landing.is_some()),
+            "带落地目标的旧记录被整条挤出"
+        );
+
+        // 3b. 台账裁剪整条进行：超上限时最旧条目连同落地目标一起消失。
+        let mut state4 = CronState::default();
+        let first = ClickContext::from_delivery(
+            "req-00",
+            "t",
+            NoticeKind::Result,
+            Some("s-1"),
+            Some(landing_report()),
+            "2026-12-22",
+        );
+        state4.record_notice("req-00", first.notice(), "2026-12-22");
+        assert!(state4.notice("req-00").unwrap().landing.is_some());
+        for index in 1..(NOTICE_LEDGER_MAX + 1) {
+            let context = ClickContext::from_delivery(
+                &format!("req-{index:02}"),
+                "t",
+                NoticeKind::Result,
+                Some("s-1"),
+                None,
+                "2026-12-22",
+            );
+            state4.record_notice(&format!("req-{index:02}"), context.notice(), "2026-12-22");
+        }
+        assert_eq!(state4.notices.len(), NOTICE_LEDGER_MAX);
+        assert!(
+            state4.notice("req-00").is_none(),
+            "带落地目标的旧台账条目被整条裁掉"
+        );
+
+        // 4. 到点通知条目不被回填：投递时还没有回报，台账条目是投递时刻的快照。
+        let trigger = ClickContext::from_delivery(
+            "req-t",
+            "t",
+            NoticeKind::Trigger,
+            None,
+            None,
+            "2026-12-22",
+        );
+        assert!(
+            trigger.notice().landing.is_none(),
+            "到点通知条目不带落地目标、也不被回填"
+        );
     }
 
     /// 真值表四格：due × fired。
