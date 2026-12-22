@@ -15,7 +15,7 @@
 - [x] 2.2 新增 cron 提示堆叠定位模式（`.lumir-toast-stack--cron`）：`position: fixed` 挂 `document.body`，`right` / `bottom` 由 main.ts 按锚点 `getBoundingClientRect()` inline 写入（右下对齐锚点右缘与上沿、向上堆叠）；不污染既有 pane 角锚几何（见 design.md §1）
 - [x] 2.3 归属图标：cron 图标字形（与 modeline cron 指示钮同款、`aria-hidden`）插到文案之前（共享 `src/cron-icon.ts` 的 `createCronIcon`，`src/shell.ts` 同源）
 - [x] 2.4 视觉场景（断言先行）：有有效任务 → 提示锚在 cron 指示钮上方、不压正文，归属图标 + 「定时任务：」前缀 + 「打开定时任务」动作钮在场、无 ✕；无有效任务 → 提示锚在 modeline 右端、带关闭钮、不自动消失；1200 / 700 / 560 宽 modeline 无溢出（`tests/visual/scenes/cron-rejection-notice.spec.ts`，结构 / 几何断言已绿）
-- [ ] 2.5 视觉基线 `--update` 前截图交 Alex 过目（无原型核对，按 AGENTS.md 基线纪律）。**待 Alex**：原型截图已生成（`.local/reviews/rejection-notice-dec21/`），基线未 `--update`
+- [x] 2.5 视觉基线 `--update` 前截图交 Alex 过目（无原型核对，按 AGENTS.md 基线纪律）。2026-12-22 Alex 过目原型截图后回复「通过。」，两条基线随实现提交入库
 
 ## 3. 面板让位
 
@@ -25,7 +25,7 @@
 ## 4. 验收
 
 - [x] 4.1 回扫真机场景 `scripts/acceptance/scenarios/252-cron-click-after-exit.md`：判据 6 的 `ax.has` 改为新文案「定时任务：这条提醒对应的任务已删除」，判据 8 的两条 `ax.not` 改为「定时任务：」前缀的新串；其余判据（click 计数 / 不发起运行 / `notice_unknown` 不上屏）不变
-- [ ] 4.2 真机 `node scripts/acceptance/run.mjs 252` 两条被拒提示 PASS（bundle 档）。**未跑**：本批禁止启动 app / 起验收副本（Alex 单屏），由 lead 在屏幕空闲时执行
+- [x] 4.2 真机 `node scripts/acceptance/run.mjs 252` 两条被拒提示 PASS（bundle 档）。2026-12-22 21:43 PASS（33 断言，含两条「有有效任务时提示带『打开定时任务』动作钮」）；证据 `.local/acceptance/2026-12-22/252-cron-click-after-exit`
 - [ ] 4.3 `scripts/gate.sh all` 全绿；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS。**部分完成**：`scripts/gate.sh quick` 全绿、openspec validate PASS；`all` 档的 visual-regression 因两条新截图基线未 `--update`（待 Alex 过目，见 2.5）判红，其余 PASS
 - [ ] 4.4 节点 2 记录按 `proposal.md`「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）；失败项按「失败与 finding 归类」四类归因，不混算。**归档时填**
 
