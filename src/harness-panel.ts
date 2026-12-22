@@ -106,6 +106,7 @@ import { byteSizeText } from "./byte-size";
 import type { CopyKey, Language } from "./copy";
 import type { ToastTone } from "./toast-stack";
 import { progressTailView } from "./harness-progress-tail";
+import { createToolIcon } from "./tool-icon";
 export { stageCopyKey } from "./harness-progress-tail";
 import {
   configGet,
@@ -1129,11 +1130,11 @@ export function approvalReasonText(reason: DecisionReason | undefined): string |
       const cause = boundaryCauseText(reason.cause, reason.rule);
       switch (reason.failure) {
         case "timeout":
-          return t("D1374", { cause });
+          return t("D1446", { cause });
         case "call_failed":
-          return t("D1375", { cause });
+          return t("D1447", { cause });
         case "invalid_output":
-          return t("D1376", { cause });
+          return t("D1448", { cause });
         default:
           return t("D1286", { cause });
       }
@@ -9382,36 +9383,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   }
 
   // ── 工具调用清单（M351 还原原型屏 4 形态，design §2.4/§3.3；Alex 2026-10-06 裁决）──
-  /** 步骤行图标（i18n-exempt 图形）：done = ✓、fail = ✕（原型 SVG，颜色经 .is-done /
-   *  .is-fail / .is-rej 的 --ok / --danger 上色）；running = 脉冲点（CSS 呼吸动画，--run 色）。 */
-  function createToolIcon(kind: "running" | "done" | "fail"): HTMLElement {
-    const ic = document.createElement("span");
-    ic.className = "lumir-hp-tool-ic";
-    ic.setAttribute("aria-hidden", "true");
-    if (kind !== "running") {
-      const svg = document.createElementNS(SVG_NS, "svg");
-      svg.setAttribute("width", "11");
-      svg.setAttribute("height", "11");
-      svg.setAttribute("viewBox", "0 0 12 12");
-      svg.setAttribute("fill", "none");
-      svg.setAttribute("stroke", "currentColor");
-      svg.setAttribute("stroke-width", "1.6");
-      svg.setAttribute("stroke-linecap", "round");
-      svg.setAttribute("stroke-linejoin", "round");
-      const path = document.createElementNS(SVG_NS, "path");
-      path.setAttribute(
-        "d",
-        kind === "done" ? "M2 6.5 4.8 9.3 10 3.5" : "M3.5 3.5l5 5M8.5 3.5l-5 5",
-      );
-      svg.append(path);
-      ic.append(svg);
-    } else {
-      const pulse = document.createElement("span");
-      pulse.className = "lumir-hp-tool-pulse";
-      ic.append(pulse);
-    }
-    return ic;
-  }
+  // 步骤行图标（done = ✓ / fail = ✕ / running = 脉冲点）来自 `src/tool-icon.ts`——
+  // 定时任务面板复用同一份图标资源与颜色 token，这里不再自持一份。
 
   /** 工具行的三段式文本（M406 摘要人话化 + Alex 区分度精化，原型 .ttext）：工具名徽章
    *（mono，身份）+ 关键参数全文（mono accent，等宽完整显示命令 / 文件名）+ 可选尾注

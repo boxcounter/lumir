@@ -7,7 +7,7 @@
         {
           "id": "call_cron_skip",
           "name": "cron_task_create",
-          "arguments": "{\"id\":\"acc-cron-skip\",\"at\":\"$pastMinute\",\"prompt\":\"CRON-SKIP-PROBE 注册日不补触发：这条今天不该再响。\"}"
+          "arguments": "{\"id\":\"acc-cron-skip\",\"at\":\"$pastMinute\",\"prompt\":\"CRON-SKIP-PROBE 注册日不补触发：这条今天不该再响。\",\"name\":\"验收过点\"}"
         }
       ]
     },

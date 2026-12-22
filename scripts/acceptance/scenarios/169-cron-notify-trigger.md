@@ -12,6 +12,7 @@ config:
   cron:
     tasks:
       - id: "acc-cron-notify"
+        name: "acc-cron-notify"
         vault: "$vault"
         at: "$nextMinute"
         prompt: "CRON-PROBE-NOTIFY 这是一条只投通知的实验任务。"

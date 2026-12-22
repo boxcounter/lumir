@@ -1,6 +1,6 @@
 ---
-id: "1321-review-output-invalid-dec21"
-item: 1321
+id: "1323-review-output-invalid-dec21"
+item: 1323
 tier: full
 title: 审查模型输出不合格 → 批准卡明说「输出不合格」、留痕 failure=not_json_object 且不泄露原文、拒绝后笔记仍在（change harden-review-output-dec21 tasks 3.2，mock provider）
 open: harness-note.md
@@ -83,7 +83,7 @@ steps:
       - shot: 02-拒绝后笔记仍在
 ---
 
-# 1321-review-output-invalid —— 审查输出不合格：批准卡说清楚、留痕可诊断、原文不泄露
+# 1323-review-output-invalid —— 审查输出不合格：批准卡说清楚、留痕可诊断、原文不泄露
 
 ## 本场景在验什么
 

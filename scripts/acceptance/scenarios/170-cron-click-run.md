@@ -21,6 +21,7 @@ config:
       # 留在通知中心里的同标题通知会满足 `waitForNotification` 的新鲜度基线，被当成这次
       # 投递的横幅（M752 现场）。
       - id: "acc-cron-click-$runTag"
+        name: "acc-cron-click-$runTag"
         vault: "$vault"
         at: "$nextMinute"
         prompt: "CRON-PROBE-CLICK 点击通知后应当运行这一条。"

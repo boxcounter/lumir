@@ -59,6 +59,6 @@
 ## 影响面
 
 - 后端：`config.rs`（模型声明解析与能力查询）、`harness/llm.rs`（审查调用的 wire 参数）、`settings.rs`（快照、写入、端点变化时清除声明）、`settings_guard.rs`（受保护键入口文案）、`harness/{review.rs, review_gate.rs, turn.rs, permissions.rs}`（失败分类与判定依据）；重导出 `src/bindings/**`。
-- 前端：`src/settings-panel.ts` 模型表复选框；`src/harness-panel.ts` 判定依据文案；`src/copy-data.ts` 与 `文案-Copy.md` 新增 D1374–D1379。
+- 前端：`src/settings-panel.ts` 模型表复选框；`src/harness-panel.ts` 判定依据文案；`src/copy-data.ts` 与 `文案-Copy.md` 新增 D1446–D1453（原取 D1374–D1381，与已合入 master 的 cron 条目撞号，合并时顺延改号）。
 - 文档：`docs/specs/config-reference.md` 与内置 `lumir` skill 补 `json_object` 和换审查模型的入口。
 - AI 入口：豁免。审查链是 harness 内部机制。模型的 `settings_update` 改不了这两样：审查目标是受保护键，`models` 清单不在可写键白名单里；`json_object` 只能经设置面或手编修改。

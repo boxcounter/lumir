@@ -6,6 +6,7 @@ import {
   SIDEBAR_WIDTH_MIN,
 } from "./sidebar-width";
 import { onRelabel, t } from "./copy";
+import { createCronIcon } from "./cron-icon";
 // 只建容器：标题栏（traffic 灯区 + 标签 + 产品标识块）/ 侧栏 / 编辑器 / modeline 四区，
 // 与文件树 / 编辑器的挂载点。文件树由 src/tree.ts 挂载（add-vault-workspace）；大纲的
 // 当前位置指示段与浮层由 src/toc.ts 维护（M148，M211 从已删除的标题区迁到 modeline）；
@@ -56,6 +57,9 @@ export interface AppShell {
   createTabStrip(): HTMLElement;
   /** modeline 的阅读栏宽入口（change add-settings-modeline-content-width-nov28）。 */
   modelineContentWidth: HTMLButtonElement;
+  /** modeline 右段的 cron 指示钮（change add-cron-task-visibility-dec20）：排在栏宽入口之前；
+   *  无有效任务时 hidden。三态与浮层接线在 src/cron-panel.ts。 */
+  modelineCron: HTMLButtonElement;
   /** modeline 容器：它同时是大纲浮层的定位块（见 src/toc.ts 的 mount）。 */
   modeline: HTMLElement;
   /** modeline 左段的当前文件路径（含 dirty 后缀），由装配层写入。 */
@@ -207,6 +211,23 @@ export function createShell(mount: HTMLElement): AppShell {
   const modelineVersion = document.createElement("span");
   modelineVersion.className = "modeline-version";
   modelineVersion.hidden = true;
+  // cron 指示钮（change add-cron-task-visibility-dec20，v2）：排在栏宽入口之前。只显示时钟
+  // 图标——有失败时加红色数字、有等你处理的提醒时加空心环、全部正常只有图标；初始 hidden，
+  // 没有有效任务时永远不显示（无空态入口）。三态 / 浮层接线在 src/cron-panel.ts。
+  const modelineCron = document.createElement("button");
+  modelineCron.type = "button";
+  modelineCron.className = "modeline-cron";
+  modelineCron.hidden = true;
+  modelineCron.setAttribute("aria-haspopup", "true");
+  modelineCron.setAttribute("aria-controls", "lumir-cron-popover");
+  modelineCron.setAttribute("aria-expanded", "false");
+  // 图标与徽标都是装饰性的（不进 DOM 文本 / 可访问名）：可访问名由 cron-panel.ts 写进
+  // `title` 与 `aria-label`。时钟 SVG 与被拒提示条共用一份（src/cron-icon.ts）。
+  const cronIcon = createCronIcon();
+  const cronBadge = document.createElement("span");
+  cronBadge.className = "modeline-cron-badge";
+  cronBadge.setAttribute("aria-hidden", "true");
+  modelineCron.append(cronIcon, cronBadge);
   const modelineContentWidth = document.createElement("button");
   modelineContentWidth.type = "button";
   modelineContentWidth.className = "modeline-content-width";
@@ -246,7 +267,7 @@ export function createShell(mount: HTMLElement): AppShell {
   modelineTheme.hidden = true;
   const right = document.createElement("div");
   right.className = "modeline-right";
-  right.append(modelineMeta, modelineVersion, modelineContentWidth, modelineLineNumbers, modelineTheme);
+  right.append(modelineMeta, modelineVersion, modelineCron, modelineContentWidth, modelineLineNumbers, modelineTheme);
   modeline.append(left, right);
 
   root.append(titlebar, fileTree, sidebarDivider, editor, modeline);
@@ -263,6 +284,7 @@ export function createShell(mount: HTMLElement): AppShell {
     editorRow,
     createTabStrip: makeTabStrip,
     modelineContentWidth,
+    modelineCron,
     modeline,
     modelinePath,
     modelineSection,

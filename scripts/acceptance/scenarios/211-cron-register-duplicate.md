@@ -14,6 +14,7 @@ config:
   cron:
     tasks:
       - id: "acc-cron-dup"
+        name: "acc-cron-dup"
         vault: "$vault"
         at: "$nextMinute"
         prompt: "CRON-DUP-SEED 既有任务，重名者不得覆盖。"

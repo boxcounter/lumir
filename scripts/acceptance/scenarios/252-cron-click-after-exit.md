@@ -19,30 +19,35 @@ config:
     # `run-then-notify` 的 `acc-cron-run` 供判据 9（结果通知的跨进程恢复）。
     tasks:
       - id: "acc-cron-relaunch"
+        name: "acc-cron-relaunch"
         vault: "$vault"
         at: "$nextMinute"
         prompt: "CRON-PROBE-RELAUNCH 退出后点击这条通知应当运行这一条。"
         delivery: "notify-then-run"
         session: "new"
       - id: "acc-cron-run"
+        name: "acc-cron-run"
         vault: "$vault"
         at: "$nextMinute"
         prompt: "CRON-PROBE-RELAUNCH-RESULT 结果通知的会话恢复目标。"
         delivery: "run-then-notify"
         session: "new"
       - id: "acc-cron-deleted"
+        name: "acc-cron-deleted"
         vault: "$vault"
         at: "$nextMinute"
         prompt: "CRON-PROBE-DELETED 任务被删除后点击它的通知不应运行。"
         delivery: "notify-then-run"
         session: "new"
       - id: "acc-cron-stale"
+        name: "acc-cron-stale"
         vault: "$vault"
         at: "$nextMinute"
         prompt: "CRON-PROBE-STALE 跨天点击它的通知不应补跑。"
         delivery: "notify-then-run"
         session: "new"
       - id: "acc-cron-unknown"
+        name: "acc-cron-unknown"
         vault: "$vault"
         at: "$nextMinute"
         prompt: "CRON-PROBE-UNKNOWN 台账清空后点击它的通知不应运行。"
@@ -274,7 +279,9 @@ steps:
           path: "env:logs/*.jsonl"
           count: { pattern: '"error":"task_unknown","event":"cron_click"', exact: 1 }
       - label: 任务已删除时给了一句人话提示（不当静默失败）
-        ax: { has: "这条提醒对应的任务已删除" }
+        ax: { has: "定时任务：这条提醒对应的任务已删除" }
+      - label: 有有效任务时提示带「打开定时任务」动作钮（档位判据：不得误判成无任务档）
+        ax: { has: "打开定时任务" }
       - label: 不发起运行
         file:
           path: "env:logs/*.jsonl"
@@ -300,6 +307,8 @@ steps:
         file:
           path: "env:logs/*.jsonl"
           count: { pattern: '"error":"notice_stale","event":"cron_click"', exact: 1 }
+      - label: 有有效任务时提示带「打开定时任务」动作钮（档位判据：不得误判成无任务档）
+        ax: { has: "打开定时任务" }
       - label: 跨天点击不发起运行
         file:
           path: "env:logs/*.jsonl"
@@ -331,9 +340,9 @@ steps:
           count: { pattern: '/"event":"cron_run_started".*"trigger":"click"/', exact: 1 }
       # notice_unknown 刻意不上屏（旧版本遗留 / 被裁剪的通知属正常噪声）：两条点击提示都不该出现。
       - label: 台账外点击不上屏提示（判据 8）
-        ax: { not: "这条提醒对应的任务已删除" }
+        ax: { not: "定时任务：这条提醒对应的任务已删除" }
       - label: 台账外点击不上屏「已过期」提示
-        ax: { not: "这条提醒已过期" }
+        ax: { not: "定时任务：这条提醒已过期" }
       - shot: 台账外点击后的界面
 
   # ---- 正向证据：整场结束后真实配置目录逐项未变（r1 P2-1） ---------------------------------

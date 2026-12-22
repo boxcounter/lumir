@@ -28,6 +28,13 @@
 #     跑时钉 `--update-snapshots=none`，缺失基线也不会被写出。非零退出即表示存在过期、
 #     缺失或真回归基线。
 #
+# 缺省比对（compare）模式同样显式钉 `--update-snapshots=none`：Playwright 默认 `missing` 会把
+# 缺失基线的实际截图写成新基线文件（同时判该条失败），随后一次 `git add -A` 就可能把未经
+# 人肉裁决的基线带进提交——绕过「基线更新是人肉裁决点」。缺省只判失败、不写文件。
+# 与 --stale-check 同理，缺省模式**不接受** `--update-snapshots` / `-u` 覆盖：后置开关会盖掉
+# 前置的 =none（实测 `--update-snapshots=none --update-snapshots=all` 在缺基线时写出新基线并
+# 报通过）。要刷新基线走 --update / --update-all。
+#
 # 整页像素对比归**本地**：CI（visual.yml）置 LUMIR_VISUAL_STRUCTURAL=1，只跑结构 / 计算属性断言。
 # 所以动了视觉相关代码后必须跑一次本脚本，「CI 绿」不再代表像素层没回归（依据见 tests/visual/README.md）。
 set -euo pipefail
@@ -55,6 +62,12 @@ case "${1:-}" in
     shift
     ;;
 esac
+
+# 缺省比对（compare）模式钉死的快照开关：plan-only 打印与三处执行路径**共用这一份**，不再各写
+# 一遍字面量——「打印的命令」与「真跑的命令」是同一语义的两处真源，只改一处就等于防线漏一处
+# （REVIEW.md「同一语义两处真源，改动只落到一处」条）。三处执行路径另有 run.test.mjs 的实参级
+# 反向必红（PATH 上的假 pnpm 记录 argv），撤掉任一处都会判红。
+compare_snapshot_flag="--update-snapshots=none"
 
 # `--update-all` / `--stale-check` 必须有位置过滤器，且**每个**位置过滤器都得是 tests/visual 下
 # 真实存在的 *.spec.ts（可带 :行号）：Playwright 把位置参数当正则匹配文件路径，「scenes」
@@ -171,11 +184,25 @@ fi
 # --stale-check 只读：不接受任何 --update-snapshots / -u 覆盖（否则缺失基线会被写出，
 # 破坏「不写基线」的承诺；我们的 =none 写在前面，后置开关可能覆盖它）。
 if [[ "$mode" == "stale-check" ]]; then
-  for arg in "${all_args[@]}"; do
+  for arg in ${all_args[@]+"${all_args[@]}"}; do
     case "$arg" in
       # 短选项的粘连写法（Playwright 实测接受 `-uall` / `-umissing`）也必须拦。
       -u* | --update-snapshots | --update-snapshots=*)
         echo "错误：--stale-check 是只读检查，不接受 ${arg}；请去掉它（缺失基线不会被写出）。" >&2
+        exit 1
+        ;;
+    esac
+  done
+fi
+
+# 缺省比对（compare）模式同样不接受 --update-snapshots / -u 覆盖：我们的 =none 写在前面，后置
+# 开关会盖掉它（实测 `--update-snapshots=none --update-snapshots=all` 在缺基线时写出新基线并报
+# 通过）。要刷新基线请显式用 --update / --update-all。
+if [[ "$mode" == "compare" ]]; then
+  for arg in ${all_args[@]+"${all_args[@]}"}; do
+    case "$arg" in
+      -u* | --update-snapshots | --update-snapshots=*)
+        echo "错误：缺省比对模式不写基线，不接受 ${arg}；要刷新基线请用 --update / --update-all（口径见 tests/visual/README.md）。" >&2
         exit 1
         ;;
     esac
@@ -205,10 +232,10 @@ if [[ "${LUMIR_VISUAL_PLAN_ONLY:-0}" == "1" ]]; then
   case "$mode" in
     compare)
       if [[ "${LUMIR_VISUAL_LANES:-1}" == "0" ]]; then
-        printf '[plan] pnpm --dir tests/visual test %s\n' "$*"
+        printf '[plan] pnpm --dir tests/visual test %s %s\n' "$compare_snapshot_flag" "$*"
       else
-        printf '[plan] LUMIR_VISUAL_LANE=parallel pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests --output test-results/parallel %s\n' "$*"
-        printf '[plan] LUMIR_VISUAL_LANE=serial pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests --output test-results/serial %s\n' "$*"
+        printf '[plan] LUMIR_VISUAL_LANE=parallel pnpm --dir tests/visual test %s --reporter=list,json,html --pass-with-no-tests --output test-results/parallel %s\n' "$compare_snapshot_flag" "$*"
+        printf '[plan] LUMIR_VISUAL_LANE=serial pnpm --dir tests/visual test %s --reporter=list,json,html --pass-with-no-tests --output test-results/serial %s\n' "$compare_snapshot_flag" "$*"
         printf '[plan] node scripts/visual/merge-reports.mjs --require-tests <合并报告> <parallel> <serial>\n'
       fi
       ;;
@@ -270,8 +297,8 @@ run_lane() {
   # 同时保留 list 输出与各段独立的 HTML 报告。
   LUMIR_VISUAL_LANE="$lane" PLAYWRIGHT_JSON_OUTPUT_FILE="$report" \
     PLAYWRIGHT_HTML_OUTPUT_DIR="playwright-report/${lane}" PLAYWRIGHT_HTML_OPEN=never \
-    pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests \
-    --output "test-results/${lane}" "$@" || lane_status=$?
+    pnpm --dir tests/visual test "$compare_snapshot_flag" --reporter=list,json,html --pass-with-no-tests \
+      --output "test-results/${lane}" "$@" || lane_status=$?
   echo "[visual] 跑道 ${lane} 结束：exit=${lane_status}，$((SECONDS - lane_start))s"
   return "$lane_status"
 }
@@ -280,9 +307,11 @@ run_lane() {
 # **合计**零用例必须红——过滤器打错 / 文件改名时 Playwright 原本会报 "No tests found" 并退出 1，
 # 拆段后这条防线由 merge-reports.mjs --require-tests 接回（退出码 3）。
 if [[ "$mode" == "compare" && "${LUMIR_VISUAL_LANES:-1}" != "0" ]]; then
-  par_report="$(mktemp -t lumir-visual-lane-parallel)"
-  ser_report="$(mktemp -t lumir-visual-lane-serial)"
-  merged_report="${LUMIR_VISUAL_JSON_REPORT:-$(mktemp -t lumir-visual-lane-merged)}"
+  # 临时文件用带 XXXXXX 的显式模板：GNU mktemp（Linux CI）要求模板含 X，`-t name` 会报
+  # "too few X's in template"；BSD mktemp（macOS）两种写法都接受。$TMPDIR 语义不变。
+  par_report="$(mktemp "${TMPDIR:-/tmp}/lumir-visual-lane-parallel.XXXXXX")"
+  ser_report="$(mktemp "${TMPDIR:-/tmp}/lumir-visual-lane-serial.XXXXXX")"
+  merged_report="${LUMIR_VISUAL_JSON_REPORT:-$(mktemp "${TMPDIR:-/tmp}/lumir-visual-lane-merged.XXXXXX")}"
   par_status=0
   ser_status=0
   merge_status=0
@@ -304,9 +333,9 @@ case "$mode" in
     # 覆盖 config 里的 list+html（html 报告对门禁无益，还多写一个 playwright-report 目录）。
     if [[ -n "${LUMIR_VISUAL_JSON_REPORT:-}" ]]; then
       PLAYWRIGHT_JSON_OUTPUT_FILE="$LUMIR_VISUAL_JSON_REPORT" \
-        pnpm --dir tests/visual test --reporter=list,json "$@"
+        pnpm --dir tests/visual test "$compare_snapshot_flag" --reporter=list,json "$@"
     else
-      pnpm --dir tests/visual test "$@"
+      pnpm --dir tests/visual test "$compare_snapshot_flag" "$@"
     fi
     ;;
   update-changed)
@@ -327,8 +356,8 @@ case "$mode" in
     exit "$status"
     ;;
   stale-check)
-    report_file="$(mktemp -t lumir-visual-stale-report)"
-    output_dir="$(mktemp -d -t lumir-visual-stale-output)"
+    report_file="$(mktemp "${TMPDIR:-/tmp}/lumir-visual-stale-report.XXXXXX")"
+    output_dir="$(mktemp -d "${TMPDIR:-/tmp}/lumir-visual-stale-output.XXXXXX")"
     cleanup() { rm -rf "$output_dir" "$report_file"; }
     trap cleanup EXIT
     status=0

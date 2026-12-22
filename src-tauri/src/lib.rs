@@ -263,6 +263,12 @@ pub fn run() {
             // 前端 cron 接线层就绪（`cron:run` 监听器已装好）：置位后补一次启动触发，
             // 补跑启动早期因监听器不在场而被 `not_ready` 延后的无人值守运行。
             commands::cron_bridge_ready,
+            // 前端 cron 可见面（change add-cron-task-visibility-dec20）：列表只读查询、
+            // 暂停 / 恢复、立即运行 / 再试一次、「现在运行」（待处理提醒的主动作）。
+            commands::cron_list,
+            commands::cron_pause,
+            commands::cron_run_now,
+            commands::cron_run_notified,
             // composer 草稿（change composer-draft-persistence）：按 vault 一份的草稿读写
             // （落点 harness/drafts/<vault 稳定 id>.json，MUST NOT 触碰 vault；落点只由调用方
             // 传入的 vault_id 决定，不读当前 scope——归属在出发时绑定，见 change
@@ -1081,6 +1087,10 @@ const CRON_OPEN_SESSION_EVENT: &str = "cron:open_session";
 /// 人话提示事件（点击链路任一步失败时给用户一条可见反馈，design §4.5「MUST NOT 静默」）。
 const CRON_NOTICE_EVENT: &str = "cron:notice";
 
+/// modeline 指示钮的三态事件（change add-cron-task-visibility-dec20 design §1）：只带
+/// `has_tasks` 与三态字面量，不带任务表 / 记录（前端每次打开列表另行拉全量）。
+const CRON_STATE_EVENT: &str = "cron:state";
+
 /// 焦点 poke 的去抖窗口（design §4.2）：切换前台的连续事件在 200ms 内只投一次。
 const FOCUS_POKE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(200);
 
@@ -1124,6 +1134,11 @@ enum CronMessage {
     /// design §3.1）。**载荷为空**——配置是唯一真源，带任务载荷等于在进程里放第二份任务表。
     /// `ack` 是一次性回执：工具侧 `recv_timeout` 等它，把「已生效 / 未确认」如实写进回执。
     Reload { ack: Sender<cron::ReloadOutcome> },
+    /// 「立即运行」（列表按钮）：线程内查在途互斥后在交互会话槽位发起（change
+    /// add-cron-task-visibility-dec20）。载荷只有任务 id——目标 vault / prompt 由线程按任务集取。
+    RunNow { task_id: String, retry: bool },
+    /// 「现在运行」（待处理提醒的主动作）：语义等同点击那条到点通知。
+    RunNotified { task_id: String },
 }
 
 /// 工具侧等待重载回执的上限（design §3.1）：工具跑在 LLM 线程上，不阻塞 UI；线程处理一次
@@ -1193,6 +1208,16 @@ impl CronRuntime {
         let (ack, reply) = std::sync::mpsc::channel();
         self.send(CronMessage::Reload { ack });
         reply.recv_timeout(RELOAD_TIMEOUT).ok()
+    }
+
+    /// 「立即运行」/「再试一次」：把一个手动运行工作项交给守护线程（线程是唯一判定在途的地方）。
+    pub(crate) fn run_now(&self, task_id: String, retry: bool) {
+        self.send(CronMessage::RunNow { task_id, retry });
+    }
+
+    /// 「现在运行」：待处理提醒的主动作，交给守护线程按点击到点通知的同一段处置执行。
+    pub(crate) fn run_notified(&self, task_id: String) {
+        self.send(CronMessage::RunNotified { task_id });
     }
 }
 
@@ -1284,6 +1309,17 @@ impl<R: tauri::Runtime> cron::CronPort for CronToolPort<R> {
             effect,
         })
     }
+
+    fn pause(&self, id: &str, paused: bool) -> Result<cron::CronPauseOutcome, cron::CronToolError> {
+        cron::pause_task_at(&Self::config_path()?, id, paused)?;
+        let (effect, seeded, _permission) = self.reload_effect();
+        Ok(cron::CronPauseOutcome {
+            id: id.to_string(),
+            paused,
+            effect,
+            skip_today: seeded.iter().any(|seeded_id| seeded_id == id),
+        })
+    }
 }
 
 /// 拉取兜底的一次投递（启动就绪 / 主窗口获得焦点 / 目标 vault 打开成功共用同一个入口）。
@@ -1324,9 +1360,16 @@ type ScheduledTask = cron::ScheduledTask;
 /// 一次在途运行的登记（`run_id` → 任务与触达策略）。
 struct InflightRun {
     task: String,
+    /// 任务名称：结果 / 失败通知的标题（change add-cron-task-visibility-dec20）。
+    name: String,
     delivery: config::DeliveryPolicy,
     trigger: cron::Trigger,
     started: Instant,
+    /// 在途运行的会话快照（change add-cron-task-visibility-dec20）：`dedicated` 续写在发起时
+    /// 即可得；`new` 会话要等终态回执，发起时为 `None`。「立即运行」撞在途时据此打开会话。
+    /// 只是内存快照，不写 `cron-state.json` 之外的新真源——`cron-state.json` 的唯一写入者仍是
+    /// 守护线程。
+    session_id: Option<String>,
 }
 
 // `cron:run` 的载荷形状是 `cron::Handoff`（RunSpec + 任务载荷，change add-harness-subagents
@@ -1424,9 +1467,15 @@ fn cron_loop(app: &tauri::AppHandle, rx: Receiver<CronMessage>) {
             Ok(CronMessage::BridgeReady) => {
                 runner.replay_pending_click();
                 runner.evaluate(cron::Trigger::Startup);
+                runner.emit_indicator();
             }
             Ok(CronMessage::FlushNotReady) => runner.flush_pending_click(),
-            Ok(CronMessage::Reload { ack }) => runner.reload(ack),
+            Ok(CronMessage::Reload { ack }) => {
+                runner.reload(ack);
+                runner.emit_indicator();
+            }
+            Ok(CronMessage::RunNow { task_id, retry }) => runner.run_now(&task_id, retry),
+            Ok(CronMessage::RunNotified { task_id }) => runner.run_notified(&task_id),
             Err(RecvTimeoutError::Timeout) => runner.evaluate(cron::Trigger::Timer),
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -1656,6 +1705,7 @@ impl CronRunner {
             skipped_today,
             frontend_ready: self.app.state::<CronRuntime>().is_bridge_ready(),
             trigger,
+            paused: task.paused,
         });
         match plan {
             cron::Plan::Idle => {}
@@ -1669,7 +1719,12 @@ impl CronRunner {
                 if !self.delivery_ready(&task.id, &now.date) {
                     return;
                 }
-                match deliver_notification(&self.app, &task.id, cron::NoticeKind::Trigger) {
+                match deliver_notification(
+                    &self.app,
+                    &task.id,
+                    &task.name,
+                    cron::NoticeKind::Trigger,
+                ) {
                     Ok(request_id) => {
                         self.delivery_retry.remove(&task.id);
                         self.notify_failures.record_success();
@@ -1683,7 +1738,10 @@ impl CronRunner {
                             None,
                             &now.date,
                         );
+                        // 到点通知投递成功：记一条 `notified`（「已提醒、未点击」，design §2）。
+                        self.state.record_notified(&task.id, cron::unix_millis());
                         self.mark_fired(&task.id, &now.date);
+                        self.emit_indicator();
                     }
                     Err(error) => {
                         self.note_notify_failure(&task.id, &error);
@@ -1724,12 +1782,27 @@ impl CronRunner {
                     run_id,
                     InflightRun {
                         task: task.id.clone(),
+                        name: task.name.clone(),
                         delivery: task.delivery,
                         trigger,
                         started: Instant::now(),
+                        session_id: match task.session {
+                            config::SessionShape::Dedicated => {
+                                self.state.session_id(&task.id).map(str::to_string)
+                            }
+                            config::SessionShape::New => None,
+                        },
                     },
                 );
+                // 运行记录（change add-cron-task-visibility-dec20）：定时 / 拉取触发都记 `scheduled`。
+                self.state.record_run_start(
+                    &task.id,
+                    cron::RunSource::Scheduled,
+                    cron::unix_millis(),
+                    false,
+                );
                 self.mark_fired(&task.id, &now.date);
+                self.emit_indicator();
                 // `cron_run_started` 的产出点在 `harness_cron_run`（运行交接被前端接受的那一刻
                 // ——design §11 的语义），这里只投事件与写去重状态，不重复落事件。
             }
@@ -1762,6 +1835,17 @@ impl CronRunner {
             self.state
                 .set_session(&run.task, result.session_id.as_deref());
         }
+        // 运行记录终态（change add-cron-task-visibility-dec20）：最新一条 in_flight →
+        // completed / failed，并写会话标识与失败归类（闭集合码；错误码原文不进状态文件）。
+        let failure = if result.ok {
+            None
+        } else {
+            Some(cron::classify_failure(
+                result.error.as_deref().unwrap_or_default(),
+            ))
+        };
+        self.state
+            .record_run_finish(&run.task, result.ok, session_id.clone(), failure);
         // 终态的唯一产出点（design §6.1 / §11）：成功与否只来自这次回执。
         logging::cron_run_finished(&run.task, result.ok, result.error.as_deref());
         // `run-then-notify` 的结果通知在终态之后（design §5.2）；通知通道未就绪时这次投递
@@ -1773,7 +1857,7 @@ impl CronRunner {
             } else {
                 cron::NoticeKind::Failure
             };
-            match deliver_notification(&self.app, &run.task, kind) {
+            match deliver_notification(&self.app, &run.task, &run.name, kind) {
                 Ok(request_id) => {
                     self.notify_failures.record_success();
                     logging::cron_notified(&run.task, kind.as_str(), run.trigger.as_str());
@@ -1797,11 +1881,12 @@ impl CronRunner {
                 Err(error) => self.note_notify_failure(&run.task, &error),
             }
         }
-        // 会话标识仍要落盘（消费者的另一半是 `dedicated` 的续写）：通知没投出去时单写它，
-        // 投出去时已随台账那次完整状态一起写过了。
-        if !persisted && result.session_id.is_some() {
+        // 会话标识与运行记录终态仍要落盘（消费者的另一半是 `dedicated` 的续写）：通知没投
+        // 出去时单写它，投出去时已随台账那次完整状态一起写过了。
+        if !persisted {
             self.persist_state();
         }
+        self.emit_indicator();
     }
 
     /// 投递点登记的**唯一**构造函数（§5.2）：一份上下文同时进进程内上下文表与台账。
@@ -2052,11 +2137,26 @@ impl CronRunner {
                     run_id,
                     InflightRun {
                         task: task.id.clone(),
+                        name: task.name.clone(),
                         delivery: task.delivery,
                         trigger: cron::Trigger::Click,
                         started: Instant::now(),
+                        session_id: match task.session {
+                            config::SessionShape::Dedicated => {
+                                self.state.session_id(&task.id).map(str::to_string)
+                            }
+                            config::SessionShape::New => None,
+                        },
                     },
                 );
+                self.state.record_run_start(
+                    &task.id,
+                    cron::RunSource::Click,
+                    cron::unix_millis(),
+                    false,
+                );
+                self.persist_state();
+                self.emit_indicator();
                 logging::cron_click(&task.id, true, "run", source, None);
             }
             Err(error) => {
@@ -2253,6 +2353,129 @@ impl CronRunner {
             ),
         }
     }
+
+    /// 重推指示钮读数（`cron:state`）：任务集 / 运行记录任一变化时调用。
+    /// 只带 `has_tasks` 与今天两个计数，不带任务表 / 记录（design §1）。
+    fn emit_indicator(&self) {
+        let counts = cron::counts(&self.state, &cron::LocalNow::now().date);
+        let payload = serde_json::json!({
+            "has_tasks": !self.tasks.is_empty(),
+            "failed_count": counts.failed,
+            "pending_count": counts.pending,
+        });
+        let _ = self.app.emit(CRON_STATE_EVENT, payload);
+    }
+
+    /// 「立即运行」（change add-cron-task-visibility-dec20）：线程内查在途互斥——已有在途运行时
+    /// 打开该会话，不重复发起；否则经点击通知的同一段发起实现在交互会话槽位运行（来源 `manual`，
+    /// 不读写 `last_fired`）。已暂停的任务仍可立即运行（暂停只管定时派发）。
+    fn run_now(&mut self, task_id: &str, retry: bool) {
+        let Some(scheduled) = self
+            .tasks
+            .iter()
+            .find(|scheduled| scheduled.task.id == task_id)
+            .cloned()
+        else {
+            return;
+        };
+        let task = scheduled.task;
+        // 在途互斥的判定在纯函数里（[`cron::plan_run_now`]）：会话快照来自 InflightRun（`dedicated`
+        // 发起时已知；`new` 尚未回执为 None）。
+        let inflight_session = self
+            .inflight
+            .values()
+            .find(|run| run.task == task.id)
+            .map(|run| run.session_id.as_deref());
+        match cron::plan_run_now(inflight_session) {
+            cron::RunNowPlan::Start => self.start_manual_run(&task, retry),
+            cron::RunNowPlan::OpenSession(session_id) => self.open_session(
+                &task,
+                &session_id,
+                cron::ClickSource::InProcess,
+                "open-session",
+            ),
+            cron::RunNowPlan::InFlightUnknown => notice(
+                &self.app,
+                &format!("任务「{}」正在运行中，会话尚未就绪，请稍后再试", task.name),
+            ),
+        }
+    }
+
+    /// 「现在运行」（change add-cron-task-visibility-dec20 v2）：待处理提醒的主动作——语义
+    /// 等同点击那条到点通知：走**同一段**点击处置（[`Self::handle_click`]），因此同日已跑过
+    /// 只打开已有会话、在途只聚焦、接线层未就绪按同一口径处置。上下文是合成的到点通知上下文
+    /// （request id 只进诊断，不进台账）。
+    fn run_notified(&mut self, task_id: &str) {
+        if !self
+            .tasks
+            .iter()
+            .any(|scheduled| scheduled.task.id == task_id)
+        {
+            return;
+        }
+        let now = cron::LocalNow::now();
+        let context = cron::ClickContext::from_delivery(
+            &format!("ui-{}", cron::unix_millis()),
+            task_id,
+            cron::NoticeKind::Trigger,
+            None,
+            &now.date,
+        );
+        self.handle_click(
+            &context,
+            cron::ClickSource::InProcess,
+            cron::NotReadyPolicy::Reject,
+        );
+    }
+
+    /// 立即运行的实际发起：与点击通知同一段发起实现（[`cron::Trigger::Manual`] ⇒ Interactive
+    /// 槽位 + 交互批准），但**不写** `clicked_today` / `last_fired`（手动运行不吃掉当日定时触发）。
+    fn start_manual_run(&mut self, task: &config::CronTask, retry: bool) {
+        let run_id = cron::new_run_id();
+        let payload = cron::handoff(&cron::HandoffInput {
+            task,
+            run_id: &run_id,
+            trigger: cron::Trigger::Manual,
+            vault: &task.vault,
+            loop_max: self.loop_max,
+            session_id: match task.session {
+                config::SessionShape::Dedicated => self.state.session_id(&task.id),
+                config::SessionShape::New => None,
+            },
+        });
+        match self.app.emit(CRON_RUN_EVENT, payload) {
+            Ok(()) => {
+                self.state.record_run_start(
+                    &task.id,
+                    cron::RunSource::Manual,
+                    cron::unix_millis(),
+                    retry,
+                );
+                self.persist_state();
+                self.inflight.insert(
+                    run_id,
+                    InflightRun {
+                        task: task.id.clone(),
+                        name: task.name.clone(),
+                        delivery: task.delivery,
+                        trigger: cron::Trigger::Manual,
+                        started: Instant::now(),
+                        session_id: match task.session {
+                            config::SessionShape::Dedicated => {
+                                self.state.session_id(&task.id).map(str::to_string)
+                            }
+                            config::SessionShape::New => None,
+                        },
+                    },
+                );
+                self.emit_indicator();
+            }
+            Err(error) => notice(
+                &self.app,
+                &format!("任务 {} 的运行未能发起（{error}），请手动打开会话", task.id),
+            ),
+        }
+    }
 }
 
 /// 当前打开的 vault 根（未打开 / 状态不可读时为 `None`）。读的是 `VaultState` 的内存快照，
@@ -2264,8 +2487,9 @@ fn current_vault_root(app: &tauri::AppHandle) -> Option<PathBuf> {
         .map(|(root, _policy)| root)
 }
 
-/// 通知投递端口（design §4.4 / §9）：标题 = 任务 id，正文只用通用文案（到点 / 已完成 /
-/// 运行失败）。文案 MUST NOT 含 prompt、文档内容或绝对路径——通知会出现在锁屏与通知中心。
+/// 通知投递端口（design §4.4 / §9）：标题 = 任务 `name`（`title` 参数；change
+/// add-cron-task-visibility-dec20），正文只用通用文案（到点 / 已完成 / 运行失败）。文案
+/// MUST NOT 含 prompt、文档内容或绝对路径——通知会出现在锁屏与通知中心。
 ///
 /// **返回该条通知的 request id**（§4「投递端口契约」）：台账与进程内上下文表都以它为键，
 /// 因此 id 必须在这里定下、由调用方拿到——id 只活在函数内部的话，台账无从落键。
@@ -2290,6 +2514,7 @@ fn current_vault_root(app: &tauri::AppHandle) -> Option<PathBuf> {
 fn deliver_notification(
     app: &tauri::AppHandle,
     task: &str,
+    title: &str,
     kind: cron::NoticeKind,
 ) -> Result<String, String> {
     let body = match kind {
@@ -2314,12 +2539,12 @@ fn deliver_notification(
         // 分支里被用到。
         let _ = app;
         if !notify::macos::user_notifications_enabled(tauri::is_dev()) {
-            deliver_notification_dev(task, body)?;
+            deliver_notification_dev(title, body)?;
             return Ok(request_id);
         }
         let mut last_error = String::new();
         for _attempt in 0..NOTIFY_DELIVERY_ATTEMPTS {
-            match deliver_with_startup_retry(&request_id, task, body) {
+            match deliver_with_startup_retry(&request_id, title, body) {
                 Ok(()) => {
                     if notification_is_delivered(&request_id, NOTIFY_DELIVERY_VERIFY) {
                         return Ok(request_id);
@@ -2345,7 +2570,7 @@ fn deliver_notification(
         let platform_id = cron::platform_notification_id(millis);
         let handle = notify_rust::Notification::new()
             .id(platform_id)
-            .summary(task)
+            .summary(title)
             .body(body)
             .show()
             .map_err(|error| error.to_string())?;

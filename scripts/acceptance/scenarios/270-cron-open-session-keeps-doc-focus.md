@@ -23,6 +23,7 @@ config:
   cron:
     tasks:
       - id: "acc-nav-focus"
+        name: "acc-nav-focus"
         vault: "$vault"
         # 通知必须落在套件开始轮询之后（横幅只停留约 5s；`$pastMinute` 会与就绪门赛跑）。
         at: "$nextMinute"

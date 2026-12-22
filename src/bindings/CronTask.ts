@@ -14,9 +14,15 @@ import type { SessionShape } from "./SessionShape";
  */
 export type CronTask = { 
 /**
- * 身份：去重状态的键、诊断事件的 `task`、通知标题。校验期保证非空、无空白、唯一。
+ * 身份：去重状态的键、诊断事件的 `task`。校验期保证非空、无空白、唯一。
  */
 id: string, 
+/**
+ * 给人看的名称：通知标题与任务列表标题（change add-cron-task-visibility-dec20）。
+ * 校验期保证 trim 后非空、不含换行、不超过 40 个字符；缺失 / 形状非法按非法项丢弃，
+ * MUST NOT 回落到 `id` 或任何替代显示（AGENTS.md「变更默认直接切断」——不保留兼容层）。
+ */
+name: string, 
 /**
  * 运行坐标：绝对路径（是否**存在**不在装载期判定——装载期 stat 会拖慢启动，且外置盘
  * 可能后挂载）。
@@ -40,4 +46,9 @@ prompt: string, delivery: DeliveryPolicy, session: SessionShape,
  * provider 默认模型 + 一条 `config_warning`，**任务不丢**（此键只存 id 原值，不在此校验
  * 模型清单——清单本身可在配置里演化）。
  */
-model: string | null, };
+model: string | null, 
+/**
+ * 暂停态：`true` = 守护不派发（判定函数加「未暂停」条件）。配置里可选，缺省 `false`；
+ * 形状非法回落 `false` 并保留任务。暂停是用户对任务的设定，MUST NOT 存进 `cron-state.json`。
+ */
+paused: boolean, };

@@ -9,6 +9,10 @@
 // 目录 / scenes / . / glob 会选中整库，空格写法的开关值（--project chromium、-g foo）必须按
 // Playwright 的解析规则排除。参数层用 LUMIR_VISUAL_PLAN_ONLY=1 只打印将执行的命令：
 // 不构建、不起浏览器、不动基线。
+//
+// 两层判据：参数层钉 plan-only 打印的命令；**执行层**（execPath）把假 pnpm / 假 lsof 放在 PATH
+// 前面，记录 run.sh 真实传给 pnpm 的 argv——「打印的命令」与「真跑的命令」是同一语义的两处
+// 真源（REVIEW.md「同一语义两处真源，改动只落到一处」条），只钉打印那一份等于防线漏一处。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -38,29 +42,183 @@ function plan(args, env = {}) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
+/**
+ * 以**真实执行路径**跑 run.sh：PATH 前面放假 pnpm / 假 lsof。假 pnpm 只记录实参（带跑道名）并
+ * 按 PLAYWRIGHT_JSON_OUTPUT_FILE 写一份最小 JSON 报告（跑道段要过 merge-reports --require-tests），
+ * 假 lsof 一律报「端口空闲」——不构建、不起服务、不碰任何基线，也不与别人占用的端口撞车。
+ */
+function execPath(args, env = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lumir-visual-exec-"));
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  const record = path.join(dir, "argv.log");
+  const report =
+    '{"suites":[{"title":"stub"}],"errors":[],"stats":{"expected":1,"unexpected":0,"flaky":0,"skipped":0,"duration":1,"startTime":"2026-01-01T00:00:00Z"}}';
+  const fakePnpm = [
+    "#!/usr/bin/env bash",
+    "printf 'lane=%s\\t%s\\n' \"${LUMIR_VISUAL_LANE:-none}\" \"$*\" >> \"$LUMIR_VISUAL_FAKE_RECORD\"",
+    'if [[ -n "${PLAYWRIGHT_JSON_OUTPUT_FILE:-}" ]]; then',
+    `  printf '%s' '${report}' > "$PLAYWRIGHT_JSON_OUTPUT_FILE"`,
+    "fi",
+    "exit 0",
+    "",
+  ].join("\n");
+  fs.writeFileSync(path.join(bin, "pnpm"), fakePnpm);
+  fs.chmodSync(path.join(bin, "pnpm"), 0o755);
+  fs.writeFileSync(path.join(bin, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
+  fs.chmodSync(path.join(bin, "lsof"), 0o755);
+  const result = spawnSync("bash", [RUN_SH, ...args], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      LUMIR_VISUAL_SKIP_BUILD: "1",
+      LUMIR_VISUAL_STRUCTURAL: "0",
+      LUMIR_VISUAL_PORT: "45999",
+      LUMIR_VISUAL_FAKE_RECORD: record,
+      ...env,
+    },
+  });
+  const argv = fs.existsSync(record) ? fs.readFileSync(record, "utf8") : "";
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr, argv };
+}
+
+const NONE_FLAG = "--update-snapshots=none";
+const OTHER_SNAPSHOT_MODES = ["=all", "=changed", "=missing"];
+
+/** 这条真实 argv 必须钉 none，且不得带任何会写基线的 mode。 */
+function assertPinnedNone(line) {
+  assert.ok(line.includes(NONE_FLAG), line);
+  for (const mode of OTHER_SNAPSHOT_MODES) {
+    assert.ok(!line.includes(`--update-snapshots${mode}`), line);
+  }
+}
+
 // --- 参数处理 ---
 
-test("默认模式：两条跑道先 parallel 后 serial，位置过滤器透传给两段，不带任何 update 开关", () => {
+test("默认模式：两条跑道先 parallel 后 serial，位置过滤器透传给两段，钉 --update-snapshots=none", () => {
   const result = plan([SPEC]);
   assert.equal(result.status, 0);
   const par = result.stdout.indexOf(
-    `[plan] LUMIR_VISUAL_LANE=parallel pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests --output test-results/parallel ${SPEC}`,
+    `[plan] LUMIR_VISUAL_LANE=parallel pnpm --dir tests/visual test --update-snapshots=none --reporter=list,json,html --pass-with-no-tests --output test-results/parallel ${SPEC}`,
   );
   const ser = result.stdout.indexOf(
-    `[plan] LUMIR_VISUAL_LANE=serial pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests --output test-results/serial ${SPEC}`,
+    `[plan] LUMIR_VISUAL_LANE=serial pnpm --dir tests/visual test --update-snapshots=none --reporter=list,json,html --pass-with-no-tests --output test-results/serial ${SPEC}`,
   );
   const merge = result.stdout.indexOf("[plan] node scripts/visual/merge-reports.mjs --require-tests");
   assert.ok(par >= 0 && ser > par && merge > ser, result.stdout);
-  assert.ok(!result.stdout.includes("--update-snapshots"), result.stdout);
+  assert.ok(result.stdout.includes("--update-snapshots=none"), result.stdout);
+  for (const mode of ["=all", "=changed", "=missing"]) {
+    assert.ok(!result.stdout.includes(`--update-snapshots${mode}`), result.stdout);
+  }
   // 必须拒绝的同型输入：默认模式不得再出现不带跑道的整库单次调用。
   assert.ok(!result.stdout.includes(`[plan] pnpm --dir tests/visual test ${SPEC}`), result.stdout);
 });
 
-test("LUMIR_VISUAL_LANES=0：回到整库单次串行调用（对照读数用），不出现跑道", () => {
+test("LUMIR_VISUAL_LANES=0：回到整库单次串行调用（对照读数用），不出现跑道，仍钉 --update-snapshots=none", () => {
   const result = plan([SPEC], { LUMIR_VISUAL_LANES: "0" });
   assert.equal(result.status, 0);
-  assert.ok(result.stdout.includes(`[plan] pnpm --dir tests/visual test ${SPEC}`), result.stdout);
+  assert.ok(result.stdout.includes(`[plan] pnpm --dir tests/visual test --update-snapshots=none ${SPEC}`), result.stdout);
   assert.ok(!result.stdout.includes("LUMIR_VISUAL_LANE="), result.stdout);
+});
+
+test("零参 plan([])：退出码 0、stderr 无 unbound variable（空数组在 set -u 下不得报错）", () => {
+  const result = plan([]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.stderr.includes("unbound variable"), result.stderr);
+});
+
+test("零参 execPath([])：退出码 0、stderr 无 unbound variable、真实 argv 不带空过滤器", () => {
+  const result = execPath([]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.stderr.includes("unbound variable"), result.stderr);
+  const lines = result.argv.trim().split("\n");
+  assert.equal(lines.length, 2, result.argv);
+  for (const line of lines) {
+    assertPinnedNone(line);
+    // 空数组展开不得产出空参数：pnpm 命令尾部不带空过滤器。
+    assert.ok(!line.endsWith(" "), line);
+  }
+});
+
+test("缺省比对钉 --update-snapshots=none；--update 仍是 changed；--update-all 仍是 all", () => {
+  const def = plan([SMALL_SPEC]);
+  assert.equal(def.status, 0);
+  assert.ok(def.stdout.includes("--update-snapshots=none"), def.stdout);
+  assert.ok(!def.stdout.includes("--update-snapshots=changed"), def.stdout);
+  assert.ok(!def.stdout.includes("--update-snapshots=all"), def.stdout);
+
+  const upd = plan(["--update", SMALL_SPEC]);
+  assert.equal(upd.status, 0);
+  assert.ok(upd.stdout.includes("--update-snapshots=changed"), upd.stdout);
+  assert.ok(!upd.stdout.includes("--update-snapshots=none"), upd.stdout);
+
+  const all = plan(["--update-all", SMALL_SPEC]);
+  assert.equal(all.status, 0);
+  assert.ok(all.stdout.includes("--update-snapshots=all"), all.stdout);
+  assert.ok(!all.stdout.includes("--update-snapshots=none"), all.stdout);
+});
+
+// --- 执行路径（真实 argv；plan-only 只钉打印那一份） ---
+
+test("执行路径：缺省两条跑道各带 --update-snapshots=none（假 pnpm 记录的真实 argv）", () => {
+  const result = execPath([SMALL_SPEC]);
+  assert.equal(result.status, 0, result.stderr);
+  const lines = result.argv.trim().split("\n");
+  assert.equal(lines.length, 2, result.argv);
+  assert.ok(lines[0].startsWith("lane=parallel\t"), result.argv);
+  assert.ok(lines[1].startsWith("lane=serial\t"), result.argv);
+  assert.ok(lines[0].includes("--output test-results/parallel"), result.argv);
+  assert.ok(lines[1].includes("--output test-results/serial"), result.argv);
+  for (const line of lines) {
+    assertPinnedNone(line);
+    assert.ok(line.includes(SMALL_SPEC), line);
+  }
+});
+
+test("执行路径：LUMIR_VISUAL_LANES=0 + JSON 报告那次调用带 --update-snapshots=none", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lumir-visual-exec-json-"));
+  const report = path.join(dir, "report.json");
+  const result = execPath([SMALL_SPEC], { LUMIR_VISUAL_LANES: "0", LUMIR_VISUAL_JSON_REPORT: report });
+  assert.equal(result.status, 0, result.stderr);
+  const lines = result.argv.trim().split("\n");
+  assert.equal(lines.length, 1, result.argv);
+  assert.ok(lines[0].startsWith("lane=none\t"), result.argv);
+  assert.ok(lines[0].includes("--reporter=list,json"), result.argv);
+  assertPinnedNone(lines[0]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("执行路径：LUMIR_VISUAL_LANES=0 无 JSON 报告那次调用带 --update-snapshots=none", () => {
+  const result = execPath([SMALL_SPEC], { LUMIR_VISUAL_LANES: "0" });
+  assert.equal(result.status, 0, result.stderr);
+  const lines = result.argv.trim().split("\n");
+  assert.equal(lines.length, 1, result.argv);
+  assert.ok(lines[0].startsWith("lane=none\t"), result.argv);
+  assert.ok(!lines[0].includes("--reporter"), result.argv);
+  assertPinnedNone(lines[0]);
+});
+
+test("缺省模式：不接受 --update-snapshots / -u 覆盖（后置开关会盖掉前置 =none），且不启动 Playwright", () => {
+  for (const args of [
+    ["--update-snapshots=all", SMALL_SPEC],
+    ["--update-snapshots", "changed", SMALL_SPEC],
+    ["-u", "all", SMALL_SPEC],
+    // 短选项粘连写法：Playwright 实测接受 -uall / -umissing。
+    ["-uall", SMALL_SPEC],
+    ["-umissing", SMALL_SPEC],
+    ["-u=all", SMALL_SPEC],
+  ]) {
+    const result = plan(args);
+    assert.equal(result.status, 1, JSON.stringify(args));
+    assert.ok(result.stderr.includes("缺省比对模式不写基线"), `${args.join(" ")}: ${result.stderr}`);
+  }
+  // 拒绝发生在执行之前：真实执行路径上一次 pnpm 都不许调。
+  const blocked = execPath(["--update-snapshots=all", SMALL_SPEC]);
+  assert.equal(blocked.status, 1, blocked.stderr);
+  assert.equal(blocked.argv, "", blocked.argv);
 });
 
 test("merge-reports：两段报告拼接 suites、计数相加；缺一段报告退出码 1 且留顶层 error", () => {

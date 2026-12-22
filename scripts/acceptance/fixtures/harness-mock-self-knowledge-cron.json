@@ -7,7 +7,7 @@
         {
           "id": "call_sk_cron",
           "name": "cron_task_create",
-          "arguments": "{\"id\":\"acc-sk-reminder\",\"at\":\"$nextMinute\",\"prompt\":\"SK-CRON-PROBE 每天提醒我写日志，把提醒结论写进 daily-log.md。\"}"
+          "arguments": "{\"id\":\"acc-sk-reminder\",\"at\":\"$nextMinute\",\"prompt\":\"SK-CRON-PROBE 每天提醒我写日志，把提醒结论写进 daily-log.md。\",\"name\":\"验收自省提醒\"}"
         }
       ]
     },

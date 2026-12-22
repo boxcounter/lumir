@@ -318,11 +318,12 @@ warning，其余条目与整份配置照常生效（与 `vault.ignore` 地图、
 |---|---|---|---|---|---|
 | `cron.tasks` | 数组（每项为对象） | `[]` | 见下表；`[]` = 守护空转、零报错 | **启动装载读一次**；运行期只经**显式注册通道**重载（agent 工具写完配置后投工作项，见 §1.8.1）；**不监听文件**——手改本文件不单独触发重读，其内容最迟在下一次启动或下一次注册通道重载时被吸收 | `config.rs` 的 `CronConfig`、`validate_cron` |
 
-任务项的字段（`{id, vault, at, days?, prompt, delivery?, session?, model?}`）：
+任务项的字段（`{id, name, vault, at, days?, prompt, delivery?, session?, model?, paused?}`）：
 
 | 字段 | 类型 | 默认 | 取值范围 | 非法处置 | 真源 |
 |---|---|---|---|---|---|
 | `id` | string | 必填 | 非空、不含空白 | 丢该项 + warning；**重复 id 保留首项**、丢后项 + warning | `validate_cron` |
+| `name` | string | 必填 | trim 后非空、不含换行、不超过 40 个字符 | 缺失 / 形状非法 → 丢该项 + warning（提示补上名称）；MUST NOT 回落到 `id` 或任何替代显示 | `validate_cron` |
 | `vault` | string | 必填 | 绝对路径 | 丢该项 + warning（**路径是否存在不在装载期判定**：装载期 stat 会拖慢启动，且外置盘可能后挂载） | 同上 |
 | `at` | string | 必填 | `HH:MM`（`00:00`–`23:59`，两位时分） | 丢该项 + warning | `cron::parse_at` |
 | `days` | string 数组 | 全周（七项） | `mon` / `tue` / `wed` / `thu` / `fri` / `sat` / `sun` 的非空数组 | 含非法值 / 空数组 / 非数组 → 丢该项 + warning | `cron::parse_weekday` |
@@ -330,11 +331,12 @@ warning，其余条目与整份配置照常生效（与 `vault.ignore` 地图、
 | `delivery` | string 枚举 | `"notify-then-run"` | `"notify-then-run"` \| `"run-then-notify"` \| `"silent-run"` | 闭集合外取值 → **保留任务**、回落缺省 + warning（向「不花 token」的保守方向回落） | `config.rs` 的 `DeliveryPolicy` |
 | `session` | string 枚举 | `"new"` | `"new"` \| `"dedicated"` | 闭集合外取值 → **保留任务**、回落 `new` + warning | `config.rs` 的 `SessionShape` |
 | `model` | string | 缺席 | 非空字符串 | 形状非法 → **只丢该键**、保留任务 + warning；运行期未在 `[harness].providers.<provider>.models` 声明 → 本次回落 provider 默认模型 + `config_warning`，任务不丢 | `validate_cron` + harness 运行时 |
+| `paused` | 布尔 | `false` | `true` / `false` | 形状非法 → **保留任务**、回落 `false` + warning；`true` = 守护不派发（判定函数加「未暂停」条件），MUST NOT 存进 `cron-state.json` | `validate_cron` |
 | 未知字段 | — | — | — | 静默忽略（既有向前兼容口径） | `RawCronConfig` |
 
 口径：
 
-- **一项任务只报第一处问题**：致命项按 `id` → `vault` → `at` → `days` → `prompt` 的顺序判，
+- **一项任务只报第一处问题**：致命项按 `id` → `name` → `vault` → `at` → `days` → `prompt` 的顺序判，
   命中即丢弃该任务并给一条人话 warning；`delivery` / `session` / `model` 是非致命项，回落或
   丢键后任务照常生效。其余任务不受影响（ADR 0002 §5：非法配置不导致启动失败）。
 - **整节错形状 / `tasks` 非数组**（如 `"cron": "daily-log"`、`"tasks": "daily-log"`）走 §2 的
@@ -347,7 +349,7 @@ warning，其余条目与整份配置照常生效（与 `vault.ignore` 地图、
 - **三档触达策略**：`notify-then-run` 到点只投通知，点击通知才发起运行（点击即意图，无人点头
   不花 token，默认档）；`run-then-notify` 到点静默运行、终态后投结果通知；`silent-run` 静默运行、
   全程不通知。三档共用同一条运行实现。
-- **通知文案通用**：标题 = 任务 `id`，正文只说「到点 / 已完成 / 运行失败」，**不含 prompt、
+- **通知文案通用**：标题 = 任务 `name`，正文只说「到点 / 已完成 / 运行失败」，**不含 prompt、
   文档内容或绝对路径**（通知出现在锁屏与通知中心）。
 - **应用未运行 = 无触达**：不装系统级守护（launchd / 登录项 / 系统 cron）；应用启动就绪、主窗口
   获得焦点、目标 vault 打开成功后各补判一次（同一判定函数）。跨日不补发。
@@ -361,6 +363,7 @@ warning，其余条目与整份配置照常生效（与 `vault.ignore` 地图、
     "tasks": [
       {
         "id": "nightly-review",
+        "name": "晚间例行检查",
         "vault": "<vault-abs-path>",
         "at": "21:00",
         "prompt": "按本 vault 的 AGENTS.md 约定做当天的例行检查，完成后用一句话给出结论。",
@@ -369,6 +372,7 @@ warning，其余条目与整份配置照常生效（与 `vault.ignore` 地图、
       },
       {
         "id": "weekly-consistency",
+        "name": "周引文一致性检查",
         "vault": "<vault-abs-path>",
         "at": "10:00",
         "days": ["sun"],
@@ -383,15 +387,17 @@ warning，其余条目与整份配置照常生效（与 `vault.ignore` 地图、
 
 #### 1.8.1 对话式注册（agent 调度工具）
 
-交互会话里的 agent 有三件调度工具（change `add-cron-conversational-registration`；语义真源是该
+交互会话里的 agent 有四件调度工具（change `add-cron-conversational-registration` +
+`add-cron-task-visibility-dec20`；语义真源是各自 change 的
 change 的 [specs/cron/spec.md](../../openspec/changes/add-cron-conversational-registration/specs/cron/spec.md)）。
 它们写的就是上面这张 `[cron].tasks` 表——**配置始终是任务的唯一真源**，工具没有第二份任务表。
 
 | 工具 | 参数 | 缺省 | 模式档（`read_only` / `vault_write` / `full_access`） |
 |---|---|---|---|
 | `cron_task_list` | 无 | — | 放行 / 放行 / 放行 |
-| `cron_task_create` | `id`、`at`、`prompt`（必填），`days`、`vault`、`delivery`、`session`、`model`（可选） | 同下表配置缺省；`vault` 缺省 = 当前 vault 根（落绝对路径） | 问 / 问 / 放行 |
+| `cron_task_create` | `id`、`name`、`at`、`prompt`（必填），`days`、`vault`、`delivery`、`session`、`model`（可选） | 同下表配置缺省；`vault` 缺省 = 当前 vault 根（落绝对路径） | 问 / 问 / 放行 |
 | `cron_task_remove` | `id` | — | 问 / 问 / 放行 |
+| `cron_task_pause` | `id`、`paused`（必填） | — | 问 / 问 / 放行 |
 
 口径：
 

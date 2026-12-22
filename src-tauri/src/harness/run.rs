@@ -1267,6 +1267,7 @@ mod tests {
 
         let task = crate::config::CronTask {
             id: "task-a".to_string(),
+            name: "任务 A".to_string(),
             vault: vault.display().to_string(),
             at: "21:00".to_string(),
             days: crate::config::CronWeekday::ALL.to_vec(),
@@ -1274,6 +1275,7 @@ mod tests {
             delivery: crate::config::DeliveryPolicy::RunThenNotify,
             session: crate::config::SessionShape::New,
             model: None,
+            paused: false,
         };
         let handoff = crate::cron::handoff(&crate::cron::HandoffInput {
             task: &task,
@@ -1369,6 +1371,7 @@ mod tests {
         // 交接契约取真实值（工具白名单不另抄一份）：cron 的无人值守槽位就是这条 spec。
         let task = crate::config::CronTask {
             id: "task-ws".to_string(),
+            name: "确认工作目录".to_string(),
             vault: vault.display().to_string(),
             at: "21:00".to_string(),
             days: crate::config::CronWeekday::ALL.to_vec(),
@@ -1376,6 +1379,7 @@ mod tests {
             delivery: crate::config::DeliveryPolicy::RunThenNotify,
             session: crate::config::SessionShape::New,
             model: None,
+            paused: false,
         };
         let handoff = crate::cron::handoff(&crate::cron::HandoffInput {
             task: &task,

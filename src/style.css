@@ -828,7 +828,8 @@ body {
    切换因此是状态变化、不是布局事件——右段其它元素不位移。 */
 .modeline-content-width,
 .modeline-theme,
-.modeline-line-numbers {
+.modeline-line-numbers,
+.modeline-cron {
   flex: none;
   margin-left: var(--sp-6);
   padding: 1px var(--sp-4);
@@ -873,19 +874,416 @@ body {
    一个尚未生效的主题名）。折叠掉它连右段的 12px 外边距一起收走。行号钮同理：施加前不显示。 */
 .modeline-content-width[hidden],
 .modeline-theme[hidden],
-.modeline-line-numbers[hidden] {
+.modeline-line-numbers[hidden],
+.modeline-cron[hidden] {
   display: none;
 }
 .modeline-content-width:hover,
 .modeline-theme:hover,
-.modeline-line-numbers:hover {
+.modeline-line-numbers:hover,
+.modeline-cron:hover {
   color: var(--text);
 }
 :root[data-theme="eink"] .modeline-content-width,
 :root[data-theme="eink"] .modeline-theme,
-:root[data-theme="eink"] .modeline-line-numbers {
+:root[data-theme="eink"] .modeline-line-numbers,
+:root[data-theme="eink"] .modeline-cron {
   background: transparent;
   border-color: var(--border);
+}
+/* cron 指示钮（change add-cron-task-visibility-dec20，v2）：只显示时钟图标；`data-state` 决定
+   徽标形态——failed = 红色数字、pending = 空心环、ok = 只有图标。墨水屏下颜色退场，靠形状
+   区分（实心数字 / 空心环）。可访问名（title / aria-label）由 cron-panel.ts 写。 */
+.modeline-cron {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 5px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.modeline-cron:hover,
+.modeline-cron[aria-expanded="true"] {
+  background: var(--sel);
+  color: var(--text);
+}
+.modeline-cron svg {
+  width: 13px;
+  height: 13px;
+}
+.modeline-cron-badge {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-nano);
+  font-weight: var(--fw-bold);
+  line-height: 1;
+}
+.modeline-cron[data-state="failed"] .modeline-cron-badge {
+  display: inline-flex;
+  background: var(--danger);
+  color: #fff;
+}
+:root[data-theme="eink"] .modeline-cron[data-state="failed"] .modeline-cron-badge {
+  background: #000;
+}
+.modeline-cron[data-state="pending"] .modeline-cron-badge {
+  display: inline-flex;
+  min-width: 8px;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 2px solid var(--pending);
+  border-radius: 50%;
+  background: transparent;
+}
+
+/* 任务面板浮层（v2「今日动态」）：非模态、锚 modeline 右下向上展开；头部固定（标题 + 一句
+   汇总），主体滚动（`.cron-popover-body`，滚动条档位登记在 tests/unit/scrollbar-registry.test.ts）。 */
+.cron-popover {
+  position: fixed;
+  inset: auto 14px 36px auto;
+  margin: 0;
+  padding: var(--sp-5) 0 var(--sp-4);
+  width: min(380px, calc(100vw - 2 * var(--sp-7)));
+  max-height: min(60vh, 480px);
+  border: 1px solid var(--border);
+  border-radius: var(--r8);
+  background: var(--frame);
+  color: var(--text);
+  font-size: var(--fs-label);
+  box-shadow: var(--shadow-raise);
+}
+/* 只在打开时给 flex 布局：关闭态的 `display: none` 由 UA 的 `[popover]` 规则负责，作者样式
+   一旦无条件写 `display` 就会把关闭态也显示出来。 */
+.cron-popover:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.cron-popover-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-7) var(--sp-3);
+}
+.cron-popover-title {
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+.cron-popover-summary {
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cron-popover-body {
+  overflow: auto;
+  padding: 0 var(--sp-6) var(--sp-3) var(--sp-3);
+}
+.cron-section {
+  margin-top: var(--sp-3);
+}
+.cron-section-head {
+  padding: var(--sp-3) var(--sp-4) var(--sp-2);
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+/* 「等你处理」色块：只放需要用户动手的事项（待处理的提醒）。 */
+.cron-attn {
+  margin: 0 var(--sp-1) var(--sp-2);
+  border-radius: var(--r8);
+  background: var(--pending-tint);
+}
+:root[data-theme="eink"] .cron-attn {
+  border: 1.4px solid var(--border);
+}
+.cron-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border-radius: var(--r6);
+}
+.cron-row:hover,
+.cron-row:focus-within {
+  background: var(--hover);
+}
+.cron-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cron-row-time {
+  flex: none;
+  width: 38px;
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+  line-height: 19px;
+}
+/* 状态图标：完成 / 失败复用 harness pane 的工具调用图标（同一份资源与颜色 token）；
+   其余靠形状（空心环 / 实心点），墨水屏下颜色退场后形状承载语义。 */
+.cron-ic {
+  flex: none;
+  width: 14px;
+  height: 19px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+.cron-ic.is-ok {
+  color: var(--ok);
+}
+.cron-ic.is-fail {
+  color: var(--danger);
+}
+.cron-ic.is-wait::before,
+.cron-ic.is-next::before,
+.cron-ic.is-off::before,
+.cron-ic.is-run::before,
+.cron-ic.is-unfinished::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.cron-ic.is-wait::before {
+  border: 2px solid var(--pending);
+}
+.cron-ic.is-next::before {
+  border: 1px solid var(--text-3);
+}
+.cron-ic.is-off::before {
+  border: 1px dashed var(--text-3);
+}
+/* 「近 7 天」那天有没跑完的运行（in_flight 残留）：中性态空心环，不带完成 / 失败色。 */
+.cron-ic.is-unfinished::before {
+  border: 1px solid var(--text-3);
+}
+/* 亚像素线宽只在 eink 作用域出现（强调档改由线宽承担，规则⑧）：light / dark 用整数线宽。 */
+:root[data-theme="eink"] .cron-ic.is-wait::before {
+  border-width: 1.6px;
+}
+:root[data-theme="eink"] .cron-ic.is-next::before,
+:root[data-theme="eink"] .cron-ic.is-off::before,
+:root[data-theme="eink"] .cron-ic.is-unfinished::before {
+  border-width: 1.4px;
+}
+.cron-ic.is-run::before {
+  background: var(--accent);
+}
+.cron-row-text {
+  min-width: 0;
+  flex: 1;
+}
+.cron-row-l1 {
+  line-height: 19px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cron-row-l2 {
+  color: var(--text-2);
+  font-size: var(--fs-meta);
+  line-height: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cron-row-go {
+  flex: none;
+  color: var(--accent);
+  font-size: var(--fs-meta);
+  line-height: 19px;
+  white-space: nowrap;
+}
+.cron-row-attn .cron-row-l1,
+.cron-row-attn .cron-row-go {
+  font-weight: var(--fw-semibold);
+}
+.cron-row.is-paused .cron-row-l1,
+.cron-row.is-paused .cron-row-time,
+.cron-row.is-paused .cron-ic {
+  opacity: 0.5;
+}
+/* 行尾「…」：悬停 / 聚焦时显形，是这一行唯一的次要入口。 */
+.cron-more {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-right: var(--sp-2);
+  border: none;
+  border-radius: var(--r5);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+  opacity: 0;
+}
+.cron-row:hover .cron-more,
+.cron-row:focus-within .cron-more,
+.cron-more[aria-expanded="true"] {
+  opacity: 1;
+}
+.cron-more:hover {
+  background: var(--sel);
+}
+.cron-menu {
+  flex-basis: 100%;
+  margin: 0 var(--sp-4) var(--sp-2) 60px;
+  padding: var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r6);
+  background: var(--frame);
+}
+.cron-menu-item {
+  display: block;
+  width: 100%;
+  padding: var(--sp-2) var(--sp-5);
+  border: none;
+  background: none;
+  border-radius: var(--r5);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cron-menu-item:hover,
+.cron-menu-item:focus {
+  background: var(--hover);
+  outline: none;
+}
+.cron-menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cron-detail {
+  flex-basis: 100%;
+  margin: 0 var(--sp-2) var(--sp-3) 60px;
+  padding: var(--sp-3) var(--sp-5);
+  border-left: 2px solid var(--border);
+  font-size: var(--fs-meta);
+  color: var(--text-2);
+  line-height: 1.65;
+}
+.cron-detail-list {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1px var(--sp-5);
+}
+.cron-detail-term {
+  color: var(--text-3);
+}
+.cron-detail-value {
+  margin: 0;
+  color: var(--text);
+}
+.cron-detail-line,
+.cron-detail-caption {
+  margin-top: var(--sp-2);
+  color: var(--text-3);
+}
+.cron-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+}
+.cron-detail-btn {
+  padding: 2px var(--sp-5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--frame);
+  font: inherit;
+  font-size: var(--fs-meta);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.cron-detail-btn:hover {
+  background: var(--hover);
+}
+.cron-detail-btn.is-primary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.cron-recent {
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cron-recent-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.cron-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-3) var(--sp-4);
+  border: none;
+  background: none;
+  border-radius: var(--r6);
+  font: inherit;
+  font-size: var(--fs-meta);
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+}
+.cron-toggle:hover {
+  background: var(--hover);
+}
+.cron-caret {
+  display: inline-block;
+  transition: transform 0.12s;
+}
+.cron-toggle[aria-expanded="true"] .cron-caret {
+  transform: rotate(90deg);
+}
+.cron-sub {
+  padding-left: var(--sp-6);
+}
+.cron-quiet {
+  padding: var(--sp-2) var(--sp-4) var(--sp-3);
+  color: var(--text-2);
+  font-size: var(--fs-meta);
+}
+.cron-tag {
+  margin-left: var(--sp-3);
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-pill);
+  background: var(--hover);
+  color: var(--text-2);
+  font-size: var(--fs-nano);
+  font-weight: var(--fw-regular);
 }
 
 /* 文件树 pane = 侧栏：框体底色（与标题栏同色），右缘 1px 结构档 hairline。 */
@@ -1241,7 +1639,8 @@ body {
  * `pointer-events: none`：空容器与容器的空白处不拦截鼠标，下面的正文照常可点；只有提示条本身接收点击。 */
 .lumir-toast-stack {
   position: absolute;
-  bottom: var(--sp-7);
+  /* cron 提示 / 面板在 modeline 右端上方时，pane 堆叠让位上移（main.ts 写 --toast-cron-lift）。 */
+  bottom: calc(var(--sp-7) + var(--toast-cron-lift, 0px));
   right: var(--sp-8);
   /* 宽度相对**本 pane**：分栏态下长文案按 pane 宽换行。 */
   max-width: 70%;
@@ -1251,6 +1650,15 @@ body {
   gap: var(--sp-4);
   z-index: 10;
   pointer-events: none;
+}
+/* cron 被拒提示条堆叠（change fix-cron-rejection-notice-dec21）：锚在 modeline cron 指示钮上方
+   （无指示钮时锚 modeline 右端），不压正文。与既有 pane 角锚不同坐标：position: fixed 相对视口
+   （与 cron 面板同坐标系），bottom / right 由 main.ts 按锚点 inline 写入；面板打开时 main.ts
+   把 bottom 提高（提示让位到面板上方）。这里只覆写「定位 + 宽度」，其余（flex 纵向堆叠、
+   右对齐、gap、live region）沿用基础类。 */
+.lumir-toast-stack--cron {
+  position: fixed;
+  max-width: 70vw;
 }
 .lumir-toast,
 .toast-surface {
@@ -1326,6 +1734,17 @@ body {
 .toast-glyph {
   flex: none;
   font-weight: var(--fw-label);
+}
+/* 被拒点击提示条（change fix-cron-rejection-notice-dec21）的归属图标：与 modeline cron 指示钮
+   同款时钟 SVG（src/cron-icon.ts），按 toast 字级缩放、与正文同基线。 */
+.toast-cron-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.toast-cron-icon svg {
+  width: 13px;
+  height: 13px;
 }
 
 /* 错误态的非色彩标记——共享层（change add-eink-error-markers-dec11，ui-design-system「错误态的

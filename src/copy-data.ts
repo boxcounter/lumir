@@ -1552,9 +1552,9 @@ const COPY_TABLE = {
   D526: { zh: "会话", en: "Session" },
   D527: { zh: "目标 vault", en: "Target vault" },
   D528: { zh: "任务", en: "Task" },
-  D529: { zh: "到点提醒，点通知后运行", en: "Notify; runs when clicked" },
-  D530: { zh: "自动运行，完成后提醒", en: "Runs automatically, then notifies" },
-  D531: { zh: "静默运行，不提醒", en: "Runs silently" },
+  D529: { zh: "到点先提醒你", en: "Reminds you first" },
+  D530: { zh: "跑完通知你", en: "Notifies you when it is done" },
+  D531: { zh: "跑完不提醒你", en: "Runs without notifying you" },
   D532: { zh: "新会话", en: "New session" },
   D533: { zh: "专用会话", en: "Dedicated session" },
   D534: {
@@ -2233,12 +2233,12 @@ const COPY_TABLE = {
   // 只发 code，MUST NOT 持有可见文案）。`notice_unknown`（台账外 request id）刻意没有条目：
   // 旧版本遗留 / 被裁剪的通知被点属正常噪声，弹一条提示只会吵人。
   D873: {
-    zh: "这条提醒对应的任务已删除",
-    en: "The task for this reminder has been deleted",
+    zh: "定时任务：这条提醒对应的任务已删除",
+    en: "Scheduled task: The task for this reminder has been deleted",
   },
   D874: {
-    zh: "这条提醒已过期，今天到点会再提醒",
-    en: "This reminder has expired — you'll be reminded again when it's due today",
+    zh: "定时任务：这条提醒已过期，今天到点会再提醒",
+    en: "Scheduled task: This reminder has expired — you'll be reminded again when it's due today",
   },
   // D875–D881：子代理可见面重做（change rework-harness-delegation-ux-nov02）。取号接 D874
   // 的末位（D477–D522 是首版任务区条目，其中一部分随本次重做退场，编号不复用）。消费点
@@ -3551,32 +3551,102 @@ const COPY_TABLE = {
   // 复制菜单的两项——「复制相对路径」/「复制绝对路径」。成功提示仍用 D947，失败复用 D155。
   D1372: { zh: "复制相对路径", en: "Copy relative path" },
   D1373: { zh: "复制绝对路径", en: "Copy absolute path" },
-  D1374: {
+  // D1374–D1390：定时任务可见面（change add-cron-task-visibility-dec20）——modeline 指示钮、
+  // 任务列表与运行记录。v2（Alex 2026-12-21 确认方向 A「今日动态」）只留仍在用的条目：
+  // D1375 / D1377 / D1385 / D1386 / D1387 / D1388 / D1390 随面板改版退场（编号不复用）。
+  // 触达策略人话标签复用 D529–D531（批准卡与列表同语义），星期复用 D537–D543。
+  D1374: { zh: "定时任务", en: "Scheduled tasks" },
+  D1376: { zh: "运行中", en: "Running" },
+  D1378: { zh: "已暂停", en: "Paused" },
+  D1379: { zh: "已提醒，未处理", en: "Reminded, not handled" },
+  D1380: { zh: "立即运行", en: "Run now" },
+  D1381: { zh: "打开会话", en: "Open session" },
+  D1382: { zh: "暂停", en: "Pause" },
+  D1383: { zh: "恢复", en: "Resume" },
+  D1384: { zh: "运行失败", en: "Run failed" },
+  D1389: { zh: "已完成", en: "Completed" },
+  // D1391–D1434：定时任务面板 v2「今日动态」（同一 change，Alex 2026-12-21 确认方向 A）——
+  // 指示钮三态、标题汇总、「等你处理」色块、「今天」时间线、「接下来」行、「近 7 天」按天汇总、
+  // 「全部任务」行内菜单、失败详情与保留上限提示。
+  D1391: { zh: "{count} 次运行失败", en: "{count} failed runs" },
+  D1392: { zh: "有提醒等你处理", en: "A reminder needs you" },
+  D1393: { zh: "一切正常", en: "All good" },
+  D1394: { zh: "{count} 件事等你处理", en: "{count} things need you" },
+  D1395: { zh: "今天 {count} 次运行失败", en: "{count} failed runs today" },
+  D1396: { zh: "今天都好 · 下一件 {time} {name}", en: "All good today · next {time} {name}" },
+  D1397: { zh: "今天都好", en: "All good today" },
+  D1398: { zh: "今天没有接下来的任务了", en: "Nothing else scheduled today" },
+  D1399: { zh: "等你处理", en: "Needs you" },
+  D1400: { zh: "今天", en: "Today" },
+  D1401: { zh: "近 7 天", en: "Last 7 days" },
+  D1402: { zh: "全部任务 · {count} 个", en: "All tasks · {count}" },
+  D1403: { zh: "{time} 提醒过你，还没处理", en: "Reminded you at {time}, not handled yet" },
+  D1404: { zh: "现在运行", en: "Run it now" },
+  D1405: { zh: "手动运行", en: "Manual run" },
+  D1406: { zh: "重试成功", en: "Retry succeeded" },
+  D1407: { zh: "已由重试解决", en: "Resolved by a retry" },
+  D1408: { zh: "打开", en: "Open" },
+  D1409: { zh: "看原因", en: "See why" },
+  D1410: { zh: "收起", en: "Hide" },
+  D1411: { zh: "卡在", en: "Stuck at" },
+  D1412: { zh: "原因", en: "Reason" },
+  D1413: { zh: "已重试 {count} 次", en: "Retried {count} times" },
+  D1414: { zh: "再试一次", en: "Try again" },
+  D1415: { zh: "打开会话看过程", en: "Open the session to see what happened" },
+  D1416: { zh: "还没开始跑", en: "Before it started" },
+  D1417: { zh: "跑到一半", en: "Part-way through" },
+  D1418: { zh: "会话正忙，没接上这次运行", en: "The session was busy, so the run never started" },
+  D1419: { zh: "目标 vault 打不开", en: "The target vault could not be opened" },
+  D1420: { zh: "没连上模型服务，或模型报错了", en: "Could not reach the model service, or the model returned an error" },
+  D1421: { zh: "运行被中止", en: "The run was stopped" },
+  D1422: { zh: "其它原因", en: "Some other reason" },
+  D1423: { zh: "今天 {time}", en: "Today {time}" },
+  D1424: { zh: "接下来：{name}", en: "Next: {name}" },
+  D1425: { zh: "今天 {time} · {how}", en: "Today {time} · {how}" },
+  D1426: { zh: "{count} 次运行全部完成", en: "All {count} runs completed" },
+  D1427: { zh: "{count} 次运行，{failed} 次失败", en: "{count} runs, {failed} failed" },
+  D1428: { zh: "每个任务只保留最近 {max} 次运行，更早的记录不在这里", en: "Only the latest {max} runs per task are kept; older ones are not shown here" },
+  D1429: { zh: "更多操作：{name}", en: "More actions: {name}" },
+  D1430: { zh: "频率", en: "Frequency" },
+  D1431: { zh: "做法", en: "How it runs" },
+  D1432: { zh: "最近几次", en: "Recent runs" },
+  D1433: { zh: "每天 {time}", en: "Every day {time}" },
+  D1434: { zh: "{days} {time}", en: "{days} {time}" },
+  // D1435：「近 7 天」按天汇总里「那天只有没处理的提醒、没有任何运行」的说法（不声称运行）。
+  D1435: { zh: "{count} 条提醒等你处理", en: "{count} reminders need you" },
+  // D1436：「近 7 天」按天汇总里「没有失败、但有没跑完的运行（in_flight 残留）」的说法——
+  // 这天不得说「全部完成」（D1426 只在当天每条运行都是 completed 时才用）。
+  D1436: { zh: "{count} 次运行，{unfinished} 次没有跑完", en: "{count} runs, {unfinished} did not finish" },
+  // D1437：被拒点击提示的动作钮「打开定时任务」（change fix-cron-rejection-notice-dec21）：有有效
+  // 任务时（cron 指示钮在场）被拒提示带这个动作按钮，点击打开 cron 任务面板（src/cron-panel.ts
+  // 的 CronUi.open）。无有效任务时（指示钮隐藏）不带该动作按钮。
+  D1437: { zh: "打开定时任务", en: "Open scheduled tasks" },
+  D1446: {
     zh: "{cause}。审查模型超时，转交你确认",
     en: "{cause}. The review model timed out, so it is handed to you",
   },
-  D1375: {
+  D1447: {
     zh: "{cause}。审查模型调用出错，转交你确认",
     en: "{cause}. The review model call failed, so it is handed to you",
   },
-  D1376: {
+  D1448: {
     zh: "{cause}。审查模型输出不合格，转交你确认",
     en: "{cause}. The review model returned an invalid answer, so it is handed to you",
   },
-  D1377: { zh: "JSON", en: "JSON" },
-  D1378: {
+  D1449: { zh: "JSON", en: "JSON" },
+  D1450: {
     zh: "当前协议不支持 JSON 对象输出",
     en: "The current protocol does not support JSON object output",
   },
-  D1379: {
+  D1451: {
     zh: "服务地址或协议已变更。保存后请重新确认 JSON 对象输出能力。",
     en: "The endpoint or protocol changed. Save, then re-check JSON object output support.",
   },
-  D1380: {
+  D1452: {
     zh: "模型清单这一项的 json_object 不是布尔值，已按不支持 JSON 对象输出处理；模型保留",
     en: "json_object in this models entry isn't true / false, so JSON object output counts as unsupported; the model is kept",
   },
-  D1381: { zh: "第 {n} 行 JSON 对象输出能力", en: "JSON object output capability in row {n}" },
+  D1453: { zh: "第 {n} 行 JSON 对象输出能力", en: "JSON object output capability in row {n}" },
 
 } satisfies Record<string, CopyEntry>;
 
@@ -3827,7 +3897,7 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   harness_model_effort_invalid: "D916",
   harness_model_effort_missing: "D917",
   harness_model_vision_invalid: "D918",
-  harness_model_json_object_invalid: "D1380",
+  harness_model_json_object_invalid: "D1452",
   harness_model_vision_missing: "D919",
   harness_model_window_invalid: "D920",
   harness_model_window_missing: "D921",

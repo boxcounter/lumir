@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>被拒点击提示 交互原型（fix-cron-rejection-notice-dec21）</title>
+<style>
+/* token 取自 src/style.css 三主题块（light / dark / eink），只抄本原型用到的子集 */
+:root[data-theme="light"]{--frame:#f4f4f1;--content-bg:#fdfdfc;--preview-bg:#fff;--border:#e3e2dd;--text:#21201a;--text-2:#6e6c61;--text-3:#a9a79b;--hover:rgba(0,0,0,.038);--accent:#3a5fcd;--sel:#e8e7e1;--shadow-raise:0 4px 16px rgba(0,0,0,.1)}
+:root[data-theme="dark"]{--frame:#1a1b1d;--content-bg:#222326;--preview-bg:#26272b;--border:rgba(255,255,255,.095);--text:#e3e2db;--text-2:#9b9a91;--text-3:#62615b;--hover:rgba(255,255,255,.05);--accent:#8ba3ef;--sel:rgba(255,255,255,.075);--shadow-raise:0 4px 16px rgba(0,0,0,.5)}
+:root[data-theme="eink"]{--frame:#fff;--content-bg:#fff;--preview-bg:#fff;--border:#000;--text:#000;--text-2:#3d3d3d;--text-3:#6e6e6e;--hover:rgba(0,0,0,.06);--accent:#000;--sel:#b9b9b9;--shadow-raise:none}
+:root{--font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","PingFang SC",sans-serif;--fs-ui:13px;--fs-ui-s:12.5px;--fs-meta:12px;--fs-label:11px;--sp-3:6px;--sp-4:8px;--sp-5:10px;--sp-7:14px}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font-sans);color:var(--text);background:#8d8c88;min-height:100vh;padding:24px 0}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:5px}
+.window{position:relative;margin:0 auto;height:600px;display:grid;grid-template-rows:42px minmax(0,1fr) 25px;background:var(--frame);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.titlebar{display:flex;align-items:center;gap:10px;padding:0 12px;font-size:var(--fs-ui-s);color:var(--text-2)}
+.traffic{display:flex;gap:7px}.traffic i{width:11px;height:11px;border-radius:50%;background:var(--border)}
+.content{margin:0 10px;background:var(--content-bg);border:1px solid var(--border);border-radius:8px;padding:28px 40px;color:var(--text-3);font-size:15px;line-height:1.8}
+.content h1{margin:0 0 6px;font-size:20px;color:var(--text)}
+.content p{margin:0 0 10px}.content .ph{display:block;height:10px;border-radius:3px;background:var(--hover);margin:12px 0}
+.titlebar,.modeline{grid-column:1 / -1}
+.modeline{position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 var(--sp-7);border-top:1px solid var(--border);font-size:var(--fs-label);color:var(--text-3)}
+.ml-left{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ml-right{display:flex;align-items:center;gap:var(--sp-3);flex:none;position:relative}
+/* cron 指示钮：只显示时钟图标，无任务时 hidden */
+.cron-btn{position:relative;display:inline-flex;align-items:center;gap:3px;height:19px;min-width:22px;padding:0 5px;border:none;border-radius:99px;background:transparent;color:var(--text-2);cursor:pointer}
+.cron-btn:hover,.cron-btn[aria-expanded="true"]{background:var(--sel);color:var(--text)}
+.cron-btn[hidden]{display:none}
+.cron-btn svg{width:13px;height:13px}
+.chip{padding:1px 7px;border-radius:99px;background:var(--hover);color:var(--text-3)}
+/* 被拒提示条：锚指示钮上方（无任务时锚 modeline 右端）。时钟图标 + 「定时任务：」前缀 + 动作钮/关闭钮 */
+.toast-stack{position:absolute;bottom:100%;right:0;display:flex;flex-direction:column;align-items:flex-end;gap:var(--sp-4);z-index:20;pointer-events:none}
+.toast{pointer-events:auto;display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-3) var(--sp-5);background:var(--text);color:var(--content-bg);font-size:var(--fs-ui-s);border-radius:7px;box-shadow:var(--shadow-raise);white-space:nowrap}
+.toast-ic{display:inline-flex;align-items:center}.toast-ic svg{width:13px;height:13px}
+.toast-act{border:1px solid var(--border);background:transparent;color:inherit;font:inherit;padding:2px 10px;border-radius:5px;cursor:pointer;white-space:nowrap}
+.toast-close{flex:none;width:20px;height:20px;padding:0;border:none;border-radius:4px;background:transparent;color:inherit;font:inherit;line-height:1;cursor:pointer}.toast-close:hover{background:var(--hover)}
+/* 任务面板（简化示意）：锚指示钮上方、向上展开 */
+.pop{position:absolute;right:0;bottom:calc(100% + 4px);width:340px;display:none;flex-direction:column;background:var(--preview-bg);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-raise);font-size:var(--fs-ui);color:var(--text);z-index:10;overflow:hidden}
+.pop.open{display:flex}
+.pop-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:var(--sp-5) var(--sp-7) var(--sp-3)}
+.pop-title{font-weight:600;font-size:var(--fs-ui)}
+.pop-sub{color:var(--text-2);font-size:var(--fs-meta)}
+.pop-body{padding:0 var(--sp-3) var(--sp-4)}
+.sec-h{padding:var(--sp-3) var(--sp-4) var(--sp-3);font-size:var(--fs-label);color:var(--text-3)}
+.row{display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-3) var(--sp-4);border-radius:6px}
+.row:hover{background:var(--hover)}
+.t{flex:none;width:38px;color:var(--text-3);font-size:var(--fs-meta)}
+.ic{flex:none;width:14px;height:19px;display:flex;align-items:center;justify-content:center;color:var(--text-3)}
+.ic.ok::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--text-2)}
+.ic.wait::before{content:"";width:7px;height:7px;border-radius:50%;border:1.6px solid var(--text-3);box-sizing:border-box}
+.txt{min-width:0;flex:1}.l1{line-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.l2{color:var(--text-2);font-size:var(--fs-meta);line-height:17px}
+/* 原型控制面板（不属于产品 UI） */
+.panel{position:fixed;left:12px;top:12px;width:230px;padding:10px 12px;background:#fff;color:#111;border:1px solid #444;border-radius:8px;font:12px/1.4 -apple-system,sans-serif;z-index:99}
+.panel h3{margin:0 0 6px;font-size:12.5px}.panel .g{margin-bottom:7px}.panel .g>span{display:block;color:#666;margin-bottom:2px}
+.panel button{margin:0 3px 3px 0;padding:2px 7px;border:1px solid #bbb;border-radius:4px;background:#f4f4f4;cursor:pointer;font-size:11.5px}.panel button.on{background:#3a5fcd;border-color:#3a5fcd;color:#fff}
+.panel p{margin:6px 0 0;color:#777;font-size:11px}
+</style>
+</head>
+<body>
+<div class="panel" id="panel" aria-label="原型控制面板">
+  <h3>被拒点击提示 · 原型控制面板</h3>
+  <div class="g"><span>有无有效任务（cron 指示钮是否在场）</span><button data-k="tasks" data-v="1">有有效任务</button><button data-k="tasks" data-v="0">无有效任务</button></div>
+  <div class="g"><span>主题</span><button data-k="theme" data-v="light">浅</button><button data-k="theme" data-v="dark">深</button><button data-k="theme" data-v="eink">墨水屏</button></div>
+  <div class="g"><span>面板开合</span><button data-k="open" data-v="1">开</button><button data-k="open" data-v="0">合</button></div>
+  <p>被拒提示（neutral 语气）：时钟图标 + 「定时任务：」前缀。有有效任务 → 带「打开定时任务」动作钮、8 秒自动消失；无有效任务 → 常驻可关闭（× 关闭钮，不自动消失）。面板打开时提示让位到面板上方。深链：?tasks=&theme=&open=&panel=0</p>
+</div>
+<div class="window" id="win">
+  <div class="titlebar"><span class="traffic"><i></i><i></i><i></i></span><span>示例笔记库 · 周记.md</span></div>
+  <div class="content">
+    <h1>周记</h1>
+    <p>这一周记录了三件事，都在按计划推进。</p>
+    <span class="ph"></span><span class="ph"></span>
+    <p>周末复盘时再补充细节。</p>
+  </div>
+  <div class="modeline" id="ml">
+    <div class="ml-left">示例笔记库 / 周记.md</div>
+    <div class="ml-right" id="mlRight">
+      <button class="cron-btn" id="cronBtn" aria-haspopup="true" aria-expanded="false" aria-label="定时任务：一切正常">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.6V8l2.3 1.5" stroke-linecap="round"/></svg>
+      </button>
+      <span class="chip">80 字符</span>
+      <span class="chip">浅色</span>
+    </div>
+  </div>
+</div>
+<script>
+var S={tasks:"1",theme:"light",open:"0"};
+function $(id){return document.getElementById(id)}
+function clock(){return '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.6V8l2.3 1.5" stroke-linecap="round"/></svg>'}
+function toastHtml(){var tail=S.tasks==="1"?'<button class="toast-act" data-do="open-panel">打开定时任务</button>':'<button class="toast-close" data-do="close-toast" aria-label="关闭提示">×</button>';return '<div class="toast" id="toast"><span class="toast-ic">'+clock()+'</span><span>定时任务：这条提醒对应的任务已删除</span>'+tail+'</div>'}
+function ensureToast(){var ml=$("mlRight");var st=ml.querySelector(".toast-stack");if(!st){st=document.createElement("div");st.className="toast-stack";st.id="toastStack";ml.appendChild(st)}st.innerHTML=toastHtml()}
+function positionToast(){var st=$("toastStack");if(!st)return;var right=$("mlRight").getBoundingClientRect();var anchor=right;if(S.tasks==="1"){anchor=$("cronBtn").getBoundingClientRect()}var top=anchor.top;if(S.open==="1"&&S.tasks==="1"){var pop=$("pop");if(pop){top=pop.getBoundingClientRect().top-8}}st.style.right=(right.right-anchor.right)+"px";st.style.bottom=(right.bottom-top)+"px"}
+function renderPop(){var pop=$("pop");if(!pop){pop=document.createElement("div");pop.className="pop";pop.id="pop";$("mlRight").appendChild(pop);pop.innerHTML='<div class="pop-head"><span class="pop-title">定时任务</span><span class="pop-sub">一切正常</span></div><div class="pop-body"><div class="sec-h">今天</div><div class="row"><span class="t">08:30</span><span class="ic ok"></span><span class="txt"><div class="l1">晨间摘要</div><div class="l2">已完成</div></span></div><div class="row"><span class="t">12:00</span><span class="ic wait"></span><span class="txt"><div class="l1">收件箱整理</div><div class="l2">已提醒，未处理</div></span></div></div>'}pop.classList.toggle("open",S.open==="1"&&S.tasks==="1");var b=$("cronBtn");if(b)b.setAttribute("aria-expanded",S.open==="1"&&S.tasks==="1"?"true":"false")}
+function render(){document.documentElement.dataset.theme=S.theme;var b=$("cronBtn");b.hidden=S.tasks!=="1";ensureToast();renderPop();positionToast();document.querySelectorAll(".panel button[data-k]").forEach(function(x){x.classList.toggle("on",S[x.dataset.k]===x.dataset.v)});var u=new URLSearchParams(location.search);for(var k in S)u.set(k,S[k]);history.replaceState(null,"","?"+u)}
+var q=new URLSearchParams(location.search);for(var k in S){if(q.get(k))S[k]=q.get(k)}
+if(q.get("panel")==="0")$("panel").remove();
+document.addEventListener("click",function(e){var b=e.target.closest(".panel button");if(b){S[b.dataset.k]=b.dataset.v;render();return}if(b=e.target.closest("[data-do=open-panel]")){S.open="1";render();return}if(e.target.closest("[data-do=close-toast]")){var t=$("toast");if(t)t.remove()}});
+render();
+</script>
+</body>
+</html>
