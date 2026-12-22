@@ -76,8 +76,10 @@
 - [ ] 6.2 视觉场景（断言先行）：终态提示与动作在场、不压正文、不抢焦点；任务列表行主动作分叉；落地后
       目标行进入视口；基线 `--update` 前截图交 Alex 过目（无原型核对的视觉变化）。已做：任务列表行主动作
       分叉（cron-landing.spec.ts）；未做：终态提示在场 / 不抢焦点、落地后目标行进入视口
-- [ ] 6.3 零字节改动断言：落地前后目标文档内容与 revision 逐字节不变、撤销栈不变。已补 EditorState 层
-      事务断言（docChanged=false + 撤销栈不变 + 文档逐字节不变）；未做真 EditorView（需 DOM）的端到端断言
+- [x] 6.3 零字节改动断言：落地前后目标文档内容与 revision 逐字节不变、撤销栈不变。revealLineAt 的事务构造
+      抽成可导入的纯函数 revealLineSpec（src/landing-reveal.ts，叶子模块），tests/unit/cron-landing.test.ts 直接
+      import 断言 docChanged=false + 撤销栈不变 + 文档逐字节不变（真 EditorView 需 DOM，本层在真 EditorState 上
+      驱动同一份生产事务）
 - [ ] 6.4 新增 / 修改的断言逐条做**反向必红**实测：构造必须让它 FAIL 的输入，实测判红；恢复输入后判绿。
       断言区分度已由独立评审四条变异判红佐证，但正式「变异→红→恢复→绿」双读数记录未由本 worker 完成
 - [ ] 6.5 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（quick 的 openspec-validate 已跑）；
