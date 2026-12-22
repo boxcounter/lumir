@@ -208,11 +208,14 @@ API Key 字段 SHALL 是掩码输入：已配置的值 MUST NOT 回显到输入�
 常驻一句「明文存储在 config.json，任何能读该文件的人都能读到它」——该说明 MUST NOT 只放在
 placeholder 里。
 
-模型清单 SHALL 逐行编辑四个字段：`id`（文本）、`effort`（布尔）、`vision`（布尔）、`window`
+模型清单 SHALL 逐行编辑五个字段：`id`（文本）、`effort`、`vision`、`json_object`（布尔）与 `window`
 （整数 tokens）；行 SHALL 可添加与删除。装载时未声明 `effort` / `vision` / `window` 的行 SHALL
 在界面上标出「未声明」，并说明保存后按默认（`false` / `false` / 131072）显式写入——这是显式
 归一化，MUST NOT 静默改写。装载期会被丢弃的坏行 SHALL 仍然可见并带原因，MUST NOT 从编辑面
 消失（否则一次保存就会静默清掉文件里的坏项）。
+
+`json_object` 缺省不告警，非布尔值保留模型并提示。复选框默认不选中，不支持的协议禁用并解释原因。
+能力声明与审查模型选择相互独立，修改复选框 MUST NOT 改写 `harness.review`。
 
 基础区的 Base URL SHALL 支持空值（= 使用该预设的官方地址）；`generic` 预设的 Base URL
 在条目已有 API Key 或模型清单时 SHALL 必填（为空时保存被拒）；完全空的 generic 条目是
@@ -239,7 +242,7 @@ provider 条目本身（id 与预设是身份，不是设置值）；还原后�
 - **WHEN** 没有任何 provider，用户添加 `kimi-work`（Kimi 预设），填入一把合成 Key，添加一条
   `{id: "k3-256k", effort: true, vision: false, window: 262144}` 并保存
 - **THEN** 保存成功；`config.json` 的对应 provider 节出现 `preset`、`api_key` 与 `models`
-  四项显式声明；`harness.provider` 指向 `kimi-work`
+  五项显式声明；`harness.provider` 指向 `kimi-work`
 
 #### Scenario: 已配置的 Key 不回显
 
@@ -296,6 +299,11 @@ provider 条目本身（id 与预设是身份，不是设置值）；还原后�
 - **WHEN** 选中一个 `deepseek` 预设的 provider 并展开高级区的 Wire 方言
 - **THEN** `chat_completions` 选项为 disabled 并给出「v1 未实现」说明；`responses` 可选
 
+#### Scenario: 只为选中的模型声明 JSON 对象输出
+
+- **WHEN** 用户勾选一个模型的 JSON 输出能力，保存并重新打开设置
+- **THEN** 只有该模型选中，同名模型在其他 provider 下不受影响，审查目标没有变化
+
 ### Requirement: 设置写通道
 
 设置面板 SHALL 使用窄接口读写，MUST NOT 复用「前端取整份配置 → 改 → 整份写回」的形态。
@@ -351,8 +359,10 @@ patch SHALL 携带设置面 revision（覆盖 provider 条目、`harness.provide
 revision 不一致时 SHALL 返回 `settings_revision_conflict`，文件逐字节不变，由用户选择重新载入或
 以本页为准。以本页为准 SHALL 在当前文件上重新应用同一 patch，MUST NOT 用打开时的旧快照整份覆盖。
 
+设置保存改变已有 provider 的有效 Base URL 或 Wire 方言时，MUST 清除该 provider 各模型的 JSON 输出声明，提示保存后重新核实并勾选。等价地址和无关编辑 MUST NOT 清除声明。
+
 模型清单整表保存时，提交项 SHALL 按 `id` 与当前 raw 清单匹配，并保留该项上除
-`id` / `effort` / `vision` / `window` 之外的未知子键；`id` 被重命名时 SHALL 视为新条目
+`id` / `effort` / `vision` / `json_object` / `window` 之外的未知子键；`id` 被重命名时 SHALL 视为新条目
 （旧键不跟随）。provider 条目里不在 patch 路径上的未知键、以及文件里其他节的未知键 SHALL
 原样保留。装载期被忽略的非法 provider 条目 MUST NOT 因其他条目的保存而被删除或改写。
 
@@ -480,6 +490,11 @@ revision 不一致时 SHALL 返回 `settings_revision_conflict`，文件逐字�
   再改为合法 `ask` 保存
 - **THEN** 非法 patch 被拒且文件不变；合法修复成功且只改 Web 键，provider 与 origin deny 保留，
   不得变成 enabled=true / allow_all 或清空 deny
+
+#### Scenario: 地址改变不带走旧能力
+
+- **WHEN** 原模型已经声明 JSON 输出能力，用户保存不同的有效服务地址或协议
+- **THEN** 旧声明在同笔保存中失效，未识别字段保留；仅增加地址末尾斜杠则保留声明
 
 ### Requirement: 设置面的校验与警告呈现
 
@@ -910,4 +925,4 @@ provider 集合 SHALL 是动态集合：用户可以添加任意数量的合法 
 #### Scenario: 请求换审查模型
 
 - **WHEN** 用户请求把审查模型换成另一个模型
-- **THEN** `settings_update` 返回 `settings_key_protected`，模型转达「审查模型在 review 档代你批准操作，AI 不能改自己的审批者；请在设置面板的审查分区或手编 config.json 修改」，配置文件不变
+- **THEN** `settings_update` 返回 `settings_key_protected`，模型原样转达理由「审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。」和入口「手编 config.json 的 harness.review.provider / harness.review.model」，配置文件不变

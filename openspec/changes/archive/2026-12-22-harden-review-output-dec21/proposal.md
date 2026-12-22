@@ -3,7 +3,7 @@
 - Change ID: harden-review-output-dec21
 - 日期: 2026-12-21
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 上位决策: [ADR 0011](../../../docs/adr/0011-harness-sandbox-and-auto-review.md) 第 7 节（审查模型）
+- 上位决策: [ADR 0011](../../../../docs/adr/0011-harness-sandbox-and-auto-review.md) 第 7 节（审查模型）
 
 ## 先看这里
 
