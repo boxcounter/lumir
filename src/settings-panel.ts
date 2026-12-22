@@ -118,6 +118,7 @@ const C = {
   modelVision: "D744",
   modelWindow: "D745",
   modelJson: "D1377",
+  modelRowJsonAria: "D1381",
   jsonUnsupported: "D1378",
   jsonStale: "D1379",
   modelsEmpty: "D746",
@@ -2895,7 +2896,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       const json = element("input", "lumir-set-cb");
       json.type = "checkbox";
       json.checked = rowModel.json_object === true;
-      json.setAttribute("aria-label", t(C.modelJson));
+      json.setAttribute("aria-label", t(C.modelRowJsonAria, { n: index + 1 }));
       json.disabled = locked() || jsonObjectGate(provider) !== "ok";
       json.addEventListener("change", () => {
         rowModel.json_object = json.checked;

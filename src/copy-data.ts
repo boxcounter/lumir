@@ -3563,10 +3563,7 @@ const COPY_TABLE = {
     zh: "{cause}。审查模型输出不合格，转交你确认",
     en: "{cause}. The review model returned an invalid answer, so it is handed to you",
   },
-  D1377: {
-    zh: "JSON 对象输出",
-    en: "JSON object output",
-  },
+  D1377: { zh: "JSON", en: "JSON" },
   D1378: {
     zh: "当前协议不支持 JSON 对象输出",
     en: "The current protocol does not support JSON object output",
@@ -3579,6 +3576,7 @@ const COPY_TABLE = {
     zh: "模型清单这一项的 json_object 不是布尔值，已按不支持 JSON 对象输出处理；模型保留",
     en: "json_object in this models entry isn't true / false, so JSON object output counts as unsupported; the model is kept",
   },
+  D1381: { zh: "第 {n} 行 JSON 对象输出能力", en: "JSON object output capability in row {n}" },
 
 } satisfies Record<string, CopyEntry>;
 
