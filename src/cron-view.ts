@@ -274,6 +274,8 @@ function rowOf(flat: FlatRun): TimelineRow {
   const key = `${task.id}:${index}`;
   const time = clock(run.started_at);
   const sessionId = run.session_id;
+  // 后端无回报时省略 landing 键（读作 undefined）；这里归一成 null，下游判「无落地目标」。
+  const landing = run.landing ?? null;
   if (run.status === "completed") {
     const note = run.retry ? t("D1406") : run.source === "manual" ? t("D1405") : null;
     return {
@@ -285,10 +287,10 @@ function rowOf(flat: FlatRun): TimelineRow {
       result: note === null ? t("D1389") : `${t("D1389")} · ${note}`,
       // 带落地目标的运行记录：主动作「打开并定位」，「打开会话」收进「…」菜单（spec「落地入口
       // 与点击语义分叉」）；无落地目标维持「打开」= 恢复会话。
-      action: run.landing === null ? (sessionId === null ? null : "open") : "land",
-      actionLabel: run.landing === null ? t("D1408") : t("D1438"),
+      action: landing === null ? (sessionId === null ? null : "open") : "land",
+      actionLabel: landing === null ? t("D1408") : t("D1438"),
       sessionId,
-      landing: run.landing,
+      landing,
       detail: null,
     };
   }

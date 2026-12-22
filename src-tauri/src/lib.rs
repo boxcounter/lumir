@@ -1380,7 +1380,7 @@ impl cron::LandingPort for LandingToolPort {
                 logging::cron_landing_rejected(
                     &self.task,
                     &self.run_id,
-                    &error.code,
+                    error.code,
                     heading.is_some(),
                     line.is_some(),
                 );

@@ -358,4 +358,5 @@
 | 1318 | `1318-pinned-tabs-dec19` | pin 标签——固定在最左、菜单 Pin/Unpin、批量关闭跳过 pin、单击树文件不替换 pin、⌘1 按显示顺序、重启恢复 pin 顺序（change add-pinned-tabs-dec19） | full |
 | 1320 | `1320-readonly-click-after-image-probe-dec20` | 回归守卫：徽章图片行之后的点击落点（vault 内可编辑 + vault 外只读对照） | full |
 | 1321 | `1321-cron-list-panel` | modeline cron 指示钮与任务面板 v2：面板结构、全部任务行内菜单的暂停 / 恢复写配置（change add-cron-task-visibility-dec20） | full |
+| 1322 | `1322-cron-run-landing-report` | 运行结果回报落地位置：run_report_landing 进终态两处同源快照（运行记录 + 结果通知台账） | full |
 | 1323 | `1323-review-output-invalid-dec21` | 审查模型输出不合格 → 批准卡明说「输出不合格」、留痕 failure=not_json_object 且不泄露原文、拒绝后笔记仍在（change harden-review-output-dec21 tasks 3.2，mock provider） | full |
