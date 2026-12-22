@@ -9,13 +9,6 @@ const DOC = "# 目标\n\n正文一段。";
 
 const ALL_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
-function dateKeyOf(millis: number): string {
-  const date = new Date(millis);
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
 function todayAt(hour: number, minute: number): number {
   const date = new Date();
   date.setHours(hour, minute, 0, 0);
@@ -23,7 +16,6 @@ function todayAt(hour: number, minute: number): number {
 }
 
 async function stubCronLanding(page: Page): Promise<void> {
-  const today = dateKeyOf(Date.now());
   const list = {
     has_tasks: true,
     failed_count: 0,
@@ -48,12 +40,7 @@ async function stubCronLanding(page: Page): Promise<void> {
             session_id: "s-synthetic-landing",
             retry: false,
             failure: null,
-            landing: {
-              path: "日志/2026-12-22.md",
-              heading: "今天的标题",
-              line: 3,
-              revision: "abc123",
-            },
+            landing: { path: "日志/2026-12-22.md", heading: "今天的标题", line: 3, revision: "abc123" },
           },
           {
             started_at: todayAt(8, 0),
@@ -85,7 +72,7 @@ async function fireState(page: Page, state: { has_tasks: boolean; failed_count: 
   }, state);
 }
 
-test("带落地目标的运行记录行：主动作「打开并定位」，「打开会话」收进「…」菜单", async ({ page }) => {
+test("带落地目标的运行记录行：主动作「打开并定位」，无落地目标维持「打开」", async ({ page }) => {
   await stubTauri(page, {
     entries: [{ path: "doc.md", kind: "file", size: DOC.length, mtime_ms: 0 }],
     files: { "doc.md": DOC },
@@ -97,12 +84,12 @@ test("带落地目标的运行记录行：主动作「打开并定位」，「�
   await page.locator(".modeline-cron").click();
   const panel = page.locator("#lumir-cron-popover");
   await expect(panel).toBeVisible();
-  // 展开「今天」按天区，露出运行记录行。
-  await panel.locator('[data-section="today"] .cron-row').first().click();
-  // 带落地目标的运行行：主动作「打开并定位」。
-  const landingRow = panel.locator(".cron-row").filter({ hasText: "落地任务" }).first();
-  await expect(landingRow.locator(".cron-row-go")).toContainText("打开并定位");
-  // 行尾「…」菜单里仍收着「打开会话」。
+  // 今天时间线里两条运行：带落地目标的主动作「打开并定位」，无落地目标维持「打开」。
+  const today = panel.locator('[data-section="today"]');
+  await expect(today.locator(".cron-row-go")).toContainText("打开并定位");
+  await expect(today.locator(".cron-row-go")).toContainText("打开");
+  // 带落地目标那行的「…」菜单仍收着「打开会话」。
+  const landingRow = today.locator(".cron-row").filter({ hasText: "打开并定位" }).first();
   await landingRow.locator(".cron-more").click();
   await expect(panel.locator(".cron-menu-item")).toContainText("打开会话");
 });
