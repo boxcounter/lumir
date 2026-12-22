@@ -280,6 +280,8 @@ steps:
           count: { pattern: '"error":"task_unknown","event":"cron_click"', exact: 1 }
       - label: 任务已删除时给了一句人话提示（不当静默失败）
         ax: { has: "定时任务：这条提醒对应的任务已删除" }
+      - label: 有有效任务时提示带「打开定时任务」动作钮（档位判据：不得误判成无任务档）
+        ax: { has: "打开定时任务" }
       - label: 不发起运行
         file:
           path: "env:logs/*.jsonl"
@@ -305,6 +307,8 @@ steps:
         file:
           path: "env:logs/*.jsonl"
           count: { pattern: '"error":"notice_stale","event":"cron_click"', exact: 1 }
+      - label: 有有效任务时提示带「打开定时任务」动作钮（档位判据：不得误判成无任务档）
+        ax: { has: "打开定时任务" }
       - label: 跨天点击不发起运行
         file:
           path: "env:logs/*.jsonl"

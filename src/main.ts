@@ -145,7 +145,7 @@ import type { ContentWidthControls } from "./content-width";
 import { createContentWidthPopover } from "./content-width-popover";
 import { createCronUi } from "./cron-panel";
 import { createCronIcon } from "./cron-icon";
-import { cronRejectionPlan, isCronClickRejection } from "./cron-rejection";
+import { CronIndicatorGate, cronRejectionPlan, isCronClickRejection } from "./cron-rejection";
 import {
   DEFAULT_SIDEBAR_WIDTH,
   SIDEBAR_HIDDEN_CLASS,
@@ -455,6 +455,11 @@ const TOAST_STACK_CLASS = "lumir-toast-stack";
 /** cron 提示条堆叠的修饰类名（基础类 `lumir-toast-stack` 之外叠加）。同须早声明：装配期
  *  `installCronToastSync`（在 cronUi 之后立即调用）建空容器时就要读它。 */
 const CRON_TOAST_STACK_CLASS = "lumir-toast-stack--cron";
+/** 指示钮首次状态闸门（fix-cron-rejection-variant-dec22）：冷启动重放时被拒提示早于首次
+ *  cron:state 到达，指示钮仍是初始隐藏态——闸门让提示等首次状态已知再判档，超时兜底不丢提示。 */
+const cronIndicatorGate = new CronIndicatorGate();
+/** 首次状态等待的兜底上限（ms）；超时后按当时状态上屏。 */
+const CRON_INDICATOR_STATE_TIMEOUT_MS = 2000;
 
 const paneLayout = createPaneLayout<EditorSession, PaneHandle>({
   createHandle: (paneId, kind) => createPaneHandle(paneId, kind),
@@ -1925,7 +1930,11 @@ const cronUi = createCronUi({
   openSession: (vault, sessionId) => {
     void handleCronOpenSession({ vault, session_id: sessionId });
   },
-  onIndicatorChange: () => syncCronToastNow(),
+  onIndicatorChange: () => {
+    // 首次状态已应用：唤醒等待它的被拒提示（冷启动重放早于首次 cron:state 的场景）。
+    cronIndicatorGate.markKnown();
+    syncCronToastNow();
+  },
 });
 
 // cron 提示条堆叠与同步观察者（change fix-cron-rejection-notice-dec21）：装配期建空容器（live region
@@ -4541,7 +4550,12 @@ function installCronToastSync(): void {
 /** 上屏一条被拒点击提示（neutral 语气）：图标 + 「定时任务：」前缀已含在文案里（D873 / D874）。
  *  有有效任务 → 带「打开定时任务」动作钮（neutral × 有动作 = 8 秒）；无有效任务 → 无动作钮 +
  *  sticky + dismissible（常驻可关闭，用户点关闭钮或 Esc 才消失）。 */
-function showCronRejectionToast(text: string): void {
+async function showCronRejectionToast(text: string): Promise<void> {
+  // 冷启动重放（fix-cron-rejection-variant-dec22）：被拒提示可能早于首次 cron:state 到达，指示钮
+  // 仍是初始隐藏态——等首次状态已知再判档；超时兜底后按当时状态上屏，MUST NOT 丢失提示。
+  if (!cronIndicatorGate.isKnown()) {
+    await cronIndicatorGate.waitKnown(CRON_INDICATOR_STATE_TIMEOUT_MS);
+  }
   const stack = cronToastStack();
   const icon = document.createElement("span");
   icon.className = "toast-cron-icon";
@@ -4594,7 +4608,7 @@ async function installCronBridge(): Promise<void> {
       // 按 code 分流：两条点击被拒 code 走 cron 锚点（归属定时任务）；其余（投递连续失败）仍走
       // harnessPaneMount()，保持原锚点与 error 语气（不在本 change 改动面内）。
       if (isCronClickRejection(event.payload.code)) {
-        showCronRejectionToast(text);
+        void showCronRejectionToast(text);
         return;
       }
       void showToast(harnessPaneMount(), text, [], false, cronNoticeTone(event.payload));

@@ -32,3 +32,45 @@ export function cronRejectionPlan(hasTasks: boolean): CronRejectionPlan {
   }
   return { anchor: "modeline-right", hasAction: false, sticky: true, dismissible: true };
 }
+
+/** 指示钮首次状态的闸门（fix-cron-rejection-variant-dec22）：冷启动重放时，被拒提示可能早于
+ *  首次 cron:state 到达——指示钮仍是初始隐藏态，据此判「有无有效任务」会把有任务的场景误判成
+ *  无任务档。闸门跟踪首次状态是否已应用，并提供「等它已知」的异步面；超时兜底后由调用方读当时
+ *  状态决定，MUST NOT 丢失提示。零 DOM、零依赖，单测直接驱动。 */
+export class CronIndicatorGate {
+  private known = false;
+  private waiters: Array<() => void> = [];
+
+  /** 首次状态是否已应用（applyIndicator / onIndicatorChange 之后为 true）。 */
+  isKnown(): boolean {
+    return this.known;
+  }
+
+  /** 标记首次状态已应用。幂等：后续调用不再唤醒任何等待者。 */
+  markKnown(): void {
+    if (this.known) return;
+    this.known = true;
+    const waiters = this.waiters;
+    this.waiters = [];
+    for (const wake of waiters) wake();
+  }
+
+  /** 等首次状态已知。已知则立即 resolve true；超时则 resolve false（兜底，调用方读当时状态）。 */
+  waitKnown(timeoutMs: number): Promise<boolean> {
+    if (this.known) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      let timedOut = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const wake = (): void => {
+        if (timer !== null) clearTimeout(timer);
+        resolve(!timedOut);
+      };
+      timer = setTimeout(() => {
+        timedOut = true;
+        this.waiters = this.waiters.filter((w) => w !== wake);
+        wake();
+      }, timeoutMs);
+      this.waiters.push(wake);
+    });
+  }
+}

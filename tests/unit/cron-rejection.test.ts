@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { cronNoticeTone } from "../../src/copy.ts";
 import {
   CRON_CLICK_REJECTION_CODES,
+  CronIndicatorGate,
   cronRejectionPlan,
   isCronClickRejection,
 } from "../../src/cron-rejection.ts";
@@ -62,4 +63,40 @@ test("lifetimeMs：neutral 有动作 8000、无动作 3500（反向必红：去�
   assert.equal(lifetimeMs("neutral", true), 8000);
   assert.equal(lifetimeMs("neutral", false), 3500);
   assert.notEqual(lifetimeMs("neutral", true), lifetimeMs("neutral", false));
+});
+
+// fix-cron-rejection-variant-dec22：冷启动重放时被拒提示早于首次 cron:state 到达，闸门让提示
+// 等首次状态已知再判档，超时兜底不丢提示。
+
+test("指示钮首次状态闸门：未知时等待，markKnown 后按已知兑现（带动作钮档）", async () => {
+  const gate = new CronIndicatorGate();
+  assert.equal(gate.isKnown(), false);
+  const wait = gate.waitKnown(1000);
+  assert.equal(gate.isKnown(), false);
+  gate.markKnown();
+  assert.equal(await wait, true);
+  assert.equal(gate.isKnown(), true);
+});
+
+test("指示钮首次状态闸门：兜底超时后按当时状态兑现（不丢提示、不抛错）", async () => {
+  const gate = new CronIndicatorGate();
+  const wait = gate.waitKnown(10);
+  assert.equal(await wait, false); // 超时兜底 → false
+  assert.equal(gate.isKnown(), false); // 超时不置位，后续 markKnown 仍可兑现其它等待者
+});
+
+test("指示钮首次状态闸门：状态已知时立即兑现，不再等待", async () => {
+  const gate = new CronIndicatorGate();
+  gate.markKnown();
+  assert.equal(gate.isKnown(), true);
+  assert.equal(await gate.waitKnown(10), true);
+});
+
+test("指示钮首次状态闸门：markKnown 幂等，唤醒全部等待者", async () => {
+  const gate = new CronIndicatorGate();
+  const a = gate.waitKnown(1000);
+  const b = gate.waitKnown(1000);
+  gate.markKnown();
+  gate.markKnown(); // 幂等
+  assert.deepEqual([await a, await b], [true, true]);
 });
