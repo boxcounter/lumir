@@ -1216,7 +1216,13 @@ pub fn cron_landing_reported(task: &str, run_id: &str, has_heading: bool, has_li
     cron_landing_reported_to(global(), task, run_id, has_heading, has_line);
 }
 
-fn cron_landing_reported_to(sink: &Sink, task: &str, run_id: &str, has_heading: bool, has_line: bool) {
+fn cron_landing_reported_to(
+    sink: &Sink,
+    task: &str,
+    run_id: &str,
+    has_heading: bool,
+    has_line: bool,
+) {
     emit(
         sink,
         Event::new(LogEventName::CronLandingReported)
@@ -1229,7 +1235,13 @@ fn cron_landing_reported_to(sink: &Sink, task: &str, run_id: &str, has_heading: 
 
 /// Rust 侧埋点：落地位置回报被丢弃（校验失败）。字段同 `cron_landing_reported`，另带分类后的
 /// 错误码；MUST NOT 记路径或内容。
-pub fn cron_landing_rejected(task: &str, run_id: &str, code: &str, has_heading: bool, has_line: bool) {
+pub fn cron_landing_rejected(
+    task: &str,
+    run_id: &str,
+    code: &str,
+    has_heading: bool,
+    has_line: bool,
+) {
     cron_landing_rejected_to(global(), task, run_id, code, has_heading, has_line);
 }
 

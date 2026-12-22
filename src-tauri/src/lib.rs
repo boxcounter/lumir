@@ -1114,7 +1114,8 @@ pub struct CronRuntime {
     bridge_ready: std::sync::atomic::AtomicBool,
     /// 落地回报的进程内表（`run_id` → 最近一次回报）：工具线程在运行期写入，守护线程在终态
     /// （`finish`）取走。与在途运行同生命周期——每次运行注入一个接收端（tasks 1.4）。
-    landings: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>>,
+    landings:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>>,
 }
 
 struct CronRuntimeInner {
@@ -1174,7 +1175,10 @@ impl CronRuntime {
     }
 
     /// 落地回报进程内表的共享句柄（工具线程写、守护线程读）。
-    pub(crate) fn landings(&self) -> std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>> {
+    pub(crate) fn landings(
+        &self,
+    ) -> std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>>
+    {
         std::sync::Arc::clone(&self.landings)
     }
 
@@ -1341,14 +1345,17 @@ impl<R: tauri::Runtime> cron::CronPort for CronToolPort<R> {
 pub struct LandingToolPort {
     task: String,
     run_id: String,
-    landings: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>>,
+    landings:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>>,
 }
 
 impl LandingToolPort {
     pub fn new(
         task: String,
         run_id: String,
-        landings: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>>,
+        landings: std::sync::Arc<
+            std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>,
+        >,
     ) -> Self {
         Self {
             task,
@@ -1373,7 +1380,12 @@ impl cron::LandingPort for LandingToolPort {
                     .lock()
                     .expect("landing reports poisoned")
                     .insert(self.run_id.clone(), report);
-                logging::cron_landing_reported(&self.task, &self.run_id, heading.is_some(), line.is_some());
+                logging::cron_landing_reported(
+                    &self.task,
+                    &self.run_id,
+                    heading.is_some(),
+                    line.is_some(),
+                );
                 Ok(())
             }
             Err(error) => {
@@ -1916,14 +1928,13 @@ impl CronRunner {
                 result.error.as_deref().unwrap_or_default(),
             ))
         };
-        self.state
-            .record_run_finish(
-                &run.task,
-                result.ok,
-                session_id.clone(),
-                failure,
-                landing.clone(),
-            );
+        self.state.record_run_finish(
+            &run.task,
+            result.ok,
+            session_id.clone(),
+            failure,
+            landing.clone(),
+        );
         // 终态的唯一产出点（design §6.1 / §11）：成功与否只来自这次回执。
         logging::cron_run_finished(&run.task, result.ok, result.error.as_deref());
         // 提示事件（design §4 第 4 步）：触发源是点击发起或「立即运行」时，给一条带动作的提示；
@@ -2009,7 +2020,9 @@ impl CronRunner {
         if let Some(line) = landing.line {
             payload.insert("line".to_string(), serde_json::json!(line));
         }
-        let _ = self.app.emit(CRON_LANDING_EVENT, serde_json::Value::Object(payload));
+        let _ = self
+            .app
+            .emit(CRON_LANDING_EVENT, serde_json::Value::Object(payload));
     }
 
     /// 结果 / 失败通知点击的立即落地事件（mode: immediate）：恢复会话之外，前端直接落地
@@ -2027,7 +2040,9 @@ impl CronRunner {
         if let Some(line) = landing.line {
             payload.insert("line".to_string(), serde_json::json!(line));
         }
-        let _ = self.app.emit(CRON_LANDING_EVENT, serde_json::Value::Object(payload));
+        let _ = self
+            .app
+            .emit(CRON_LANDING_EVENT, serde_json::Value::Object(payload));
     }
 
     /// 投递点登记的**唯一**构造函数（§5.2）：一份上下文同时进进程内上下文表与台账。
@@ -3132,10 +3147,15 @@ mod tests {
     fn landing_port_keeps_only_the_last_report() {
         // tasks 1.5：多次回报以最后一次为准；无人值守运行同样有接收端（端口是每 run 注入的同一
         // 个接收端，不按触发源分支）。
-        let landings = std::sync::Arc::new(std::sync::Mutex::new(
-            std::collections::HashMap::<String, super::cron::LandingReport>::new(),
-        ));
-        let port = super::LandingToolPort::new("task-a".to_string(), "run-1".to_string(), landings.clone());
+        let landings = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::<
+            String,
+            super::cron::LandingReport,
+        >::new()));
+        let port = super::LandingToolPort::new(
+            "task-a".to_string(),
+            "run-1".to_string(),
+            landings.clone(),
+        );
         let root = std::env::temp_dir().join(format!("lumir-landing-port-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();

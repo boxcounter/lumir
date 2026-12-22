@@ -1650,9 +1650,15 @@ fn landing(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
             );
         }
     };
-    let path = args.get("path").and_then(|value| value.as_str()).unwrap_or("");
+    let path = args
+        .get("path")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
     let heading = args.get("heading").and_then(|value| value.as_str());
-    let line = args.get("line").and_then(|value| value.as_u64()).map(|value| value as u32);
+    let line = args
+        .get("line")
+        .and_then(|value| value.as_u64())
+        .map(|value| value as u32);
     match port.report(ctx.root, path, heading, line) {
         Ok(()) => ToolOutput::ok(serde_json::json!({ "reported": true })),
         Err(error) => ToolOutput::err(error.code, error.message),

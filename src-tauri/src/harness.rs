@@ -3892,15 +3892,9 @@ pub fn harness_cron_run(
             "cron 运行只接受 cron 触发来源",
         ));
     };
-    if let Some(unknown) = spec
-        .tool_policy
-        .allow
-        .iter()
-        .find(|name| {
-            !tools::TOOL_NAMES.contains(&name.as_str())
-                && name.as_str() != tools::LANDING_TOOL_NAME
-        })
-    {
+    if let Some(unknown) = spec.tool_policy.allow.iter().find(|name| {
+        !tools::TOOL_NAMES.contains(&name.as_str()) && name.as_str() != tools::LANDING_TOOL_NAME
+    }) {
         return Err(CommandError::new(
             "run_spec_invalid",
             format!("工具白名单含未知工具：{unknown}"),

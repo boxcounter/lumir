@@ -853,7 +853,8 @@ pub fn validate_landing(
         Err(_) => return Err(LandingError::target_unreadable()),
     }
     // 可读文件 + revision（后端计算）。
-    let revision = fs_io::file_revision(root, path).map_err(|_| LandingError::target_unreadable())?;
+    let revision =
+        fs_io::file_revision(root, path).map_err(|_| LandingError::target_unreadable())?;
     Ok(LandingReport {
         path: path.to_string(),
         heading: heading.map(|heading| heading.trim().to_string()),
@@ -2645,7 +2646,8 @@ mod tests {
 
     /// 临时 vault：建目录 + 一个文件，返回根与相对路径。
     fn landing_fixture(name: &str) -> (PathBuf, String) {
-        let root = std::env::temp_dir().join(format!("lumir-landing-{name}-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("lumir-landing-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let rel = "日志/2026-12-22.md".to_string();
@@ -2670,18 +2672,49 @@ mod tests {
     fn validate_landing_rejects_each_failure_shape() {
         let (root, rel) = landing_fixture("bad");
         // path 空 / 超长 → landing_path_invalid
-        assert_eq!(validate_landing(&root, "", None, None).unwrap_err().code, "landing_path_invalid");
+        assert_eq!(
+            validate_landing(&root, "", None, None).unwrap_err().code,
+            "landing_path_invalid"
+        );
         let long = "a".repeat(1025);
-        assert_eq!(validate_landing(&root, &long, None, None).unwrap_err().code, "landing_path_invalid");
+        assert_eq!(
+            validate_landing(&root, &long, None, None).unwrap_err().code,
+            "landing_path_invalid"
+        );
         // 绝对路径 / .. 逃逸 → landing_path_escape
-        assert_eq!(validate_landing(&root, "/etc/passwd", None, None).unwrap_err().code, "landing_path_escape");
-        assert_eq!(validate_landing(&root, "../x.md", None, None).unwrap_err().code, "landing_path_escape");
+        assert_eq!(
+            validate_landing(&root, "/etc/passwd", None, None)
+                .unwrap_err()
+                .code,
+            "landing_path_escape"
+        );
+        assert_eq!(
+            validate_landing(&root, "../x.md", None, None)
+                .unwrap_err()
+                .code,
+            "landing_path_escape"
+        );
         // 不存在 → landing_target_unreadable
-        assert_eq!(validate_landing(&root, "missing.md", None, None).unwrap_err().code, "landing_target_unreadable");
+        assert_eq!(
+            validate_landing(&root, "missing.md", None, None)
+                .unwrap_err()
+                .code,
+            "landing_target_unreadable"
+        );
         // heading 含换行 → landing_path_invalid
-        assert_eq!(validate_landing(&root, &rel, Some("a\nb"), None).unwrap_err().code, "landing_path_invalid");
+        assert_eq!(
+            validate_landing(&root, &rel, Some("a\nb"), None)
+                .unwrap_err()
+                .code,
+            "landing_path_invalid"
+        );
         // line = 0 → landing_path_invalid
-        assert_eq!(validate_landing(&root, &rel, None, Some(0)).unwrap_err().code, "landing_path_invalid");
+        assert_eq!(
+            validate_landing(&root, &rel, None, Some(0))
+                .unwrap_err()
+                .code,
+            "landing_path_invalid"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2712,8 +2745,18 @@ mod tests {
         });
         // 10 件白名单 = 9 件 vault 工具 + 落地回报工具。
         assert_eq!(handoff.spec.tool_policy.allow.len(), 10);
-        assert!(handoff.spec.tool_policy.allow.iter().any(|name| name == LANDING_TOOL_NAME));
-        assert!(handoff.spec.tool_policy.allow.iter().all(|name| TOOL_NAMES.contains(&name.as_str()) || name == LANDING_TOOL_NAME));
+        assert!(handoff
+            .spec
+            .tool_policy
+            .allow
+            .iter()
+            .any(|name| name == LANDING_TOOL_NAME));
+        assert!(handoff
+            .spec
+            .tool_policy
+            .allow
+            .iter()
+            .all(|name| TOOL_NAMES.contains(&name.as_str()) || name == LANDING_TOOL_NAME));
     }
 
     /// 真值表四格：due × fired。

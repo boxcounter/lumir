@@ -1323,12 +1323,13 @@ mod tests {
         let mut expected = tools::definitions();
         expected.push(tools::landing_definition());
         assert_eq!(
-            definitions,
-            expected,
+            definitions, expected,
             "cron 契约的 10 件白名单 = 9 件 vault 工具 + 落地回报工具"
         );
         assert!(
-            definitions.iter().any(|defined| defined["name"] == tools::LANDING_TOOL_NAME),
+            definitions
+                .iter()
+                .any(|defined| defined["name"] == tools::LANDING_TOOL_NAME),
             "落地回报工具对 cron 运行可见：{definitions:?}"
         );
         assert!(
