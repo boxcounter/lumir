@@ -184,7 +184,7 @@ fi
 # --stale-check 只读：不接受任何 --update-snapshots / -u 覆盖（否则缺失基线会被写出，
 # 破坏「不写基线」的承诺；我们的 =none 写在前面，后置开关可能覆盖它）。
 if [[ "$mode" == "stale-check" ]]; then
-  for arg in "${all_args[@]}"; do
+  for arg in ${all_args[@]+"${all_args[@]}"}; do
     case "$arg" in
       # 短选项的粘连写法（Playwright 实测接受 `-uall` / `-umissing`）也必须拦。
       -u* | --update-snapshots | --update-snapshots=*)
@@ -199,7 +199,7 @@ fi
 # 开关会盖掉它（实测 `--update-snapshots=none --update-snapshots=all` 在缺基线时写出新基线并报
 # 通过）。要刷新基线请显式用 --update / --update-all。
 if [[ "$mode" == "compare" ]]; then
-  for arg in "${all_args[@]}"; do
+  for arg in ${all_args[@]+"${all_args[@]}"}; do
     case "$arg" in
       -u* | --update-snapshots | --update-snapshots=*)
         echo "错误：缺省比对模式不写基线，不接受 ${arg}；要刷新基线请用 --update / --update-all（口径见 tests/visual/README.md）。" >&2
