@@ -4490,8 +4490,10 @@ async function landAt(vault: string, target: LandingTarget): Promise<void> {
   try {
     snapshot = await fsReadSnapshot(target.path);
   } catch (error) {
+    // 读失败一律给一句人话：逃逸 / 不存在 / deny 收口成 D1440（不暴露 deny 目标是否存在）；其它读失败
+    // （目标是目录、超限、非 UTF-8、IO）走既有错误文案，MUST NOT 静默返回。
     const message = landingUnavailableMessage(isCommandError(error) ? error.code : null);
-    if (message !== null) landingError(t(message));
+    landingError(message !== null ? t(message) : errorText(error));
     return;
   }
   // 3. 目标会话已打开且 dirty → 只打开不定位，不碰未保存内容。
