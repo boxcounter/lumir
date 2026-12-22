@@ -353,6 +353,12 @@ pub trait RunContext {
         None
     }
 
+    /// 落地位置回报端口（change add-cron-run-landing-dec22）：只有 cron 运行（含无人值守）返回
+    /// Some；交互会话与子运行恒 None——那些运行的注册表里本来就没有该工具。
+    fn landing_port(&self) -> Option<std::sync::Arc<dyn crate::cron::LandingPort>> {
+        None
+    }
+
     fn web_port(&self) -> Option<std::sync::Arc<dyn super::web::WebToolPort>> {
         None
     }
@@ -444,6 +450,9 @@ pub struct SessionContext<'a> {
     /// **只在交互路径**（`tool_policy = None`）对模型可见 / 可执行（[`Self::cron_port`] 的判据）。
     /// 单测直接构造上下文时缺省 `None`。
     cron: Option<std::sync::Arc<dyn crate::cron::CronPort>>,
+    /// 落地位置回报端口（change add-cron-run-landing-dec22）：由 turn::run_turn 注入，只有
+    /// cron 交接契约槽位（含无人值守）持有；交互路径与子运行缺省 None。
+    landing: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
     /// 本轮持有的全局并发名额（change harness-multisession-dec16）：等待批准期间让出、批准后续跑
     /// 优先重取。单测直接构造上下文时缺省 `None`（不占额度）。
     turn_slot: Option<std::sync::Arc<super::scheduler::TurnSlot>>,
@@ -537,6 +546,7 @@ impl<'a> SessionContext<'a> {
             hub,
             tool_policy,
             cron: None,
+            landing: None,
             turn_slot: None,
             #[cfg(feature = "acceptance-web")]
             web_port_override: None,
@@ -569,6 +579,16 @@ impl<'a> SessionContext<'a> {
         port: Option<std::sync::Arc<dyn crate::cron::CronPort>>,
     ) -> Self {
         self.cron = port;
+        self
+    }
+
+    /// 注入落地位置回报端口（`turn::run_turn` 的接线点）：cron 交接契约槽位持有一个，
+    /// 交互路径与子运行缺省 None。
+    pub fn with_landing_port(
+        mut self,
+        port: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
+    ) -> Self {
+        self.landing = port;
         self
     }
 
@@ -605,6 +625,10 @@ impl RunContext for SessionContext<'_> {
             if self.config.web_access.is_valid_and_enabled() {
                 definitions.extend(super::web::definitions());
             }
+        } else {
+            // 落地位置回报工具只在 cron 交接契约槽位注册（change add-cron-run-landing-dec22
+            // design §3.3）：交互路径与子运行不进这里，白名单过滤后只有 cron 看得见它。
+            definitions.push(tools::landing_definition());
         }
         filter_tool_definitions(definitions, self.tool_policy.as_ref())
     }
@@ -614,6 +638,10 @@ impl RunContext for SessionContext<'_> {
             return None;
         }
         self.cron.clone()
+    }
+
+    fn landing_port(&self) -> Option<std::sync::Arc<dyn crate::cron::LandingPort>> {
+        self.landing.clone()
     }
 
     fn policy_tool_enabled(&self) -> bool {
@@ -1292,10 +1320,16 @@ mod tests {
         let sink = NullSink;
         let ctx = SessionContext::new(&sink, &runtime, &scope, &config);
         let definitions = ctx.tool_definitions();
+        let mut expected = tools::definitions();
+        expected.push(tools::landing_definition());
         assert_eq!(
             definitions,
-            tools::definitions(),
-            "cron 契约的 9 件白名单必须与既有 vault 工具清单深度相等"
+            expected,
+            "cron 契约的 10 件白名单 = 9 件 vault 工具 + 落地回报工具"
+        );
+        assert!(
+            definitions.iter().any(|defined| defined["name"] == tools::LANDING_TOOL_NAME),
+            "落地回报工具对 cron 运行可见：{definitions:?}"
         );
         assert!(
             !definitions.iter().any(|defined| defined["name"] == "task"),

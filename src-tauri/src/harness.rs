@@ -70,6 +70,8 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, Weak};
 
+use tauri::Manager;
+
 use crate::commands::CommandError;
 use crate::config::{self, HarnessConfig};
 use crate::fs_io::IgnorePolicy;
@@ -3430,6 +3432,7 @@ pub fn harness_send<R: tauri::Runtime>(
         // 交互发送没有运行交接契约：注册表原样暴露（`None`）。
         None,
         None,
+        None,
         // 交互用户轮：失败允许登记可重试状态（design §8）。
         turn::TurnOrigin::Interactive,
     )
@@ -3508,6 +3511,7 @@ pub fn harness_steer<R: tauri::Runtime>(
         payload.parts.clone(),
         payload.context_section.clone(),
         payload.skill_names.clone(),
+        None,
         None,
         None,
         turn::TurnOrigin::Interactive,
@@ -3662,6 +3666,7 @@ fn start_turn<R: tauri::Runtime>(
     context_section: Option<String>,
     skill_names: Vec<String>,
     tool_policy: Option<run::ToolPolicy>,
+    landing: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
     completion: Option<Box<dyn FnOnce() + Send>>,
     origin: turn::TurnOrigin,
 ) -> Result<(), CommandError> {
@@ -3690,6 +3695,7 @@ fn start_turn<R: tauri::Runtime>(
                 context_section,
                 skill_names,
                 origin,
+                landing,
             );
             if let Some(completion) = completion {
                 completion();
@@ -3890,7 +3896,10 @@ pub fn harness_cron_run(
         .tool_policy
         .allow
         .iter()
-        .find(|name| !tools::TOOL_NAMES.contains(&name.as_str()))
+        .find(|name| {
+            !tools::TOOL_NAMES.contains(&name.as_str())
+                && name.as_str() != tools::LANDING_TOOL_NAME
+        })
     {
         return Err(CommandError::new(
             "run_spec_invalid",
@@ -3947,6 +3956,13 @@ pub fn harness_cron_run(
         _ => run_runtime.new_session(&scope)?,
     }
     let log_task = task.clone();
+    // 落地位置回报端口（change add-cron-run-landing-dec22）：每一次 cron 运行都注入一个接收端
+    // （含无人值守），端口持有任务 / 运行身份与共享落地表，工具线程写、守护线程终态取走。
+    let landing = std::sync::Arc::new(crate::LandingToolPort::new(
+        task.clone(),
+        run_id.clone(),
+        app.state::<crate::CronRuntime>().landings(),
+    ));
     let completion_runtime = run_runtime.clone();
     let scope_for_turn = scope.clone();
     let app_for_turn = app.clone();
@@ -3988,6 +4004,7 @@ pub fn harness_cron_run(
         // 契约的工具白名单原样交给运行层：`SessionContext` 只暴露其中声明的工具。
         // 定时 / 点击两个槽位共用这一条链路（点击槽也用契约值，不回落交互全量）。
         Some(spec.tool_policy),
+        Some(landing),
         Some(completion),
         // cron 运行（含交互槽）：失败按运行契约回执，不产生可重试状态（design §8）。
         turn::TurnOrigin::Cron,

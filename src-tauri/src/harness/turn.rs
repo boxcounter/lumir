@@ -272,6 +272,7 @@ pub fn run_turn<R: tauri::Runtime>(
     context_section: Option<String>,
     skill_names: Vec<String>,
     origin: TurnOrigin,
+    landing: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
 ) {
     run_turn_inner(
         app,
@@ -284,6 +285,7 @@ pub fn run_turn<R: tauri::Runtime>(
             skill_names,
         },
         origin,
+        landing,
     );
 }
 
@@ -304,6 +306,7 @@ pub fn run_turn_resume<R: tauri::Runtime>(
         config,
         TurnInput::Resume { user_text },
         TurnOrigin::Retry,
+        None,
     );
 }
 
@@ -323,6 +326,7 @@ pub fn run_turn_steer_batch<R: tauri::Runtime>(
         config,
         TurnInput::SteerBatch { items },
         TurnOrigin::Interactive,
+        None,
     );
 }
 
@@ -334,6 +338,7 @@ fn run_turn_inner<R: tauri::Runtime>(
     config: HarnessConfig,
     input: TurnInput,
     origin: TurnOrigin,
+    landing: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
 ) {
     // 事件信封（M312）：每个 harness:event 都带 vault 根路径（= 会话标识），前端据此只渲染
     // 当前 vault 的会话。包装放在本函数——生产路径上唯一的装配点，下面十几处发射点与
@@ -424,6 +429,7 @@ fn run_turn_inner<R: tauri::Runtime>(
                 .with_cron_port(Some(std::sync::Arc::new(crate::CronToolPort::new(
                     app.clone(),
                 ))))
+                .with_landing_port(landing)
                 .with_turn_slot(turn_slot.clone());
         let input = input_slot.take().expect("回合输入只消费一次");
         title_job = run_turn_core_with_mode(&mut ctx, &config, input, origin_slot, client.as_mut());
@@ -1299,12 +1305,14 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
     // 调度工具端口在回合开始时取一次（与工具定义快照同刻）：交互路径有、交接契约槽位与
     // 子运行没有。`Arc` 由这里持有，`ToolContext` 只借它的 trait object。
     let cron_port = ctx.cron_port();
+    let landing_port = ctx.landing_port();
     let web_port = ctx.web_port();
     let tctx = ToolContext {
         root: &root,
         policy: &policy,
         skills: &skills,
         cron: cron_port.as_deref(),
+        landing: landing_port.as_deref(),
         web: web_port.as_deref(),
         web_access: config.web_access.clone(),
         web_abort: ctx.web_abort(),
@@ -6977,6 +6985,7 @@ mod tests {
                     policy: &fixture.scope.policy,
                     skills: &[],
                     cron: None,
+                    landing: None,
                     web: None,
                     web_access: Default::default(),
                     web_abort: std::sync::Arc::new(|| false),

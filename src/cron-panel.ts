@@ -21,6 +21,7 @@ import type {
   CronListResponse,
   CronPanelModel,
   CronTask,
+  LandingTarget,
   NextRow,
   TaskRow,
   TimelineRow,
@@ -32,6 +33,8 @@ export interface CronUiDeps {
   trigger: HTMLButtonElement;
   /** 打开某次运行的会话（复用结果通知点击的恢复实现，main.ts 注入）。 */
   openSession: (vault: string, sessionId: string) => void;
+  /** 打开并定位到某次运行回报的落地位置（change add-cron-run-landing-dec22，main.ts 注入）。 */
+  landAt: (vault: string, target: LandingTarget) => void;
   /** 指示钮显隐 / 读数变化时通知（main.ts 用它重同步 cron 提示堆叠的锚点）。 */
   onIndicatorChange?: () => void;
 }
@@ -176,6 +179,15 @@ export function createCronUi(deps: CronUiDeps): CronUi {
   function rowAction(row: TimelineRow): void {
     if (row.action === "open" || row.action === "session") {
       openSessionOf(row.taskId, row.sessionId);
+      return;
+    }
+    if (row.action === "land") {
+      // 带落地目标的运行记录：主动作「打开并定位」（spec「落地入口与点击语义分叉」）。
+      const task = taskById(row.taskId);
+      if (row.landing !== null && task !== undefined) {
+        deps.landAt(task.vault, row.landing);
+        close();
+      }
       return;
     }
     if (row.action === "why") {
