@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：410
-- 验收项（不同 item 编号）：341
-- 分档：core 39 / full 354 / bundle 5 / evidence 12（full 批 = 全部 410 个，含其余各档）
+- 场景：411
+- 验收项（不同 item 编号）：342
+- 分档：core 39 / full 355 / bundle 5 / evidence 12（full 批 = 全部 411 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
