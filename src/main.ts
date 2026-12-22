@@ -4553,6 +4553,9 @@ function installCronToastSync(): void {
 async function showCronRejectionToast(text: string): Promise<void> {
   // 冷启动重放（fix-cron-rejection-variant-dec22）：被拒提示可能早于首次 cron:state 到达，指示钮
   // 仍是初始隐藏态——等首次状态已知再判档；超时兜底后按当时状态上屏，MUST NOT 丢失提示。
+  // 残余（已明账，不改逻辑）：状态事件丢失时每条被拒提示都要再等 2 秒兜底；首次状态迟到超过
+  // 2 秒时提示以错档上屏且不自愈。正常路径 BridgeReady 必定在重放后 emit_indicator
+  //（src-tauri/src/lib.rs:1467-1471），2 秒足够。
   if (!cronIndicatorGate.isKnown()) {
     await cronIndicatorGate.waitKnown(CRON_INDICATOR_STATE_TIMEOUT_MS);
   }

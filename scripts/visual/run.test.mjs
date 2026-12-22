@@ -124,6 +124,25 @@ test("LUMIR_VISUAL_LANES=0：回到整库单次串行调用（对照读数用）
   assert.ok(!result.stdout.includes("LUMIR_VISUAL_LANE="), result.stdout);
 });
 
+test("零参 plan([])：退出码 0、stderr 无 unbound variable（空数组在 set -u 下不得报错）", () => {
+  const result = plan([]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.stderr.includes("unbound variable"), result.stderr);
+});
+
+test("零参 execPath([])：退出码 0、stderr 无 unbound variable、真实 argv 不带空过滤器", () => {
+  const result = execPath([]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.stderr.includes("unbound variable"), result.stderr);
+  const lines = result.argv.trim().split("\n");
+  assert.equal(lines.length, 2, result.argv);
+  for (const line of lines) {
+    assertPinnedNone(line);
+    // 空数组展开不得产出空参数：pnpm 命令尾部不带空过滤器。
+    assert.ok(!line.endsWith(" "), line);
+  }
+});
+
 test("缺省比对钉 --update-snapshots=none；--update 仍是 changed；--update-all 仍是 all", () => {
   const def = plan([SMALL_SPEC]);
   assert.equal(def.status, 0);

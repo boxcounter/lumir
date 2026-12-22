@@ -36,7 +36,13 @@ export function cronRejectionPlan(hasTasks: boolean): CronRejectionPlan {
 /** 指示钮首次状态的闸门（fix-cron-rejection-variant-dec22）：冷启动重放时，被拒提示可能早于
  *  首次 cron:state 到达——指示钮仍是初始隐藏态，据此判「有无有效任务」会把有任务的场景误判成
  *  无任务档。闸门跟踪首次状态是否已应用，并提供「等它已知」的异步面；超时兜底后由调用方读当时
- *  状态决定，MUST NOT 丢失提示。零 DOM、零依赖，单测直接驱动。 */
+ *  状态决定，MUST NOT 丢失提示。零 DOM、零依赖，单测直接驱动。
+ *
+ *  残余（已明账，按裁决只补注释、不改逻辑）：
+ *  - 超时后不置位：若首次状态事件丢失，之后每条被拒提示都要再等 2 秒兜底（不丢提示，只多等）；
+ *  - 首次 cron:state 迟到超过 2 秒：提示会以错档上屏且不会自愈——后续 cron:state 只重定位锚点、
+ *    不改已上屏提示的档位。正常路径下 BridgeReady 必定在重放后 emit_indicator
+ *    （src-tauri/src/lib.rs:1467-1471），2 秒足够。 */
 export class CronIndicatorGate {
   private known = false;
   private waiters: Array<() => void> = [];

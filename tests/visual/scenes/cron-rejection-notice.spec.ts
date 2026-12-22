@@ -108,11 +108,27 @@ test("有有效任务：提示锚在 cron 指示钮上方、带图标与「打�
   await expectScreenshot(page.locator(".app-shell"), "cron-rejection-hastasks.png");
 });
 
+test("冷启动重放：提示先到、首次状态未到，等状态后按有任务上屏（带动作钮）", async ({ page }) => {
+  await boot(page);
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T00:00:10Z"));
+  // 缺陷时序（fix-cron-rejection-variant-dec22）：被拒提示先到，首次 cron 状态尚未应用、指示钮
+  // 仍是初始隐藏态。冻结时钟让 2000ms 兜底不会走完，验证提示确实在「等首次状态」而不是误判档。
+  await fireNotice(page, "cron_click_task_deleted");
+  await expect(page.locator(".lumir-toast")).toHaveCount(0);
+  // 首次状态到位（有有效任务）：提示按「有任务」档上屏——带动作钮、无关闭钮。
+  await fireState(page, { has_tasks: true, failed_count: 0, pending_count: 0 });
+  const toast = page.locator(".lumir-toast");
+  await expect(toast).toHaveCount(1);
+  await expect(toast.locator(".toast-action")).toHaveText("打开定时任务");
+  await expect(toast.locator(".toast-close")).toHaveCount(0);
+});
+
 test("无有效任务：提示锚在 modeline 右端、带关闭钮、不自动消失、无动作钮", async ({ page }) => {
   await boot(page);
   await expect(page.locator(".modeline-cron")).toBeHidden();
   await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
-  // 首次 cron:state 置位（无有效任务）：让被拒提示按「无任务」档立即上屏，不触发冷启动等待兜底。
+  // 首次 cron:state 置位（无有效任务）：先置首次状态，让场景不依赖 2 秒兜底的时序。
   await fireState(page, { has_tasks: false, failed_count: 0, pending_count: 0 });
   await fireNotice(page, "cron_click_notice_stale");
   const toast = page.locator(".lumir-toast");
