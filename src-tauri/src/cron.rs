@@ -875,13 +875,10 @@ fn vault_relative(root: &Path, canonical: &Path) -> Option<String> {
     let rel = canonical.strip_prefix(&canon_root).ok()?;
     let mut parts: Vec<&str> = Vec::new();
     for component in rel.components() {
-        match component {
-            std::path::Component::Normal(name) => {
-                // 任一组件非 UTF-8 就整条退回（filter_map 会静默少一段，拼出错的路径；P3-1）。
-                parts.push(name.to_str()?);
-            }
-            // canonicalize 之后不存在 CurDir / ParentDir / RootDir，其余形态防御性跳过。
-            _ => {}
+        // canonicalize 之后不存在 CurDir / ParentDir / RootDir，只会有 Normal 组件；
+        // 任一组件非 UTF-8 就整条退回（filter_map 会静默少一段，拼出错的路径；P3-1）。
+        if let std::path::Component::Normal(name) = component {
+            parts.push(name.to_str()?);
         }
     }
     Some(parts.join("/"))
