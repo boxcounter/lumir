@@ -112,6 +112,8 @@ test("无有效任务：提示锚在 modeline 右端、带关闭钮、不自动�
   await boot(page);
   await expect(page.locator(".modeline-cron")).toBeHidden();
   await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  // 首次 cron:state 置位（无有效任务）：让被拒提示按「无任务」档立即上屏，不触发冷启动等待兜底。
+  await fireState(page, { has_tasks: false, failed_count: 0, pending_count: 0 });
   await fireNotice(page, "cron_click_notice_stale");
   const toast = page.locator(".lumir-toast");
   await expect(toast).toHaveCount(1);
