@@ -6,7 +6,7 @@
 - 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 4 条；落地拆分第 4 项的一半（脚本执行者）；例外口径见 [ADR 0016](../../../docs/adr/0016-script-executor-approval-dec22.md)（accepted）
 - 依据调查: 本机只读调查备忘录 `.local/reports/script-executor-landing-dec22.md`（261 行，git 外）
 - 依赖: 在途 change [add-cron-task-visibility-dec20](../add-cron-task-visibility-dec20/proposal.md) 必须先归档；跨 vault 后台运行（`add-cron-cross-vault-run-dec21`，另分支在途）落地后脚本任务才在目标 vault 未打开时运行
-- 裁决: Alex 2026-12-22 两项裁决已并入（脚本放 `.lumir/scripts/` + 写保护名单；批准卡改成批准能力清单、脚本全文折叠、运行时由沙箱按声明强制）
+- 裁决: Alex 2026-12-22 四项裁决已并入（脚本放 `.lumir/scripts/` + 写保护名单；批准卡改成批准能力清单、脚本全文折叠、运行时由沙箱按声明强制；脚本任务只在严格沙箱档位下运行；`.lumir/scripts/` 不在文件树里隐藏）
 
 ## 先看这里
 
@@ -36,7 +36,7 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 
 ## 已定方案（代裁）
 
-以下各条是编排方依据 ADR 0015 / ADR 0016 / Alex 2026-12-22 两项裁决做的代裁，spec 增量已按此写就。**Alex 可在节点 1 逐条否决**；否决哪条，改哪条对应的 spec 增量即可，其余不受影响。D1–D7 直接落 Alex 的两项裁决（D4 是核心例外，D7 是裁决一保留的指纹兜底）；D8–D14 是配套取舍。
+以下各条是编排方依据 ADR 0015 / ADR 0016 / Alex 2026-12-22 两项裁决做的代裁，spec 增量已按此写就。**Alex 可在节点 1 逐条否决**；否决哪条，改哪条对应的 spec 增量即可，其余不受影响。D1–D7 直接落 Alex 2026-12-22 的前两项裁决（D4 是核心例外，D7 是裁决一保留的指纹兜底）；D8 与 D15 落 Alex 同日 17:39 的两项裁决；D9–D14 是编排方代裁的配套取舍。
 
 ### D1 脚本放 `.lumir/scripts/`，由 Lumir 在用户确认后写入
 
@@ -80,10 +80,10 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 - **依据**：ADR 0016 第 1 节第 7 条；`fs_io.rs:1459-1463`。agent 与沙箱内命令都改不了 `.lumir/scripts/`，剩下的改动来源只有用户在编辑器里手改与 Lumir 经确认通道写 ⇒ 指纹是兜底而不是主要防线。
 - **边界**：指纹只覆盖脚本文件本身，不覆盖脚本读到的其他文件与外部状态；文件超过 `ATTACHMENT_MAX_BYTES`（`fs_io.rs:466`，50 MB）读不出时按脚本不可读跳过。
 
-### D8 脚本任务只在沙箱级别 `strict` 下运行
+### D8 脚本任务只在沙箱级别 `strict` 下运行（Alex 已裁）
 
 - **内容**：目标 vault 的沙箱级别是 `permissive`（写不限）或 `off`（不经沙箱）时，脚本任务不发起运行，落一条可区分的跳过记录，并给一句人话（「当前沙箱级别无法按能力清单限制写入范围」）；不写 `last_fired`。
-- **依据**：`permissive` 忽略 `write_roots`（`sandbox_spec.rs:326-336` 只在 strict 时装配可写根）、`off` 不进沙箱 ⇒ 声明的写入范围无法强制。
+- **依据**：Alex 2026-12-22 17:39 原话：「可以在严格沙箱档位下运行。」技术依据：`permissive` 忽略 `write_roots`（`sandbox_spec.rs:326-336` 只在 strict 时装配可写根）、`off` 不进沙箱 ⇒ 声明的写入范围无法强制。
 - **被否备选**：照常运行但不强制——那等于让能力清单变成空话。
 
 ### D9 一个脚本文件只被一条任务引用
@@ -121,6 +121,12 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 - **内容**：「运行记录」「立即运行」「通知的投递与点击唤起」三条由在途 change `add-cron-task-visibility-dec20` 以 ADDED 定义或 MODIFIED 改写；本 change 不对它们写 MODIFIED，而是在本 change ADDED 的两条 requirement 里显式声明脚本运行的例外（记录字段增量、无会话的立即运行、无会话的结果通知点击）。
 - **依据**：`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」为红；跨 vault change 的同一处置。
 
+### D15 `.lumir/scripts/` 不在文件树里隐藏（Alex 已裁）
+
+- **内容**：脚本文件照常出现在文件树、`vault_list` 与 `vault_search` 的结果里；MUST NOT 为 `.lumir/scripts/` 新增缺省忽略规则，也 MUST NOT 在本 change 里提供隐藏开关。隐藏开关不列入本 change，也不在 `docs/backlog.md` 立条目。
+- **依据**：Alex 2026-12-22 17:39 原话：「不用在文件树里隐藏。将来也许我们会做一个开关，但是现在不用管。」事实依据：`.lumir` 不在缺省忽略名单里（`config.rs:238-253` 的 14 个名字），现状即照常可见。
+- **被否备选**：① 把 `.lumir/scripts` 加进缺省忽略名单——那会让用户看不到自己确认过的脚本；② 本 change 顺手做一个隐藏开关——Alex 明确说现在不用管。
+
 ## What Changes
 
 逐条对应 `specs/cron/spec.md` 与 `specs/harness/spec.md` 的增量：
@@ -144,6 +150,7 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 - **小时级调度与按触发时刻去重**：ADR 0015 拆分第 2 项，另立 change。
 - **不改沙箱模型、策略文件格式、审批档位、审查模型输入**：全部沿用 ADR 0011 既有口径。
 - **不收窄读**：能力清单只管写与网络；读仍按 ADR 0011 的沙箱边界。
+- **不隐藏 `.lumir/scripts/`，也不做隐藏开关**（Alex 2026-12-22 17:39：「不用在文件树里隐藏。将来也许我们会做一个开关，但是现在不用管。」）：脚本文件照常出现在文件树、`vault_list` 与 `vault_search` 里；隐藏开关不列入本 change，也不在 `docs/backlog.md` 立条目。
 - **不给脚本执行者网络开关、`escalate` 或独立权限系统**。
 
 ## Impact
@@ -151,7 +158,7 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 - **影响的 specs**：`cron`（2 ADDED + 4 MODIFIED）、`harness`（2 ADDED + 1 MODIFIED）。
 - **影响的代码**（实现期，不在本 change 的起草范围）：`src-tauri/src/config.rs`（任务字段校验）、`src-tauri/src/cron.rs`（脚本运行的发起、跳过与终态归类、`runs` 写入）、`src-tauri/src/policy.rs` 与 `src-tauri/src/fs_io.rs`（`.lumir/scripts/` 写保护名单扩展）、`src-tauri/src/harness/tools.rs`（`cron_task_create` 参数、`cron_task_confirm_script`、脚本正文写入 `.lumir/scripts/`、脚本执行入口复用 `cli_run_sandboxed`）、`src-tauri/src/harness/sandbox_spec.rs` 与 `src-tauri/src/harness/sandbox.rs`（按任务声明收窄可写根、按主机放行网络——两项都需先探针）、`src-tauri/src/harness/prompts/cron-reference.md`（固定段）、前端任务面板与批准卡文案、`src/bindings/**`（ts-rs 重导出）、`lumir` skill 重新生成。
 - **验收面**：`cargo test`（字段校验、写保护名单、指纹、能力清单收窄、失败归类、沙箱逃逸用例）、`scripts/acceptance/scenarios/`（脚本任务 `run-then-notify` / `silent-run` 各一条、指纹不符一条、越界写入一条）、既有 cron 与权限场景回扫（改判定口径必须回扫闸期望）。
-- **关联约束**：冷启动 <300ms 不受影响（脚本运行不进启动路径）；不改写源文件铁律不受影响（本 change 不碰 vault 内容）；信息卫生——运行记录不落脚本输出、脚本全文与 vault 绝对路径；`.lumir` 不在缺省忽略名单里（`config.rs:238-253`），脚本文件会出现在文件树与搜索结果里。
+- **关联约束**：冷启动 <300ms 不受影响（脚本运行不进启动路径）；不改写源文件铁律不受影响（本 change 不碰 vault 内容）；信息卫生——运行记录不落脚本输出、脚本全文与 vault 绝对路径；`.lumir` 不在缺省忽略名单里（`config.rs:238-253`），脚本文件照常出现在文件树与搜索结果里（Alex 裁决不隐藏，见 D15）。
 
 ## AI 入口
 
@@ -186,7 +193,7 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 
 ## 需要 Alex 裁决的点
 
-**无待裁项。** Alex 2026-12-22 的两项裁决已并入 D1–D7，核心例外按「能力清单 + 运行时强制」的前提接受；其余各条为编排方代裁（D8–D14），Alex 可在节点 1 逐条否决。
+**无待裁项。** Alex 2026-12-22 的四项裁决已并入 D1–D8 与 D15，核心例外按「能力清单 + 运行时强制」的前提接受；其余各条为编排方代裁（D9–D14），Alex 可在节点 1 逐条否决。
 
 留给实现期的是两项**事实性探针**（不是价值裁决），结论与第一版口径写在 [ADR 0016](../../../docs/adr/0016-script-executor-approval-dec22.md) 第 6 节：
 

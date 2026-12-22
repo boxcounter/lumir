@@ -21,7 +21,7 @@
 
 ## 2. 脚本的存放与写入通道
 
-- 位置：`<目标 vault>/.lumir/scripts/<script>`。`.lumir` 不在缺省忽略名单里（`src-tauri/src/config.rs:238-253`），脚本文件会出现在文件树与 `vault_list` / `vault_search` 结果里。
+- 位置：`<目标 vault>/.lumir/scripts/<script>`。`.lumir` 不在缺省忽略名单里（`src-tauri/src/config.rs:238-253`），脚本文件会出现在文件树与 `vault_list` / `vault_search` 结果里。**按 Alex 2026-12-22 17:39 裁决：照常可见、不隐藏**——MUST NOT 为 `.lumir/scripts/` 新增缺省忽略规则或隐藏开关；隐藏开关不列入本 change（也不进 backlog）。
 - **写入通道只有一条**：用户采纳批准卡后，由 Lumir 进程以「读—改—写 + 临时文件原子替换」写入（与 `permissions_update` 同一类人确认通道）。
 - **agent 写类工具 MUST NOT 写它**：`policy::is_policy_file_or_ancestor`（`src-tauri/src/policy.rs:1107`）今天只匹配 `POLICY_REL`（`.lumir/permissions.json`）与 `POLICY_DIR_REL`（`.lumir`），`.lumir/agents/**` 仍可写；本 change 把 `.lumir/scripts/` 追加进写保护名单（判定复用同一个 `policy_file_protected` 错误码），覆盖 `vault_patch` / `vault_create` / `vault_move` / `vault_delete` 的目标与目的地。
 - **沙箱内命令对整个 `.lumir/` 只读**（`sandbox_spec.rs:325` 把 `.lumir` 放进 `policy_dirs`；`review.rs:204` 的写边界文案同源）⇒ 解释器可读可执行，脚本不能改写自己或别的脚本。
@@ -112,4 +112,3 @@
 3. **批准卡载荷**：能力清单 + agent 说明 + 扫描结果 + 脚本全文的载荷大小上限与面板渲染性能（脚本可能很大）。
 4. **`fs_io::file_revision` 读 `.lumir/scripts/...`**：它按 `root` + `rel` 读文件、不依赖 `VaultState`；但要确认它不走 agent 专用闸（脚本指纹是运行器算的，不是 agent 工具调用）。
 5. **越界写入的识别**：从 `cli_run` 结果里已有的「被拒路径」提示可靠识别「写越界」并归类，未实测；识别不出时按退出码收口。
-6. **`.lumir/scripts/` 在文件树与搜索结果里的可见性**：`.lumir` 不在缺省忽略名单里（`config.rs:238-253`），脚本文件会出现在 `vault_list` / `vault_search`；是否需要提示用户，未定。

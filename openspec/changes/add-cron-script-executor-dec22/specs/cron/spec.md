@@ -351,7 +351,7 @@ systemd timer / 登录项 / 第三方调度器）；用户要求「应用没运�
 任务 SHALL 可声明执行者为脚本（ADR 0015 第 4 条）。脚本文件位于 **`<目标 vault>/.lumir/scripts/<script>`**，
 由 Lumir 进程在用户确认后写入（与 `permissions_update` 同一类人确认通道）；agent 的写类工具 MUST NOT 写它
 （`.lumir/scripts/` 在 agent 写保护名单里，见 harness 的「vault 权限策略文件」），沙箱内命令对整个 `.lumir/` 只读
-⇒ 解释器可读可执行，脚本 MUST NOT 改写自己或别的脚本。一个脚本文件 SHALL 只被一条任务引用。
+⇒ 解释器可读可执行，脚本 MUST NOT 改写自己或别的脚本。一个脚本文件 SHALL 只被一条任务引用。脚本文件 SHALL 照常出现在文件树与 `vault_list` / `vault_search` 的结果里；MUST NOT 为 `.lumir/scripts/` 新增忽略规则或隐藏开关（本 change 不提供隐藏能力）。
 
 脚本 SHALL 经**现有命令执行通道**运行（与 `cli_run` 同一个 spawn 点、同一套沙箱装配与进程组清理），argv 固定为
 `[interpreter, .lumir/scripts/<script>, ...script_args]`；工作目录 SHALL 为目标 vault 根，环境变量与登录 shell PATH
@@ -433,6 +433,11 @@ vault 作用域构造与可派发性检查（该能力尚未落地时，脚本�
 
 - **WHEN** 脚本内容是改写 `.lumir/scripts/<script>` 自身或同目录下的另一个脚本
 - **THEN** 写入以权限错误失败（沙箱对 `.lumir/` 只读）；脚本文件逐字节不变
+
+#### Scenario: 脚本文件照常可见
+
+- **WHEN** 一条脚本任务已注册，`.lumir/scripts/nightly.sh` 已由 Lumir 写入，模型调用 `vault_list("")` 与 `vault_search`
+- **THEN** 该脚本文件出现在列表与搜索结果里；MUST NOT 因为它位于 `.lumir/` 下而被忽略或隐藏
 
 #### Scenario: 脚本运行不产生模型请求与会话
 

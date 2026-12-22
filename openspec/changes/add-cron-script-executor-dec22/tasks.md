@@ -22,6 +22,7 @@
 - [ ] 2.2 `.lumir/scripts/` 加入 agent 写保护名单：扩展 `policy::is_policy_file_or_ancestor`（`policy.rs:1107`，今天只匹配 `.lumir/permissions.json` 与 `.lumir` 本身）或在 `fs_io::gate_policy_file_for_agent` 处加同一判定，四件写类工具的目标与目的地都返回 `policy_file_protected`；读类工具不受影响
 - [ ] 2.3 `cron_task_remove` 删除任务时一并删除 `.lumir/scripts/<script>`；任务被装载期丢弃时不动脚本文件
 - [ ] 2.4 单测：四件写类工具对 `.lumir/scripts/x.sh`（含大小写变体与符号链接形态）全部返回 `policy_file_protected`、文件不变；`vault_read` 照常可读；删除任务后脚本文件消失
+- [ ] 2.5 不为 `.lumir/scripts/` 新增缺省忽略规则、也不做隐藏开关（Alex 2026-12-22 裁决：脚本文件照常出现在文件树、`vault_list` 与 `vault_search` 里）；单测或验收场景断言脚本文件在 `vault_list` 结果里可见
 
 ## 3. 脚本执行者
 
