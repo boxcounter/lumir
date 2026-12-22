@@ -12,6 +12,9 @@
 
 import { t } from "./copy";
 import type { CopyKey } from "./copy";
+import type { LandingTarget } from "./cron-landing";
+
+export type { LandingTarget };
 
 /** 一条运行记录（后端 `cron_list` 的形状；字段与 `cron-state.json` 的 `runs` 段同源）。 */
 export interface CronRun {
@@ -25,14 +28,6 @@ export interface CronRun {
   failure: { step: string; reason: string } | null;
   /** 落地目标快照（本次运行回报的落地位置；无回报为 null）。字段与 cron-state.json 的 runs 段同源。 */
   landing: LandingTarget | null;
-}
-
-/** 落地目标：vault 相对 path + 可选 heading / line + 回报时刻的 revision。 */
-export interface LandingTarget {
-  path: string;
-  heading: string | null;
-  line: number | null;
-  revision: string;
 }
 
 export interface CronTask {

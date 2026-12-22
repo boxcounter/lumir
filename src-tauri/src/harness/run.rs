@@ -1480,6 +1480,134 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// P1-1 回归（change add-cron-run-landing-dec22）：落地位置回报工具的可见面与可执行面由同一个
+    /// 判据控制（spec harness「落地位置回报工具」）。cron 交接契约槽位（注入 landing 端口）里脚本化
+    /// 调用 run_report_landing 必须走到执行臂、回报落盘；交互槽位（无 landing 端口）里同名调用回
+    /// tool_unknown。走真实 turn 循环（run_turn_for_with_landing / run_turn_for），不是直接构造 ToolContext。
+    #[test]
+    fn landing_tool_executes_in_cron_slot_and_is_unknown_outside_it() {
+        struct CollectPort(std::sync::Arc<std::sync::Mutex<Vec<crate::cron::LandingReport>>>);
+        impl crate::cron::LandingPort for CollectPort {
+            fn report(
+                &self,
+                root: &std::path::Path,
+                path: &str,
+                heading: Option<&str>,
+                line: Option<u32>,
+            ) -> Result<(), crate::cron::LandingError> {
+                match crate::cron::validate_landing(root, path, heading, line) {
+                    Ok(report) => {
+                        self.0.lock().unwrap().push(report);
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+        }
+
+        let root = std::env::temp_dir().join(format!("lumir-landing-turn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("日志.md"), "# 标题\n正文").unwrap();
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
+
+        let vault = root.join("vault");
+        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::write(vault.join("日志.md"), "# 标题\n正文").unwrap();
+        let scope = VaultScope {
+            root: vault.clone(),
+            policy: {
+                let defaults = crate::config::VaultConfig::default();
+                IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
+            },
+            vault_id: "vault-landing".to_string(),
+            session: None,
+        };
+        let config = crate::config::test_mock(Some("/tmp/fixture.json"));
+
+        let task = crate::config::CronTask {
+            id: "task-land".to_string(),
+            name: "落地任务".to_string(),
+            vault: vault.display().to_string(),
+            at: "21:00".to_string(),
+            days: crate::config::CronWeekday::ALL.to_vec(),
+            prompt: "回报位置".to_string(),
+            delivery: crate::config::DeliveryPolicy::RunThenNotify,
+            session: crate::config::SessionShape::New,
+            model: None,
+            paused: false,
+        };
+        let handoff = crate::cron::handoff(&crate::cron::HandoffInput {
+            task: &task,
+            run_id: "run-land",
+            trigger: crate::cron::Trigger::Timer,
+            vault: &task.vault,
+            loop_max: 3,
+            session_id: None,
+        });
+
+        // cron 槽位：注入 landing 端口 + 10 件白名单 → 脚本化调用被接受、回报落盘。
+        let runtime = Runtime::isolated();
+        runtime.acquire_turn(&scope, &config).unwrap();
+        runtime.set_tool_policy(&scope, handoff.spec.tool_policy);
+        let reports = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let port: std::sync::Arc<dyn crate::cron::LandingPort> =
+            std::sync::Arc::new(CollectPort(reports.clone()));
+        let script = r#"{"responses":[
+            {"text":"运行完成。","tool_calls":[{"id":"land-1","name":"run_report_landing","arguments":"{\"path\":\"日志.md\",\"line\":3}"}]},
+            {"text":"回报完成。"}
+        ]}"#;
+        let mut client = crate::harness::llm::MockClient::from_str(script, "landing-cron").unwrap();
+        crate::harness::turn::run_turn_for_with_landing(
+            &NullSink,
+            &runtime,
+            &scope,
+            &config,
+            "跑一次".to_string(),
+            None,
+            port,
+            &mut client,
+        );
+        let accepted = reports.lock().unwrap();
+        assert_eq!(
+            accepted.len(),
+            1,
+            "cron 槽位里 run_report_landing 必须走到执行臂"
+        );
+        assert_eq!(accepted[0].path, "日志.md");
+        runtime.release_turn(&scope);
+
+        // 交互槽位：无 landing 端口 → 同名调用回 tool_unknown（走 run_turn_for，不注入端口）。
+        let runtime2 = Runtime::isolated();
+        runtime2.acquire_turn(&scope, &config).unwrap();
+        let mut client2 =
+            crate::harness::llm::MockClient::from_str(script, "landing-interactive").unwrap();
+        crate::harness::turn::run_turn_for(
+            &NullSink,
+            &runtime2,
+            &scope,
+            &config,
+            "跑一次".to_string(),
+            None,
+            &mut client2,
+        );
+        let snapshot = runtime2.snapshot(&scope, &config);
+        let tool_unknown = snapshot.messages.iter().any(|message| {
+            message.role == "tool"
+                && message
+                    .text
+                    .as_deref()
+                    .is_some_and(|text| text.contains("tool_unknown"))
+        });
+        assert!(
+            tool_unknown,
+            "交互槽位里 run_report_landing 必须回 tool_unknown：{snapshot:?}"
+        );
+        runtime2.release_turn(&scope);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// 契约也承载「子集」：白名单之外的注册表条目一律不暴露（模型看不见未声明的工具）。
     #[test]
     fn tool_policy_filters_arbitrary_subsets() {

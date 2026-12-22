@@ -1747,6 +1747,8 @@ impl CronRunner {
                     "cron",
                     &format!("任务 {} 的运行回执超时未到，已按运行丢失处理", run.task),
                 );
+                // 回执丢失的运行若已回报落地位置，进程内表的条目也要清掉（否则永不清理）。
+                self.drop_landing(&run_id);
                 // 回执丢失的点击运行可能从未真正发起（webview 监听器不在场时 emit 返回 Ok
                 // 但事件被丢弃）——它的 clicked_today 条目 session_id 仍是 None，不撤掉的话
                 // 当日再点只会落进「只聚焦、不运行」分支。保留有 session_id 的条目（那次运行
@@ -1994,6 +1996,16 @@ impl CronRunner {
             .lock()
             .expect("landing reports poisoned")
             .remove(run_id)
+    }
+
+    /// 丢弃该次运行的落地回报（回执丢失 / 交接失败时清理，避免进程内表留下永不清理的条目）。
+    fn drop_landing(&self, run_id: &str) {
+        self.app
+            .state::<CronRuntime>()
+            .landings()
+            .lock()
+            .expect("landing reports poisoned")
+            .remove(run_id);
     }
 
     /// 终态提示事件（mode: prompt）：点击发起 / 立即运行的运行完成后给一条带动作的提示。

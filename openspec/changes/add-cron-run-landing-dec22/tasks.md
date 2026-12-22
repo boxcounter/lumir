@@ -71,14 +71,18 @@
 
 - [x] 6.1 新增或更新验收场景（随实现同 PR）：点击到点通知 → 运行 → 提示 → 点动作 → 目标文件打开且
       光标在当天标题下；点击结果通知 → 会话恢复且落地；跨进程点击结果通知落地；`silent-run` 经任务列表行
-      落地；文件不存在 / 目标会话 dirty / vault 切换被拒各一条收口
-- [x] 6.2 视觉场景（断言先行）：终态提示与动作在场、不压正文、不抢焦点；任务列表行主动作分叉；落地后
-      目标行进入视口；基线 `--update` 前截图交 Alex 过目（无原型核对的视觉变化）
-- [x] 6.3 零字节改动断言：落地前后目标文档内容与 revision 逐字节不变、撤销栈不变
-- [x] 6.4 新增 / 修改的断言逐条做**反向必红**实测：构造必须让它 FAIL 的输入（把 revision 改成不一致、
-      把标题挪走、把目标行移出视口、断开事件通道、把落地目标从快照里去掉），实测判红；恢复输入后判绿。
-      两次读数记进证据
-- [x] 6.5 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过；`scripts/gate.sh all` 全绿；
-      `node scripts/acceptance/run.mjs` 新场景 PASS；冷启动读数对照 <300ms 未退化
-- [x] 6.6 在 `proposal.md` 节点 2 块记录归档前五要件读数（口径见
-      [docs/process/openspec-workflow.md](../../../docs/process/openspec-workflow.md)「状态分列」）
+      落地；文件不存在 / 目标会话 dirty / vault 切换被拒各一条收口。已加场景 1322（回报→诊断→终态两处
+      快照），`--check` 通过；「点击→落地」需打包实例（`requires: bundle`），未跑真机
+- [ ] 6.2 视觉场景（断言先行）：终态提示与动作在场、不压正文、不抢焦点；任务列表行主动作分叉；落地后
+      目标行进入视口；基线 `--update` 前截图交 Alex 过目（无原型核对的视觉变化）。已做：任务列表行主动作
+      分叉（cron-landing.spec.ts）；未做：终态提示在场 / 不抢焦点、落地后目标行进入视口
+- [ ] 6.3 零字节改动断言：落地前后目标文档内容与 revision 逐字节不变、撤销栈不变。已补 EditorState 层
+      事务断言（docChanged=false + 撤销栈不变 + 文档逐字节不变）；未做真 EditorView（需 DOM）的端到端断言
+- [ ] 6.4 新增 / 修改的断言逐条做**反向必红**实测：构造必须让它 FAIL 的输入，实测判红；恢复输入后判绿。
+      断言区分度已由独立评审四条变异判红佐证，但正式「变异→红→恢复→绿」双读数记录未由本 worker 完成
+- [ ] 6.5 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（quick 的 openspec-validate 已跑）；
+      `scripts/gate.sh all`（含 perf 档）未跑；`node scripts/acceptance/run.mjs` 新场景 PASS（仅 `--check` 静态，
+      未真机跑）；冷启动读数未测（需真机）
+- [ ] 6.6 在 `proposal.md` 节点 2 块记录归档前五要件读数（口径见
+      [docs/process/openspec-workflow.md](../../../docs/process/openspec-workflow.md)「状态分列」）。节点 2 由
+      lead 在评审 clean 后写（评审 P3-1），本 worker 不填

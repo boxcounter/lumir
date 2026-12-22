@@ -336,10 +336,10 @@ agent 侧的**工具**归 `harness`（工具定义与注册面在 harness 的合
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 impl-cron-run-landing-dec22（提交 21049191 / f1c3d203 / 2897e227 等）；tasks.md 全部勾完 |
+| implemented | 否 | 〔待实现〕 |
 | released | 不适用 | 〔本批不打包〕 |
-| machine PASS | 是 | scripts/gate.sh quick 18/18 PASS（SKIP 0）；scripts/gate.sh visual 19/20（visual-regression 已单跑收敛后全绿）；node scripts/acceptance/run.mjs --check 通过（410 场景） |
-| native PASS | 否 | 本批不跑真机（编排方指示）；点击链路需打包实例，待 reviewer / 编排方按需补跑 |
+| machine PASS | 否 | 〔待实现〕 |
+| native PASS | 否 | 〔待实现〕 |
 | archived | 否：待归档 | 〔待归档〕 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。

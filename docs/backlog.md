@@ -64,5 +64,3 @@
 - 左栏拖拽（场景 159）→ 下一动作：Alex 手拖复验根落点（M538）。
 - `M455 收尾复跑`（138/140/144/145 与 hover 族 76/87/131/132/133/134）→ 下一动作：真机复跑并登记读数（145 的 `mod+z` 同族观察留给 change 属主裁）。
 ## 归档跟踪队列（oct24 批剩余；口径见 `docs/process/openspec-workflow.md`）
-
-- **`add-cron-run-landing-dec22`**（29/29）：implemented 已落地（分支 impl-cron-run-landing-dec22）；machine PASS（gate quick 18/18、gate visual 20/20、acceptance --check 通过）；native 不跑真机（编排方指示）；待 reviewer clean 后按节点 2 归档。

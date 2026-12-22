@@ -557,6 +557,34 @@ pub fn run_turn_for_with_skills(
     );
 }
 
+/// 单测入口：与 run_turn_for_with_skills 同一条循环，但注入落地位置回报端口（cron 交接契约槽位
+/// 的形态，change add-cron-run-landing-dec22）。生产装配走 run_turn_inner，这里只为单测。
+#[allow(clippy::too_many_arguments)]
+pub fn run_turn_for_with_landing(
+    sink: &dyn EventSink,
+    runtime: &Runtime,
+    scope: &VaultScope,
+    config: &HarnessConfig,
+    parts: impl Into<DeliveryInput>,
+    context_section: Option<String>,
+    landing: std::sync::Arc<dyn crate::cron::LandingPort>,
+    client: &mut dyn LlmClient,
+) {
+    let mut ctx =
+        SessionContext::new(sink, runtime, scope, config).with_landing_port(Some(landing));
+    let _ = run_turn_core_with_mode(
+        &mut ctx,
+        config,
+        TurnInput::User {
+            parts: parts.into(),
+            context_section,
+            skill_names: Vec::new(),
+        },
+        TurnOrigin::Cron,
+        client,
+    );
+}
+
 /// 验收构建专用（`acceptance-web` feature）：与 [`run_turn_for`] 同一条循环，但把 Web 端口
 /// 换成合成 HTTP 装配。普通构建不编译本函数。
 #[cfg(feature = "acceptance-web")]
@@ -2316,6 +2344,10 @@ fn handle_call<C: RunContext>(
         || ((call.name == tools::POLICY_TOOL_NAME
             || tools::SETTINGS_TOOL_NAMES.contains(&call.name.as_str()))
             && tctx.policy_tool)
+        // 落地位置回报工具：可见面（cron 白名单）与可执行面（tctx.landing）由同一个判据控制
+        // （change add-cron-run-landing-dec22）。交互会话 / 子运行里 tctx.landing 为 None，同名调用
+        // 仍是清单外的工具名。
+        || (call.name == tools::LANDING_TOOL_NAME && tctx.landing.is_some())
         || (is_web && (tctx.web.is_some() || !ctx.tool_allowed(&call.name)));
 
     // 批准闸决定（面板 decision 字段的数据源，M413）：只有 ask 档批准闸产出

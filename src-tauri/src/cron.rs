@@ -824,11 +824,23 @@ pub fn validate_landing(
     heading: Option<&str>,
     line: Option<u32>,
 ) -> Result<LandingReport, LandingError> {
+    // 1. path 形状（design §2.2 第 1 步）。
     if path.is_empty() || path.len() > LANDING_PATH_MAX {
         return Err(LandingError::path_invalid(
             "path 不能为空且不能超过 1024 字符",
         ));
     }
+    // 2. vault 边界（agent deny 闸）：逃逸（绝对路径 / .. / 符号链接）与「不存在 / deny」分两个
+    // 错误码；deny 命中与「不存在」同形（resolve_in_vault_for_agent 返回同一 fs_not_found）。
+    let canonical = match fs_io::resolve_in_vault_for_agent(root, path) {
+        Ok(canonical) => canonical,
+        Err(error) if error.code == "fs_path_escape" => return Err(LandingError::path_escape()),
+        Err(_) => return Err(LandingError::target_unreadable()),
+    };
+    // 3. 可读文件 + revision（后端计算）。
+    let revision =
+        fs_io::file_revision(root, path).map_err(|_| LandingError::target_unreadable())?;
+    // 4. heading 形状（design §2.2 第 4 步）。
     if let Some(heading) = heading {
         let heading = heading.trim();
         if heading.is_empty()
@@ -840,27 +852,35 @@ pub fn validate_landing(
             ));
         }
     }
+    // 5. line 形状（design §2.2 第 5 步）。
     if let Some(line) = line {
         if line == 0 {
             return Err(LandingError::path_invalid("line 若给出必须是 ≥ 1 的行号"));
         }
     }
-    // vault 边界（agent deny 闸）：逃逸（绝对路径 / .. / 符号链接）与「不存在 / deny」分两个错误码；
-    // deny 命中与「不存在」同形（resolve_in_vault_for_agent 返回同一 fs_not_found）。
-    match fs_io::resolve_in_vault_for_agent(root, path) {
-        Ok(_canonical) => {}
-        Err(error) if error.code == "fs_path_escape" => return Err(LandingError::path_escape()),
-        Err(_) => return Err(LandingError::target_unreadable()),
-    }
-    // 可读文件 + revision（后端计算）。
-    let revision =
-        fs_io::file_revision(root, path).map_err(|_| LandingError::target_unreadable())?;
+    // 存规范化后的 vault 相对路径（canonical 真身折回相对形态，不是模型给的原样 path）：`./` 前缀与
+    // 符号链接组件都归一，与前端 openFile / fsReadSnapshot 的解析同一份真身。
+    let rel = vault_relative(root, &canonical).unwrap_or_else(|| path.to_string());
     Ok(LandingReport {
-        path: path.to_string(),
+        path: rel,
         heading: heading.map(|heading| heading.trim().to_string()),
         line,
         revision,
     })
+}
+
+/// canonical 绝对路径折回 vault 相对路径（`/` 分隔）；不是 vault 内路径时为 None。
+fn vault_relative(root: &Path, canonical: &Path) -> Option<String> {
+    let canon_root = root.canonicalize().ok()?;
+    let rel = canonical.strip_prefix(&canon_root).ok()?;
+    let parts: Vec<&str> = rel
+        .components()
+        .filter_map(|component| match component {
+            std::path::Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect();
+    Some(parts.join("/"))
 }
 
 /// 落地位置回报端口（tasks 1.1）：契约在 `cron.rs`，实现落 `lib.rs`，单测用替身。
@@ -2714,6 +2734,29 @@ mod tests {
                 .unwrap_err()
                 .code,
             "landing_path_invalid"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// P3-3（change add-cron-run-landing-dec22）：命中 agent 侧 deny 闸的路径与「不存在」回执逐字同形
+    /// （spec「目标不存在与不可见同形」），执行者无法据此判断该路径是否存在。
+    #[test]
+    fn validate_landing_deny_is_same_shape_as_missing() {
+        let (root, rel) = landing_fixture("deny");
+        // 写 deny 规则挡住存在的路径（日志/）。
+        std::fs::create_dir_all(root.join(".lumir")).unwrap();
+        std::fs::write(
+            root.join(".lumir/permissions.json"),
+            r#"{"deny": ["日志/"]}"#,
+        )
+        .unwrap();
+        let denied = validate_landing(&root, &rel, None, None).unwrap_err();
+        let missing = validate_landing(&root, "missing.md", None, None).unwrap_err();
+        assert_eq!(denied.code, "landing_target_unreadable");
+        assert_eq!(missing.code, "landing_target_unreadable");
+        assert_eq!(
+            denied.message, missing.message,
+            "deny 命中与不存在必须逐字同形"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

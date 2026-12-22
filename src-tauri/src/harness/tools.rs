@@ -1650,15 +1650,26 @@ fn landing(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
             );
         }
     };
-    let path = args
-        .get("path")
-        .and_then(|value| value.as_str())
-        .unwrap_or("");
-    let heading = args.get("heading").and_then(|value| value.as_str());
-    let line = args
-        .get("line")
-        .and_then(|value| value.as_u64())
-        .map(|value| value as u32);
+    // path 必填且必须是字符串（类型不对就整笔拒绝，MUST NOT 静默当空串）。
+    let Some(path) = args.get("path").and_then(|value| value.as_str()) else {
+        return ToolOutput::err("landing_path_invalid", "path 必须是字符串");
+    };
+    // heading 可选，给出时必须是字符串（类型不对就整笔拒绝，MUST NOT 静默当 None）。
+    let heading = match args.get("heading") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(value) => match value.as_str() {
+            Some(heading) => Some(heading),
+            None => return ToolOutput::err("landing_path_invalid", "heading 若给出必须是字符串"),
+        },
+    };
+    // line 可选，给出时必须是 ≥1 且不超 u32 的整数（超范围或类型不对就整笔拒绝，MUST NOT 截断）。
+    let line = match args.get("line") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(value) => match value.as_u64() {
+            Some(line) if line >= 1 && line <= u32::MAX as u64 => Some(line as u32),
+            _ => return ToolOutput::err("landing_path_invalid", "line 若给出必须是 ≥1 的整数"),
+        },
+    };
     match port.report(ctx.root, path, heading, line) {
         Ok(()) => ToolOutput::ok(serde_json::json!({ "reported": true })),
         Err(error) => ToolOutput::err(error.code, error.message),

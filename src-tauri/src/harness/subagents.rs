@@ -3145,6 +3145,21 @@ mod tests {
         }
     }
 
+    /// P3-5（change add-cron-run-landing-dec22 design §3.3）：子运行的工具清单里没有落地位置回报工具。
+    /// ChildContext::tool_definitions 是 tools::definitions()（9 件 vault 工具）按 tool_policy 过滤的
+    /// 子集——落地位置回报工具是单独的 landing_definition()，只在 SessionContext 的 cron 分支追加，
+    /// 因此子运行的清单恒不含它。
+    #[test]
+    fn child_tool_definitions_never_include_landing() {
+        let definitions = crate::harness::tools::definitions();
+        let names: Vec<&str> = definitions
+            .iter()
+            .map(|definition| definition["name"].as_str().unwrap())
+            .collect();
+        assert!(!names.contains(&crate::harness::tools::LANDING_TOOL_NAME));
+        assert_eq!(names.len(), crate::harness::tools::TOOL_NAMES.len());
+    }
+
     struct Fixture {
         root: PathBuf,
         scope: VaultScope,
