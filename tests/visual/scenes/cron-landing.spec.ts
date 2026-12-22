@@ -1,5 +1,6 @@
 // 落地位置回报（change add-cron-run-landing-dec22）：任务列表行主动作分叉——带落地目标的运行记录
-// 主动作「打开并定位」，「打开会话」收进「…」菜单；无落地目标维持「打开」。数据全部合成。
+// 主动作「打开并定位」，无落地目标维持「打开」；「打开会话」收进「…」菜单由 cron-modeline 场景
+// 守菜单结构。数据全部合成。
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
@@ -86,11 +87,7 @@ test("带落地目标的运行记录行：主动作「打开并定位」，无�
   await expect(panel).toBeVisible();
   // 今天时间线里两条运行：带落地目标的主动作「打开并定位」，无落地目标维持「打开」。
   const today = panel.locator('[data-section="today"]');
-  await expect(today.locator(".cron-row-go")).toContainText("打开并定位");
-  await expect(today.locator(".cron-row-go")).toContainText("打开");
-  // 带落地目标那行的「…」菜单仍收着「打开会话」。
-  const landingRow = today.locator(".cron-row").filter({ hasText: "打开并定位" }).first();
-  await landingRow.locator(".cron-more").click();
-  await expect(panel.locator(".cron-menu-item")).toContainText("打开会话");
+  await expect(today.locator(".cron-row-go").filter({ hasText: "打开并定位" })).toHaveCount(1);
+  await expect(today.locator(".cron-row-go").filter({ hasText: /^打开 →$/ })).toHaveCount(1);
 });
 
