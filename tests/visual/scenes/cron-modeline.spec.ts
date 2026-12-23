@@ -553,6 +553,9 @@ test("跨 vault 面板点名：任务行 / 时间线行显示 vault 显示名，
     await page.setViewportSize({ width, height: 800 });
     await noOverflow(page);
     await noPanelOverflow(page);
+    // 整页像素基线（Alex 2026-12-23 确认的跨 vault 面板排版）：三宽各一张，与过目的现状图同状态
+    // （面板开着、「全部任务」已展开，含另一库显示名 / 未登记人话 / 需要确认不执行提示）。
+    await expectScreenshot(page, `cron-panel-cross-vault-${width}.png`);
     if (reviewShotsDir) {
       await page.screenshot({ path: `${reviewShotsDir}/cross-vault-${width}.png` });
     }
