@@ -13,6 +13,7 @@
 //! 模块在 `harness.rs` 的 mod 表注册，对外路径是 `harness::scheduler`。
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -97,19 +98,32 @@ impl ProviderGate {
         }
     }
 
-    /// 取许可，最多等到 `deadline`（`None` = 无上限，既有阻塞语义）。超时返回 `None`：**不占名额、
-    /// 不叫号**——子请求的号记进 `cancelled`，叫号时跳过（否则队首弃号会堵死整条 FIFO）。
+    /// 取许可，最多等到 `deadline`（`None` = 无上限，既有阻塞语义）。超时或**取消**返回 `None`：
+    /// **不占名额、不叫号**——子请求的号记进 `cancelled`，叫号时跳过（否则队首弃号会堵死整条 FIFO）。
+    ///
+    /// `cancel`（change add-cron-cross-vault-run-dec21 返修）：排队期间任务被移除 / 暂停 / 换配置时
+    /// 由守护线程置位，这里**及时退队**——用短间隔有界等待（[`Self::CANCEL_POLL`]）轮流查取消位，
+    /// 不等到拿许可或 `deadline` 才退。取消与超时同形：只退掉这一条请求，不影响其它排队者。
     fn acquire_until(
         self: &Arc<Self>,
         permits: usize,
         priority: RequestPriority,
         deadline: Option<Instant>,
+        cancel: Option<&AtomicBool>,
     ) -> Option<RequestPermit> {
         let permits = permits.max(1);
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.permits = permits;
         // 许可数调大时唤醒等待者（配置热读路径不常见，但没有这个通知就会有人白等）。
         self.condvar.notify_all();
+        // 有取消信号时用短间隔有界等待（250ms 轮一次取消位），否则等满 deadline。
+        let wait_until = |now: Instant| -> Option<Instant> {
+            if cancel.is_some() {
+                Some(now + Self::CANCEL_POLL)
+            } else {
+                deadline
+            }
+        };
         match priority {
             RequestPriority::Parent => {
                 state.waiting_parents += 1;
@@ -117,12 +131,12 @@ impl ProviderGate {
                     if state.active < state.permits {
                         break;
                     }
-                    if Self::expired(deadline) {
+                    if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) || Self::expired(deadline) {
                         state.waiting_parents -= 1;
                         self.condvar.notify_all();
                         return None;
                     }
-                    state = self.wait_once(state, deadline);
+                    state = self.wait_once(state, wait_until(Instant::now()));
                 }
                 state.waiting_parents -= 1;
                 state.active += 1;
@@ -146,12 +160,12 @@ impl ProviderGate {
                     {
                         break;
                     }
-                    if Self::expired(deadline) {
+                    if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) || Self::expired(deadline) {
                         state.cancelled.insert(ticket);
                         self.condvar.notify_all();
                         return None;
                     }
-                    state = self.wait_once(state, deadline);
+                    state = self.wait_once(state, wait_until(Instant::now()));
                 }
                 state.serving_ticket += 1;
                 state.active += 1;
@@ -162,6 +176,10 @@ impl ProviderGate {
         drop(state);
         Some(RequestPermit { gate: self.clone() })
     }
+
+    /// 有取消信号时的轮询间隔：排队者最多每 250ms 醒一次查取消位。只用在带取消位的准入等待上，
+    /// 无取消位的既有阻塞语义不变（等满 deadline 才醒）。
+    const CANCEL_POLL: Duration = Duration::from_millis(250);
 
     /// 截止时间是否已过（`None` = 无上限，永不过期）。
     fn expired(deadline: Option<Instant>) -> bool {
@@ -213,18 +231,19 @@ pub fn acquire_provider_request(
     max_concurrent: u32,
     priority: RequestPriority,
 ) -> RequestPermit {
-    acquire_provider_request_until(provider, max_concurrent, priority, None)
+    acquire_provider_request_until(provider, max_concurrent, priority, None, None)
         .expect("无截止时间时取许可不会超时")
 }
 
 /// 取 provider 请求许可，最多等 `timeout`（`None` = 无上限，既有阻塞语义）。
-/// 超时返回 `None`——调用方据此按「未发起」收口（cron 无人值守运行：
-/// [`crate::cron::UNATTENDED_PROVIDER_WAIT`]）。
+/// 超时或 `cancel` 置位都返回 `None`——调用方据此按「未发起」收口（cron 无人值守运行：
+/// [`crate::cron::UNATTENDED_PROVIDER_WAIT`]；任务在等待期间被移除 / 暂停 / 换配置时置 `cancel`）。
 pub fn acquire_provider_request_until(
     provider: &str,
     max_concurrent: u32,
     priority: RequestPriority,
     timeout: Option<Duration>,
+    cancel: Option<&AtomicBool>,
 ) -> Option<RequestPermit> {
     let gate = {
         let mut gates = provider_gates().lock().unwrap_or_else(|e| e.into_inner());
@@ -237,6 +256,7 @@ pub fn acquire_provider_request_until(
         max_concurrent as usize + 1,
         priority,
         timeout.map(|timeout| Instant::now() + timeout),
+        cancel,
     )
 }
 
@@ -663,8 +683,9 @@ mod turn_gate_tests {
     #[test]
     fn provider_acquire_until_times_out_and_does_not_starve_successors() {
         let provider = "test-acquire-until-timeout";
-        let holder = acquire_provider_request_until(provider, 0, RequestPriority::Parent, None)
-            .expect("拿到第一枚许可");
+        let holder =
+            acquire_provider_request_until(provider, 0, RequestPriority::Parent, None, None)
+                .expect("拿到第一枚许可");
 
         let start = std::time::Instant::now();
         let timed_out = acquire_provider_request_until(
@@ -672,6 +693,7 @@ mod turn_gate_tests {
             0,
             RequestPriority::Child,
             Some(std::time::Duration::from_millis(50)),
+            None,
         );
         assert!(timed_out.is_none(), "许可被打满且超时，返回 None");
         assert!(
@@ -681,7 +703,7 @@ mod turn_gate_tests {
 
         // 后继不饿死：释放持有者后，新的 Child 越过已弃号的队首拿到许可。
         drop(holder);
-        let next = acquire_provider_request_until(provider, 0, RequestPriority::Child, None)
+        let next = acquire_provider_request_until(provider, 0, RequestPriority::Child, None, None)
             .expect("释放后后继拿到许可");
         drop(next);
     }
@@ -691,14 +713,16 @@ mod turn_gate_tests {
     #[test]
     fn provider_acquire_until_head_timeout_does_not_block_the_next_child() {
         let provider = "test-acquire-until-head";
-        let holder = acquire_provider_request_until(provider, 0, RequestPriority::Parent, None)
-            .expect("拿到第一枚许可");
+        let holder =
+            acquire_provider_request_until(provider, 0, RequestPriority::Parent, None, None)
+                .expect("拿到第一枚许可");
 
         let head = acquire_provider_request_until(
             provider,
             0,
             RequestPriority::Child,
             Some(std::time::Duration::from_millis(30)),
+            None,
         );
         assert!(head.is_none(), "队首 Child 超时弃号");
 
@@ -708,11 +732,46 @@ mod turn_gate_tests {
             0,
             RequestPriority::Child,
             Some(std::time::Duration::from_secs(2)),
+            None,
         );
         assert!(
             next.is_some(),
             "队首弃号不堵死后继（serving_ticket 跳过 cancelled）"
         );
         drop(next);
+    }
+
+    /// 取消信号及时退队（change add-cron-cross-vault-run-dec21 返修）：排队者带 `cancel` 时，置位后
+    /// 在短轮询间隔内返回 `None`，不等到 `deadline`（10 分钟上限）或拿到许可才退。区分度：若取消
+    /// 只在拿许可后才生效（旧实现），这条用例会在 10 分钟上限上挂到超时。
+    #[test]
+    fn provider_acquire_until_cancel_dequeues_promptly() {
+        let provider = "test-acquire-until-cancel";
+        let holder =
+            acquire_provider_request_until(provider, 0, RequestPriority::Parent, None, None)
+                .expect("拿到第一枚许可");
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_thread = Arc::clone(&cancel);
+        let handle = std::thread::spawn(move || {
+            acquire_provider_request_until(
+                provider,
+                0,
+                RequestPriority::Child,
+                Some(std::time::Duration::from_secs(600)), // 10 分钟上限
+                Some(&cancel_thread),
+            )
+        });
+        // 让它进入排队，然后置取消位。
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        cancel.store(true, Ordering::SeqCst);
+        let start = std::time::Instant::now();
+        let got = handle.join().expect("排队线程正常结束");
+        assert!(got.is_none(), "取消后返回 None");
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "取消后及时退队（短轮询内返回，不等到 10 分钟上限）"
+        );
+        drop(holder);
     }
 }

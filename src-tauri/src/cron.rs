@@ -951,8 +951,11 @@ pub struct Handoff {
     pub model: Option<String>,
     /// 本次运行对应的**完整任务配置**（change add-cron-cross-vault-run-dec21 的过期上下文闸）：
     /// provider 许可等待期间任务可能被改（prompt / model / delivery / session / at / days /
-    /// 暂停 / 换目标 vault），起跑前与当前配置逐字段比对，任一变化即拒绝。只用于无人值守准入；
-    /// 点击 / 手动运行的事件载荷照旧，不因这个字段改变判定。
+    /// 暂停 / 换目标 vault），起跑前与当前配置逐字段比对，任一变化即拒绝。
+    ///
+    /// **只用于后端无人值守准入，不序列化**（`#[serde(skip)]`）：点击 / 手动运行的 `cron:run`
+    /// 事件载荷结构 MUST NOT 因这个字段改变（前端反序列化的是 `RunSpec` + 任务载荷，不读它）。
+    #[serde(skip)]
     pub task: CronTask,
 }
 

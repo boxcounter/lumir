@@ -1502,6 +1502,26 @@ struct AdmittingRun {
     /// 目标 vault 的规范化根（记录显示名与起跑都用它）。
     vault_root: String,
     session_id: Option<String>,
+    /// 发起时刻的**完整任务配置**（过期上下文闸的比对基准）：`apply_reload` 据此判「同 id 换配置
+    /// 后取消旧请求」——与当前任务逐字段 `PartialEq`，任一变化即取消。
+    task_config: config::CronTask,
+    /// 排队取消信号（change add-cron-cross-vault-run-dec21 返修）：任务在 provider 许可等待期间
+    /// 被移除 / 暂停 / 换配置时，`apply_reload` 置位；准入线程的许可等待据此**及时退队**（不等到
+    /// 拿许可再退），释放不占名额、不阻塞「立即运行」与后继新任务。
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// 一条准入登记是否已过期（change add-cron-cross-vault-run-dec21 返修，纯函数单测直接驱动）：
+/// 任务被移除、被暂停、或同 id 换配置（与发起时刻登记的 `task_config` 逐字段不等）都算过期，
+/// 应取消。移除又原样添加（`task_config` 相等）不算过期——但旧请求已在移除时退队，不会因此复活。
+fn admission_is_stale(run: &AdmittingRun, tasks: &[ScheduledTask]) -> bool {
+    let Some(current) = tasks.iter().find(|s| s.task.id == run.task) else {
+        return true; // 任务被移除
+    };
+    if current.task.paused {
+        return true; // 任务被暂停
+    }
+    current.task != run.task_config // 同 id 换配置
 }
 
 // `cron:run` 的载荷形状是 `cron::Handoff`（RunSpec + 任务载荷，change add-harness-subagents
@@ -1752,6 +1772,10 @@ impl CronRunner {
         }
         self.tasks = plan.tasks;
         self.loop_max = plan.loop_max;
+        // 取消排队的过期准入（change add-cron-cross-vault-run-dec21 返修）：任务在 provider 许可
+        // 等待期间被移除 / 暂停 / 换配置时，及时置取消位并退队——不等到拿许可才退，也不让旧登记
+        // 挡住「立即运行」与后继新任务。
+        self.cancel_stale_admissions();
         cron::retain_live_tasks(&mut self.skipped_moment, &plan.removed);
         cron::retain_live_tasks(&mut self.clicked_today, &plan.removed);
         cron::retain_live_tasks(&mut self.delivery_retry, &plan.removed);
@@ -1768,6 +1792,32 @@ impl CronRunner {
             seeded: plan.seeded,
             error: None,
             notify_permission,
+        }
+    }
+
+    /// 取消排队的过期准入（change add-cron-cross-vault-run-dec21 返修）：任务在 provider 许可等待
+    /// 期间被移除 / 暂停 / 换配置时，置取消位 + 从 `admitting` 退队。取消是**及时**的——准入线程
+    /// 的许可等待每 [`crate::harness::scheduler::ProviderGate::CANCEL_POLL`] 查一次取消位，
+    /// 不等到拿许可或 10 分钟上限。同 id 移除又原样添加 / 暂停后恢复**不会让旧请求复活**：旧请求
+    /// 已退队，恢复后的重新评估走全新一次准入。
+    fn cancel_stale_admissions(&mut self) {
+        let stale: Vec<String> = self
+            .admitting
+            .iter()
+            .filter(|(_, run)| admission_is_stale(run, &self.tasks))
+            .map(|(run_id, _)| run_id.clone())
+            .collect();
+        for run_id in stale {
+            if let Some(run) = self.admitting.remove(&run_id) {
+                run.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+                logging::config_warning(
+                    "cron",
+                    &format!(
+                        "任务 {} 在许可等待期间被移除 / 暂停 / 换配置，已取消本次无人值守运行",
+                        run.task
+                    ),
+                );
+            }
         }
     }
 
@@ -1909,6 +1959,9 @@ impl CronRunner {
             config::SessionShape::Dedicated => self.state.session_id(&task.id).map(str::to_string),
             config::SessionShape::New => None,
         };
+        // 排队取消信号：任务在 provider 许可等待期间被移除 / 暂停 / 换配置时，`apply_reload` 置位；
+        // 准入线程据此及时退队。
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.admitting.insert(
             run_id.clone(),
             AdmittingRun {
@@ -1920,17 +1973,20 @@ impl CronRunner {
                 missed: dispatch.missed,
                 vault_root: scheduled.vault_root.clone(),
                 session_id,
+                task_config: task.clone(),
+                cancel: std::sync::Arc::clone(&cancel),
             },
         );
         let app = self.app.clone();
         let thread_run_id = run_id.clone();
+        let thread_cancel = std::sync::Arc::clone(&cancel);
         let spawned = std::thread::Builder::new()
             .name("lumir-cron-admit".to_string())
             .spawn(move || {
                 // 准入线程的每一条出口都回到守护线程（`Admission` 消息）：panic 也算「未发起」，
                 // 否则那次准入登记会永远留着，该任务此后再也不派发。
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    admit_unattended(&app, &payload)
+                    admit_unattended(&app, &payload, &thread_cancel)
                 }))
                 .unwrap_or_else(|_| Err("admission_panic".to_string()));
                 app.state::<CronRuntime>().send(CronMessage::Admission {
@@ -2917,7 +2973,11 @@ fn current_vault_root(app: &tauri::AppHandle) -> Option<PathBuf> {
 ///
 /// 返回 `Err(原因码)` = 未发起：不写 `last_fired`、不写注册表、不建会话。**全程不读
 /// `VaultState`**——后台运行绝不碰用户当前打开的 vault。
-fn admit_unattended(app: &tauri::AppHandle, payload: &cron::Handoff) -> Result<(), String> {
+fn admit_unattended(
+    app: &tauri::AppHandle,
+    payload: &cron::Handoff,
+    cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(), String> {
     let root = PathBuf::from(&payload.vault);
     // 注册表**只读**查找（不注册、不 sweep、不改 `last_opened_at`）；读不到按未登记处理
     // （fail-closed）。
@@ -2945,6 +3005,7 @@ fn admit_unattended(app: &tauri::AppHandle, payload: &cron::Handoff) -> Result<(
         payload.session_id.clone(),
         payload.model.clone(),
         payload.task.clone(),
+        cancel,
     )
     .map_err(|error| error.code)
 }
@@ -3828,6 +3889,20 @@ mod cron_runtime_tests {
             missed: 0,
             vault_root: "/tmp/v".to_string(),
             session_id: None,
+            task_config: super::config::CronTask {
+                id: task.to_string(),
+                name: task.to_string(),
+                vault: "/tmp/v".into(),
+                at: "09:00".into(),
+                days: vec![],
+                every_hours: None,
+                prompt: "p".into(),
+                delivery: super::config::DeliveryPolicy::SilentRun,
+                session: super::config::SessionShape::New,
+                model: None,
+                paused: false,
+            },
+            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
 
         // —— 回执先到：run_id 仍在 admitting。settle_run_for_finish 升格 + 补记开始。
@@ -3880,6 +3955,64 @@ mod cron_runtime_tests {
         assert!(admitting2.is_empty(), "正序终态后 admitting 不残留");
         assert_eq!(state2.runs("t").len(), 1, "正序也恰记一次开始");
         assert_eq!(state2.last_fired("t"), Some("2026-12-23 09:00"));
+    }
+
+    /// 排队过期判据（change add-cron-cross-vault-run-dec21 返修，纯函数）：任务被移除 / 暂停 /
+    /// 同 id 换配置都判过期；原样未变不判。移除又原样添加不复活旧请求（旧请求已在移除时退队）。
+    #[test]
+    fn admission_is_stale_detects_removed_paused_and_reconfigured() {
+        use super::config::{CronTask, CronWeekday, DeliveryPolicy, SessionShape};
+        use super::{AdmittingRun, ScheduledTask};
+
+        let task = CronTask {
+            id: "t".into(),
+            name: "任务".into(),
+            vault: "/tmp/v".into(),
+            at: "09:00".into(),
+            days: CronWeekday::ALL.to_vec(),
+            every_hours: None,
+            prompt: "p".into(),
+            delivery: DeliveryPolicy::SilentRun,
+            session: SessionShape::New,
+            model: None,
+            paused: false,
+        };
+        let admitting_of = |task: &CronTask| AdmittingRun {
+            task: task.id.clone(),
+            name: task.name.clone(),
+            delivery: task.delivery,
+            trigger: super::cron::Trigger::Timer,
+            moment: "2026-12-23 09:00".into(),
+            missed: 0,
+            vault_root: "/tmp/v".into(),
+            session_id: None,
+            task_config: task.clone(),
+            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        };
+        let scheduled_of = |task: &CronTask| ScheduledTask {
+            task: task.clone(),
+            at_minutes: 9 * 60,
+            vault_root: "/tmp/v".into(),
+        };
+
+        let run = admitting_of(&task);
+        assert!(
+            !super::admission_is_stale(&run, &[scheduled_of(&task)]),
+            "原样未变不判过期"
+        );
+        assert!(super::admission_is_stale(&run, &[]), "任务被移除判过期");
+        let mut paused = task.clone();
+        paused.paused = true;
+        assert!(
+            super::admission_is_stale(&run, &[scheduled_of(&paused)]),
+            "任务被暂停判过期"
+        );
+        let mut reconfigured = task.clone();
+        reconfigured.prompt = "新 prompt".into();
+        assert!(
+            super::admission_is_stale(&run, &[scheduled_of(&reconfigured)]),
+            "同 id 换配置判过期"
+        );
     }
 
     /// 无人值守装配不读 `VaultState`（change add-cron-cross-vault-run-dec21 tasks 1.1）：后台运行

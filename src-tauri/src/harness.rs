@@ -3925,26 +3925,64 @@ pub(crate) fn vault_scope_for_target(root: &std::path::Path, vault_id: &str) -> 
     }
 }
 
-/// 无人值守运行的过期上下文闸（change add-cron-cross-vault-run-dec21；lead 2026-12-23 裁决）：
+/// 无人值守运行的过期上下文闸（change add-cron-cross-vault-run-dec21；lead 2026-12-23 裁决 + 返修）：
 /// provider 许可等待最多 [`crate::cron::UNATTENDED_PROVIDER_WAIT`]，期间任务可能被移除 / 暂停 /
-/// 重新注册换目标 vault。起跑前重读配置核对**整份有效配置**——任务已删、已暂停、或同 id 同库改了
-/// prompt / model / delivery / session / at / days / every_hours / 目标 vault 任一字段都判
-/// `task_changed`，不按过期上下文（旧 prompt / 旧 vault / 旧调度）起跑。`original` 是发起时刻
-/// 登记在 [`cron::Handoff`] 里的完整任务配置（`CronTask` 逐字段 `PartialEq`）。
-fn ensure_task_current(task_id: &str, original: &config::CronTask) -> Result<(), CommandError> {
+/// 重新注册换目标 vault。起跑前重读配置核对**整份有效配置 + 稳定目标 + 稳定身份 + 可派发性**：
+/// 任务已删、已暂停、同 id 同库改 prompt / model / delivery / session / at / days / every_hours /
+/// 目标 vault / name、或规范化根变（软链重指）、或稳定 id 变（重注册换 id）、或目标目录 / 策略
+/// 重新不可派发，一律判 `task_changed`，不按过期上下文（旧 prompt / 旧 vault / 旧调度）起跑。
+fn ensure_task_current(
+    task_id: &str,
+    original: &config::CronTask,
+    target_root: &std::path::Path,
+    vault_id: &str,
+) -> Result<(), CommandError> {
     let snapshot = config::load()?;
     let (scheduled, _drift) = crate::cron::schedule_of(&snapshot.config.cron.tasks);
-    ensure_task_matches(&scheduled, task_id, original)
+    let current = ensure_task_matches(&scheduled, task_id, original)?;
+    // 稳定目标：规范化根逐字一致——配置字符串不变而软链指向变了时，`CronTask` 的 `PartialEq` 会漏掉，
+    // 这里用 `schedule_of` 解析出的 `vault_root`（已 canonicalize）与排队前捕获的根再比一次。
+    let canonical =
+        |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if canonical(std::path::Path::new(&current.vault_root)) != canonical(target_root) {
+        return Err(CommandError::new(
+            "task_changed",
+            "任务目标 vault 已改变，本次运行未发起",
+        ));
+    }
+    // 稳定身份 + 重新核可派发性：稳定 id 不变、目标目录仍可读、策略文件仍可读且合法。
+    let registered = crate::vault_registry::find_registered(target_root)
+        .ok()
+        .flatten()
+        .map(|entry| crate::cron::TargetVault {
+            id: entry.id,
+            name: crate::vault_registry::display_name(&entry.path),
+        });
+    if registered.as_ref().map(|v| v.id.as_str()) != Some(vault_id) {
+        return Err(CommandError::new(
+            "task_changed",
+            "任务目标 vault 已重新注册，本次运行未发起",
+        ));
+    }
+    let policy_ok = crate::policy::Policy::load(target_root).is_ok();
+    match crate::cron::check_dispatchable(target_root, registered, policy_ok) {
+        crate::cron::Dispatchability::Ready(_) => Ok(()),
+        crate::cron::Dispatchability::Skip(_) => Err(CommandError::new(
+            "task_changed",
+            "任务目标 vault 已不可派发，本次运行未发起",
+        )),
+    }
 }
 
 /// [`ensure_task_current`] 的纯比较段（不读配置，单测直接驱动）：`scheduled` 里的当前任务与发起
 /// 时刻登记的 `original` 逐字段相等（`CronTask` 的 `PartialEq`），任一字段变化（prompt / model /
 /// delivery / session / at / days / every_hours / 暂停 / 目标 vault / name）都判 `task_changed`。
-fn ensure_task_matches(
-    scheduled: &[crate::cron::ScheduledTask],
+/// 返回命中的当前任务，供调用方做规范化根 / 稳定 id 的二次比较。
+fn ensure_task_matches<'a>(
+    scheduled: &'a [crate::cron::ScheduledTask],
     task_id: &str,
     original: &config::CronTask,
-) -> Result<(), CommandError> {
+) -> Result<&'a crate::cron::ScheduledTask, CommandError> {
     let Some(current) = scheduled
         .iter()
         .find(|scheduled| scheduled.task.id == task_id)
@@ -3960,7 +3998,7 @@ fn ensure_task_matches(
             "任务配置已改变，本次运行未发起",
         ));
     }
-    Ok(())
+    Ok(current)
 }
 
 /// 一次 cron 运行的发起（两个入口共用的**唯一**运行实现）：装配配置与会话形态、注入落地回报
@@ -3978,6 +4016,9 @@ struct CronLaunch {
     /// 无人值守运行的**完整任务配置**（过期上下文闸 [`ensure_task_current`] 用）；交互槽位为
     /// `None`（点击 / 手动运行没有 provider 许可等待窗口，发起时任务即已解析）。
     task: Option<config::CronTask>,
+    /// 无人值守运行的排队取消信号（provider 许可等待期间任务被移除 / 暂停 / 换配置时置位）；
+    /// 交互槽位为 `None`。
+    cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 fn launch_cron_run(
@@ -3996,6 +4037,7 @@ fn launch_cron_run(
         session_id,
         model,
         task: original_task,
+        cancel,
     } = launch;
     let (task, run_id) = validate_cron_spec(&spec)?;
     let mut base = config::load()?.config.harness;
@@ -4012,27 +4054,39 @@ fn launch_cron_run(
     // 无人值守运行起跑前最多等 `admission` 这么久；超时即「未发起」（`provider_queue_timeout`），
     // 不建会话、不起线程。拿到的那一枚交给本次运行的第一个 provider 请求消费。
     let permit = match admission {
-        Some(timeout) => Some(
-            scheduler::acquire_provider_request_until(
-                &config.provider,
-                config.subagents.max_concurrent,
-                scheduler::RequestPriority::Child,
-                Some(timeout),
-            )
-            .ok_or_else(|| {
-                CommandError::new(
+        Some(timeout) => match scheduler::acquire_provider_request_until(
+            &config.provider,
+            config.subagents.max_concurrent,
+            scheduler::RequestPriority::Child,
+            Some(timeout),
+            cancel.as_deref(),
+        ) {
+            Some(permit) => Some(permit),
+            None => {
+                // 超时与取消都返回 None：取消（任务被移除 / 暂停 / 换配置置位）记 `task_changed`，
+                // 超时记 `provider_queue_timeout`。两条路径都不建会话、不写 `last_fired`。
+                if cancel
+                    .as_deref()
+                    .is_some_and(|c| c.load(std::sync::atomic::Ordering::SeqCst))
+                {
+                    return Err(CommandError::new(
+                        "task_changed",
+                        "排队等模型服务许可期间任务已取消，本次运行未发起",
+                    ));
+                }
+                return Err(CommandError::new(
                     "provider_queue_timeout",
                     "排队等模型服务许可超时，本次运行未发起",
-                )
-            })?,
-        ),
+                ));
+            }
+        },
         None => None,
     };
     // 无人值守运行在 provider 许可等待期间任务可能被移除 / 暂停 / 换配置（lead 2026-12-23 裁决）：
     // 起跑前重读配置核对整份有效配置，过期上下文（任务已删 / 已暂停 / prompt / model / delivery /
     // session / at / 目标 vault 任一变化）不得起跑。`original_task` 只在无人值守槽位 `Some`。
     if let Some(original) = &original_task {
-        ensure_task_current(&task, original)?;
+        ensure_task_current(&task, original, &scope.root, &scope.vault_id)?;
     }
     // 会话形态（design §6.3）：`new` 新建；`dedicated` 用状态里的 session_id 续写（缺少即新建）。
     // 续写失败（源文件缺失 / 损坏）回落新建——任务不因历史留存缺失而停摆。
@@ -4158,6 +4212,7 @@ pub(crate) fn start_unattended_run(
     session_id: Option<String>,
     model: Option<String>,
     task: config::CronTask,
+    cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<(), CommandError> {
     // 入口只接受无人值守契约：会话目标与批准策略必须自洽（cron 入口不接受子运行目标）。
     if !matches!(spec.session_target, run::SessionTarget::Unattended { .. }) {
@@ -4191,6 +4246,7 @@ pub(crate) fn start_unattended_run(
             session_id,
             model,
             task: Some(task),
+            cancel: Some(std::sync::Arc::clone(cancel)),
         },
         CronReceipt::Direct,
         Some(crate::cron::UNATTENDED_PROVIDER_WAIT),
@@ -4267,6 +4323,7 @@ pub fn harness_cron_run(
             session_id,
             model,
             task: None,
+            cancel: None,
         },
         CronReceipt::Event,
         None,
@@ -6405,6 +6462,33 @@ mod tests {
         assert!(
             ensure_task_matches(&[scheduled_of(&vault)], "t", &base).is_err(),
             "换目标 vault"
+        );
+    }
+
+    /// 无人值守装配绑定目标 vault B、不碰用户当前 vault A（change add-cron-cross-vault-run-dec21
+    /// tasks 1.1 / 4.4；可执行合成数据测试，不是源码字符串）：`vault_scope_for_target` 用 B 的根与
+    /// 稳定 id 构造 scope，session 为 None（不占当前会话槽）。scope 的 root 与 A 不同根——后台
+    /// 运行的 vault 工具据此在 B 内解析相对路径，A 的内容不在运行坐标里。
+    #[test]
+    fn vault_scope_for_target_binds_b_and_never_touches_a() {
+        let a = policy_vault("scope-a", None);
+        let b = policy_vault("scope-b", None);
+        std::fs::write(a.join("a.md"), "A 的内容").unwrap();
+        std::fs::write(b.join("open.md"), "B 的允许内容").unwrap();
+
+        let scope = vault_scope_for_target(&b, "acc-b");
+        assert_eq!(scope.root, b, "scope 绑定 B 的根");
+        assert_eq!(scope.vault_id, "acc-b", "稳定 id 按目标 vault 传");
+        assert_ne!(scope.root, a, "scope 不碰 A");
+        assert!(scope.session.is_none(), "后台运行不占当前会话槽");
+        // B 的允许文件在 scope 的根下（相对路径从 B 解析），A 的文件不在。
+        assert!(
+            scope.root.join("open.md").exists(),
+            "B 的允许文件在 scope 根下"
+        );
+        assert!(
+            !scope.root.join("a.md").exists(),
+            "A 的文件不在 B 的 scope 里"
         );
     }
 }
