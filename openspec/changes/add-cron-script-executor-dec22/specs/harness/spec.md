@@ -1,6 +1,6 @@
 ## MODIFIED Requirements
 
-<!-- 「vault 权限策略文件」在 living spec 里、且没有任何在途 change 改它；本 delta 整条复制现行正文后追加 `.lumir/scripts/` 的写保护与一条场景。
+<!-- 「vault 权限策略文件」在 living spec 里、且没有任何其它 change 改它；本 delta 整条复制现行正文后追加 `.lumir/scripts/` 的写保护与一条场景。
      脚本执行者的判定口径与批准卡呈现各写一条 ADDED，不 MODIFY「权限判定流程」。 -->
 
 ### Requirement: vault 权限策略文件

@@ -168,7 +168,7 @@ agent 经工具回报。查过现有工具：9 件 vault 工具（`vault_read` /
 
 - 依据：这是 ADR 0015 第 5 条（Alex 已批准：「用户点击通知时 Lumir 按回报打开并定位」）的**直接后果**，不算
   新裁决——第 5 条要求点击后落到文件位置，而「焦点留在正文、阅读位置不变」与「落到某一行」不能同时成立。
-  spec 增量里保留「有意例外声明」，写明例外只在上下文带落地目标时成立。
+  spec 增量里写成对「通知的投递与点击唤起」的 MODIFIED：焦点条款只在上下文不带落地目标时逐字成立。
 - 被否备选：点击后先给提示、再点一次才落地（把一次用户动作拆成两次，与 D1 冲突）；以及「落地但不交焦点」
   （用户点了通知要看结果，光标不在目标位置，随后的键入无处可落）。
 - Alex 可在节点 1 否决。
@@ -238,12 +238,12 @@ agent 侧的**工具**归 `harness`（工具定义与注册面在 harness 的合
 
 ## 覆盖与例外声明
 
-本 change 有三处「对现行或在途条款的有意例外 / 覆盖」，都写进了 spec 增量正文。三处已由编排方在第二轮定下
-（D6–D8），这里只列 spec 正文里对应的声明位置，供 reviewer 对账：
+本 change 有三处对现行条款的改动（D6–D8），原先以「有意例外 / 覆盖」声明表达，现已全部写成对相应 requirement 的
+MODIFIED；这里只列 spec 正文里对应的位置，供 reviewer 对账：
 
 1. **对现行「通知的投递与点击唤起」的焦点条款**：现行写「点击结果通知时键盘焦点 SHALL 保持在点击前的正文
    编辑器上、MUST NOT 改变正文的阅读位置」。有落地目标时改为「恢复会话 + 打开并定位 + 焦点交目标编辑器」。
-   依据 ADR 0015 第 5 条。例外只在上下文带落地目标时成立。
+   依据 ADR 0015 第 5 条。例外只在上下文带落地目标时成立——写成对该条的 MODIFIED。
 2. **对已归档 `add-cron-task-visibility-dec20` 的「运行记录」条款**：那条写「MUST NOT 记录 prompt、运行正文或
    vault 路径」。本 change 取「不含 vault 根的相对路径」口径，落地目标进运行记录——写成对该条的 MODIFIED。
 3. **对已归档 `add-cron-task-visibility-dec20` 的「modeline cron 指示器与任务面板」条款**（已随它并入 living spec）：
@@ -268,7 +268,7 @@ agent 侧的**工具**归 `harness`（工具定义与注册面在 harness 的合
    下钻（撞 ADR 0013 第 3 条），要么新增一条 IPC 走 Rust 索引（引入索引新鲜度问题）。同名标题出现多次时
    按「无法确定位置」降级，不猜。
 4. **依赖已归档 change**。master 上没有 `Trigger::Manual`（`src-tauri/src/cron.rs` 第 70–82 行）；
-   `add-cron-task-visibility-dec20`（待合入）的实现分支 `impl-cron-visibility-v2-dec21` 已引入
+   `add-cron-task-visibility-dec20`（已归档）的实现分支 `impl-cron-visibility-v2-dec21` 已引入
    `Trigger::Manual` 与 `cron_run_now`。本 change 的运行记录快照与任务列表行入口依赖它先落地；台账条目
    带落地目标、结果通知点击落地、无人值守回报这三块只依赖已归档的既有链路。
 5. **与已归档 change `fix-cron-rejection-notice-dec21` 的提示呈现交叠**。那个 change 也在改 cron 的 app 内
@@ -296,9 +296,8 @@ agent 侧的**工具**归 `harness`（工具定义与注册面在 harness 的合
 
 ## Impact
 
-- 影响的 specs：`cron`（4 个 ADDED + 3 个 MODIFIED）、`harness`（1 个 ADDED）。MODIFIED 落在「对话式任务注册」
-  「运行记录」「modeline cron 指示器与任务面板」三条，文本都以已归档 `add-cron-task-visibility-dec20` 并入 living 后的
-  现行正文为基。
+- 影响的 specs：`cron`（4 个 ADDED + 4 个 MODIFIED）、`harness`（1 个 ADDED）。MODIFIED 落在「对话式任务注册」
+  「运行记录」「modeline cron 指示器与任务面板」「通知的投递与点击唤起」四条，文本都以归档后 living 的现行正文为基。
 - 影响的代码（概述）：`src-tauri/src/cron.rs`（回报值、接收端、终态两处快照、点击上下文带落地目标）、
   `src-tauri/src/harness/tools.rs`（新工具的定义与执行、白名单成员）、`src-tauri/src/harness/run.rs` 与
   `src-tauri/src/harness.rs`（接收端注入、白名单 10 件）、`src-tauri/src/lib.rs`（终态快照与点击处置发事件）、

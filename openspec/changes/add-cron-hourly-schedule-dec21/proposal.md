@@ -50,19 +50,19 @@ ADR 0015 Context 的结论：机制本身通用，差距在「调度只有每天
 ## 依赖
 
 
-本 change 是 ADR 0015 落地拆分的**有序链第 2 环**；第 1 环 `add-cron-task-visibility-dec20` 已于 2026-12-23 归档。
-第 1 环 MODIFIED 了「通用定时任务机制」「运行时定时守护」「任务定义与配置校验」「对话式任务注册」「定时任务能力告知」，
+本 change 是 ADR 0015 落地拆分的**第 2 项**；第 1 项 `add-cron-task-visibility-dec20` 已于 2026-12-23 归档。
+第 1 项 MODIFIED 了「通用定时任务机制」「运行时定时守护」「任务定义与配置校验」「对话式任务注册」「定时任务能力告知」，
 本 change 对它们五个的 MODIFIED 以归档后的 living 现行正文为底稿（正文已按归档后的 living 核对）；此后若又有 change 改
 这些 requirement 并归档，本 change 的 MODIFIED 需按新文本重做。
 
-**对第 1 环 ADDED 的 requirement 的处理**：第 1 环 ADDED 了「任务暂停」「立即运行」「运行记录」「modeline cron 指示器与
+**对第 1 项 ADDED 的 requirement 的处理**：第 1 项 ADDED 了「任务暂停」「立即运行」「运行记录」「modeline cron 指示器与
 任务面板」，四条都已随它归档进 living spec。起草时的门禁约束（`docs-check.sh` 的归档对账门禁拒绝「MODIFIED 指向尚未并入
 living 的 requirement」）已解除，本 change 的 token 成本 / 错过留痕 / 列表展示已按归档后的 living 改写成对「运行记录」与
 「modeline cron 指示器与任务面板」的两条 MODIFIED（正文 = 现行正文 + 本 change 的改动），ADDED「运行成本与错过留痕」只留
 living 里没有的派生规则。「任务暂停」「立即运行」里的「当日种子 / 当日的定时触发」字样不逐字改写，按「触发去重状态与持久化」
 的种子新定义（最近一个已过点的应触发时刻）理解。
-跨 vault 后台运行（第 3 环）、脚本执行者与落地动作（第 4 环）不在本 change；本 change 的「目标 vault 未打开时延后」语义
-沿用现状，留给第 3 环改写。
+跨 vault 后台运行（第 3 项）、脚本执行者与落地动作（第 4 项）不在本 change；本 change 的「目标 vault 未打开时延后」语义
+沿用现状，留给第 3 项改写。
 
 **归档顺序（有序链，串行）**：add-cron-run-landing-dec22 → add-cron-hourly-schedule-dec21 → add-cron-cross-vault-run-dec21 → add-cron-script-executor-dec22；后一环归档前按前一环归档后的 living 重做底稿。本 change 在这条链里排第 2：
 `add-cron-run-landing-dec22` 归档后，本 change 对「运行记录」与「modeline cron 指示器与任务面板」的 MODIFIED 需按它归档后的
@@ -74,10 +74,10 @@ living 重做底稿。
 - 跨 vault 后台运行：目标 vault 未打开时仍延后（ADR 0015 拆分第 3 项，另立 change）。
 - 脚本执行者：本 change 所有任务仍是 agent 任务；token 字段为未来脚本任务留空（缺省）。
 - 落地动作（点击后打开文件定位）：ADR 0015 拆分第 4 项。
-- 任务列表里新建 / 编辑 / 删除任务的界面入口：仍经对话或手改配置（沿用第 1 环的只读列表 + 三操作）。
+- 任务列表里新建 / 编辑 / 删除任务的界面入口：仍经对话或手改配置（沿用第 1 项的只读列表 + 三操作）。
 - 运行记录的长期历史与检索：仍只保留每任务最近 10 条。
 - 通知正文、权限流程、三档触达策略的**行为**语义：除「当日 → 时刻」口径外不变。
-- 任务名称、暂停、立即运行、运行记录本身：这些是第 1 环的产物，本 change 只在其上叠「小时级」与「token 成本」。
+- 任务名称、暂停、立即运行、运行记录本身：这些是第 1 项的产物，本 change 只在其上叠「小时级」与「token 成本」。
 
 ## 需要裁决的事项（附推荐默认值，spec 增量按推荐写就）
 
@@ -116,7 +116,7 @@ living 重做底稿。
   （运行终态回执捕获会话 usage 差值）、前端 modeline 列表（调度摘要 + 今日 token + 补跑标记）、`src/bindings/**`（ts-rs 重导出）、
   文案表、`lumir` skill 重新生成。
 - 验收面：视觉门禁新增「小时级调度摘要 + 今日 token + 补跑标记」场景；真机验收新增「小时级触发 / 只补最近一次 / 今日 token
-  求和」场景；既有通知标题场景的回扫由第 1 环承担，本 change 回扫「当日去重 → 时刻去重」相关既有场景期望。
+  求和」场景；既有通知标题场景的回扫由第 1 项承担，本 change 回扫「当日去重 → 时刻去重」相关既有场景期望。
 - 关联约束：冷启动 <300ms（应触发时刻集合懒算，不进启动路径）；不改写源文件铁律不受影响（本 change 不碰 vault）；
   变更默认直接切断（schema 升版不做迁移）。
 
