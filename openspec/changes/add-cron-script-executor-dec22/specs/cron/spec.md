@@ -287,9 +287,8 @@ cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件
 #### Scenario: 非法参数不落盘
 
 - **WHEN** 模型调用 `cron_task_create` 且 `at` 非法（如 `25:00`），或 `prompt` 空白、`vault` 非绝对路径、
-  脚本任务缺 `script_body` / `script_sha256` / `write_dirs` / `net_hosts`）
+  脚本任务缺 `script_body` / `script_sha256` / `write_dirs` / `net_hosts`
 - **THEN** 工具回执 `cron_task_invalid` 并带 `field` 与原因；配置文件逐字节不变；`.lumir/scripts/` 下不产生文件；无诊断事件
-  `cron_task_registered`
   `cron_task_registered`
 
 #### Scenario: 重名不覆盖

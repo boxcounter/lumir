@@ -657,8 +657,6 @@ cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件
   `vault` 非绝对路径
 - **THEN** 工具回执 `cron_task_invalid` 并带 `field` 与原因；配置文件逐字节不变；无诊断事件
   `cron_task_registered`
-- **THEN** 工具回执 `cron_task_invalid` 并带 `field` 与原因；配置文件逐字节不变；无诊断事件
-  `cron_task_registered`
 
 #### Scenario: 重名不覆盖
 
