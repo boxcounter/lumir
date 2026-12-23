@@ -3215,6 +3215,7 @@ mod tests {
             vault: link.display().to_string(),
             at: "21:00".to_string(),
             days: CronWeekday::ALL.to_vec(),
+            every_hours: None,
             prompt: "p".to_string(),
             delivery: DeliveryPolicy::RunThenNotify,
             session: SessionShape::New,
