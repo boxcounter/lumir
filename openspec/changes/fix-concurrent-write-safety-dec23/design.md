@@ -10,7 +10,9 @@
 
 ### 1.2 修法（三层）
 
-- **tmp 名唯一化**：`tmp_path_for` 生成 `<目标文件名>.tmp-{pid}-{进程内序号}-{随机段}`，同目录（rename 原子）。用 `OpenOptions::create_new(true)` 独占创建；撞名只可能是崩溃残留（pid 被回收 + 随机段相同），此时换名重试、MUST NOT 截断或删除它。注册项 id 只允许 `[A-Za-z0-9_-]`（`valid_id`），带 `.tmp-` 段的名字不可能与注册项文件同名，读者枚举目录时把它当解析失败的项跳过。
+- **tmp 名唯一化**：`tmp_path_for` 生成 `<目标文件名>.tmp-{pid}-{进程内序号}-{随机段}`，同目录（rename 原子）。用 `OpenOptions::create_new(true)` 独占创建；撞名只可能是崩溃残留（pid 被回收 + 随机段相同），此时换名重试、MUST NOT 截断或删除它。注册项 id 只允许 `[A-Za-z0-9_-]`（`valid_id`），带 `.tmp-` 段的名字不可能与注册项文件同名。
+- **枚举入口按名字跳过 tmp**（独立评审 P3 收口）：落盘在 `write_all` 成功后、`rename` 之前崩溃会留下**内容完整、合法**的 tmp（不只是半截），`read_entry_file` 会把它解析成合法条目——靠「解析失败」兜不住。于是五个枚举入口（`list_vaults` / `find_by_path` / `sweep_registry` / `registered_vault_paths` / `remap_candidates`）MUST 过**同一个**判据 `is_registry_tmp_name`（含 `.tmp-` 段或以 `.json.tmp` 结尾；MUST NOT 各写一份）。旧实现的固定名残留会被下一次成功写截断复用（自清理），新实现 `create_new` + 永不复用，残留只增不减，所以旧式 `<id>.json.tmp` 一并跳过。
+- **移除顺带清残留**：`remove_entry_at` 删掉 `<id>.json` 之后清掉该 id 的残留 tmp（`<id>.json.tmp` 与 `<id>.json.tmp-*`，best-effort）；注册项文件已不在时（幂等 `None`）也清。前缀匹配安全：id 不含 `.`，别的 id 的条目 / 残留不可能以 `<本 id>.json.tmp` 开头。跨进程在途写入的 tmp 被删时那次写入的 rename 失败并如实报错——该 id 正在被移除，那次写入本来也不该再落地。
 - **进程内写锁**：`REGISTRY_WRITE_LOCK` 把「读注册项 → 改 → 落盘」整段串行。持有范围是 `vault_register`（读上一版 `last_opened_at` → 写整项）、`mark_opened_at`、`sweep_registry`、`restore_entry_at`（目标已存在则不覆盖 → 落盘）、`remove_entry_at`（读原值 → 删文件）。锁不可重入：持锁路径一律调 `write_entry_unlocked`；`write_entry` 是带锁外壳，只给不涉及读-改-写的独立落盘（测试夹具）用。
   - 顺带关掉一条同形态的丢失面：移除与 `mark_opened` 并发时，后者可能凭旧值把用户刚移除的注册项写回（复活）。整段持锁后两者互斥。
 - **读侧重试一次**：`read_entry_file` 读到字节却解析不了时，1ms 短退避后重读一次再判 `None`；读不到（不存在 / 不可读）是确定态，不重试。
@@ -18,6 +20,7 @@
 ### 1.3 影响面与边界
 
 - 唯一 tmp 名 + 写锁下，最终路径上的内容任何时刻都是某个写者的完整版本；读者零不可解析、零「未登记」误判。
+- 完整残留 tmp 不再被枚举成注册项（同名重复 / 幽灵项 / 已移除 vault 的复活都因此关掉）；残留本身由 `remove_entry_at` 顺手清掉，长期残留只可能来自「从未被移除过」的 id。
 - **跨进程边界**：唯一 tmp 名让两个 Lumir 实例不共用 tmp 路径（不再互相截断），但读-改-写仍可能丢更新（后写者覆盖先写者），由下次 `sweep_registry` / 重新注册自愈；跨实例互斥本批不做。
 - 时序：写者之间串行，`sweep_registry` 在 5000 项注册表上原本就要 ~98ms（探针 ④ E3），持锁期间并发的 `mark_opened` / `vault_register` 排队等待；读者不取锁，不受影响。
 

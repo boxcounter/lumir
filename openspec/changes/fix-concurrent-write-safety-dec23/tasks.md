@@ -22,15 +22,22 @@
 - [x] 3.2 回归测试：读 `notes/a.md` 后外部改写，再用 `notes//a.md` / `notes/./a.md` / `./notes/a.md` /（大小写不敏感文件系统上的）`Notes/A.md` patch，全部判 `document_conflict` 且一个字节都不写；账本按文件记账（恰好一条记录）。绿读数：ok
 - [x] 3.3 变异判红（反向必红）：临时把键改回 `path.trim_start_matches("./")` → `notes//a.md` 的 patch 返回 `ok: true`（探针 E6 的原样失效），判红。恢复后判绿
 
-## 4. 验证
+## 4. 独立评审 P3 收口（合入前）：完整残留 tmp 不得被枚举成注册项
 
-- [x] 4.1 `cargo fmt --check` / `cargo clippy --all-targets -- -D warnings` / `cargo test` 全绿
-- [x] 4.2 `node tests/unit/run.mjs` 与 `node scripts/acceptance/run.mjs --check` 全绿（随 4.3 的 `scripts/gate.sh quick` 一并跑）
-- [x] 4.3 `scripts/gate.sh quick` 全绿（照抄 `GATE RESULT` 原文行与退出码，见 [proposal.md](proposal.md) 节点 2 记录）
-- [x] 4.4 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS（随 4.3 一并跑）
-- [x] 4.5 新增断言的**反向必红**实测：1.5 / 2.3 / 3.3 三处变异读数已记在各自任务项里
-- [x] 4.6 节点 2 记录按 `proposal.md`「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）；本 change 无失败项
+- [x] 4.1 `vault_registry`：新增**唯一**判据 `is_registry_tmp_name`（名字含 `.tmp-` 段或以 `.json.tmp` 结尾），五个枚举入口（`list_vaults` / `find_by_path` / `sweep_registry` / `registered_vault_paths` / `remap_candidates`）共用它按名字跳过 tmp；`tmp_path_for` 的注释与 [design.md](design.md) 里那句「读者枚举目录时把它当解析失败的项跳过」改成与实现一致（完整残留 tmp 会被解析成合法条目，只能按名字跳过）
+- [x] 4.2 `vault_registry`：`remove_entry_at` 顺带清掉该 id 的残留 tmp（`<id>.json.tmp` 与 `<id>.json.tmp-*`，best-effort；注册项文件已不在的幂等路径也清）；前缀匹配不误伤别的 id（id 不含 `.`）
+- [x] 4.3 回归测试 `complete_tmp_residue_is_never_enumerated_as_an_entry`：目录里放**完整合法**的 `<id>.json.tmp-…` 与旧式 `<id>.json.tmp` 残留，断言五个枚举入口都看不到它（列表只有真注册项、按路径查找不命中、沙箱根清单不含、治理零跃迁且不改写残留、remap 候选为空）、`remove_entry_at` 之后残留文件不在、且只清该 id 的残留。绿读数：ok（`vault_registry::tests` 13 条全 ok）
+- [x] 4.4 变异判红（反向必红）：临时让 `is_registry_tmp_name` 恒返回 `false`（去掉跳过判据）→ 判红「列表 MUST NOT 把完整残留 tmp 枚举成注册项：`["vault-live", "vault-live", "vault-gone", "vault-legacy"]`」（同名重复 + 幽灵项 + 旧式残留全被枚举成注册项）。恢复后判绿
 
-## 5. AI 入口
+## 5. 验证
 
-- [x] 5.1 不涉及：本 change 只修三处确定性缺陷，不新增 / 不改任何 capability 的模型可达途径（工具集、系统上下文、skill 正文均无变化），不重新生成 lumir skill。豁免理由：无新 capability、无新工具、无用户可见行为变化；`document_conflict` / `fs_already_exists` 的错误码与文案逐字沿用。
+- [x] 5.1 `cargo fmt --check` / `cargo clippy --all-targets -- -D warnings` / `cargo test` 全绿
+- [x] 5.2 `node tests/unit/run.mjs` 与 `node scripts/acceptance/run.mjs --check` 全绿（随 5.3 的 `scripts/gate.sh quick` 一并跑）
+- [x] 5.3 `scripts/gate.sh quick` 全绿（照抄 `GATE RESULT` 原文行与退出码，见 [proposal.md](proposal.md) 节点 2 记录）
+- [x] 5.4 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS（随 5.3 一并跑）
+- [x] 5.5 新增断言的**反向必红**实测：1.5 / 2.3 / 3.3 / 4.4 四处变异读数已记在各自任务项里
+- [x] 5.6 节点 2 记录按 `proposal.md`「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）；本 change 无失败项
+
+## 6. AI 入口
+
+- [x] 6.1 不涉及：本 change 只修三处确定性缺陷（含独立评审 P3 收口），不新增 / 不改任何 capability 的模型可达途径（工具集、系统上下文、skill 正文均无变化），不重新生成 lumir skill。豁免理由：无新 capability、无新工具、无用户可见行为变化；`document_conflict` / `fs_already_exists` 的错误码与文案逐字沿用。

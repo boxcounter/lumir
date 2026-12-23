@@ -218,7 +218,9 @@ fn registry_write_guard() -> MutexGuard<'static, ()> {
 /// 本次写入的 tmp 路径：`<目标文件名>.tmp-{pid}-{seq}-{rand}`（同目录，保证 rename 原子）。
 ///
 /// 名字里带 `.tmp-` 段与 pid / 序号 / 随机段：注册项 id 只允许 `[A-Za-z0-9_-]`（[`valid_id`]），
-/// 因此 tmp 名**不可能**与任何注册项文件同名，读者枚举注册表目录时把它当解析失败的项跳过。
+/// 因此 tmp 名**不可能**与任何注册项文件同名。但**内容完整的残留 tmp 会被解析成合法条目**
+/// （`write_all` 成功后、`rename` 之前崩溃即留下完整 JSON），所以枚举入口 MUST 按名字跳过它
+/// （[`is_registry_tmp_name`]，唯一判据），MUST NOT 靠「解析失败」兜住——那只对半截残留成立。
 /// 旧实现的固定名 `<id>.json.tmp`（`path.with_extension("json.tmp")`）不再被使用。
 fn tmp_path_for(path: &Path) -> PathBuf {
     let name = path
@@ -231,6 +233,42 @@ fn tmp_path_for(path: &Path) -> PathBuf {
         REGISTRY_TMP_SEQ.fetch_add(1, Ordering::Relaxed),
         rand::random::<u64>(),
     ))
+}
+
+/// 注册表目录里的**写入临时文件**判据（**唯一一份**，五个枚举入口共用；MUST NOT 各写一份）。
+///
+/// 为什么必须按名字跳过：落盘在 `write_all` 成功后、`rename` 之前崩溃会留下**内容完整、合法**
+/// 的 tmp（不只是半截），[`read_entry_file`] 会把它解析成合法条目——于是列表 / 按路径查找 /
+/// 治理 / 沙箱根清单 / remap 候选都会把残留枚举成同名重复或幽灵项。新实现的 tmp 名永不复用
+/// （`create_new` + 撞名换名重试），残留只增不减；旧实现的固定名 `<id>.json.tmp` 会被下一次成功
+/// 写截断复用（自清理），同样要按名字跳过。
+///
+/// 判据按名字：注册项文件名恒为 `<id>.json` 且 id 只允许 `[A-Za-z0-9_-]`（[`valid_id`]），因此
+/// 任何含 `.tmp-` 段或以 `.json.tmp` 结尾的名字都不可能是注册项。
+fn is_registry_tmp_name(name: &str) -> bool {
+    name.contains(".tmp-") || name.ends_with(".json.tmp")
+}
+
+/// 枚举注册表目录时该条目是不是写入临时文件（判据见 [`is_registry_tmp_name`]）。
+fn is_tmp_dir_entry(entry: &fs::DirEntry) -> bool {
+    is_registry_tmp_name(&entry.file_name().to_string_lossy())
+}
+
+/// 清掉某个 id 的写入残留 tmp（`<id>.json.tmp` 与 `<id>.json.tmp-*`），best-effort。
+///
+/// 前缀匹配是安全的：id 不含 `.`（[`valid_id`]），因此另一个 id 的注册项或残留都不可能以
+/// `<本 id>.json.tmp` 开头。跨进程在途写入的 tmp 被删时，那次写入的 rename 失败并如实报错
+/// ——该 id 正在被移除，那次写入本来也不该再落地。
+fn remove_residue_tmp_for(registry: &Path, id: &str) {
+    let prefix = format!("{id}.json.tmp");
+    let Ok(entries) = fs::read_dir(registry) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// 注册表项落盘（tmp + rename 原子替换，与 `vault_register` 同纪律）。
@@ -322,6 +360,9 @@ fn sweep_registry(now: i64) -> usize {
     };
     let mut changed = 0;
     for entry in entries.flatten() {
+        if is_tmp_dir_entry(&entry) {
+            continue; // 写入临时文件（含内容完整的崩溃残留）不是注册项
+        }
         let path = entry.path();
         let Some(v) = read_entry_file(&path) else {
             continue;
@@ -369,6 +410,9 @@ pub fn remap_candidates(path: &std::path::Path) -> Result<Vec<VaultWorkspace>, C
     let mut out = Vec::new();
     if let Ok(entries) = fs::read_dir(d) {
         for entry in entries.flatten() {
+            if is_tmp_dir_entry(&entry) {
+                continue; // 写入临时文件（含内容完整的崩溃残留）不是注册项
+            }
             if let Some(v) = read_entry_file(&entry.path()) {
                 if v.archived_at.is_none() && !Path::new(&v.path).exists() && v.path != target {
                     out.push(v);
@@ -392,6 +436,9 @@ fn find_by_path(ps: &str) -> Result<Option<VaultWorkspace>, CommandError> {
     {
         let entry =
             entry.map_err(|_| CommandError::new("workspace_read", "无法读取 vault 注册表项"))?;
+        if is_tmp_dir_entry(&entry) {
+            continue; // 写入临时文件（含内容完整的崩溃残留）不是注册项
+        }
         if let Some(v) = read_entry_file(&entry.path()) {
             if v.path == ps {
                 return Ok(Some(v));
@@ -413,6 +460,9 @@ pub fn registered_vault_paths() -> Result<Vec<PathBuf>, CommandError> {
         .map_err(|_| CommandError::new("workspace_read", "无法读取 vault 注册表"))?
         .flatten()
     {
+        if is_tmp_dir_entry(&entry) {
+            continue; // 写入临时文件（含内容完整的崩溃残留）不是注册项
+        }
         if let Some(v) = read_entry_file(&entry.path()) {
             out.push(PathBuf::from(v.path));
         }
@@ -565,6 +615,9 @@ pub fn list_vaults(registry: &Path, sessions: &Path) -> Result<Vec<VaultListEntr
         let entries = fs::read_dir(registry)
             .map_err(|_| CommandError::new("workspace_read", "无法读取 vault 注册表"))?;
         for entry in entries.flatten() {
+            if is_tmp_dir_entry(&entry) {
+                continue; // 写入临时文件（含内容完整的崩溃残留）不是注册项
+            }
             let Some(v) = read_entry_file(&entry.path()) else {
                 continue;
             };
@@ -674,6 +727,9 @@ fn remove_entry_at(
     let _guard = registry_write_guard();
     let path = registry.join(format!("{id}.json"));
     let Some(v) = read_entry_file(&path) else {
+        // 读不到 = 幂等 None（注册项文件原样不动），但该 id 的写入残留 tmp 仍要清掉：
+        // 残留是完整合法 JSON，不清掉就会一直留在盘上。
+        remove_residue_tmp_for(registry, id);
         return Ok(None);
     };
     // 当前 vault 不可移除（spec「当前项没有移除入口」）：按**稳定 id** 比对，不按路径字符串
@@ -689,6 +745,9 @@ fn remove_entry_at(
             .param("path", path.display().to_string())
             .param("reason", e.to_string())
     })?;
+    // 顺带清掉该 id 的写入残留 tmp（`<id>.json.tmp` / `<id>.json.tmp-*`）：残留是完整合法 JSON，
+    // 留着就是磁盘垃圾，且任何一次「按名字读注册项」的改动都可能把它当回一个已移除的 vault。
+    remove_residue_tmp_for(registry, id);
     Ok(Some(RemovedVault {
         id: v.id,
         path: v.path,
@@ -1173,6 +1232,120 @@ mod tests {
         let final_entry = read_entry_file(&entry).expect("最终注册项可解析");
         assert_eq!(final_entry.id, id);
         assert_eq!(final_entry.path, path_str);
+    }
+
+    /// **完整残留 tmp 不得被枚举成注册项**（独立评审 P3）：落盘在 `write_all` 成功后、`rename`
+    /// 之前崩溃会留下**内容完整、合法**的 tmp，`read_entry_file` 会把它解析成合法条目——靠
+    /// 「解析失败」兜不住。五个枚举入口（列表 / 按路径查找 / 治理 / 沙箱根清单 / remap 候选）
+    /// MUST 按名字跳过它（[`is_registry_tmp_name`] 唯一判据）；`remove_entry_at` MUST 顺带清掉
+    /// 该 id 的残留。
+    #[test]
+    fn complete_tmp_residue_is_never_enumerated_as_an_entry() {
+        let _serial = crate::test_support::xdg_test_lock();
+        let dir = TempDir::new();
+        _serial.set_config_home(dir.path());
+        let registry = registry_dir().expect("registry dir");
+        fs::create_dir_all(&registry).expect("create registry dir");
+        let sessions = dir.path().join("vault-sessions");
+
+        let entry = |id: &str, path: &str, last_opened_at: Option<i64>| VaultWorkspace {
+            id: id.to_string(),
+            path: path.to_string(),
+            missing_since: None,
+            archived_at: None,
+            last_opened_at,
+        };
+        let dump = |v: &VaultWorkspace| serde_json::to_vec_pretty(v).expect("serialize entry");
+
+        // 一条正常注册项（路径存在）+ 它自己的完整残留 tmp。
+        let live_vault = dir.path().join("vault-live");
+        fs::create_dir_all(&live_vault).expect("create vault-live");
+        let live_vault = live_vault.canonicalize().expect("canonicalize vault-live");
+        let live_path = live_vault.display().to_string();
+        seed_entry(&registry, "vault-live", &live_path, Some(10));
+        let live_residue = registry.join("vault-live.json.tmp-4242-0-0123456789abcdef");
+        fs::write(
+            &live_residue,
+            dump(&entry("vault-live", &live_path, Some(99))),
+        )
+        .expect("write live residue");
+
+        // 一条**只有残留、没有注册项文件**的幽灵：内容完整合法、路径不存在。
+        let gone_path = dir.path().join("vault-gone").display().to_string();
+        let residue = registry.join("vault-gone.json.tmp-4242-1-fedcba9876543210");
+        fs::write(&residue, dump(&entry("vault-gone", &gone_path, None))).expect("write residue");
+        let residue_bytes = fs::read(&residue).expect("read residue");
+        // 旧实现的固定名残留（`<id>.json.tmp`）同样要跳过。
+        let legacy_residue = registry.join("vault-legacy.json.tmp");
+        fs::write(
+            &legacy_residue,
+            dump(&entry("vault-legacy", &gone_path, None)),
+        )
+        .expect("write legacy residue");
+
+        // ① 列表：只有那条真注册项。
+        let rows = list_vaults(&registry, &sessions).expect("list vaults");
+        let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec!["vault-live"],
+            "列表 MUST NOT 把完整残留 tmp 枚举成注册项：{ids:?}"
+        );
+
+        // ② 按路径查找：幽灵路径查不到，真注册项查得到。
+        assert!(
+            find_by_path(&gone_path).expect("find by path").is_none(),
+            "按路径查找 MUST NOT 命中残留 tmp"
+        );
+        assert!(find_by_path(&live_path).expect("find by path").is_some());
+
+        // ③ 沙箱根清单：只有真注册项的根。
+        let roots = registered_vault_paths().expect("registered vault paths");
+        assert_eq!(
+            roots,
+            vec![PathBuf::from(&live_path)],
+            "沙箱根清单 MUST NOT 含残留 tmp：{roots:?}"
+        );
+
+        // ④ 治理：残留既不算一次跃迁、内容也不得被改写（治理会把「读到的项」写回它自己的路径）。
+        let changed = sweep_registry(now_ms());
+        assert_eq!(changed, 0, "治理 MUST NOT 把残留 tmp 当成注册项改写");
+        assert_eq!(
+            fs::read(&residue).expect("read residue"),
+            residue_bytes,
+            "残留 tmp 的内容 MUST NOT 被治理改写"
+        );
+
+        // ⑤ remap 候选：幽灵残留不进候选。
+        let candidates = remap_candidates(&dir.path().join("other")).expect("remap candidates");
+        assert!(
+            candidates.is_empty(),
+            "remap 候选 MUST NOT 含残留 tmp：{candidates:?}"
+        );
+
+        // ⑥ 移除顺带清残留；且只清**该 id** 的残留。
+        let removed = remove_entry_at(&registry, None, "vault-live")
+            .expect("remove vault-live")
+            .expect("removal returns the previous entry");
+        assert_eq!(removed.id, "vault-live");
+        assert!(!registry.join("vault-live.json").exists());
+        assert!(!live_residue.exists(), "移除 MUST 清掉该 id 的残留 tmp");
+        assert!(
+            residue.exists() && legacy_residue.exists(),
+            "移除某个 id MUST NOT 碰其它 id 的残留"
+        );
+        // 只有残留、没有注册项文件的 id：移除仍是幂等 None，残留照样清掉。
+        assert!(remove_entry_at(&registry, None, "vault-gone")
+            .expect("idempotent removal")
+            .is_none());
+        assert!(!residue.exists(), "移除 MUST 清掉该 id 的残留 tmp");
+        assert!(remove_entry_at(&registry, None, "vault-legacy")
+            .expect("idempotent removal")
+            .is_none());
+        assert!(
+            !legacy_residue.exists(),
+            "移除 MUST 清掉该 id 的旧式固定名残留"
+        );
     }
 
     /// 在注册表目录里落一条注册项（治理字段可缺省）。

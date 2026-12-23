@@ -20,7 +20,7 @@
 
 逐条对应 `specs/` 增量（`fs-io` / `vault-workspace` 各一条 ADDED，`harness` 一条 MODIFIED）：
 
-1. **注册表写入**：临时文件名唯一化（pid + 进程内序号 + 随机段，`create_new` 独占创建、撞名换名重试且不删残留）；进程内写锁把「读注册项 → 改 → 落盘」整段串行（`vault_register` / `mark_opened` / `sweep_registry` / `restore_entry_at` / `remove_entry_at`）；读侧解析失败时重试一次（1ms 短退避）。
+1. **注册表写入**：临时文件名唯一化（pid + 进程内序号 + 随机段，`create_new` 独占创建、撞名换名重试且不删残留）；进程内写锁把「读注册项 → 改 → 落盘」整段串行（`vault_register` / `mark_opened` / `sweep_registry` / `restore_entry_at` / `remove_entry_at`）；读侧解析失败时重试一次（1ms 短退避）；五个枚举入口按**同一个**名字判据跳过写入临时文件（独立评审 P3：落盘在 `write_all` 成功后、`rename` 之前崩溃会留下**内容完整**的 tmp，靠「解析失败」兜不住）；`remove_entry_at` 顺带清掉该 id 的残留 tmp。
 2. **CAS 写路径**：新增一把进程内互斥，包住 `save_document`（编辑器保存）、`fs_patch_file`（`vault_patch`）、`rename_entry` / `fs_move_entry`（检查-写）的「读当前字节 → 比对 → 落盘 → 回读 revision」整段；同进程内第二个写者必然看到变化并拿到 `document_conflict`（改名 / 移动路径拿 `fs_already_exists`）。
 3. **读账本键**：改用 `fs_io::resolve_in_vault_for_agent` 解析后的规范化 vault 内绝对路径，MUST NOT 另写一份路径规范化。
 
