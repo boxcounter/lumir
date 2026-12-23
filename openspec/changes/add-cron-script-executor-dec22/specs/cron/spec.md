@@ -95,6 +95,7 @@ MUST NOT 回落到 `id` 或任何替代显示；`paused` 可选，布尔，缺�
 **能力清单**（`executor` 为 `script` 时两项都 MUST 出现，缺任一按非法项丢弃 + warning）：`write_dirs` 是 vault 相对路径
 数组，每项非空、不以 `/` 开头、不含 `..` 段，解析后 MUST 落在目标 vault 内（声明 vault 之外的写入范围按非法项丢弃）；
 `net_hosts` 是主机名数组，每项非空且不含空白与 `/`。两项都可以是**空数组**（表示「不写 vault 内任何文件」/「不访问任何主机」）。
+`net_hosts` 非空**仅声明用途、不是白名单**（第一版网络不受限制，见「脚本执行者」）。
 能力清单是用户批准的对象（见「脚本执行者」），装载期只校验形状，MUST NOT 在装载期读脚本文件或解析主机。
 
 `executor` 缺省或为 `agent` 的任务出现 `script` / `script_sha256` / `interpreter` / `script_args` / `timeout` /
@@ -162,7 +163,12 @@ MUST NOT 静默忽略。脚本文件是否存在、MUST NOT 在装载期判定�
 #### Scenario: 能力清单允许空数组
 
 - **WHEN** 某任务 `executor` 为 `script`，`write_dirs` 与 `net_hosts` 都是空数组
-- **THEN** 该任务合法（表示不写 vault 内任何文件、不访问任何主机）；运行期沙箱按空的可写根与空的主机清单强制
+- **THEN** 该任务合法（表示不写 vault 内任何文件、不访问任何主机）；运行期沙箱按空的可写根强制、网络关闭（不发射网络放行规则）
+
+#### Scenario: 非空 net_hosts 仅声明用途
+
+- **WHEN** 某任务 `executor` 为 `script`，`net_hosts` 非空（如 `["api.example.com"]`）
+- **THEN** 该任务合法；`net_hosts` 仅声明用途、不是白名单——运行期网络不受限制（脚本可访问任意主机）；批准卡在确认前醒目写明「可访问任意主机」与数据外发风险
 
 #### Scenario: 声明 vault 之外的写入范围按非法项丢弃
 
@@ -356,7 +362,7 @@ cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件
 「每小时 / 每隔几小时」用 `every_hours` 表达；
 ③ 脚本任务——规则固定、不需要模型判断的重复工作可以用脚本执行者：脚本放在 `.lumir/scripts/`（agent 的写类工具写不了它，
 正文随工具参数提交、由 Lumir 在用户确认后写入）、必须自包含（运行期没有会话、没有人可问）、
-创建时 MUST 声明能力清单（可写目录 + 可访问的网络主机），**批准卡批准的是能力清单而不是脚本全文**（全文默认折叠可展开）、
+创建时 MUST 声明能力清单（可写目录 + 可访问的网络主机；`net_hosts` 非空即网络不受限制、可访问任意主机，仅声明用途不是白名单），**批准卡批准的是能力清单而不是脚本全文**（全文默认折叠可展开）、
 运行期不再逐次询问、脚本改动后不会自动运行（需经 `cron_task_confirm_script` 重新确认；能力清单变了要重新批准新增的能力）、
 脚本运行不调模型；④ 禁令
 ——MUST NOT 用 `cli_run` 手搓系统级调度（LaunchAgent plist / `launchctl` / `crontab` / `at` /
@@ -657,7 +663,9 @@ MUST NOT 重新运行（脚本运行的会话标识为空）。
 
 **能力清单**（用户批准的对象）：任务创建时脚本 MUST 声明 `write_dirs`（可写目录，vault 相对路径，必须在目标 vault 内）
 与 `net_hosts`（可访问的网络主机）。运行时 SHALL 由沙箱按声明强制：脚本的可写根 = `write_dirs`；声明之外的写入
-（含目标 vault 的其他目录、临时目录、其他 vault、Lumir 配置目录）SHALL 被沙箱拒绝；网络按 `net_hosts` 放行。
+（含目标 vault 的其他目录、临时目录、其他 vault、Lumir 配置目录）SHALL 被沙箱拒绝；网络只有两档——`net_hosts` 非空 ⇒
+发射全开网络规则、**不受限制**（可访问任意主机，`net_hosts` 仅声明用途、不是白名单），`net_hosts` 空 ⇒ 不发射网络放行规则、
+**网络关闭**（已定语义「不访问任何主机」；此档尚未实测，网络关闭时 MUST NOT 静默放行，若无法强制则不运行并给明示）。
 能力清单只收窄**写与网络**，MUST NOT 收窄读——读仍按 ADR 0011 的沙箱边界（deny 路径不可读、其他已登记 vault 不可见、
 Lumir 配置目录不可读）。
 
@@ -698,6 +706,11 @@ vault 作用域构造与可派发性检查（该能力尚未落地时，脚本�
 
 - **WHEN** 任务的 `write_dirs` 是 `["logs/"]`，脚本内容是读 `notes/b.md`（不在声明目录内、也不在 deny 里）
 - **THEN** 读取成功；`write_dirs` 只约束写入，不约束读取
+
+#### Scenario: 非空 net_hosts 网络不受限制、空则关闭
+
+- **WHEN** 任务的 `net_hosts` 是 `["api.example.com"]`，脚本发起对任意主机的出站连接
+- **THEN** 网络不受限制：出站连接被放行（`net_hosts` 仅声明用途、不是白名单）；`net_hosts` 为空时网络关闭、出站连接被拒
 
 #### Scenario: forbid 命中时脚本不运行
 
