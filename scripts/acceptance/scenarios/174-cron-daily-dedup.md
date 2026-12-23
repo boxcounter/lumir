@@ -2,7 +2,7 @@
 id: "174-cron-daily-dedup"
 item: 174
 tier: full
-title: 当日去重：通知一次后重启 + 多次切前台不再投递（§7.6）
+title: 应触发时刻去重：通知一次后重启 + 多次切前台不再投递（§7.6）
 config:
   harness:
     provider: mock
@@ -32,14 +32,14 @@ steps:
         file:
           path: "env:logs/*.jsonl"
           count: { pattern: '/^.*"event":"cron_notified".*"kind":"trigger".*$/', exact: 1 }
-      - label: cron-state.json 记录了今日 last_fired
+      - label: cron-state.json 记录了该应触发时刻的 last_fired（时刻形态）
         file:
           path: "env:cron-state.json"
-          has: '/"last_fired":\s*"\d{4}-\d{2}-\d{2}"/'
+          has: '/"last_fired":\s*"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"/'
 
-  - name: 重启应用（启动补触发必须被当日去重挡住）
+  - name: 重启应用（启动补触发必须被应触发时刻去重挡住）
     do: restart
-  # 纯负向等待，**不能**事件化（M746 核实）：当日去重命中时 `cron::plan` 返回 `Plan::Idle`，
+  # 纯负向等待，**不能**事件化（M746 核实）：去重命中时 `cron::plan` 返回 `Plan::Idle`，
   # `dispatch` 不为它落任何事件——「正确地什么都没做」在磁盘上没有正向见证。窗口取 40s ≈
   # 启动拉取（秒级）之后的第一个 30s tick，覆盖「重启绕过去重、补触发或定时器又投一次」
   # 两条路径；缩短到 tick 以下就测不到定时器那条。
@@ -47,14 +47,14 @@ steps:
     do: sleep
     ms: 40000
     expect:
-      - label: 重启后仍只有一条 trigger 通知（当日已触发不重复）
+      - label: 重启后仍只有一条 trigger 通知（该时刻已触发不重复）
         file:
           path: "env:logs/*.jsonl"
           count: { pattern: '/^.*"event":"cron_notified".*"kind":"trigger".*$/', exact: 1 }
-      - label: last_fired 保持今日（未被改写 / 未清空）
+      - label: last_fired 保持该应触发时刻（未被改写 / 未清空）
         file:
           path: "env:cron-state.json"
-          has: '/"last_fired":\s*"\d{4}-\d{2}-\d{2}"/'
+          has: '/"last_fired":\s*"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"/'
       - label: 未点击 ⇒ 全程零运行
         file:
           path: "env:logs/*.jsonl"
@@ -84,7 +84,8 @@ steps:
 ---
 
 说明（§7.6）：`at` = 今日已过时刻、状态文件在场景开始前被清空。第一条 trigger 通知投递成功后
-`last_fired` 写今日；重启（启动补触发）与多次切前台（焦点拉取触发）都必须被同一份去重状态
+`last_fired` 写「本次派发的应触发时刻」（`YYYY-MM-DD HH:MM`，change add-cron-hourly-schedule-dec21
+起去重键由本地日期改为时刻）；重启（启动补触发）与多次切前台（焦点拉取触发）都必须被同一份去重状态
 挡住。判据用 `file.count` 的精确行数（1 条），不用 `has` 的有无——后者区分不出「多投了一次」。
 横幅数量在 DND 下不可见（§7.7 边界），本场景以日志条数 + `last_fired` 为客观判据。
 

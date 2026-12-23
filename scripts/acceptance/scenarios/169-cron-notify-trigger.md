@@ -56,10 +56,10 @@ steps:
         file:
           path: "env:logs/*.jsonl"
           count: { pattern: '"event":"cron_run_started"', exact: 0 }
-      - label: cron-state.json 记录了今日 last_fired
+      - label: cron-state.json 记录了最近一次已派发的应触发时刻（last_fired，时刻形态）
         file:
           path: "env:cron-state.json"
-          has: '/"last_fired":\s*"\d{4}-\d{2}-\d{2}"/'
+          has: '/"last_fired":\s*"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"/'
       - shot: 到点后（Lumir 窗口）
 ---
 

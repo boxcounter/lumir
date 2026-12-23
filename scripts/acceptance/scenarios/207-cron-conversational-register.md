@@ -131,10 +131,10 @@ steps:
         file:
           path: "env:logs/*.jsonl"
           count: { pattern: '"event":"cron_run_started"', exact: 0 }
-      - label: cron-state.json 记录了今日 last_fired（去重状态由线程写）
+      - label: cron-state.json 记录了该应触发时刻的 last_fired（去重状态由线程写）
         file:
           path: "env:cron-state.json"
-          has: '/"last_fired":\s*"\d{4}-\d{2}-\d{2}"/'
+          has: '/"last_fired":\s*"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"/'
       - shot: 03-到点通知后
 ---
 

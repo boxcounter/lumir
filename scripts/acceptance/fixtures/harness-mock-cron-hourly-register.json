@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "好，我来注册这条每小时跑一次、今天已经过点的任务。",
+      "tool_calls": [
+        {
+          "id": "call_cron_hourly",
+          "name": "cron_task_create",
+          "arguments": "{\"id\":\"acc-cron-hourly-skip\",\"at\":\"$pastMinute\",\"every_hours\":1,\"prompt\":\"CRON-HOURLY-SKIP-PROBE 小时级注册种子：已过时刻不该再响。\",\"name\":\"验收小时级\"}"
+        }
+      ]
+    },
+    {
+      "text": "任务已注册，已过时刻不再补发。"
+    }
+  ]
+}
