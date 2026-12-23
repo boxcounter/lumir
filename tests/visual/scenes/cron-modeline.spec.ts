@@ -385,11 +385,15 @@ test("小时级与运行成本：调度摘要、今日 token 用量、补跑标�
   );
   expect(whiteSpaces, "每一段内部不换行").toEqual(["nowrap", "nowrap", "nowrap", "nowrap"]);
 
-  // 1200 / 700 / 560 三种宽度：modeline 与面板都没有横向溢出。
+  // 1200 / 700 / 560 三种宽度：modeline 与面板都没有横向溢出；各拍一张像素基线。
+  // 视口高度取 800：与 Alex 2026-12-23 过目的六张审阅截图同一视口（面板开着、「全部任务」已展开、
+  // 15:00 那行是「补跑，错过 6 次 ·」+「本次用量 150 tokens」两段）。基线只新增这 6 张。
   for (const width of [1200, 700, 560]) {
-    await page.setViewportSize({ width, height: 600 });
+    await page.setViewportSize({ width, height: 800 });
     await noOverflow(page);
     await noPanelOverflow(page);
+    await expectScreenshot(page.locator(".modeline"), `cron-modeline-${width}-hourly.png`);
+    await expectScreenshot(panel, `cron-panel-hourly-${width}.png`);
   }
 });
 
