@@ -3,7 +3,7 @@
 - Change ID: add-reviewer-selector-dec22
 - 日期: 2026-12-22
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 上位决策: [ADR 0011](../../../docs/adr/0011-harness-sandbox-and-auto-review.md) 第 7 节（审查模型）；change `harden-review-output-dec21`（已归档为 `2026-12-22-harden-review-output-dec21`）的方案 2（逐模型 JSON 能力声明）
+- 上位决策: [ADR 0011](../../../../docs/adr/0011-harness-sandbox-and-auto-review.md) 第 7 节（审查模型）；change `harden-review-output-dec21`（已归档为 `2026-12-22-harden-review-output-dec21`）的方案 2（逐模型 JSON 能力声明）
 - 依赖: `harden-review-output-dec21` 已归档；本 change 在其之上改 settings 的受保护配置条与写通道条
 
 ## 先看这里

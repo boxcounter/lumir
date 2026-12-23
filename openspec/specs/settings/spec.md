@@ -109,8 +109,9 @@ provider」动作，MUST NOT 渲染空表单骨架或伪造条目。
 ### Requirement: provider 删除的保护与替代目标
 
 删除 provider SHALL 在**同一笔保存**里解决全部硬引用，MUST NOT 产生「删掉条目、留下悬空
-引用」的中间状态。硬引用有三类：`harness.provider`（当前使用）、
-`harness.session_naming.provider`、`harness.attachment_naming.provider`。
+引用」的中间状态。硬引用有四类：`harness.provider`（当前使用）、
+`harness.session_naming.provider`、`harness.attachment_naming.provider`、
+`harness.review.provider`（审查模型）。
 
 删除确认 SHALL 在表单区域内就地呈现（MUST NOT 弹二级模态），并逐项列出命中的保护：
 
@@ -122,6 +123,9 @@ provider」动作，MUST NOT 渲染空表单骨架或伪造条目。
   可替代候选；重定向后对应的 `model` 覆盖 SHALL 被删除（它属于旧 provider 的模型清单）；
   如果删除的是当前使用项、而命名目标是「跟随当前」，面板 SHALL 明说目标会随当前 provider
   变化，并清除该目标的 `model` 覆盖。
+- **审查引用**：`harness.review.provider` 显式指向它时 SHALL 要求选择「跟随当前 provider」或另一个
+  可替代候选；重定向后 `harness.review.model` 覆盖 SHALL 被删除（它属于旧 provider 的模型清单）；
+  审查目标是「跟随当前」时面板 SHALL 明说它会随当前 provider 变化，并清除 `harness.review.model` 覆盖。
 - **草稿**：被删 provider 有未保存修改时，确认框 SHALL 多一行「该 provider 有未保存的修改，
   删除会一并丢弃」。
 
@@ -195,6 +199,11 @@ cron 任务与子代理定义里的 `model` 覆盖是软引用：删除 provider
 - **WHEN** 一个 cron 任务的 `model` 覆盖为 `k3-256k`，用户删除提供该模型的 provider
 - **THEN** 删除可以完成；面板给一条提示「该任务的模型覆盖会在下次运行时按当前 provider 重新
   校验」；`config.json` 里该任务的条目不被改写
+
+#### Scenario: 删除被审查模型引用的 provider
+
+- **WHEN** `harness.review.provider = "kimi-work"`、`harness.review.model = "k3-256k"`，用户删除 `kimi-work` 并选择 `local-lab`
+- **THEN** `harness.review.provider` 被写为 `local-lab`，`harness.review.model` 被删除；自动化节审查模型区显示 `local-lab` 的生效模型；`settings_update` 仍不能写这两个键
 
 ### Requirement: 模型接入的编辑面
 
@@ -311,7 +320,7 @@ provider 条目本身（id 与预设是身份，不是设置值）；还原后�
 读 SHALL 为一份只含设置面的快照，至少区分：provider 条目（id / 预设 / 可用状态 / 引用面）、
 键缺席（跟随默认）与键显式存在、raw 文件值与装载后的生效值（`wire_api` 的 raw SHALL 是文件里
 的原 JSON 值，生效方言另给 `effective.wire_api`）、API Key 的「已配置」状态（不含完整值）、
-当前使用项、两个命名目标的解析结果、`harness.web_access.enabled` / `.approval` 的 raw 与生效值、
+当前使用项、两个命名目标的解析结果、审查目标的解析结果（raw 覆盖、provider 与 model 选项、解析后的 provider 与模型、是否跟随当前、悬空回落、该模型的 JSON 对象输出声明与当前协议是否支持）、`harness.web_access.enabled` / `.approval` 的 raw 与生效值、
 Web Invalid 诊断及实际 provider 状态、`harness.web_access.origin_deny` 中规范 `web_fetch(origin)` 列表、
 文件状态（缺失 / 可解析 / 不可解析）。快照 SHALL 在顶层携带 `revision`：所有非 Invalid 快照都有
 （文件缺失把文件视为空对象、按同一 revision 算法计算，首次接入也能填 `base_revision`），
@@ -327,7 +336,11 @@ patch SHALL 只携带本次改动的字段，MUST NOT 携带整份配置。patch
 删 model 键 = 用目标 provider 的生效模型；写入的 provider SHALL 是合法、非 `mock`、未被装载期
 忽略的条目，写入的 model SHALL 在目标 provider 的清单内；换 provider SHALL 清除该组 model
 覆盖（同一笔里显式写入的 model 按新目标校验）。开关关闭 MUST NOT 使 patch 删除或清空这两个
-键。同一笔 patch 中，添加项的 id MUST NOT 等于本笔删除项的 id（id 复用 SHALL 拆成两次保存，
+键。patch SHALL 另支持审查目标的 `harness.review.provider` / `harness.review.model` 覆盖键（写入或删键），
+口径与命名目标相同：删 provider 键 = 跟随当前、删 model 键 = 用目标 provider 的生效模型；写入的
+provider SHALL 是合法、非 `mock`、未被装载期忽略的条目，写入的 model SHALL 在目标 provider 的清单内；
+换 provider SHALL 清除 `harness.review.model` 覆盖（同一笔里显式写入的 model 按新目标校验）。审查目标
+没有开关，任何 patch 都 MUST NOT 删除或清空这两个键。同一笔 patch 中，添加项的 id MUST NOT 等于本笔删除项的 id（id 复用 SHALL 拆成两次保存，
 MUST NOT 依赖处理顺序）。patch SHALL 支持 `harness.web_access.enabled` 与 `.approval` 的写入 /
 删键（删键分别回到 true / allow_all），并支持 `add_origin` / `remove_origin` / `clear_origins`
 操作既有 `harness.web_access.origin_deny` 中规范 `web_fetch(origin)`；origin 操作 MUST NOT 改其它配置、
@@ -354,7 +367,7 @@ MUST NOT 在不可 round-trip 的文件上写入。Web 访问 writer SHALL 支�
 拒绝且文件不变。阻断级词表 SHALL 由 Rust 单一维护，MUST NOT 由前端判定。
 
 patch SHALL 携带设置面 revision（覆盖 provider 条目、`harness.provider`、四个自动化开关与
-两个命名目标的 provider / model 键、`harness.web_access.enabled` / `.approval`，以及
+两个命名目标的 provider / model 键、审查目标的 provider / model 键、`harness.web_access.enabled` / `.approval`，以及
 `harness.web_access.origin_deny`；不覆盖由模型 chip 写回的 `providers.<id>.model`）；锁内现读的
 revision 不一致时 SHALL 返回 `settings_revision_conflict`，文件逐字节不变，由用户选择重新载入或
 以本页为准。以本页为准 SHALL 在当前文件上重新应用同一 patch，MUST NOT 用打开时的旧快照整份覆盖。
@@ -495,6 +508,11 @@ revision 不一致时 SHALL 返回 `settings_revision_conflict`，文件逐字�
 
 - **WHEN** 原模型已经声明 JSON 输出能力，用户保存不同的有效服务地址或协议
 - **THEN** 旧声明在同笔保存中失效，未识别字段保留；仅增加地址末尾斜杠则保留声明
+
+#### Scenario: 审查目标写入与删键
+
+- **WHEN** 用户在审查模型区把目标 provider 选为 `local-lab`、目标模型选为 `m1` 并保存；随后改回「跟随当前 provider」并保存
+- **THEN** 第一次保存后 `harness.review.provider` 写为 `local-lab`、`harness.review.model` 写为 `m1`；第二次保存后两个键都被删除；`settings_update` 写这两个键仍整笔拒绝
 
 ### Requirement: 设置面的校验与警告呈现
 
@@ -920,9 +938,44 @@ provider 集合 SHALL 是动态集合：用户可以添加任意数量的合法 
 
 ### Requirement: 受保护配置的拒绝与说明
 
-系统 SHALL 维护唯一一张受保护配置表（键模式、理由、手工修改入口），首批包含 `harness.review.*`、`harness.web_access.approval`、`harness.subagents.enabled`、各 provider 的 `api_key`、`harness.web_access.tavily.api_key` 与 providers 结构增删。`settings_update` 命中任一键 MUST 整笔拒绝并返回 `settings_key_protected`，回执携带理由与入口原文；模型 MUST 在回复中原样转达，MUST NOT 改用手编文件等手段绕过。`lumir` skill 的受保护配置节 SHALL 由同一张表生成。
+系统 SHALL 维护唯一一张受保护配置表（键模式、理由、手工修改入口），首批包含 `harness.review.*`、`harness.web_access.approval`、`harness.subagents.enabled`、各 provider 的 `api_key`、`harness.web_access.tavily.api_key` 与 providers 结构增删。`settings_update` 命中任一键 MUST 整笔拒绝并返回 `settings_key_protected`，回执携带理由与入口原文；模型 MUST 在回复中原样转达，MUST NOT 改用手编文件等手段绕过。`lumir` skill 的受保护配置节 SHALL 由同一张表生成。设置面板的强类型审查目标字段不属于 `settings_update` 的写入形态；面板写入 MUST NOT 使 `settings_update` 获得写 `harness.review.*` 的能力。
 
 #### Scenario: 请求换审查模型
 
 - **WHEN** 用户请求把审查模型换成另一个模型
-- **THEN** `settings_update` 返回 `settings_key_protected`，模型原样转达理由「审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。」和入口「手编 config.json 的 harness.review.provider / harness.review.model」，配置文件不变
+- **THEN** `settings_update` 返回 `settings_key_protected`，模型原样转达理由「审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。」和入口「设置面板自动化节的审查模型区，或手编 config.json 的 harness.review.provider / harness.review.model」，配置文件不变
+
+### Requirement: 审查模型的选择区
+
+设置面板的自动化节 SHALL 另含独立的「审查模型」区，位于两个命名目标之后、网页访问之前；它不改变四个自动化开关的数量、顺序与归属，MUST NOT 新增顶层分区（面板保持单页三节）。
+
+该区 SHALL 提供两个可编辑的选择控件：目标 provider 与目标模型。默认分别是「跟随当前 provider」与「目标 provider 的生效模型」，默认值 SHALL 以删键表达（`harness.review.provider` / `harness.review.model` 缺省），MUST NOT 把当前 provider 的 id 快照进配置。
+
+- provider 选项 SHALL 是合法、非 `mock`、未被装载期忽略的 provider（规范顺序，当前使用项带标记）；当前值悬空时 SHALL 保留原始值并标注「不存在，已回落」，MUST NOT 静默改写。
+- 模型选项 SHALL 只来自目标 provider 的 `models` 清单，每项 SHALL 标出该模型的 JSON 对象输出声明；MUST NOT 提供清单外的模型，也 MUST NOT 另建可用模型表。
+- 文件里已有、但不在目标清单的覆盖模型 SHALL 原样保留并标注「不在清单，已回落生效模型」，与命名目标同口径。
+- 改变目标 provider 时，`harness.review.model` 覆盖 SHALL 在草稿里被清除。
+
+该区 SHALL 在选择旁只显示一行实际生效说明：解析后的 provider 与模型、跟随当前还是指定目标（含悬空回落）、该模型是否声明 JSON 对象输出以及当前协议是否支持、生效时机（下一次审查）。该行 SHALL 写明「AI 不能修改审查模型」。MUST NOT 再渲染独立的审查目标摘要框或第二块读数。
+
+目标改变 SHALL 只改草稿，点「保存」才写入。设置面快照与 patch 的口径见「设置写通道」条；删除被审查目标引用的 provider 的保护见「provider 删除的保护与替代目标」条；`settings_update` 对 `harness.review.*` 的拒绝见「受保护配置的拒绝与说明」条。
+
+#### Scenario: 默认跟随当前 provider
+
+- **WHEN** `harness.review` 两键缺省，当前使用 `kimi-work`
+- **THEN** 审查模型区显示 provider =「跟随当前 provider（默认）」、模型 =「生效模型（默认：<模型>）」，一行说明写「实际：kimi-work / <模型> · 跟随当前 provider · <JSON 能力读数> · 下一次审查生效 · AI 不能修改审查模型」
+
+#### Scenario: 指定目标并标出 JSON 能力
+
+- **WHEN** 用户把目标 provider 选为 `local-lab`，再选一个未声明 `json_object` 的模型
+- **THEN** 模型选项只列 `local-lab` 的模型并标出各自的 JSON 对象输出声明；说明行写「实际：local-lab / <模型> · 指定目标 · 未声明 JSON 对象输出 · 下一次审查生效」；保存后 `harness.review.provider` 写为 `local-lab`
+
+#### Scenario: 切换目标 provider 清除旧模型覆盖
+
+- **WHEN** `harness.review.provider = "kimi-work"`、`harness.review.model = "k3-128k"`，用户把 provider 改为 `deepseek`
+- **THEN** 模型选择重置为「生效模型（默认：<模型>）」；保存后 `harness.review.model` 键被删除
+
+#### Scenario: 悬空目标保留并标注
+
+- **WHEN** `harness.review.provider` 指向一个已不存在的 provider id
+- **THEN** provider 选择器保留该原始值并标注「不存在，已回落」；说明行写实际回落的会话当前 provider 与其生效模型；保存其它键 MUST NOT 静默改写这两个键
