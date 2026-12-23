@@ -235,6 +235,11 @@ struct RuntimeInner {
     /// 私有的 `TauriEventSink` 上。`lib.rs` 在 setup 里装配；隔离运行（`Runtime::isolated()`）
     /// 不装配——健康只进日志，不向面板呈现。`None` = 无面板可发（测试 / 运行槽）。
     persistence_forward: Mutex<Option<Arc<dyn events::EventSink>>>,
+    /// 预取的一次 provider 请求许可（change add-cron-cross-vault-run-dec21）：无人值守运行
+    /// 起跑前按 `cron::UNATTENDED_PROVIDER_WAIT` 等到的那一枚，交给本次运行的**第一个** provider
+    /// 请求消费（`SessionContext::request_permit` 取走它）；之后的请求照常走闸。运行实例随运行
+    /// 结束回收，未被消费的许可随之归还——不会永久占住一个名额。
+    initial_permit: Mutex<Option<scheduler::RequestPermit>>,
 }
 
 /// 一次运行的终态读数（`cron_run_finished` 回执的素材）：成功与否只由 turn 的终态事件决定，
@@ -313,6 +318,7 @@ impl Default for Runtime {
                 terminal: Mutex::new(None),
                 tool_policies: Mutex::new(HashMap::new()),
                 persistence_forward: Mutex::new(None),
+                initial_permit: Mutex::new(None),
             }),
         }
     }
@@ -333,6 +339,24 @@ impl Runtime {
     /// 据此判 `RejectUnavailable`（`gated_execute` 在生成预览之前短路中止本运行）。
     pub fn is_isolated(&self) -> bool {
         self.inner.isolated
+    }
+
+    /// 挂上本次运行的预取 provider 许可（见 `RuntimeInner::initial_permit`）。
+    pub(crate) fn set_initial_permit(&self, permit: scheduler::RequestPermit) {
+        *self
+            .inner
+            .initial_permit
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(permit);
+    }
+
+    /// 取走预取的 provider 许可（没有即 `None`，调用方照常走闸）。
+    pub(crate) fn take_initial_permit(&self) -> Option<scheduler::RequestPermit> {
+        self.inner
+            .initial_permit
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
     }
 
     /// 装配留存健康的事件出口（`lib.rs` setup 在 `.manage(Runtime::default())` 之后调用一次）。
@@ -3832,6 +3856,335 @@ pub struct CronRunRequest {
     pub model: Option<String>,
 }
 
+/// cron 运行的终态回执形态（两个入口的**唯一**差别）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CronReceipt {
+    /// 交互槽位（点击发起 / 立即运行）：终态事件交前端接线层，由 `cron_run_result` 命令回执。
+    Event,
+    /// 无人值守槽位：终态由 completion 闭包直接投给守护线程（`crate::cron_run_result`），
+    /// 不经前端——后台运行不要求主窗口在场，也不发 `cron:run_finished`。
+    Direct,
+}
+
+/// cron 运行契约的入口校验（两个入口共用）：返回 `(task, run_id)`。
+fn validate_cron_spec(spec: &run::RunSpec) -> Result<(String, String), CommandError> {
+    if spec.background {
+        return Err(CommandError::new(
+            "run_spec_invalid",
+            "cron 运行不是后台委派",
+        ));
+    }
+    // cron 只有轮次预算（`max_tokens` / `deadline` 无人值守路径不参与判定）：带了别的闸即拒，
+    // 不让契约声明一个没有消费者的阈值。
+    if spec.budget.max_tokens != 0 || spec.budget.deadline.is_some() {
+        return Err(CommandError::new(
+            "run_spec_invalid",
+            "cron 运行只支持轮次预算",
+        ));
+    }
+    if !(config::LOOP_MAX_MIN..=config::LOOP_MAX_MAX).contains(&spec.budget.max_rounds) {
+        return Err(CommandError::new(
+            "run_spec_invalid",
+            "轮次预算超出合法区间",
+        ));
+    }
+    // 触发来源必须是 cron：`task` + `run_id` 是终态回执与去重状态的关联键。
+    let run::RunOrigin::Cron { task, run_id } = spec.origin.clone() else {
+        return Err(CommandError::new(
+            "run_spec_invalid",
+            "cron 运行只接受 cron 触发来源",
+        ));
+    };
+    if let Some(unknown) = spec.tool_policy.allow.iter().find(|name| {
+        !tools::TOOL_NAMES.contains(&name.as_str()) && name.as_str() != tools::LANDING_TOOL_NAME
+    }) {
+        return Err(CommandError::new(
+            "run_spec_invalid",
+            format!("工具白名单含未知工具：{unknown}"),
+        ));
+    }
+    Ok((task, run_id))
+}
+
+/// 不读 `VaultState` 的 `VaultScope` 构造点（change add-cron-cross-vault-run-dec21 tasks 1.1）：
+/// `root` = 目标 vault 的规范化根；`policy` = `IgnorePolicy::load`（与打开链路同一范式，
+/// `commands.rs` 的 `prepare_open`）；`vault_id` 由调用方从注册表**只读**查找给出；
+/// `session = None`（该 vault 的当前会话）。
+///
+/// 本函数 MUST NOT 读 `VaultState`——后台运行绝不碰用户当前打开的 vault（单测
+/// `unattended_scope_never_reads_vault_state` 按源码钉住这条边界）。
+pub(crate) fn vault_scope_for_target(root: &std::path::Path, vault_id: &str) -> VaultScope {
+    let vault_config = config::load()
+        .map(|snapshot| snapshot.config.vault)
+        .unwrap_or_default();
+    VaultScope {
+        root: root.to_path_buf(),
+        policy: IgnorePolicy::load(root, &vault_config.rule_files, &vault_config.ignore),
+        vault_id: vault_id.to_string(),
+        session: None,
+    }
+}
+
+/// 无人值守运行的过期上下文闸（change add-cron-cross-vault-run-dec21；lead 2026-12-23 裁决）：
+/// provider 许可等待最多 [`crate::cron::UNATTENDED_PROVIDER_WAIT`]，期间任务可能被移除 / 暂停 /
+/// 重新注册换目标 vault。起跑前重读配置核对——任务已删、已暂停、或目标 vault 已变都判
+/// `task_changed`，不按过期上下文（旧 prompt / 旧 vault）起跑。
+fn ensure_task_current(task_id: &str, target_root: &std::path::Path) -> Result<(), CommandError> {
+    let snapshot = config::load()?;
+    let (scheduled, _drift) = crate::cron::schedule_of(&snapshot.config.cron.tasks);
+    let Some(task) = scheduled
+        .iter()
+        .find(|scheduled| scheduled.task.id == task_id)
+    else {
+        return Err(CommandError::new(
+            "task_changed",
+            "任务已删除或不存在，本次运行未发起",
+        ));
+    };
+    if task.task.paused {
+        return Err(CommandError::new(
+            "task_changed",
+            "任务已暂停，本次运行未发起",
+        ));
+    }
+    let canonical =
+        |path: &std::path::Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if canonical(std::path::Path::new(&task.vault_root)) != canonical(target_root) {
+        return Err(CommandError::new(
+            "task_changed",
+            "任务目标 vault 已改变，本次运行未发起",
+        ));
+    }
+    Ok(())
+}
+
+/// 一次 cron 运行的发起（两个入口共用的**唯一**运行实现）：装配配置与会话形态、注入落地回报
+/// 端口与用量累加器、起 `start_turn`、记 `cron_run_started`。
+///
+/// `admission` = 无人值守运行的 provider 许可准入上限（`Some` 时在起跑前按该上限等一枚许可，
+/// 超时即 `provider_queue_timeout`、**不发起**；`None` = 交互槽位，照常在第一次请求时取许可）。
+struct CronLaunch {
+    spec: run::RunSpec,
+    trigger: String,
+    prompt: String,
+    shape: config::SessionShape,
+    session_id: Option<String>,
+    model: Option<String>,
+}
+
+fn launch_cron_run(
+    app: &tauri::AppHandle,
+    run_runtime: Runtime,
+    scope: VaultScope,
+    launch: CronLaunch,
+    receipt: CronReceipt,
+    admission: Option<std::time::Duration>,
+) -> Result<(), CommandError> {
+    let CronLaunch {
+        spec,
+        trigger,
+        prompt,
+        shape,
+        session_id,
+        model,
+    } = launch;
+    let (task, run_id) = validate_cron_spec(&spec)?;
+    let mut base = config::load()?.config.harness;
+    // 契约的轮次预算是本次运行的唯一预算来源（cron 启动装载 / 运行期经注册通道重载；
+    // 配置文件变化本身不触发重读，改动最迟在下一次启动或下一次注册重载时生效）。
+    base.loop_max = spec.budget.max_rounds;
+    let (config, warning) = with_model_override(&base, model.as_deref());
+    if let Some(warning) = warning {
+        crate::logging::config_warning("cron", &warning);
+    }
+    // 发送期缺失态（task 4.7）：无人值守运行同样在建会话之前失败并回执人话错误。
+    llm::send_preflight(&config)?;
+    // provider 许可准入（change add-cron-cross-vault-run-dec21；lead 2026-12-23 裁决）：
+    // 无人值守运行起跑前最多等 `admission` 这么久；超时即「未发起」（`provider_queue_timeout`），
+    // 不建会话、不起线程。拿到的那一枚交给本次运行的第一个 provider 请求消费。
+    let permit = match admission {
+        Some(timeout) => Some(
+            scheduler::acquire_provider_request_until(
+                &config.provider,
+                config.subagents.max_concurrent,
+                scheduler::RequestPriority::Child,
+                Some(timeout),
+            )
+            .ok_or_else(|| {
+                CommandError::new(
+                    "provider_queue_timeout",
+                    "排队等模型服务许可超时，本次运行未发起",
+                )
+            })?,
+        ),
+        None => None,
+    };
+    // 无人值守运行在 provider 许可等待期间任务可能被移除 / 暂停 / 换目标（lead 2026-12-23 裁决）：
+    // 起跑前重读配置核对一次，过期上下文（任务已删 / 已暂停 / 目标 vault 已变）不得起跑。
+    if admission.is_some() {
+        ensure_task_current(&task, &scope.root)?;
+    }
+    // 会话形态（design §6.3）：`new` 新建；`dedicated` 用状态里的 session_id 续写（缺少即新建）。
+    // 续写失败（源文件缺失 / 损坏）回落新建——任务不因历史留存缺失而停摆。
+    match (shape, session_id.as_deref()) {
+        (config::SessionShape::Dedicated, Some(id)) => {
+            if let Err(error) = run_runtime.resume_session(&scope, &config, id) {
+                if error.code == "harness_busy" {
+                    return Err(error);
+                }
+                crate::logging::config_warning(
+                    "cron",
+                    &format!(
+                        "专用会话 {id} 无法恢复（{}），本次改为新建会话",
+                        error.message
+                    ),
+                );
+                run_runtime.new_session(&scope)?;
+            }
+        }
+        _ => run_runtime.new_session(&scope)?,
+    }
+    if let Some(permit) = permit {
+        run_runtime.set_initial_permit(permit);
+    }
+    let log_task = task.clone();
+    // 落地位置回报端口（change add-cron-run-landing-dec22）：每一次 cron 运行都注入一个接收端
+    // （含无人值守），端口持有任务 / 运行身份与共享落地表，工具线程写、守护线程终态取走。
+    let landing = std::sync::Arc::new(crate::LandingToolPort::new(
+        task.clone(),
+        run_id.clone(),
+        app.state::<crate::CronRuntime>().landings(),
+    ));
+    let completion_runtime = run_runtime.clone();
+    let scope_for_turn = scope.clone();
+    let app_for_turn = app.clone();
+    // 本次运行的用量累加器（change add-cron-hourly-schedule-dec21）：每轮往返与压缩调用的用量
+    // 累加在这里，终态时交给守护线程写进运行记录。`new` 会话即会话总量；`dedicated` 会话跨次
+    // 累计，这里累加的是**本次运行**的增量，天然不重复计数。
+    let usage_sink = std::sync::Arc::new(std::sync::Mutex::new(crate::cron::RunUsage::default()));
+    let usage_for_completion = usage_sink.clone();
+    let completion: Box<dyn FnOnce() + Send> = Box::new(move || {
+        let terminal = completion_runtime.take_terminal().unwrap_or(TurnTerminal {
+            ok: false,
+            error: Some("no_terminal".to_string()),
+        });
+        let session_id = completion_runtime.current_session_id(&scope_for_turn);
+        if let Ok(usage) = usage_for_completion.lock() {
+            if usage.total() > 0 {
+                app_for_turn
+                    .state::<crate::CronRuntime>()
+                    .record_usage(&run_id, *usage);
+            }
+        }
+        match receipt {
+            CronReceipt::Direct => crate::cron_run_result(
+                &app_for_turn,
+                &run_id,
+                terminal.ok,
+                session_id,
+                terminal.error,
+            ),
+            CronReceipt::Event => {
+                let payload = serde_json::json!({
+                    "run_id": run_id,
+                    "task": task,
+                    "ok": terminal.ok,
+                    "session_id": session_id,
+                    "error": terminal.error,
+                });
+                use tauri::Emitter;
+                if let Err(error) = app_for_turn.emit(crate::CRON_RUN_FINISHED_EVENT, payload) {
+                    crate::logging::config_warning(
+                        "cron",
+                        &format!("运行终态事件投递失败，回执可能丢失：{error}"),
+                    );
+                }
+            }
+        }
+    });
+    let parts = vec![attachments::DeliveryPart {
+        kind: "text".to_string(),
+        text: Some(prompt),
+        name: None,
+        label: None,
+    }];
+    start_turn(
+        app.clone(),
+        run_runtime,
+        scope,
+        config,
+        parts,
+        None,
+        Vec::new(),
+        // 契约的工具白名单原样交给运行层：`SessionContext` 只暴露其中声明的工具。
+        // 定时 / 点击两个槽位共用这一条链路（点击槽也用契约值，不回落交互全量）。
+        Some(spec.tool_policy),
+        Some(landing),
+        Some(usage_sink),
+        Some(completion),
+        // cron 运行（含交互槽）：失败按运行契约回执，不产生可重试状态（design §8）。
+        turn::TurnOrigin::Cron,
+    )?;
+    // 交接被接受（acquire 成功、线程已起）才记「运行已开始」——失败路径由前端回执落终态。
+    crate::logging::cron_run_started(&log_task, &trigger, shape.as_str(), model.as_deref());
+    Ok(())
+}
+
+/// 无人值守 cron 运行的**后端起跑入口**（change add-cron-cross-vault-run-dec21 tasks 2.1）：
+/// 进程内调用（不是 tauri command），按目标 vault 装配、不读 `VaultState`、不经前端。
+///
+/// 与 `harness_cron_run` 共用 [`launch_cron_run`] 这一条运行实现（`Runtime::isolated()` +
+/// `start_turn`），差别只有槽位（无人值守）、终态回执（直接投守护线程）与 provider 许可准入
+/// （[`crate::cron::UNATTENDED_PROVIDER_WAIT`]）。MUST NOT 另写一套发送 / 装配逻辑。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn start_unattended_run(
+    app: &tauri::AppHandle,
+    spec: run::RunSpec,
+    trigger: &str,
+    target_root: &std::path::Path,
+    vault_id: &str,
+    prompt: String,
+    session: &str,
+    session_id: Option<String>,
+    model: Option<String>,
+) -> Result<(), CommandError> {
+    // 入口只接受无人值守契约：会话目标与批准策略必须自洽（cron 入口不接受子运行目标）。
+    if !matches!(spec.session_target, run::SessionTarget::Unattended { .. }) {
+        return Err(CommandError::new(
+            "run_spec_invalid",
+            "无人值守运行只接受无人值守会话目标",
+        ));
+    }
+    if spec.approval_policy != run::ApprovalPolicy::RejectUnavailable {
+        return Err(CommandError::new(
+            "run_spec_invalid",
+            "会话目标与批准策略不一致",
+        ));
+    }
+    let shape = config::SessionShape::parse(session).ok_or_else(|| {
+        CommandError::new(
+            "harness_session_invalid",
+            format!("未知的会话形态：{session}"),
+        )
+    })?;
+    let scope = vault_scope_for_target(target_root, vault_id);
+    launch_cron_run(
+        app,
+        Runtime::isolated(),
+        scope,
+        CronLaunch {
+            spec,
+            trigger: trigger.to_string(),
+            prompt,
+            shape,
+            session_id,
+            model,
+        },
+        CronReceipt::Direct,
+        Some(crate::cron::UNATTENDED_PROVIDER_WAIT),
+    )
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub fn harness_cron_run(
     vault: tauri::State<'_, crate::commands::VaultState>,
@@ -3870,45 +4223,11 @@ pub fn harness_cron_run(
             "会话目标与批准策略不一致",
         ));
     }
-    if spec.background {
-        return Err(CommandError::new(
-            "run_spec_invalid",
-            "cron 运行不是后台委派",
-        ));
-    }
-    // cron 只有轮次预算（`max_tokens` / `deadline` 无人值守路径不参与判定）：带了别的闸即拒，
-    // 不让契约声明一个没有消费者的阈值。
-    if spec.budget.max_tokens != 0 || spec.budget.deadline.is_some() {
-        return Err(CommandError::new(
-            "run_spec_invalid",
-            "cron 运行只支持轮次预算",
-        ));
-    }
-    if !(config::LOOP_MAX_MIN..=config::LOOP_MAX_MAX).contains(&spec.budget.max_rounds) {
-        return Err(CommandError::new(
-            "run_spec_invalid",
-            "轮次预算超出合法区间",
-        ));
-    }
-    // 触发来源必须是 cron：`task` + `run_id` 是终态回执与去重状态的关联键。
-    let run::RunOrigin::Cron { task, run_id } = spec.origin.clone() else {
-        return Err(CommandError::new(
-            "run_spec_invalid",
-            "cron 运行只接受 cron 触发来源",
-        ));
-    };
-    if let Some(unknown) = spec.tool_policy.allow.iter().find(|name| {
-        !tools::TOOL_NAMES.contains(&name.as_str()) && name.as_str() != tools::LANDING_TOOL_NAME
-    }) {
-        return Err(CommandError::new(
-            "run_spec_invalid",
-            format!("工具白名单含未知工具：{unknown}"),
-        ));
-    }
+    validate_cron_spec(&spec)?;
     let scope = vault_scope(&vault)?;
-    // 目标 vault 必须已是当前 vault：无人值守运行不切换用户界面，点击运行由前端先走既有
-    // vault 打开链路（design §6.5）。两侧都做 canonicalize——配置里的绝对路径可能是
-    // `/tmp/...` 而 vault 根是 `/private/tmp/...`（macOS 软链），逐字比较会假判不同。
+    // 目标 vault 必须已是当前 vault：点击 / 立即运行由前端先走既有 vault 打开链路（design §6.5）。
+    // 两侧都做 canonicalize——配置里的绝对路径可能是 `/tmp/...` 而 vault 根是 `/private/tmp/...`
+    // （macOS 软链），逐字比较会假判不同。无人值守运行不经这里（见 `start_unattended_run`）。
     let canonical =
         |path: &std::path::Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let target = canonical(std::path::Path::new(&target_vault));
@@ -3924,106 +4243,21 @@ pub fn harness_cron_run(
             format!("未知的会话形态：{session}"),
         )
     })?;
-    let mut base = config::load()?.config.harness;
-    // 契约的轮次预算是本次运行的唯一预算来源（cron 启动装载 / 运行期经注册通道重载；
-    // 配置文件变化本身不触发重读，改动最迟在下一次启动或下一次注册重载时生效）。
-    base.loop_max = spec.budget.max_rounds;
-    let (config, warning) = with_model_override(&base, model.as_deref());
-    if let Some(warning) = warning {
-        crate::logging::config_warning("cron", &warning);
-    }
-    // 发送期缺失态（task 4.7）：无人值守运行同样在建会话之前失败并回执人话错误。
-    llm::send_preflight(&config)?;
-    // 会话形态（design §6.3）：`new` 新建；`dedicated` 用状态里的 session_id 续写（缺少即新建）。
-    // 续写失败（源文件缺失 / 损坏）回落新建——任务不因历史留存缺失而停摆。
-    match (shape, session_id.as_deref()) {
-        (config::SessionShape::Dedicated, Some(id)) => {
-            if let Err(error) = run_runtime.resume_session(&scope, &config, id) {
-                if error.code == "harness_busy" {
-                    return Err(error);
-                }
-                crate::logging::config_warning(
-                    "cron",
-                    &format!(
-                        "专用会话 {id} 无法恢复（{}），本次改为新建会话",
-                        error.message
-                    ),
-                );
-                run_runtime.new_session(&scope)?;
-            }
-        }
-        _ => run_runtime.new_session(&scope)?,
-    }
-    let log_task = task.clone();
-    // 落地位置回报端口（change add-cron-run-landing-dec22）：每一次 cron 运行都注入一个接收端
-    // （含无人值守），端口持有任务 / 运行身份与共享落地表，工具线程写、守护线程终态取走。
-    let landing = std::sync::Arc::new(crate::LandingToolPort::new(
-        task.clone(),
-        run_id.clone(),
-        app.state::<crate::CronRuntime>().landings(),
-    ));
-    let completion_runtime = run_runtime.clone();
-    let scope_for_turn = scope.clone();
-    let app_for_turn = app.clone();
-    // 本次运行的用量累加器（change add-cron-hourly-schedule-dec21）：每轮往返与压缩调用的用量
-    // 累加在这里，终态时交给守护线程写进运行记录。`new` 会话即会话总量；`dedicated` 会话跨次
-    // 累计，这里累加的是**本次运行**的增量，天然不重复计数。
-    let usage_sink = std::sync::Arc::new(std::sync::Mutex::new(crate::cron::RunUsage::default()));
-    let usage_for_completion = usage_sink.clone();
-    let completion: Box<dyn FnOnce() + Send> = Box::new(move || {
-        let terminal = completion_runtime.take_terminal().unwrap_or(TurnTerminal {
-            ok: false,
-            error: Some("no_terminal".to_string()),
-        });
-        let session_id = completion_runtime.current_session_id(&scope_for_turn);
-        if let Ok(usage) = usage_for_completion.lock() {
-            if usage.total() > 0 {
-                app_for_turn
-                    .state::<crate::CronRuntime>()
-                    .record_usage(&run_id, *usage);
-            }
-        }
-        let payload = serde_json::json!({
-            "run_id": run_id,
-            "task": task,
-            "ok": terminal.ok,
-            "session_id": session_id,
-            "error": terminal.error,
-        });
-        use tauri::Emitter;
-        if let Err(error) = app_for_turn.emit(crate::CRON_RUN_FINISHED_EVENT, payload) {
-            crate::logging::config_warning(
-                "cron",
-                &format!("运行终态事件投递失败，回执可能丢失：{error}"),
-            );
-        }
-    });
-    let parts = vec![attachments::DeliveryPart {
-        kind: "text".to_string(),
-        text: Some(prompt),
-        name: None,
-        label: None,
-    }];
-    start_turn(
-        app,
+    launch_cron_run(
+        &app,
         run_runtime,
         scope,
-        config,
-        parts,
+        CronLaunch {
+            spec,
+            trigger,
+            prompt,
+            shape,
+            session_id,
+            model,
+        },
+        CronReceipt::Event,
         None,
-        Vec::new(),
-        // 契约的工具白名单原样交给运行层：`SessionContext` 只暴露其中声明的工具。
-        // 定时 / 点击两个槽位共用这一条链路（点击槽也用契约值，不回落交互全量）。
-        Some(spec.tool_policy),
-        Some(landing),
-        Some(usage_sink),
-        Some(completion),
-        // cron 运行（含交互槽）：失败按运行契约回执，不产生可重试状态（design §8）。
-        turn::TurnOrigin::Cron,
-    )?;
-    // 交接被接受（acquire 成功、线程已起）才记「运行已开始」——失败路径由前端回执落终态。
-    crate::logging::cron_run_started(&log_task, &trigger, shape.as_str(), model.as_deref());
-    Ok(())
+    )
 }
 
 /// 任务 `model` 覆盖的解析（change add-cron-runtime-daemon §3.7；change

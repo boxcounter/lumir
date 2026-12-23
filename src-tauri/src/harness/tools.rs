@@ -444,7 +444,7 @@ pub fn cron_definitions() -> Vec<serde_json::Value> {
         serde_json::json!({
             "type": "function",
             "name": "cron_task_create",
-            "description": "在 Lumir 里注册一条定时任务（只在 Lumir 运行时触发；不要另建系统级调度）。调用前先起草 2–3 个候选名称交给用户选择（或由用户自拟），用选定的那个作为 name；name 是通知标题，要让人第一眼看懂是什么事，不得含 vault 绝对路径。prompt 必须自包含：到点运行时是一个新会话，看不到当前这段对话。缺省触达策略 notify-then-run（到点只通知，用户点击才运行）。「每小时 / 每隔几小时」用 every_hours 表达（at 决定相位与分钟对齐，缺省每日一次）。注册前先 cron_task_list 查重；改任务 = cron_task_remove + cron_task_create。",
+            "description": "在 Lumir 里注册一条定时任务（只在 Lumir 运行时触发；不要另建系统级调度）。调用前先起草 2–3 个候选名称交给用户选择（或由用户自拟），用选定的那个作为 name；name 是通知标题，要让人第一眼看懂是什么事，不得含 vault 绝对路径。prompt 必须自包含：到点运行时是一个新会话，看不到当前这段对话。缺省触达策略 notify-then-run（到点只通知，用户点击才运行）。「每小时 / 每隔几小时」用 every_hours 表达（at 决定相位与分钟对齐，缺省每日一次）。注册前先 cron_task_list 查重；改任务 = cron_task_remove + cron_task_create。任务的目标 vault 从未在 Lumir 里打开过（注册表里没有它的稳定 id）时任务不会运行，让用户先打开一次该 vault。",
             "parameters": {
                 "type": "object",
                 "properties": {

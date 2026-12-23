@@ -477,6 +477,41 @@ pub fn is_registered(path: &std::path::Path) -> Result<bool, CommandError> {
     Ok(find_by_path(&p.display().to_string())?.is_some())
 }
 
+/// 已登记 vault 的**只读**查找（change add-cron-cross-vault-run-dec21 tasks 1.2）：目标路径
+/// 规范化后与注册表里的 `path` 逐字比对。`None` = 从未在 Lumir 里打开过（没有稳定 id）。
+///
+/// **不写盘**：MUST NOT 走 `reconcile_vault`（带 sweep 与注册写盘副作用）、MUST NOT 建注册表
+/// 目录、MUST NOT 改 `last_opened_at` 或治理标记。目录可注入（单测不碰真实配置目录）。
+/// 容错口径与既有读取同源：单个损坏项跳过、tmp 文件不是注册项。
+pub fn find_registered_in(registry: &Path, path: &Path) -> Option<VaultWorkspace> {
+    if !registry.is_dir() {
+        return None;
+    }
+    let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let target = target.display().to_string();
+    for entry in fs::read_dir(registry).ok()?.flatten() {
+        if is_tmp_dir_entry(&entry) {
+            continue; // 写入临时文件（含内容完整的崩溃残留）不是注册项
+        }
+        if let Some(v) = read_entry_file(&entry.path()) {
+            if v.path == target {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
+/// [`find_registered_in`] 的生产入口（注册表目录取配置目录下的那一处）。
+pub fn find_registered(path: &Path) -> Result<Option<VaultWorkspace>, CommandError> {
+    Ok(find_registered_in(&registry_dir()?, path))
+}
+
+/// vault 的显示名 = 路径的目录名（面板点名 vault 用；MUST NOT 是绝对路径）。
+pub fn display_name(path: &str) -> String {
+    basename(path)
+}
+
 /// remap 门判定：目标已注册或不存在失效注册项时返回 None（直接打开）；
 /// 仅目标未注册且存在失效注册项时返回 Some(候选)（短路，待用户显式确认）。
 pub fn remap_gate(path: &std::path::Path) -> Result<Option<Vec<VaultWorkspace>>, CommandError> {

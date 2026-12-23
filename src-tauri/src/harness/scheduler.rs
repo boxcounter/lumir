@@ -12,8 +12,9 @@
 //!
 //! 模块在 `harness.rs` 的 mod 表注册，对外路径是 `harness::scheduler`。
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -81,6 +82,8 @@ struct GateState {
     /// 子请求的取号 / 叫号（FIFO；父请求可越过队列，这是「父不被自己的子任务饿死」）。
     next_ticket: u64,
     serving_ticket: u64,
+    /// 已放弃的号（等许可超时）：叫号时跳过它们，否则队首弃号会让后面的人永远等不到。
+    cancelled: BTreeSet<u64>,
 }
 
 impl ProviderGate {
@@ -94,7 +97,14 @@ impl ProviderGate {
         }
     }
 
-    fn acquire(self: &Arc<Self>, permits: usize, priority: RequestPriority) -> RequestPermit {
+    /// 取许可，最多等到 `deadline`（`None` = 无上限，既有阻塞语义）。超时返回 `None`：**不占名额、
+    /// 不叫号**——子请求的号记进 `cancelled`，叫号时跳过（否则队首弃号会堵死整条 FIFO）。
+    fn acquire_until(
+        self: &Arc<Self>,
+        permits: usize,
+        priority: RequestPriority,
+        deadline: Option<Instant>,
+    ) -> Option<RequestPermit> {
         let permits = permits.max(1);
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.permits = permits;
@@ -103,8 +113,16 @@ impl ProviderGate {
         match priority {
             RequestPriority::Parent => {
                 state.waiting_parents += 1;
-                while state.active >= state.permits {
-                    state = self.condvar.wait(state).unwrap_or_else(|e| e.into_inner());
+                loop {
+                    if state.active < state.permits {
+                        break;
+                    }
+                    if Self::expired(deadline) {
+                        state.waiting_parents -= 1;
+                        self.condvar.notify_all();
+                        return None;
+                    }
+                    state = self.wait_once(state, deadline);
                 }
                 state.waiting_parents -= 1;
                 state.active += 1;
@@ -112,11 +130,28 @@ impl ProviderGate {
             RequestPriority::Child => {
                 let ticket = state.next_ticket;
                 state.next_ticket += 1;
-                while state.active >= state.permits
-                    || state.waiting_parents > 0
-                    || ticket != state.serving_ticket
-                {
-                    state = self.condvar.wait(state).unwrap_or_else(|e| e.into_inner());
+                loop {
+                    // 叫号前先跳过已放弃的号（它们永远等不到，也不该堵住后面的人）。
+                    loop {
+                        let head = state.serving_ticket;
+                        if !state.cancelled.remove(&head) {
+                            break;
+                        }
+                        state.serving_ticket = head + 1;
+                        self.condvar.notify_all();
+                    }
+                    if state.active < state.permits
+                        && state.waiting_parents == 0
+                        && ticket == state.serving_ticket
+                    {
+                        break;
+                    }
+                    if Self::expired(deadline) {
+                        state.cancelled.insert(ticket);
+                        self.condvar.notify_all();
+                        return None;
+                    }
+                    state = self.wait_once(state, deadline);
                 }
                 state.serving_ticket += 1;
                 state.active += 1;
@@ -125,7 +160,35 @@ impl ProviderGate {
             }
         }
         drop(state);
-        RequestPermit { gate: self.clone() }
+        Some(RequestPermit { gate: self.clone() })
+    }
+
+    /// 截止时间是否已过（`None` = 无上限，永不过期）。
+    fn expired(deadline: Option<Instant>) -> bool {
+        deadline.is_some_and(|deadline| Instant::now() >= deadline)
+    }
+
+    /// 等一次条件变量并交还锁（截止时间已过时不等待，调用方下一轮按 [`Self::expired`] 收口）。
+    fn wait_once<'a>(
+        &'a self,
+        state: std::sync::MutexGuard<'a, GateState>,
+        deadline: Option<Instant>,
+    ) -> std::sync::MutexGuard<'a, GateState> {
+        match deadline {
+            None => self.condvar.wait(state).unwrap_or_else(|e| e.into_inner()),
+            Some(deadline) => {
+                let now = Instant::now();
+                if now >= deadline {
+                    return state;
+                }
+                let (next, timeout) = self
+                    .condvar
+                    .wait_timeout(state, deadline - now)
+                    .unwrap_or_else(|e| e.into_inner());
+                let _ = timeout;
+                next
+            }
+        }
     }
 
     fn release(&self) {
@@ -150,6 +213,19 @@ pub fn acquire_provider_request(
     max_concurrent: u32,
     priority: RequestPriority,
 ) -> RequestPermit {
+    acquire_provider_request_until(provider, max_concurrent, priority, None)
+        .expect("无截止时间时取许可不会超时")
+}
+
+/// 取 provider 请求许可，最多等 `timeout`（`None` = 无上限，既有阻塞语义）。
+/// 超时返回 `None`——调用方据此按「未发起」收口（cron 无人值守运行：
+/// [`crate::cron::UNATTENDED_PROVIDER_WAIT`]）。
+pub fn acquire_provider_request_until(
+    provider: &str,
+    max_concurrent: u32,
+    priority: RequestPriority,
+    timeout: Option<Duration>,
+) -> Option<RequestPermit> {
     let gate = {
         let mut gates = provider_gates().lock().unwrap_or_else(|e| e.into_inner());
         gates
@@ -157,7 +233,11 @@ pub fn acquire_provider_request(
             .or_insert_with(|| Arc::new(ProviderGate::new()))
             .clone()
     };
-    gate.acquire(max_concurrent as usize + 1, priority)
+    gate.acquire_until(
+        max_concurrent as usize + 1,
+        priority,
+        timeout.map(|timeout| Instant::now() + timeout),
+    )
 }
 
 /// 单测 introspection：`(active, waiting_parents, waiting_children)`。生产路径不读它。

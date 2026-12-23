@@ -1854,20 +1854,60 @@ pub fn cron_bridge_ready(app: tauri::AppHandle) -> Result<(), CommandError> {
 
 /// 前端列表只读查询（change add-cron-task-visibility-dec20）：合并配置与 `cron-state.json`，
 /// 返回列表行、今天两个计数与是否有任务。与 `cron_task_list` 复用同一查询（design §1）。
+///
+/// 跨 vault 的可见面读数（change add-cron-cross-vault-run-dec21 D6 / tasks 5.2）在这里补：目标
+/// vault 不是用户当前打开的 vault 时给显示名（vault 目录名，MUST NOT 是绝对路径）；目标 vault
+/// 从未登记时给「未登记」标记；目标 vault 是 `ask` 档时给「后台运行写不进文件」的标记。判定是
+/// `cron::vault_badge` 纯函数，来源是注册表的**只读**查找与目标 vault 的策略文件——本命令不写
+/// 注册表、不写 `cron-state.json`。
 #[tauri::command(rename_all = "snake_case")]
-pub fn cron_list(_app: tauri::AppHandle) -> Result<serde_json::Value, CommandError> {
+pub fn cron_list(app: tauri::AppHandle) -> Result<serde_json::Value, CommandError> {
     let dir = crate::config::config_dir()?;
     let config_path = dir.join("config.json");
     let state_path = crate::cron::state_path(&dir);
     let (summaries, state) = crate::cron::cron_snapshot(&config_path, &state_path);
     let counts = crate::cron::counts(&state, &crate::cron::LocalNow::now().date);
+    let current = app
+        .state::<VaultState>()
+        .root_and_policy()
+        .ok()
+        .map(|(root, _policy)| std::fs::canonicalize(&root).unwrap_or(root))
+        .and_then(|root| root.to_str().map(str::to_string));
     Ok(serde_json::json!({
         "has_tasks": !summaries.is_empty(),
         "failed_count": counts.failed,
         "pending_count": counts.pending,
         "runs_max": crate::cron::RUNS_MAX,
-        "tasks": summaries.iter().map(|summary| summary.to_json()).collect::<Vec<_>>(),
+        "tasks": summaries
+            .iter()
+            .map(|summary| {
+                let mut value = summary.to_json();
+                let badge = vault_badge_of(&summary.vault, current.as_deref());
+                value["vault_name"] = serde_json::json!(badge.name);
+                value["vault_unregistered"] = serde_json::json!(badge.unregistered);
+                value["vault_ask_tier"] = serde_json::json!(badge.ask_tier);
+                value
+            })
+            .collect::<Vec<_>>(),
     }))
+}
+
+/// 一条任务的目标 vault 可见面读数（[`crate::cron::vault_badge`] 的接线层）：注册表只读查找
+/// + 目标 vault 策略档位。读不到注册表按未登记处理（fail-closed），读不到策略文件按非 `ask`。
+fn vault_badge_of(target: &str, current: Option<&str>) -> crate::cron::VaultBadge {
+    let root = std::fs::canonicalize(target).unwrap_or_else(|_| std::path::PathBuf::from(target));
+    let registered = crate::vault_registry::find_registered(&root)
+        .ok()
+        .flatten()
+        .map(|entry| crate::cron::TargetVault {
+            id: entry.id,
+            name: crate::vault_registry::display_name(&entry.path),
+        });
+    let ask_tier = crate::policy::Policy::load(&root)
+        .map(|policy| policy.tier().as_str() == "ask")
+        .unwrap_or(false);
+    let target = root.to_str().unwrap_or(target);
+    crate::cron::vault_badge(target, current, registered.as_ref(), ask_tier)
 }
 
 /// 暂停 / 恢复（change add-cron-task-visibility-dec20）：与 `cron_task_pause` 共用同一个写入

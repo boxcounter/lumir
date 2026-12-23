@@ -435,20 +435,27 @@ pub fn next_fire(
 /// 一次不派发的原因（`cron_run_skipped.reason` 的闭集合）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkipReason {
-    /// 目标 vault 不是当前打开的 vault（无人值守运行不切换用户界面，design §6.5）。
-    VaultNotCurrent,
     /// 该任务上一次运行仍在进行中（同一任务同一时刻至多一个在途运行）。
     Busy,
-    /// 运行交接通道未就绪（前端处理器不在场 / 事件投递失败）。
-    NotReady,
+    /// 目标 vault 从未在 Lumir 里打开过（注册表里没有它的稳定 id；change
+    /// add-cron-cross-vault-run-dec21 D2）。
+    VaultUnregistered,
+    /// 目标目录不存在或不可读。
+    VaultUnavailable,
+    /// 目标 vault 的权限策略文件不可读或非法（fail-closed）。
+    PolicyInvalid,
+    /// 后台运行等 provider 许可超过上限（未发起；下一次拉取触发重新评估）。
+    ProviderQueueTimeout,
 }
 
 impl SkipReason {
     pub fn as_str(self) -> &'static str {
         match self {
-            SkipReason::VaultNotCurrent => "vault_not_current",
             SkipReason::Busy => "busy",
-            SkipReason::NotReady => "not_ready",
+            SkipReason::VaultUnregistered => "vault_unregistered",
+            SkipReason::VaultUnavailable => "vault_unavailable",
+            SkipReason::PolicyInvalid => "policy_invalid",
+            SkipReason::ProviderQueueTimeout => "provider_queue_timeout",
         }
     }
 }
@@ -482,20 +489,14 @@ pub struct PlanInput<'a> {
     pub at_minutes: u16,
     pub now: &'a LocalNow,
     pub last_fired: Option<&'a str>,
-    /// 当前打开的 vault 根（未打开时为 `None`）。
-    pub current_vault: Option<&'a str>,
-    /// 任务目标 vault 的**规范化**路径（canonicalize 后的运行坐标，design §6.5）。配置里的
-    /// 绝对路径与 vault 根可能只差软链（macOS `/tmp` → `/private/tmp`），比较必须用同一口径。
-    pub target_vault: &'a str,
     /// 该任务是否已有在途运行。
     pub inflight: bool,
+    /// 该任务是否已发起一次无人值守运行、但**尚未被接受**（正在做交接前的可派发性检查或
+    /// 等 provider 许可）。这一轮不动作：既不重复派发，也不落 skip——那一次发起自有它的终局。
+    pub pending_start: bool,
     /// 该任务在**哪个应触发时刻**已经落过一条 `cron_run_skipped`（同一时刻内去重，避免日志噪音；
     /// 下一个时刻是新的派发，不受上一时刻的 skip 影响）。
     pub skipped_moment: Option<&'a str>,
-    /// 前端接线层是否已就绪（`cron:run` 监听器已在场）。启动早期的交接事件会在 webview 的
-    /// JS 监听器存在之前丢掉——未就绪时无人值守运行按 `not_ready` 延后，由前端就绪后的
-    /// 一次 poke 重试。
-    pub frontend_ready: bool,
     pub trigger: Trigger,
     /// 暂停态（`task.paused` 原值）：透传给 [`decide`] 的「未暂停」条件。
     pub paused: bool,
@@ -503,13 +504,15 @@ pub struct PlanInput<'a> {
 
 /// 判定 + 派发策略的**唯一合成点**：纯函数。
 ///
-/// 规则（design §5 / §5.4 / §6.5）：
+/// 规则（design §5 / §5.4；change add-cron-cross-vault-run-dec21 的 D4 / D5）：
 /// 1. [`decide`] 不给 `Fire` ⇒ `Idle`；
 /// 2. 定时器遇到「该应触发时刻已跳过」的任务不再尝试（补跑交给下一次拉取触发）；
 /// 3. `notify-then-run` 只投通知——点击以前没有任何模型调用；
-/// 4. `run-then-notify` / `silent-run` 要发起运行：前端接线层未就绪（`cron:run` 监听器不在场，
-///    发射会被静默丢弃）⇒ `not_ready`；当前没有打开 vault ⇒ `not_ready`；目标
-///    vault 不是当前 vault ⇒ `vault_not_current`（不切换用户界面）；已有在途运行 ⇒ `busy`。
+/// 4. `run-then-notify` / `silent-run` 要发起运行：已有在途运行 ⇒ `busy`；已发起未接受
+///    （`pending_start`）⇒ `Idle`；否则一律 `Handoff`——**目标 vault 是否当前打开、当前有没有
+///    打开 vault、前端接线层是否就绪都不再是前提**（无人值守运行按目标 vault 在后台起跑，
+///    绝不切换用户当前 vault）。可派发性（目标是否登记 / 目录是否可读 / 策略是否合法）不在
+///    这里判：`plan` 不读文件系统，见 [`check_dispatchable`]。
 pub fn plan(input: &PlanInput) -> Plan {
     let decision = decide(&CheckInput {
         at_minutes: input.at_minutes,
@@ -540,18 +543,102 @@ pub fn plan(input: &PlanInput) -> Plan {
     match input.task.delivery {
         DeliveryPolicy::NotifyThenRun => Plan::Notify(dispatch),
         DeliveryPolicy::RunThenNotify | DeliveryPolicy::SilentRun => {
-            if !input.frontend_ready {
-                return Plan::Skip(SkipReason::NotReady, dispatch.moment);
+            if input.pending_start {
+                return Plan::Idle;
             }
-            match input.current_vault {
-                None => Plan::Skip(SkipReason::NotReady, dispatch.moment),
-                Some(current) if current != input.target_vault => {
-                    Plan::Skip(SkipReason::VaultNotCurrent, dispatch.moment)
-                }
-                Some(_) if input.inflight => Plan::Skip(SkipReason::Busy, dispatch.moment),
-                Some(_) => Plan::Handoff(dispatch),
+            if input.inflight {
+                return Plan::Skip(SkipReason::Busy, dispatch.moment);
             }
+            Plan::Handoff(dispatch)
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 交接前的可派发性检查（change add-cron-cross-vault-run-dec21）
+// ---------------------------------------------------------------------------
+
+/// 后台运行等 provider 许可的上限（lead 2026-12-23 裁决）：超过即记为「未发起」、原因码
+/// [`SkipReason::ProviderQueueTimeout`]、不写 `last_fired`，由下一次拉取触发重新评估。
+/// 此前 provider 闸既无超时也无取消，被挡住的运行总时长没有上界（design §6 ②）。
+pub const UNATTENDED_PROVIDER_WAIT: Duration = Duration::from_secs(10 * 60);
+
+/// 目标 vault 的身份读数（vault 注册表**只读**查找的结果）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetVault {
+    /// 稳定 id（会话留存目录名 `sessions/<id>/`）。
+    pub id: String,
+    /// 显示名 = vault 目录名（注册表显示名的口径）；MUST NOT 是绝对路径。
+    pub name: String,
+}
+
+/// 交接前可派发性检查的结论：可派发（带目标 vault 身份）或跳过（带原因）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Dispatchability {
+    Ready(TargetVault),
+    Skip(SkipReason),
+}
+
+/// 交接前的可派发性检查（独立于触发判定的一步）：目标 vault 是否已登记、目标目录是否可读、
+/// 目标 vault 的策略文件是否可读且合法。
+///
+/// **只读**：读目标目录本身，不写盘、不写 `last_fired`、不改变任务集、**不写 vault 注册表**
+/// （注册表查找由调用方以只读入口给出，`registered` 为 `None` 即「从未在 Lumir 里打开过」）。
+/// 三项判据各落一条可区分的 [`SkipReason`]；顺序固定：未登记 ⇒ 目录 ⇒ 策略（未登记时没有
+/// 稳定 id，连会话留存目录都建不出来，先判它）。
+pub fn check_dispatchable(
+    root: &Path,
+    registered: Option<TargetVault>,
+    policy_ok: bool,
+) -> Dispatchability {
+    let Some(target) = registered else {
+        return Dispatchability::Skip(SkipReason::VaultUnregistered);
+    };
+    // 目录必须存在且可读（`read_dir` 打开目录句柄即同时回答「是不是目录」与「读不读得了」）。
+    if std::fs::read_dir(root).is_err() {
+        return Dispatchability::Skip(SkipReason::VaultUnavailable);
+    }
+    if !policy_ok {
+        return Dispatchability::Skip(SkipReason::PolicyInvalid);
+    }
+    Dispatchability::Ready(target)
+}
+
+/// 面板点名 vault 的读数（纯函数）：任务的目标 vault **不是**用户当前打开的 vault 时给显示名；
+/// 是当前 vault 时不给（零像素变化）；目标 vault 从未登记时给「未登记」标记，由面板上屏那句人话。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct VaultBadge {
+    /// 目标 vault 的显示名（vault 目录名）；当前 vault 的任务与未登记的目标为 `None`。
+    pub name: Option<String>,
+    /// 目标 vault 在注册表里没有稳定 id（从未在 Lumir 里打开过）。
+    pub unregistered: bool,
+    /// 目标 vault 的策略档位是 `ask`（每次越界动作都要先问人）：无人值守运行按拒绝回送、
+    /// **写不进文件**（批准被直接拒绝，运行继续）。面板据此给一句人话，让用户看得到原因。
+    pub ask_tier: bool,
+}
+
+/// [`VaultBadge`] 的唯一合成点。`target` / `current` 都取**规范化**根（`ScheduledTask::vault_root`
+/// 与后端 `canonicalize` 后的当前根），逐字比较。
+pub fn vault_badge(
+    target: &str,
+    current: Option<&str>,
+    registered: Option<&TargetVault>,
+    ask_tier: bool,
+) -> VaultBadge {
+    if current == Some(target) {
+        return VaultBadge::default();
+    }
+    match registered {
+        Some(vault) => VaultBadge {
+            name: Some(vault.name.clone()),
+            unregistered: false,
+            ask_tier,
+        },
+        None => VaultBadge {
+            name: None,
+            unregistered: true,
+            ask_tier: false,
+        },
     }
 }
 
@@ -1551,6 +1638,11 @@ pub struct RunRecord {
     /// 本次派发因「只补最近一次」跳过的更早应触发时刻数（仅 `scheduled` 来源且 > 0 时在场）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missed: Option<u64>,
+    /// 跨 vault 运行的目标 vault 显示名（vault 目录名；change add-cron-cross-vault-run-dec21
+    /// D6）：运行发起时目标 vault 不是用户当前打开的 vault 才在场。MUST NOT 记绝对路径；
+    /// 显示名不参与会话归属与派发判定。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<String>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -1747,9 +1839,21 @@ impl CronState {
 
     /// 写 `last_fired` 的唯一入口（`moment` 是应触发时刻键 `YYYY-MM-DD HH:MM`，本地时间）：
     /// 派发成功与运行期注册 / 恢复种子共用。
+    ///
+    /// 触发时刻只前进不倒退（change add-cron-cross-vault-run-dec21）：无人值守准入跨 provider
+    /// 许可等待窗口时任务可能被重注册（换 `at`），准入线程带回的 `moment` 可能早于当前
+    /// `last_fired`；写回去会让已过的应触发时刻被重复触发。字符串键是本地时间的
+    /// `YYYY-MM-DD HH:MM`，字典序即时序。
     pub fn mark_fired(&mut self, task: &str, moment: &str) {
         let record = self.tasks.entry(task.to_string()).or_default();
-        record.last_fired = Some(moment.to_string());
+        let should_advance = record
+            .last_fired
+            .as_deref()
+            .map(|previous| moment > previous)
+            .unwrap_or(true);
+        if should_advance {
+            record.last_fired = Some(moment.to_string());
+        }
     }
 
     /// 运行终态回执带回的会话 id（`None` 表示该次运行没有会话，不改写既有值）。
@@ -1774,6 +1878,7 @@ impl CronState {
 
     /// 运行发起：追加一条 `in_flight` 记录（新记录挤出最旧，至多 [`RUNS_MAX`] 条）。
     /// `retry` = 这次运行由失败详情里的「再试一次」发起。
+    /// `vault` = 跨 vault 运行的目标 vault 显示名（当前 vault 的运行传 `None`）。
     pub fn record_run_start(
         &mut self,
         task: &str,
@@ -1781,6 +1886,7 @@ impl CronState {
         started_at: i64,
         retry: bool,
         missed: Option<u64>,
+        vault: Option<&str>,
     ) {
         let records = self.runs.entry(task.to_string()).or_default();
         records.push(RunRecord {
@@ -1793,6 +1899,7 @@ impl CronState {
             landing: None,
             usage: None,
             missed: scheduled_missed(source, missed),
+            vault: vault.map(str::to_string),
         });
         while records.len() > RUNS_MAX {
             records.remove(0);
@@ -1849,6 +1956,7 @@ impl CronState {
             landing: None,
             usage: None,
             missed: scheduled_missed(RunSource::Scheduled, missed),
+            vault: None,
         });
         while records.len() > RUNS_MAX {
             records.remove(0);
@@ -2591,6 +2699,9 @@ fn run_json(run: &RunRecord) -> serde_json::Value {
     if let Some(missed) = run.missed {
         value["missed"] = serde_json::json!(missed);
     }
+    if let Some(vault) = &run.vault {
+        value["vault"] = serde_json::json!(vault);
+    }
     value
 }
 
@@ -3263,7 +3374,7 @@ mod tests {
     fn landing_terminal_snapshots_share_one_source_and_are_pruned_whole() {
         // 1. 两处快照逐字相同，且只含 vault 相对路径。
         let mut state = CronState::default();
-        state.record_run_start("t", RunSource::Scheduled, 1000, false, None);
+        state.record_run_start("t", RunSource::Scheduled, 1000, false, None, None);
         state.record_run_finish(
             "t",
             true,
@@ -3291,7 +3402,7 @@ mod tests {
 
         // 2. 无回报时两处都不带落地目标字段。
         let mut state2 = CronState::default();
-        state2.record_run_start("t", RunSource::Scheduled, 1000, false, None);
+        state2.record_run_start("t", RunSource::Scheduled, 1000, false, None, None);
         state2.record_run_finish("t", true, Some("s-1".to_string()), None, None, None);
         assert!(
             state2.last_run("t").unwrap().landing.is_none(),
@@ -3312,7 +3423,7 @@ mod tests {
 
         // 3a. 运行记录挤出整条进行：落地目标随旧记录一起消失。
         let mut state3 = CronState::default();
-        state3.record_run_start("t", RunSource::Scheduled, 1000, false, None);
+        state3.record_run_start("t", RunSource::Scheduled, 1000, false, None, None);
         state3.record_run_finish(
             "t",
             true,
@@ -3323,7 +3434,14 @@ mod tests {
         );
         assert!(state3.runs("t")[0].landing.is_some());
         for index in 0..RUNS_MAX {
-            state3.record_run_start("t", RunSource::Scheduled, 2000 + index as i64, false, None);
+            state3.record_run_start(
+                "t",
+                RunSource::Scheduled,
+                2000 + index as i64,
+                false,
+                None,
+                None,
+            );
         }
         assert_eq!(state3.runs("t").len(), RUNS_MAX);
         assert!(
@@ -3546,7 +3664,6 @@ mod tests {
         task: &'a CronTask,
         now: &'a LocalNow,
         last_fired: Option<&'a str>,
-        current_vault: Option<&'a str>,
         inflight: bool,
         skipped_moment: Option<&'a str>,
         trigger: Trigger,
@@ -3556,11 +3673,9 @@ mod tests {
             at_minutes: 21 * 60,
             now,
             last_fired,
-            current_vault,
-            target_vault: task.vault.as_str(),
             inflight,
+            pending_start: false,
             skipped_moment,
-            frontend_ready: true,
             trigger,
             paused: task.paused,
         })
@@ -3593,64 +3708,41 @@ mod tests {
         let task = task_with(DeliveryPolicy::NotifyThenRun, CronWeekday::ALL.to_vec());
         let moment = now(SUNDAY, 21, 0);
         assert_eq!(
-            notify_of(&plan_for(
-                &task,
-                &moment,
-                None,
-                None,
-                false,
-                None,
-                Trigger::Timer
-            )),
+            notify_of(&plan_for(&task, &moment, None, false, None, Trigger::Timer)),
             Some("2026-10-18 21:00".to_string()),
             "缺省档只投通知：当前没有 vault 也不影响"
         );
     }
 
+    /// 无人值守运行不再要求「目标 vault 是当前 vault」（change add-cron-cross-vault-run-dec21
+    /// 的 D5 / tasks 3.1）：目标不是当前 vault、当前没有打开任何 vault、前端接线层未就绪，一律
+    /// `Handoff`——可派发性在交接前另查，`plan` 不读文件系统。
     #[test]
-    fn plan_runs_only_when_the_target_vault_is_current() {
+    fn plan_hands_off_whatever_the_current_vault_is() {
         let task = task_with(DeliveryPolicy::RunThenNotify, CronWeekday::ALL.to_vec());
         let moment = now(SUNDAY, 21, 0);
+        assert_eq!(
+            handoff_of(&plan_for(&task, &moment, None, false, None, Trigger::Timer)),
+            Some("2026-10-18 21:00".to_string())
+        );
         assert_eq!(
             handoff_of(&plan_for(
                 &task,
                 &moment,
                 None,
-                Some("/tmp/vault-a"),
                 false,
                 None,
-                Trigger::Timer
+                Trigger::Startup
             )),
-            Some("2026-10-18 21:00".to_string())
-        );
-        assert_eq!(
-            skip_of(&plan_for(
-                &task,
-                &moment,
-                None,
-                Some("/tmp/vault-b"),
-                false,
-                None,
-                Trigger::Timer
-            )),
-            Some((SkipReason::VaultNotCurrent, "2026-10-18 21:00".to_string()))
-        );
-        assert_eq!(
-            skip_of(&plan_for(
-                &task,
-                &moment,
-                None,
-                None,
-                false,
-                None,
-                Trigger::Timer
-            )),
-            Some((SkipReason::NotReady, "2026-10-18 21:00".to_string()))
+            Some("2026-10-18 21:00".to_string()),
+            "拉取触发同样不看当前 vault"
         );
     }
 
+    /// 已发起未接受（`pending_start`：正在交接前检查或等 provider 许可）⇒ `Idle`：既不重复派发，
+    /// 也不落一条 `busy` skip——那一次发起自有它的终局（接受 / 拒绝）。
     #[test]
-    fn plan_waits_for_the_frontend_bridge_before_handoff() {
+    fn plan_is_idle_while_a_start_is_pending() {
         let task = task_with(DeliveryPolicy::SilentRun, CronWeekday::ALL.to_vec());
         let moment = now(SUNDAY, 21, 0);
         let plan = plan(&PlanInput {
@@ -3658,19 +3750,13 @@ mod tests {
             at_minutes: 21 * 60,
             now: &moment,
             last_fired: None,
-            current_vault: Some("/tmp/vault-a"),
-            target_vault: "/tmp/vault-a",
             inflight: false,
+            pending_start: true,
             skipped_moment: None,
-            // webview 的 `cron:run` 监听器还没装好：交接事件会被静默丢弃，因此不能派发。
-            frontend_ready: false,
             trigger: Trigger::Startup,
             paused: task.paused,
         });
-        assert_eq!(
-            skip_of(&plan),
-            Some((SkipReason::NotReady, "2026-10-18 21:00".to_string()))
-        );
+        assert!(matches!(plan, Plan::Idle));
     }
 
     #[test]
@@ -3678,21 +3764,13 @@ mod tests {
         let task = task_with(DeliveryPolicy::SilentRun, CronWeekday::ALL.to_vec());
         let moment = now(SUNDAY, 21, 0);
         assert_eq!(
-            skip_of(&plan_for(
-                &task,
-                &moment,
-                None,
-                Some("/tmp/vault-a"),
-                true,
-                None,
-                Trigger::Focus
-            )),
+            skip_of(&plan_for(&task, &moment, None, true, None, Trigger::Focus)),
             Some((SkipReason::Busy, "2026-10-18 21:00".to_string()))
         );
     }
 
-    /// 定时器不重试**该应触发时刻**已跳过的任务；拉取兜底照旧重试（design §6.5）。换一个应触发
-    /// 时刻则是新的派发，不受上一时刻的 skip 影响。
+    /// 定时器不重试**该应触发时刻**已跳过的任务；拉取兜底照旧重试。换一个应触发时刻则是新的
+    /// 派发，不受上一时刻的 skip 影响。`busy` 在这里只当「这一轮会被判 skip」的读数。
     #[test]
     fn plan_retries_only_on_pull_triggers() {
         let task = task_with(DeliveryPolicy::SilentRun, CronWeekday::ALL.to_vec());
@@ -3703,8 +3781,7 @@ mod tests {
                     &task,
                     &moment,
                     None,
-                    Some("/tmp/vault-b"),
-                    false,
+                    true,
                     Some("2026-10-18 21:00"),
                     Trigger::Timer
                 ),
@@ -3717,12 +3794,11 @@ mod tests {
                 &task,
                 &moment,
                 None,
-                Some("/tmp/vault-b"),
-                false,
+                true,
                 Some("2026-10-18 21:00"),
                 Trigger::VaultOpen
             )),
-            Some((SkipReason::VaultNotCurrent, "2026-10-18 21:00".to_string())),
+            Some((SkipReason::Busy, "2026-10-18 21:00".to_string())),
             "拉取兜底照旧重试"
         );
         assert_eq!(
@@ -3730,12 +3806,11 @@ mod tests {
                 &task,
                 &moment,
                 None,
-                Some("/tmp/vault-b"),
-                false,
+                true,
                 Some("2026-10-18 09:00"),
                 Trigger::Timer
             )),
-            Some((SkipReason::VaultNotCurrent, "2026-10-18 21:00".to_string())),
+            Some((SkipReason::Busy, "2026-10-18 21:00".to_string())),
             "skip 记在别的时刻：这个时刻照常派发"
         );
     }
@@ -3745,7 +3820,7 @@ mod tests {
         let task = task_with(DeliveryPolicy::NotifyThenRun, CronWeekday::ALL.to_vec());
         let early = now(SUNDAY, 9, 0);
         assert!(matches!(
-            plan_for(&task, &early, None, None, false, None, Trigger::Timer),
+            plan_for(&task, &early, None, false, None, Trigger::Timer),
             Plan::Idle
         ));
         let fired = now(SUNDAY, 21, 30);
@@ -3755,7 +3830,6 @@ mod tests {
                     &task,
                     &fired,
                     Some("2026-10-18 21:00"),
-                    None,
                     false,
                     None,
                     Trigger::Timer
@@ -3766,15 +3840,7 @@ mod tests {
         );
         let weekend_only = task_with(DeliveryPolicy::SilentRun, vec![CronWeekday::Wed]);
         assert!(matches!(
-            plan_for(
-                &weekend_only,
-                &fired,
-                None,
-                Some("/tmp/vault-a"),
-                false,
-                None,
-                Trigger::Timer
-            ),
+            plan_for(&weekend_only, &fired, None, false, None, Trigger::Timer),
             Plan::Idle
         ));
     }
@@ -4914,7 +4980,7 @@ mod tests {
     fn run_records_cap_at_ten_and_update_terminal_status() {
         let mut state = CronState::default();
         for i in 0..12 {
-            state.record_run_start("t", RunSource::Scheduled, 1000 + i, false, None);
+            state.record_run_start("t", RunSource::Scheduled, 1000 + i, false, None, None);
         }
         assert_eq!(state.runs("t").len(), RUNS_MAX);
         assert_eq!(state.runs("t")[0].started_at, 1002, "最旧两条被挤出");
@@ -4930,7 +4996,7 @@ mod tests {
     #[test]
     fn failed_record_carries_closed_set_failure_and_retry_flag() {
         let mut state = CronState::default();
-        state.record_run_start("a", RunSource::Manual, 1000, true, None);
+        state.record_run_start("a", RunSource::Manual, 1000, true, None, None);
         state.record_run_finish(
             "a",
             false,
@@ -4997,7 +5063,7 @@ mod tests {
         let yesterday = today_millis - 24 * 60 * 60 * 1000;
         let today = local_date_of(today_millis);
         // 昨天的失败不计入今天。
-        state.record_run_start("old", RunSource::Scheduled, yesterday, false, None);
+        state.record_run_start("old", RunSource::Scheduled, yesterday, false, None, None);
         state.record_run_finish(
             "old",
             false,
@@ -5008,7 +5074,7 @@ mod tests {
         );
         assert_eq!(counts(&state, &today), CronCounts::default());
         // 今天的失败：未解决 ⇒ 1。
-        state.record_run_start("a", RunSource::Scheduled, today_millis, false, None);
+        state.record_run_start("a", RunSource::Scheduled, today_millis, false, None, None);
         state.record_run_finish(
             "a",
             false,
@@ -5019,13 +5085,13 @@ mod tests {
         );
         assert_eq!(counts(&state, &today).failed, 1);
         // 「再试一次」成功后归零。
-        state.record_run_start("a", RunSource::Manual, today_millis + 1, true, None);
+        state.record_run_start("a", RunSource::Manual, today_millis + 1, true, None, None);
         state.record_run_finish("a", true, None, None, None, None);
         assert_eq!(counts(&state, &today).failed, 0);
         // 今天的提醒：没有后续记录 ⇒ 1；点击发起运行后 ⇒ 0。
         state.record_notified("b", today_millis, None);
         assert_eq!(counts(&state, &today).pending, 1);
-        state.record_run_start("b", RunSource::Click, today_millis + 1, false, None);
+        state.record_run_start("b", RunSource::Click, today_millis + 1, false, None, None);
         assert_eq!(counts(&state, &today).pending, 0);
     }
 
@@ -5439,7 +5505,7 @@ mod tests {
     #[test]
     fn usage_is_written_at_terminal_and_never_on_notified_records() {
         let mut state = CronState::default();
-        state.record_run_start("t", RunSource::Scheduled, 1000, false, None);
+        state.record_run_start("t", RunSource::Scheduled, 1000, false, None, None);
         state.record_run_finish(
             "t",
             true,
@@ -5469,7 +5535,7 @@ mod tests {
         assert!(runs[1].get("usage").is_none(), "notified 记录不落 usage 键");
 
         let mut failed = CronState::default();
-        failed.record_run_start("t", RunSource::Scheduled, 1000, false, None);
+        failed.record_run_start("t", RunSource::Scheduled, 1000, false, None, None);
         failed.record_run_finish(
             "t",
             false,
@@ -5488,19 +5554,19 @@ mod tests {
     #[test]
     fn missed_is_persisted_only_for_scheduled_and_positive() {
         let mut state = CronState::default();
-        state.record_run_start("a", RunSource::Scheduled, 1000, false, Some(6));
+        state.record_run_start("a", RunSource::Scheduled, 1000, false, Some(6), None);
         assert_eq!(state.last_run("a").unwrap().missed, Some(6));
-        state.record_run_start("a", RunSource::Scheduled, 1001, false, Some(0));
+        state.record_run_start("a", RunSource::Scheduled, 1001, false, Some(0), None);
         assert_eq!(state.last_run("a").unwrap().missed, None, "0 不落盘");
-        state.record_run_start("a", RunSource::Scheduled, 1002, false, None);
+        state.record_run_start("a", RunSource::Scheduled, 1002, false, None, None);
         assert_eq!(state.last_run("a").unwrap().missed, None);
-        state.record_run_start("a", RunSource::Manual, 1003, false, Some(6));
+        state.record_run_start("a", RunSource::Manual, 1003, false, Some(6), None);
         assert_eq!(
             state.last_run("a").unwrap().missed,
             None,
             "手动运行不带 missed"
         );
-        state.record_run_start("a", RunSource::Click, 1004, false, Some(6));
+        state.record_run_start("a", RunSource::Click, 1004, false, Some(6), None);
         assert_eq!(
             state.last_run("a").unwrap().missed,
             None,
@@ -5524,6 +5590,7 @@ mod tests {
                 today_millis + index as i64,
                 false,
                 None,
+                None,
             );
             state.record_run_finish(
                 "t",
@@ -5538,7 +5605,7 @@ mod tests {
             );
         }
         assert_eq!(state.today_tokens("t", &today), Some(600));
-        state.record_run_start("t", RunSource::Scheduled, yesterday, false, None);
+        state.record_run_start("t", RunSource::Scheduled, yesterday, false, None, None);
         state.record_run_finish(
             "t",
             true,

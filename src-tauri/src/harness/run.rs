@@ -938,6 +938,12 @@ impl RunContext for SessionContext<'_> {
     }
 
     fn request_permit(&self) -> Option<scheduler::RequestPermit> {
+        // 预取的准入许可（change add-cron-cross-vault-run-dec21）：无人值守运行起跑前已按
+        // `cron::UNATTENDED_PROVIDER_WAIT` 等到一枚，本运行的第一个 provider 请求消费它；没有
+        // 预取许可（或已消费）时照常走闸。
+        if let Some(permit) = self.runtime.take_initial_permit() {
+            return Some(permit);
+        }
         let priority = if self.runtime.is_isolated() {
             scheduler::RequestPriority::Child
         } else {

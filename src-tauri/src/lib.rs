@@ -1159,6 +1159,14 @@ enum CronMessage {
     RunNow { task_id: String, retry: bool },
     /// 「现在运行」（待处理提醒的主动作）：语义等同点击那条到点通知。
     RunNotified { task_id: String },
+    /// 无人值守运行的交接前检查与起跑结果（change add-cron-cross-vault-run-dec21）：
+    /// `Ok(())` = 起跑被接受（守护线程据此登记在途并写 `last_fired`）；`Err(code)` = 未发起
+    /// （原因码进 `cron_run_skipped`，不写 `last_fired`）。消息由准入线程在起跑返回后投递，
+    /// 因此与随后的 `RunResult` 在通道里保持先后次序。
+    Admission {
+        run_id: String,
+        outcome: Result<(), String>,
+    },
 }
 
 /// 工具侧等待重载回执的上限（design §3.1）：工具跑在 LLM 线程上，不阻塞 UI；线程处理一次
@@ -1480,6 +1488,22 @@ struct InflightRun {
     session_id: Option<String>,
 }
 
+/// 一次已发起、尚未被接受的无人值守运行（change add-cron-cross-vault-run-dec21）：准入线程
+/// 做交接前的可派发性检查与 provider 许可等待期间，守护线程手里的登记。起跑被接受后整份转成
+/// [`InflightRun`]；被拒时据此落 `cron_run_skipped`（不写 `last_fired`）。
+struct AdmittingRun {
+    task: String,
+    name: String,
+    delivery: config::DeliveryPolicy,
+    trigger: cron::Trigger,
+    /// 本次派发的应触发时刻键（`last_fired` 与 skip 去重都用它）。
+    moment: String,
+    missed: u64,
+    /// 目标 vault 的规范化根（记录显示名与起跑都用它）。
+    vault_root: String,
+    session_id: Option<String>,
+}
+
 // `cron:run` 的载荷形状是 `cron::Handoff`（RunSpec + 任务载荷，change add-harness-subagents
 // design §2.4）：合成点在 `cron::handoff` 纯函数，本接线层只做 emit。
 
@@ -1550,7 +1574,7 @@ fn cron_loop(app: &tauri::AppHandle, rx: Receiver<CronMessage>) {
         skipped_moment: std::collections::HashMap::new(),
         clicked_today: std::collections::HashMap::new(),
         delivery_retry: std::collections::HashMap::new(),
-        cached_vault: None,
+        admitting: std::collections::HashMap::new(),
         notify_failures: cron::NotifyFailureStreak::default(),
         in_process: std::collections::VecDeque::new(),
         pending_click: cron::DeferredClick::default(),
@@ -1584,6 +1608,10 @@ fn cron_loop(app: &tauri::AppHandle, rx: Receiver<CronMessage>) {
             }
             Ok(CronMessage::RunNow { task_id, retry }) => runner.run_now(&task_id, retry),
             Ok(CronMessage::RunNotified { task_id }) => runner.run_notified(&task_id),
+            Ok(CronMessage::Admission { run_id, outcome }) => match outcome {
+                Ok(()) => runner.accept_run(&run_id),
+                Err(code) => runner.reject_run(&run_id, &code),
+            },
             Err(RecvTimeoutError::Timeout) => runner.evaluate(cron::Trigger::Timer),
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -1623,13 +1651,11 @@ struct CronRunner {
     /// 语义不变），变的是重试间隔与日志量——指数退避、当日上限、只在第一次失败与当日放弃时
     /// 各落一条 warning。成功投递即删除条目。
     delivery_retry: std::collections::HashMap<String, cron::DeliveryRetry>,
-    /// 当前 vault 规范化比较键的缓存：`(原始根, 规范化键)`。`canonicalize` 只在原始根变化时
-    /// 做一次（macOS `/tmp` → `/private/tmp` 软链下，配置路径与 vault 根可能只差这一层），
-    /// 定时器 tick 的常规路径因此仍是纯内存比较（tasks.md 2.4「30s tick 零文件 IO」）。
-    ///
-    /// 它只是比较键的缓存，**不是**触发源：第三个拉取触发（目标 vault 打开成功）由打开路径
-    /// 直接 poke（`commands::open_vault` / `RestoreGuard::finish`），不在 tick 上观察。
-    cached_vault: Option<(PathBuf, PathBuf)>,
+    /// 已发起、尚未被接受的无人值守运行：`run_id` → 准入登记（change
+    /// add-cron-cross-vault-run-dec21）。交接前的可派发性检查与 provider 许可等待都在准入线程上，
+    /// 不占守护线程；这段时间里该任务不再重复派发（`plan` 的 `pending_start`），也不写
+    /// `last_fired`——被接受（`accept_run`）或被拒（`reject_run`）时才落终局。
+    admitting: std::collections::HashMap<String, AdmittingRun>,
     /// 通知投递的连续失败计数（M635）：达阈值那一次在 app 内给一条可见提示。判据与上屏文案
     /// 的阈值都在 `cron.rs`（[`cron::NotifyFailureStreak`]），这里只做记账与派发。
     notify_failures: cron::NotifyFailureStreak,
@@ -1651,30 +1677,13 @@ struct CronRunner {
 impl CronRunner {
     /// 一次评估（触发源由投递方给出：定时器 / 启动 / 焦点 / 目标 vault 打开成功）。
     fn evaluate(&mut self, trigger: cron::Trigger) {
-        // 比较键用**规范化**路径（macOS `/tmp` → `/private/tmp` 软链下，配置路径与 vault
-        // 根可能只差这一层）；canonicalize 只在 vault 变化时做一次，tick 常规路径纯内存。
-        let raw = current_vault_root(&self.app);
-        let key = match (&raw, &self.cached_vault) {
-            (Some(path), Some((cached_raw, cached_key))) if path == cached_raw => {
-                Some(cached_key.clone())
-            }
-            (Some(path), _) => Some(std::fs::canonicalize(path).unwrap_or_else(|_| path.clone())),
-            (None, _) => None,
-        };
-        self.cached_vault = match (raw, key) {
-            (Some(raw), Some(key)) => Some((raw, key)),
-            _ => None,
-        };
-        let current_vault = self
-            .cached_vault
-            .as_ref()
-            .and_then(|(_, key)| key.to_str())
-            .map(str::to_string);
+        // 判定是纯内存比较：目标 vault 是否当前打开、前端接线层是否就绪都不再是前提
+        // （change add-cron-cross-vault-run-dec21 D5），tick 常规路径零文件 IO。
         let now = cron::LocalNow::now();
         self.prune_stale_inflight();
         for index in 0..self.tasks.len() {
             let scheduled = self.tasks[index].clone();
-            self.dispatch(&scheduled, &now, trigger, current_vault.as_deref());
+            self.dispatch(&scheduled, &now, trigger);
         }
     }
 
@@ -1801,21 +1810,19 @@ impl CronRunner {
         scheduled: &ScheduledTask,
         now: &cron::LocalNow,
         trigger: cron::Trigger,
-        current_vault: Option<&str>,
     ) {
         let task = &scheduled.task;
         let inflight = self.inflight.values().any(|run| run.task == task.id);
+        let pending_start = self.admitting.values().any(|run| run.task == task.id);
         let skipped_moment = self.skipped_moment.get(&task.id).map(String::as_str);
         let plan = cron::plan(&cron::PlanInput {
             task,
             at_minutes: scheduled.at_minutes,
             now,
             last_fired: self.state.last_fired(&task.id),
-            current_vault,
-            target_vault: &scheduled.vault_root,
             inflight,
+            pending_start,
             skipped_moment,
-            frontend_ready: self.app.state::<CronRuntime>().is_bridge_ready(),
             trigger,
             paused: task.paused,
         });
@@ -1867,31 +1874,27 @@ impl CronRunner {
                     }
                 }
             }
-            cron::Plan::Handoff(dispatch) => self.handoff(scheduled, trigger, &dispatch),
+            cron::Plan::Handoff(dispatch) => self.begin_unattended(scheduled, trigger, &dispatch),
             cron::Plan::Skip(reason, moment) => {
                 self.record_skip(&task.id, &moment.key(), reason);
             }
         }
     }
 
-    /// 发起运行交接：`cron:run` 投递成功即视为「交接被接受」，随后写 `last_fired`。
-    fn handoff(
+    /// 发起一次无人值守运行（change add-cron-cross-vault-run-dec21）：**不再 emit `cron:run`、
+    /// 不再要求主窗口在场**——登记一次准入，把交接前的可派发性检查与 provider 许可等待放到
+    /// 准入线程上，守护线程因此不阻塞（tick / 点击 / 回执照常处理）。
+    ///
+    /// 这一步不写 `last_fired`、不登记在途：起跑被接受（[`Self::accept_run`]）才写。
+    fn begin_unattended(
         &mut self,
         scheduled: &ScheduledTask,
         trigger: cron::Trigger,
         dispatch: &cron::Dispatch,
     ) {
         let task = &scheduled.task;
-        let moment = dispatch.moment.key();
-        if self.app.get_webview_window(MAIN_WINDOW_LABEL).is_none() {
-            self.record_skip(&task.id, &moment, cron::SkipReason::NotReady);
-            return;
-        }
         let run_id = cron::new_run_id();
         // 载荷由 `cron::handoff` 纯函数合成（RunSpec + 任务载荷）：本接线层不字段自列。
-        // `vault` 取规范化根（`ScheduledTask::wire_vault`）：前端拿它与已打开的 vault 根做字符串
-        // 比较，配置原值在软链拼写（macOS `/tmp` → `/private/tmp`）下会被前端判成另一个 vault，
-        // 点击时多做一次整库重载（2026-12-23 真机现场）。
         let payload = cron::handoff(&cron::HandoffInput {
             scheduled,
             run_id: &run_id,
@@ -1902,49 +1905,134 @@ impl CronRunner {
                 config::SessionShape::New => None,
             },
         });
-        match self.app.emit(CRON_RUN_EVENT, payload) {
-            Ok(()) => {
-                self.inflight.insert(
-                    run_id,
-                    InflightRun {
-                        task: task.id.clone(),
-                        name: task.name.clone(),
-                        delivery: task.delivery,
-                        trigger,
-                        started: Instant::now(),
-                        session_id: match task.session {
-                            config::SessionShape::Dedicated => {
-                                self.state.session_id(&task.id).map(str::to_string)
-                            }
-                            config::SessionShape::New => None,
-                        },
-                    },
-                );
-                // 运行记录（change add-cron-task-visibility-dec20）：定时 / 拉取触发都记 `scheduled`。
-                self.state.record_run_start(
-                    &task.id,
-                    cron::RunSource::Scheduled,
-                    cron::unix_millis(),
-                    false,
-                    Some(dispatch.missed),
-                );
-                self.mark_fired(&task.id, &moment);
-                self.emit_indicator();
-                // `cron_run_started` 的产出点在 `harness_cron_run`（运行交接被前端接受的那一刻
-                // ——design §11 的语义），这里只投事件与写去重状态，不重复落事件。
-            }
-            Err(_) => self.record_skip(&task.id, &moment, cron::SkipReason::NotReady),
+        let session_id = match task.session {
+            config::SessionShape::Dedicated => self.state.session_id(&task.id).map(str::to_string),
+            config::SessionShape::New => None,
+        };
+        self.admitting.insert(
+            run_id.clone(),
+            AdmittingRun {
+                task: task.id.clone(),
+                name: task.name.clone(),
+                delivery: task.delivery,
+                trigger,
+                moment: dispatch.moment.key(),
+                missed: dispatch.missed,
+                vault_root: scheduled.vault_root.clone(),
+                session_id,
+            },
+        );
+        let app = self.app.clone();
+        let thread_run_id = run_id.clone();
+        let spawned = std::thread::Builder::new()
+            .name("lumir-cron-admit".to_string())
+            .spawn(move || {
+                // 准入线程的每一条出口都回到守护线程（`Admission` 消息）：panic 也算「未发起」，
+                // 否则那次准入登记会永远留着，该任务此后再也不派发。
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    admit_unattended(&app, &payload)
+                }))
+                .unwrap_or_else(|_| Err("admission_panic".to_string()));
+                app.state::<CronRuntime>().send(CronMessage::Admission {
+                    run_id: thread_run_id,
+                    outcome,
+                });
+            });
+        if spawned.is_err() {
+            // 起线程失败：按「未发起」收口（不写 `last_fired`，下一次拉取触发重新评估）。
+            self.reject_run(&run_id, "admission_thread_failed");
         }
     }
 
-    /// 运行终态回执：更新会话 id 并落**唯一**一条 `cron_run_finished`。
-    fn finish(&mut self, result: CronRunResult) {
-        let Some(run) = self.inflight.remove(&result.run_id) else {
-            logging::config_warning(
-                "cron",
-                &format!("收到未知 run_id（{}）的运行回执，已忽略", result.run_id),
-            );
+    /// 准入登记 → 在途登记的纯转换（change add-cron-cross-vault-run-dec21）：补记一次运行开始
+    /// （`record_run_start`）与 `last_fired`（`mark_fired`，只改内存，落盘由调用方做），并返回在途
+    /// 登记。[`Self::accept_run`]（正序）与 [`Self::finish`]（终态回执先到）共用——两条到达顺序都
+    /// 恰记一次运行开始，且 `admitting` 里的登记被 `remove` 取走，不会残留。
+    ///
+    /// 抽成无 `self` 的关联函数（不依赖 `AppHandle` / 文件 IO），单测直接钉住顺序无关收口。
+    fn promote_admitting(
+        state: &mut cron::CronState,
+        admitting: AdmittingRun,
+        vault: Option<&str>,
+    ) -> InflightRun {
+        state.record_run_start(
+            &admitting.task,
+            cron::RunSource::Scheduled,
+            cron::unix_millis(),
+            false,
+            Some(admitting.missed),
+            vault,
+        );
+        state.mark_fired(&admitting.task, &admitting.moment);
+        InflightRun {
+            task: admitting.task,
+            name: admitting.name,
+            delivery: admitting.delivery,
+            trigger: admitting.trigger,
+            started: Instant::now(),
+            session_id: admitting.session_id,
+        }
+    }
+
+    /// 起跑被接受（准入线程返回 `Ok`）：登记在途、写运行记录与 `last_fired`。
+    /// `last_fired` 的写入点仍是「交接被接受」这一刻，只是判据从「emit 成功」换成了
+    /// 「后端起跑入口返回成功」。
+    fn accept_run(&mut self, run_id: &str) {
+        let Some(admitting) = self.admitting.remove(run_id) else {
             return;
+        };
+        let vault = self.cross_vault_name(&admitting.vault_root);
+        let run = Self::promote_admitting(&mut self.state, admitting, vault.as_deref());
+        self.inflight.insert(run_id.to_string(), run);
+        // `promote_admitting` 已改内存态（`record_run_start` + `mark_fired`）；这里补一次落盘。
+        self.persist_state();
+        self.emit_indicator();
+    }
+
+    /// 起跑未被接受（可派发性检查未过 / provider 许可超时 / 起跑入口拒绝）：按「未发起」收口——
+    /// 落一条 `cron_run_skipped`、不写 `last_fired`、不登记在途；同日的下一次拉取触发重新评估。
+    fn reject_run(&mut self, run_id: &str, code: &str) {
+        let Some(admitting) = self.admitting.remove(run_id) else {
+            return;
+        };
+        self.record_skip_code(&admitting.task, &admitting.moment, code);
+    }
+
+    /// 跨 vault 运行记录里的目标 vault 显示名（目标 vault 不是用户当前打开的 vault 时在场）。
+    fn cross_vault_name(&self, target_root: &str) -> Option<String> {
+        let current = current_vault_root(&self.app)
+            .map(|root| std::fs::canonicalize(&root).unwrap_or(root))
+            .and_then(|root| root.to_str().map(str::to_string));
+        let registered = crate::vault_registry::find_registered(std::path::Path::new(target_root))
+            .ok()
+            .flatten()
+            .map(|entry| cron::TargetVault {
+                id: entry.id,
+                name: crate::vault_registry::display_name(&entry.path),
+            });
+        // 运行记录只要显示名（`ask_tier` 是面板行的读数，这里不读策略文件）。
+        cron::vault_badge(target_root, current.as_deref(), registered.as_ref(), false).name
+    }
+
+    /// 运行终态回执：更新会话 id 并落**唯一**一条 `cron_run_finished`。
+    ///
+    /// 终态回执由轮次线程发出、准入回执由准入线程发出——mpsc 跨两个发送者**不保证 FIFO**
+    /// （change add-cron-cross-vault-run-dec21 的竞态收口）：回执先到（`run_id` 仍在 `admitting`）
+    /// 时在这里升格 + 补记开始，随后的 `Admission(Ok)` 发现 `admitting` 已空即自然 no-op。
+    fn finish(&mut self, result: CronRunResult) {
+        let run = match self.inflight.remove(&result.run_id) {
+            Some(run) => run,
+            None => {
+                let Some(admitting) = self.admitting.remove(&result.run_id) else {
+                    logging::config_warning(
+                        "cron",
+                        &format!("收到未知 run_id（{}）的运行回执，已忽略", result.run_id),
+                    );
+                    return;
+                };
+                let vault = self.cross_vault_name(&admitting.vault_root);
+                Self::promote_admitting(&mut self.state, admitting, vault.as_deref())
+            }
         };
         let session_id = result
             .session_id
@@ -2415,6 +2503,7 @@ impl CronRunner {
                     cron::unix_millis(),
                     false,
                     None,
+                    None,
                 );
                 self.persist_state();
                 self.emit_indicator();
@@ -2569,12 +2658,18 @@ impl CronRunner {
     /// 当次不派发的诊断：每任务**每个应触发时刻**最多一条（多个拉取触发反复重试时不再重复写
     /// 日志；换一个应触发时刻是新的派发，照常记一条）。
     fn record_skip(&mut self, task: &str, moment: &str, reason: cron::SkipReason) {
+        self.record_skip_code(task, moment, reason.as_str());
+    }
+
+    /// 同 [`Self::record_skip`]，原因码按字面量给（起跑入口拒绝时用后端自己的错误码，如
+    /// `harness_busy` / `provider_queue_timeout`）。
+    fn record_skip_code(&mut self, task: &str, moment: &str, code: &str) {
         if self.skipped_moment.get(task).map(String::as_str) == Some(moment) {
             return;
         }
         self.skipped_moment
             .insert(task.to_string(), moment.to_string());
-        logging::cron_run_skipped(task, reason.as_str());
+        logging::cron_run_skipped(task, code);
     }
 
     /// 一次投递失败的记账（M635）：连续次数由 [`cron::NotifyFailureStreak`] 判，只有达到
@@ -2662,6 +2757,15 @@ impl CronRunner {
             return;
         };
         let task = &scheduled.task;
+        // 准入中（无人值守运行正在等 provider 许可 / 做可派发性检查，change
+        // add-cron-cross-vault-run-dec21）也视为在途：立即运行不得与队列里的同一任务重复起跑。
+        if self.admitting.values().any(|run| run.task == task.id) {
+            notice(
+                &self.app,
+                &format!("任务「{}」正在运行中，会话尚未就绪，请稍后再试", task.name),
+            );
+            return;
+        }
         // 在途互斥的判定在纯函数里（[`cron::plan_run_now`]）：会话快照来自 InflightRun（`dedicated`
         // 发起时已知；`new` 尚未回执为 None）。
         let inflight_session = self
@@ -2737,6 +2841,7 @@ impl CronRunner {
                     cron::unix_millis(),
                     retry,
                     None,
+                    None,
                 );
                 self.persist_state();
                 self.inflight.insert(
@@ -2772,6 +2877,42 @@ fn current_vault_root(app: &tauri::AppHandle) -> Option<PathBuf> {
         .root_and_policy()
         .ok()
         .map(|(root, _policy)| root)
+}
+
+/// 一次无人值守运行的准入与起跑（change add-cron-cross-vault-run-dec21）：交接前的可派发性
+/// 检查（只读注册表 / 目标目录 / 目标 vault 的策略文件）→ 后端起跑入口（含 provider 许可准入）。
+///
+/// 返回 `Err(原因码)` = 未发起：不写 `last_fired`、不写注册表、不建会话。**全程不读
+/// `VaultState`**——后台运行绝不碰用户当前打开的 vault。
+fn admit_unattended(app: &tauri::AppHandle, payload: &cron::Handoff) -> Result<(), String> {
+    let root = PathBuf::from(&payload.vault);
+    // 注册表**只读**查找（不注册、不 sweep、不改 `last_opened_at`）；读不到按未登记处理
+    // （fail-closed）。
+    let registered = crate::vault_registry::find_registered(&root)
+        .ok()
+        .flatten()
+        .map(|entry| cron::TargetVault {
+            id: entry.id,
+            name: crate::vault_registry::display_name(&entry.path),
+        });
+    // 策略文件可读且合法（与交互发送同一口径的 fail-closed 闸）。
+    let policy_ok = crate::policy::Policy::load(&root).is_ok();
+    let target = match cron::check_dispatchable(&root, registered, policy_ok) {
+        cron::Dispatchability::Ready(target) => target,
+        cron::Dispatchability::Skip(reason) => return Err(reason.as_str().to_string()),
+    };
+    harness::start_unattended_run(
+        app,
+        payload.spec.clone(),
+        &payload.trigger,
+        &root,
+        &target.id,
+        payload.prompt.clone(),
+        &payload.session,
+        payload.session_id.clone(),
+        payload.model.clone(),
+    )
+    .map_err(|error| error.code)
 }
 
 /// 通知投递端口（design §4.4 / §9）：标题 = 任务 `name`（`title` 参数；change
@@ -3629,5 +3770,72 @@ mod cron_runtime_tests {
                 }
             }
         }
+    }
+
+    /// 顺序无关收口（change add-cron-cross-vault-run-dec21 的竞态收口）：终态回执由轮次线程发出、
+    /// 准入回执由准入线程发出——同一 mpsc 的两个发送者不保证 FIFO。`finish` 的解析（先查
+    /// `inflight`，回执先到则从 `admitting` 升格 + 补记开始）必须让两条到达顺序落同一终局：
+    /// 恰记一次 `record_run_start` + `mark_fired`，且 `admitting` / `inflight` 都不残留该 run_id。
+    ///
+    /// 这里不经过 `CronRunner::finish` / `accept_run`（它们要 `AppHandle` + 文件 IO），而是直接
+    /// 复演二者的 `promote_admitting` + map 转换——那份逻辑就是顺序无关收口的全部状态机。
+    #[test]
+    fn unattended_finish_is_order_independent_between_admission_and_result() {
+        use super::cron::CronState;
+        use super::{AdmittingRun, InflightRun};
+
+        let admitting = |task: &str, moment: &str| AdmittingRun {
+            task: task.to_string(),
+            name: task.to_string(),
+            delivery: super::config::DeliveryPolicy::SilentRun,
+            trigger: super::cron::Trigger::Timer,
+            moment: moment.to_string(),
+            missed: 0,
+            vault_root: "/tmp/v".to_string(),
+            session_id: None,
+        };
+
+        // —— 回执先到：run_id 仍在 admitting。finish 的解析升格 + 补记开始，随后的 accept 是 no-op。
+        let mut state = CronState::default();
+        let mut inflight: std::collections::HashMap<String, InflightRun> =
+            std::collections::HashMap::new();
+        let mut admitting_map: std::collections::HashMap<String, AdmittingRun> =
+            std::collections::HashMap::new();
+        admitting_map.insert("r1".to_string(), admitting("t", "2026-12-23 09:00"));
+        let promoted = match inflight.remove("r1") {
+            Some(run) => run,
+            None => super::CronRunner::promote_admitting(
+                &mut state,
+                admitting_map.remove("r1").unwrap(),
+                None,
+            ),
+        };
+        assert_eq!(promoted.task, "t");
+        assert!(admitting_map.is_empty(), "回执先到升格后 admitting 不残留");
+        assert_eq!(state.runs("t").len(), 1, "回执先到补记一次运行开始");
+        assert_eq!(state.last_fired("t"), Some("2026-12-23 09:00"));
+        assert!(
+            admitting_map.remove("r1").is_none(),
+            "随后的 Admission(Ok) 发现 admitting 已空，是 no-op（不重复记开始）"
+        );
+
+        // —— 正序：先 accept（promote + insert inflight），再 finish（inflight.remove）。
+        let mut state2 = CronState::default();
+        let mut inflight2: std::collections::HashMap<String, InflightRun> =
+            std::collections::HashMap::new();
+        let mut admitting2: std::collections::HashMap<String, AdmittingRun> =
+            std::collections::HashMap::new();
+        admitting2.insert("r2".to_string(), admitting("t", "2026-12-23 09:00"));
+        let run = super::CronRunner::promote_admitting(
+            &mut state2,
+            admitting2.remove("r2").unwrap(),
+            None,
+        );
+        inflight2.insert("r2".to_string(), run);
+        let finished = inflight2.remove("r2").unwrap();
+        assert_eq!(finished.task, "t");
+        assert!(inflight2.is_empty(), "正序终态后 inflight 不残留");
+        assert_eq!(state2.runs("t").len(), 1, "正序也恰记一次开始");
+        assert_eq!(state2.last_fired("t"), Some("2026-12-23 09:00"));
     }
 }
