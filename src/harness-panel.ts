@@ -101,6 +101,7 @@ import {
 import type { ComposerContent, ComposerContentInput, PlacedAttachment, PlacedAttachmentInput } from "./harness-composer";
 import { createComposerImeCoordinator } from "./harness-composer-ime";
 import { currentLanguage, errorText, formatDate, formatRelative, onRelabel, t, tPlural } from "./copy";
+import { hourlyScheduleText } from "./cron-schedule";
 import { createWorkspaceTips } from "./workspace-tips";
 import { byteSizeText } from "./byte-size";
 import type { CopyKey, Language } from "./copy";
@@ -1350,6 +1351,7 @@ export interface CronTaskPreview {
   id: string;
   at?: string | undefined;
   days?: string[] | undefined;
+  every_hours?: number | undefined;
   delivery?: string | undefined;
   session?: string | undefined;
   vault?: string | undefined;
@@ -1371,6 +1373,13 @@ export function parseCronTaskPreview(value: unknown): CronTaskPreview | undefine
     days: Array.isArray(raw.days)
       ? raw.days.filter((day): day is string => typeof day === "string")
       : undefined,
+    every_hours:
+      typeof raw.every_hours === "number" &&
+      Number.isInteger(raw.every_hours) &&
+      raw.every_hours >= 1 &&
+      raw.every_hours <= 23
+        ? raw.every_hours
+        : undefined,
     delivery: typeof raw.delivery === "string" ? raw.delivery : undefined,
     session: typeof raw.session === "string" ? raw.session : undefined,
     vault: typeof raw.vault === "string" ? raw.vault : undefined,
@@ -1744,6 +1753,17 @@ function cronDaysLabel(days: readonly string[]): string {
   return days.map((day) => cronValueLabel(CRON_DAY_COPY, day)).join(" / ");
 }
 
+/** 批准卡与行内摘录共用的调度要素标签（小时级与每日同一取值点）：小时级 = D1467「每 N 小时
+ * （自 HH:MM 起）」，每日 = 仅 `at`。与列表 `frequencyLabel`（cron-view.ts）同语义，但批准卡把
+ * 星期单列一行、行内摘录只出调度要素，故这里不拼星期——卡内频率与行内摘要 MUST 同源。 */
+function cronScheduleLabel(preview: CronTaskPreview): string | undefined {
+  if (preview.at === undefined || preview.at === "") return undefined;
+  if (preview.every_hours !== undefined) {
+    return hourlyScheduleText(preview.every_hours, preview.at);
+  }
+  return preview.at;
+}
+
 /** 定时任务批准块（design §6.3）：两列键值 + prompt 全文 + 注册日口径。纯呈现——取值只来自
  *  批准载荷；空值不建行（不伪造）。随语言重绘由 `relabelApproval` 重跑本函数（元素不重建）。 */
 function renderCronTaskBlock(el: HTMLElement, preview: CronTaskPreview): void {
@@ -1759,7 +1779,7 @@ function renderCronTaskBlock(el: HTMLElement, preview: CronTaskPreview): void {
     kv.append(dt, dd);
   };
   if (preview.op === "create") {
-    addRow("D523", preview.at);
+    addRow("D523", cronScheduleLabel(preview));
     addRow("D524", preview.days === undefined ? undefined : cronDaysLabel(preview.days));
     addRow(
       "D525",
@@ -1785,15 +1805,19 @@ function renderCronTaskBlock(el: HTMLElement, preview: CronTaskPreview): void {
     pre.textContent = preview.prompt;
     nodes.push(pre);
   }
-  // 注册日口径（design §8）：true / false 才有话可说，缺键（旧载荷）不伪造。
+  // 注册日口径（design §8）：true / false 才有话可说，缺键（旧载荷）不伪造。小时级不以「今天」
+  // 为粒度——D534/D535 是每日口径，小时级改读 D1476（不补跑已过点的时刻，从下一个符合条件
+  // 的时刻开始）；每日与删除保持原样。
   const noteKey =
     preview.op === "remove"
       ? "D536"
-      : preview.skip_today === true
-        ? "D534"
-        : preview.skip_today === false
-          ? "D535"
-          : null;
+      : preview.skip_today === undefined
+        ? null
+        : preview.every_hours !== undefined
+          ? "D1476"
+          : preview.skip_today === true
+            ? "D534"
+            : "D535";
   if (noteKey !== null) {
     const note = document.createElement("div");
     note.className = "lumir-hp-cron-note";
@@ -2615,8 +2639,8 @@ export function failureTextOf(record: unknown): string | null {
 }
 
 /** gated 调用批准载荷的关键参数全文（行内人话化的「完整版」数据源）：cli_run = argv 拼接；
- *  写工具 = diff 头文件名；调度工具 = `id` + `at`（任务身份与时间；id 即通知标题，必须在
- *  行上看得见）；都无 → ""。 */
+ *  写工具 = diff 头文件名；调度工具 = `id` + 调度要素标签（`at` 或小时级「每 N 小时（自 HH:MM 起）」
+ *  ——与卡内频率同源；id 即通知标题，必须在行上看得见）；都无 → ""。 */
 export function approvalArgsText(request: {
   diff?: string | undefined;
   argv?: readonly string[] | undefined;
@@ -2629,8 +2653,9 @@ export function approvalArgsText(request: {
   if (request.argv !== undefined) return formatArgv(request.argv);
   if (request.diff !== undefined) return diffPathOf(request.diff) ?? "";
   if (request.cronTask !== undefined) {
-    const { id, at } = request.cronTask;
-    return at !== undefined && at !== "" ? `${id} ${at}` : id;
+    const { id } = request.cronTask;
+    const schedule = cronScheduleLabel(request.cronTask);
+    return schedule !== undefined ? `${id} ${schedule}` : id;
   }
   // 策略变更：行上给出增删的模式（`+finance/ -people/`），与批准卡逐条列表同源。
   if (request.policyChange !== undefined) {
@@ -10588,8 +10613,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (webEl !== null && pending.web !== undefined) {
       renderWebApprovalBlock(webEl, pending.web);
     }
-    // 待决行的「等待批准」尾注同口径重取（行是交互中的 UI，不是历史记录）；argsText 是
-    // 数据（命令 / 文件名），不译文。路径目标随行重建（结构化参数 → 可点段）。
+    // 待决行的「等待批准」尾注同口径重取（行是交互中的 UI，不是历史记录）。argsText 大部分
+    // 是数据（命令 / 文件名）不译文；但小时级调度摘要（D1467/D1479）是 chrome 文案、随语言
+    // 变化——小时级创建条目在 relabel 时用 approvalArgsText 重算缓存（任务原始 id 仍不译文）。
+    if (pending.cronTask?.every_hours !== undefined) {
+      pending.argsText = approvalArgsText(pending);
+    }
     pending.row.replaceChildren(
       createToolIcon("running"),
       createToolText(pending.tool, pending.argsText, t("D416"), pending.targets),
@@ -10843,6 +10872,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
 
     const el = document.createElement("div");
     el.className = "lumir-hp-approval";
+    // 小时级创建卡的窄卡容器查询标记（change add-hourly-approval-card-schedule-dec23）：
+    // 每日与删除卡不带此标记，窄卡适配只作用域小时级创建。
+    if (request.cronTask?.every_hours !== undefined) el.dataset.cronHourly = "";
     const titleEl = document.createElement("div");
     titleEl.className = "lumir-hp-approval-title";
     el.append(titleEl);

@@ -3703,6 +3703,21 @@ const COPY_TABLE = {
   // 现场：点了通知、文件没开、也没有提示）。
   D1472: { zh: "运行结果指向的文件没能打开", en: "The file the run pointed to could not be opened" },
 
+  // D1473–D1475（change add-cron-cross-vault-run-dec21，在途）：跨 vault 后台运行的可见面三条，
+  // 号段由该 change 占用，本 change 顺延到 D1476。
+  // D1476（本 change add-hourly-approval-card-schedule-dec23）：小时级任务批准卡的注册提示——
+  // 小时级不以「今天」为粒度，创建前错过的不会补跑、从下一个计划时间开始；只在 every_hours 在场
+  // 时使用，替代每日口径的 D534/D535。
+  D1476: {
+    zh: "创建前错过的不会补跑，从下一个计划时间开始",
+    en: "Runs start at the next scheduled time. Earlier runs are skipped.",
+  },
+
+  // D1479（本 change add-hourly-approval-card-schedule-dec23）：小时级调度摘要的英文单数——
+  // 中文无单复数区分、恒用 D1467；英文单数「Every hour」不带数字。D1477–D1478 由在途
+  // change add-cron-cross-vault-run-dec21 占用（无人值守运行的内部错误码），故顺延到 D1479。
+  D1479: { zh: "每 1 小时（自 {time} 起）", en: "Every hour (from {time})" },
+
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

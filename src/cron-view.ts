@@ -13,6 +13,7 @@
 import { t } from "./copy";
 import type { CopyKey } from "./copy";
 import type { LandingTarget } from "./cron-landing";
+import { hourlyScheduleText } from "./cron-schedule";
 
 export type { LandingTarget };
 
@@ -140,7 +141,7 @@ export function frequencyLabel(task: CronTask): string {
   // 小时级：以 `at` 为相位、每隔 N 小时（change add-cron-hourly-schedule-dec21）；星期子集照旧拼在后面。
   // 后端恒给 `every_hours`（缺省为 null）；旧读数缺键时按每日口径处理，不猜。
   if (task.every_hours !== null && task.every_hours !== undefined) {
-    const hourly = t("D1467", { n: task.every_hours, time: task.at });
+    const hourly = hourlyScheduleText(task.every_hours, task.at);
     if (task.days.length >= 7) return hourly;
     const days = task.days.map((day) => t(WEEKDAY_BY_NAME[day] ?? "D537")).join("、"); // i18n-exempt: glyph（顿号分隔符）
     return `${hourly} · ${days}`; // i18n-exempt: glyph（间隔号分隔符）

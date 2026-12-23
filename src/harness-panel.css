@@ -1186,6 +1186,40 @@
   border: 1px solid var(--border);
   border-radius: var(--r6);
 }
+/* 小时级创建批准卡的窄卡适配（change add-hourly-approval-card-schedule-dec23）：按卡
+   实际可用宽度（container query）响应，不按窗口宽；只作用域小时级创建卡（带
+   data-cron-hourly 标记），每日与删除卡不动。 */
+.lumir-hp-approval[data-cron-hourly] {
+  container-type: inline-size;
+}
+.lumir-hp-approval[data-cron-hourly] .lumir-hp-approval-title {
+  /* 长工具名（cron_task_create）是不可断行 token，窄列须可折，否则整卡横向溢出。 */
+  overflow-wrap: break-word;
+}
+.lumir-hp-approval[data-cron-hourly] .lumir-hp-cron-kv dd {
+  /* 保留「09:00」这类短时间 token 完整：只在词边界折行，不把时间拆成两半。 */
+  overflow-wrap: break-word;
+}
+.lumir-hp-approval[data-cron-hourly] .lumir-hp-approval-actions {
+  flex-wrap: wrap;
+}
+.lumir-hp-approval[data-cron-hourly] .lumir-hp-approval-actions button {
+  white-space: nowrap;
+}
+.lumir-hp-approval[data-cron-hourly] .lumir-hp-cron-prompt {
+  /* prompt 是人读的自然语言，软换行、无横滚。覆盖后面同优先级的 .lumir-hp-argv 的
+     white-space: pre + overflow: auto（本选择器特异性更高）——否则 560 宽下末尾被横滚裁掉。 */
+  white-space: pre-wrap;
+  overflow-x: hidden;
+}
+@container (max-width: 120px) {
+  .lumir-hp-approval[data-cron-hourly] .lumir-hp-cron-kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lumir-hp-approval[data-cron-hourly] .lumir-hp-cron-kv dt {
+    text-align: left;
+  }
+}
 .lumir-hp-approval-title {
   margin-bottom: var(--sp-2);
   font-size: calc(var(--fs-ui) * var(--lumir-hp-scale, 1));
