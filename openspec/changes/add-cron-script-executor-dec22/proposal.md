@@ -5,7 +5,7 @@
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 - 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 4 条；落地拆分第 4 项的一半（脚本执行者）；例外口径见 [ADR 0016](../../../docs/adr/0016-script-executor-approval-dec22.md)（accepted）
 - 依据调查: 本机只读调查备忘录 `.local/reports/script-executor-landing-dec22.md`（261 行，git 外）
-- 依赖: 在途 change [add-cron-task-visibility-dec20](../add-cron-task-visibility-dec20/proposal.md) 必须先归档；跨 vault 后台运行（`add-cron-cross-vault-run-dec21`，另分支在途）落地后脚本任务才在目标 vault 未打开时运行
+- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（本 change 的 delta 需按归档后的 living 文本重做）；跨 vault 后台运行（`add-cron-cross-vault-run-dec21`）落地后脚本任务才在目标 vault 未打开时运行
 - 裁决: Alex 2026-12-22 四项裁决已并入（脚本放 `.lumir/scripts/` + 写保护名单；批准卡改成批准能力清单、脚本全文折叠、运行时由沙箱按声明强制；脚本任务只在严格沙箱档位下运行；`.lumir/scripts/` 不在文件树里隐藏）
 
 ## 先看这里
