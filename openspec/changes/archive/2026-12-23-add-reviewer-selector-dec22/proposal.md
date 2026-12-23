@@ -63,3 +63,10 @@
 
 - 提案验收写「真机：面板改审查目标后，下一次审查用新目标」。实测验收驱动**无法操作设置面板的原生下拉框**：点开选择器后原生菜单弹出，下一步开始时的窗口状态读取报 `WINDOW_UNAVAILABLE`（按菜单项名点选、弹出后键盘选择，两次都在同一处失败；证据 `native-window.log`、`native-1327-keyboard.log`；套件里也没有任何既有场景操作过原生 `<select>`）。场景 1327 因此从「已配置显式目标」出发，验的是面板读数与下一次审查用该目标；「在面板里改目标并保存」由 `tests/visual` 的「改审查目标并保存」用例（前端发出的 patch 形状）与 `settings.rs` 单测（落盘、换 provider 清 model 覆盖、model 不在清单被拒、删除保护）覆盖。
 - 视觉基线：审查模型区两张新基线与删除确认卡一张更新，Alex 2026-12-23「基线通过。」后提交；更新后的删除确认卡与送审图逐像素相同。
+## 节点 2：归档后记录
+
+- 归档提交：`5acd5282`（归档目录 `openspec/changes/archive/2026-12-23-add-reviewer-selector-dec22/`、并入后的 `openspec/specs/settings/spec.md`、以及 `docs/backlog.md` 归档队列条目的移除）。
+- 包装器输出：`settings: + 1 added, ~ 3 modified`（`Totals: + 1, ~ 3, - 0, → 0`），`Change 'add-reviewer-selector-dec22' archived as '2026-12-23-add-reviewer-selector-dec22'`。
+- 修链读数：归档后修链 1 处（`proposal.md` 的 ADR 链接由 `../../../` 改为 `../../../../`），`openspec-links: PASS（校验 796 条相对链接）`。
+- 内置 lumir skill：包装器重新生成后无变化。
+- 归档后审计：`node scripts/openspec-archive-check.mjs --archived add-reviewer-selector-dec22` → `PASS（3 条 MODIFIED，对比 78 段；人工恢复 0 段，声明认领 0 段）`。
