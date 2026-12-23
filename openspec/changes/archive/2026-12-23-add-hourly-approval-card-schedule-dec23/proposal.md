@@ -69,10 +69,17 @@
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | 见下文；完整门禁、视觉用例、单测及评审记录存于 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/hourly-approval-card-dec23/` |
 | native PASS | 不适用 | 纯前端展示，未改变原生交互与后端调度；本批为浏览器渲染及回归测试，不声称已做真机验收 |
-| archived | 否：待归档 | 提交后补记审计结果 |
+| archived | 是 | `06bff01f`，归档审计 PASS，见归档后段 |
 
 1. **批准依据**：Alex 2026-12-23「补上。」；同日 21:12「确认。」批准小时级创建卡排版。不改其他任务的调度行为。
 2. **独立评审**：非作者 card-check 初评要求修复窄卡正文裁切，修订后复核通过。切换语言时待批行摘要也须更新；最终增量 `2298d595` 独立评审 clean / merge。评审摘要：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/hourly-approval-card-dec23/review-2298d595.md`。
 3. **任务**：共 18 项，含基线与本记录；文案表和定向测试确认中英文、星期、每日、删除和语言切换。
 4. **门禁**：`scripts/gate.sh quick` → `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`（退出码 0）。编排方在 `2298d595` 重跑 `scripts/gate.sh visual` → `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）`（退出码 0），见 `visual-2298d595.log`。3103 条单测通过、静态检查 419 个场景；9 条批准卡场景通过。四张中文基线与过目图逐字节相同；没有改动既有基线。
 5. **规格对账**：本变更只向现行 cron 增加一条 requirement。归档前运行严格校验、归档对账与文档检查，读数见证据目录中的 `precheck.log`；队列条目与本次归档一并核销。
+
+### 归档后：2026-12-23
+
+- 归档提交 `06bff01f`。`node scripts/openspec-archive.mjs add-hourly-approval-card-schedule-dec23` 退出码 0，`Task status: ✓ Complete`，`Totals: + 1, ~ 0, - 0, → 0`。
+- `归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 791 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`。
+- `node scripts/openspec-archive-check.mjs --archived add-hourly-approval-card-schedule-dec23` 退出码 0，`openspec-archive-check: PASS（openspec/changes/archive/2026-12-23-add-hourly-approval-card-schedule-dec23：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`。本次只有 ADDED，因此另逐字比对新增条款和 5 个场景，整段在现行 `cron` 规格中恰好出现一次。
+- 机器与独立评审放行，归档前严格校验 36 项通过；归档前队列中该变更唯一，归档提交已核销。
