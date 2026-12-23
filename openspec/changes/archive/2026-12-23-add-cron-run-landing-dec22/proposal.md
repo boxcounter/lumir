@@ -3,7 +3,7 @@
 - Change ID: add-cron-run-landing-dec22
 - 日期: 2026-12-22
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 5 条；落地拆分第 4 项的**上半**（脚本执行者留给下一环）
+- 上位决策: [ADR 0015](../../../../docs/adr/0015-cron-task-delegation.md) 第 5 条；落地拆分第 4 项的**上半**（脚本执行者留给下一环）
 - 调查依据: 备忘录 `.local/reports/script-executor-landing-dec22.md`（git 外，261 行，只读调查）
 
 > **节点 1 裁决（2026-12-22 17:49，Alex）**：原话「add-cron-run-landing-dec22这个提案我没有异议，采纳」。
@@ -331,15 +331,24 @@ MODIFIED；这里只列 spec 正文里对应的位置，供 reviewer 对账：
 
 ## 节点 2：归档记录（实现完成后填写）
 
-口径见 [docs/process/openspec-workflow.md](../../../docs/process/openspec-workflow.md)「状态分列」与
+口径见 [docs/process/openspec-workflow.md](../../../../docs/process/openspec-workflow.md)「状态分列」与
 「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
-| released | 不适用 | 〔本批不打包〕 |
-| machine PASS | 否 | 〔待实现〕 |
-| native PASS | 否 | 〔待实现〕 |
-| archived | 否：待归档 | 〔待归档〕 |
+| implemented | 是 | 实现合入 master `7d2a873e`；真机发现的 immediate 入口缺陷修复合入 `293b1d65` |
+| released | 不适用 | 本批不打包 |
+| machine PASS | 是（`all` 档一项既有红灯，见归档前第 4 条） | 读数见归档前第 4 条；证据 `.local/reports/gate-all-2026-12-23/` |
+| native PASS | 是 | 1322 / 1324 / 1325 PASS（2026-12-23，模拟点击探针，无人工点击）；证据 `.local/acceptance/2026-12-23/` |
+| archived | 否：待归档 | 归档提交与 `--archived` 读数在归档后补 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+### 归档前 — 2026-12-23：
+
+1. **方案已批准**：Alex 2026-12-22 原话「add-cron-run-landing-dec22这个提案我没有异议，采纳」。实现期没有静默扩 scope：真机发现的 immediate 入口缺陷修复是缺陷修复；终态提示动作文案改为「打开」是 Alex 2026-12-23 的裁决（原话「按钮折行很难看，改为“打开”」）。
+2. **独立 reviewer**：非作者独立评审共四段——实现三轮（首轮 revise：落地工具在 known 闸被拦下等 5 条；第二轮 revise：tasks 3.4 / 4.7 声称的单测不存在等；第三轮 clean，绑定 `2f932d3e`）；合入后文档层评审 clean（绑定 `3ea3fe6e`）；真机缺陷修复由另一位非作者独立评审 clean（绑定 `293b1d65`，含合入时冲突解决的增量确认）；归档前收尾提交 `82f04206` 只改一处代码注释的归属与 tasks 备注。
+3. **tasks 完成**：6.2 与 6.4 未勾并就地写明理由（6.2：提示不压正文 / 不抢焦点、落地后目标行进入视口未做；6.4：变异判红由评审抽样完成，未逐条做完）。6.5 的 `gate.sh all` 一项按 Alex 2026-12-23 裁决按既有红灯处理；6.6 即本块。
+4. **门禁与真机**：machine —— `scripts/gate.sh quick` → `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`、`scripts/gate.sh visual` → `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）`（`293b1d65`，退出码均为 0）。最终树 `82f04206` 上 `scripts/gate.sh all` → `GATE RESULT: 25/26 PASS（SKIP 1，沿用 0）`（退出码 1；SKIP 1 = `tsc-visual`，`tests/visual` 依赖未装），唯一 FAIL 是 `perf-thresholds` 的 resident-memory（271.34MB vs 门禁阈值 250MB）；该失败在 master 上已存在（`917698c7` 同日实测 267.47MB；主仓 `.local/perf/gate-status.json` 2026-12-03 记录 266.91MB 已 fail），机器空闲时测得。Alex 2026-12-23 裁决按既有红灯处理（原话「1。」）。冷启动 median 140.37ms、p95 159.10ms（合同 <300ms）。证据 `.local/reports/gate-all-2026-12-23/`（git 外，可 `ls`）。native —— 1322 PASS（11:32）、1324 与 1325 PASS（16:02），证据 `.local/acceptance/2026-12-23/`。
+5. **规格对账（归档前读数）**：`bash scripts/docs-check.sh` PASS（含 `scripts/openspec-archive-check.mjs` 门禁模式）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 37 passed, 0 failed (37 items)`；归档跟踪队列有且仅有一条本 change 的条目。
+

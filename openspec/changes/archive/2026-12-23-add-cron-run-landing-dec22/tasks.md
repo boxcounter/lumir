@@ -87,9 +87,10 @@
       驱动同一份生产事务）
 - [ ] 6.4 新增 / 修改的断言逐条做**反向必红**实测：构造必须让它 FAIL 的输入，实测判红；恢复输入后判绿。
       断言区分度已由独立评审的抽样变异判红佐证（原始实现四条、缺陷修复两条），但未逐条做完，正式双读数记录缺失
-- [ ] 6.5 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（quick 的 openspec-validate 已跑）；
-      `scripts/gate.sh all`（含 perf 档）未跑；`node scripts/acceptance/run.mjs` 新场景 PASS（仅 `--check` 静态，
-      未真机跑）；冷启动读数未测（需真机）
-- [ ] 6.6 在 `proposal.md` 节点 2 块记录归档前五要件读数（口径见
-      [docs/process/openspec-workflow.md](../../../docs/process/openspec-workflow.md)「状态分列」）。节点 2 由
-      lead 在评审 clean 后写（评审 P3-1），本 worker 不填
+- [x] 6.5 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过；`scripts/gate.sh all`；
+      `node scripts/acceptance/run.mjs` 新场景 PASS；冷启动读数对照 <300ms 未退化（2026-12-23：validate 37 passed；
+      `gate.sh all` → `GATE RESULT: 25/26 PASS（SKIP 1，沿用 0）`，唯一 FAIL 是既有 resident-memory 超阈
+      （271.34MB vs 门禁阈值 250MB），Alex 裁决按既有红灯处理；真机 1322 / 1324 / 1325 PASS；冷启动 median 140.37ms）
+- [x] 6.6 在 `proposal.md` 节点 2 块记录归档前五要件读数（口径见
+      [docs/process/openspec-workflow.md](../../../../docs/process/openspec-workflow.md)「状态分列」）。节点 2 由
+      lead 在评审 clean 后写（评审 P3-1），本 worker 不填（已填）
