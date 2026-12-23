@@ -71,12 +71,14 @@ steps:
           path: "env:logs/*.jsonl"
           count: { pattern: '"event":"cron_run_started"', exact: 0 }
 
-  # 第 1 次人工点击（LUMIR_ACCEPTANCE_MANUAL_CLICK=1）：本步不发 AXPress，终端打印要点的通知标题与
-  # 正文，等人点完通知正文后 touch 标记文件（README「暂停等人点击模式」）。
-  - name: 人工点击「到点」通知的正文（终端会打印要点的通知标题与正文）
-    do: clickNotification
-    title: "acc-cron-landing-prompt-$runTag"
-    body: "到点"
+  # 第 1 次点击 = 模拟 tap（change add-acceptance-tap-probe-dec23）：探针把一条模拟响应按**与真实 tap
+  # 完全相同的入队 / 归一化 / 处理链路**送进验收 bundle，不经 OS 通知中心——macOS 27.3 上套件点不到
+  # 通知中心里的条目。request_id 由套件从 `cron-state.json` 台账取（任务 id + kind=trigger）。
+  - name: 模拟点击「到点」通知（探针注入；链路与真实 tap 同一条）
+    do: simulateNotificationTap
+    task: "acc-cron-landing-prompt-$runTag"
+    kind: trigger
+    timeoutMs: 30000
 
   - name: 收起通知中心面板（幂等；终态提示要出现在 Lumir 窗口里）
     do: closeNotificationCenter
@@ -91,7 +93,9 @@ steps:
       - label: 点击链路被处理（cron_click ok=true、action=run、source=in-process）
         file:
           path: "env:logs/*.jsonl"
-          jsonl: { event: cron_click, task: acc-cron-landing-prompt-$runTag, ok: "true", action: run, source: in-process }
+          # `simulated=true` 是探针注入的诊断标记（change add-acceptance-tap-probe-dec23）：证明这条点击
+          # 走的是模拟注入而不是人点；判定与处置不看这个字段。
+          jsonl: { event: cron_click, task: acc-cron-landing-prompt-$runTag, ok: "true", action: run, source: in-process, simulated: "true" }
       - label: 运行由点击发起（trigger=click，不是定时器）
         file:
           path: "env:logs/*.jsonl"
@@ -121,14 +125,19 @@ steps:
           count: { pattern: '"event":"cron_run_started"', exact: 1 }
       - shot: 终态提示在场
 
-  # 第 2 次人工点击：点提示上的「打开并定位」。套件的人工点击模式只挂在 clickNotification 上
-  # （README「暂停等人点击模式」），应用内控件没有等价的人工等待原语，因此本步用「等落地后果出现」
-  # 承载这次人工点击：提示在场时由人点动作，落地后目标正文出现在界面上，本步即成立。
-  - name: 人工点击提示上的「打开并定位」（提示在场时点；本步等落地后的目标正文出现）
+  # 第 2 次点击 = 机器点应用内控件（README「需要人点的步骤」第 1 条：应用内控件一律 `do: click`，
+  # 包括只停留几秒的提示动作）。AXPress 与用户点按钮走同一条前端处理链路。
+  # 提示寿命约 8s：本步紧跟「提示在场」那一步执行；找不到按钮即判 FAIL——那正是要抓的形态
+  # （提示在场但动作钮不可点 / 文案被折行拆开读不到），不是环境项。
+  - name: 机器点击提示上的「打开并定位」
+    do: click
+    target: { role: AXButton, any: "打开并定位" }
+
+  - name: 等落地完成（目标文件的正文出现在界面上）
     do: waitFor
     waitFor:
       has: ["昨天的内容。"]
-    timeoutMs: 180000
+    timeoutMs: 60000
 
   - name: 等落地转场收尾（打开链路是「打开 → 转场窗口内落点 → 下一帧复核」）
     do: settle
@@ -218,31 +227,35 @@ mock fixture 回报的是 `path=cron-landing-target.md, heading=今天的标题,
 没被改动 ⇒ 指纹一致且带 `line` ⇒ 走**第 1 档按行号 5 定位**，`heading` 在这一档不参与。本场景不改文件，
 因此不会落到第 2 档（按标题重算——那一档同样落在第 5 行，该标题在文中唯一）。
 
-## 两次人工点击与运行命令
+## 两次点击与运行命令（都不需要人点）
 
 ```bash
-node scripts/acceptance/build-bundle.mjs   # 先按当前源码重建带验收 bundle id 的副本
-LUMIR_ACCEPTANCE_MANUAL_CLICK=1 \
+node scripts/acceptance/build-bundle.mjs   # 先按当前源码重建带验收 bundle id + 探针 feature 的副本
 LUMIR_ACCEPTANCE_BUNDLE="<build-bundle.mjs 结尾打印的 .app 内二进制路径>" \
 LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
   node scripts/acceptance/run.mjs 1325
 ```
 
-- **第 1 次点击**（到点通知）：走 README 的人工点击模式——`clickNotification` 不发 AXPress，终端打印要点的
-  通知标题与正文，人点完通知正文后执行它打印的 `touch <标记文件>`。
-- **第 2 次点击**（提示上的「打开并定位」）：**这一段不是 README 的人工点击模式**。套件的人工点击原语只挂在
-  `clickNotification` 上（`waitManualClick` 的唯一调用点），应用内控件没有等价原语，而本场景不改动套件 lib。
-  因此第 2 次点击由人在屏幕上点，套件用 `do: waitFor` 等它的**后果**（目标正文出现在界面上）成立；这一步
-  超时判 FAIL，归因先按环境项排查（人没点 / 提示已过期）。
+- **第 1 次点击**（到点通知）：`do: simulateNotificationTap`——验收探针把一条模拟响应按**与真实 tap 完全相同的
+  入队 / 归一化 / 处理链路**送进验收 bundle（change add-acceptance-tap-probe-dec23）。`request_id` 由套件从
+  `env:cron-state.json` 台账取（任务 id + `kind: trigger`）。探针只编进 `--features acceptance-tap-probe` 的
+  验收构建，正式产品构建里不存在。
+- **第 2 次点击**（提示上的「打开并定位」）：`do: click`（AXPress）——应用内控件一律机器点（README「需要人点的
+  步骤」第 1 条）。找不到按钮即判 FAIL：那正是要抓的形态（提示在场但动作钮不可点 / 文案被折行拆开读不到），
+  归因按**产品问题**报给 lead，不是环境项。
+
+**仍需人工的一段**：OS 级的「用户在通知中心点这条通知 → usernoted 把响应投给本进程」——探针不覆盖它
+（README「已知边界」）。本场景验的是那之后的链路。
 
 ## 已知边界
 
-- **提示寿命约 8s**（带动作的 neutral 档，`src/toast-stack.ts` 的 `LIFETIME_MS`）。第 2 次点击必须在这段时间
-  内发生：人要在提示出现时立刻点，套件在提示在场的那一步只做几次 AX 读与一张截图。提示过期后动作钮消失，
-  落地不会发生，该场按环境项重跑。
-- **252 的「短暂 UI 采样」在本场景不适用**：那条兜底（`manualTransientSampler` / `transientAxObserved`）只在
-  人工点击**拉起了新进程**时采样（`pid !== previousPid` 才读），本场景是进程内点击、没有新 pid，采样器空转。
-  因此提示的判据改成「在提示在场的那一步 live 读」（`do: waitFor` 命中后立刻断言），不等同于 252 的窗口采样。
+ - **提示寿命约 8s**（带动作的 neutral 档，`src/toast-stack.ts` 的 `LIFETIME_MS`）。第 2 次点击紧跟「提示在场」
+   那一步执行；提示过期后动作钮消失，`do: click` 找不到节点即判 FAIL——先确认是不是**提示已过期**（步骤之间
+   插了长等待），再按产品问题归因。
+ - **252 的「短暂 UI 采样」在本场景不适用**：那条兜底（`manualTransientSampler` / `transientAxObserved`）只在
+   人工点击**拉起了新进程**时采样（`pid !== previousPid` 才读），本场景是进程内点击、没有新 pid，采样器空转。
+   因此提示的判据改成「在提示在场的那一步 live 读」（`do: waitFor` 命中后立刻断言），不等同于 252 的窗口采样。
 - **首次通知授权 / DND**：与 170 / 171 / 252 同——新 bundle id 的通知权限为空时横幅不出现；专注模式抑制横幅
   时 `waitForNotification` 超时。先按环境项排查。
-- **人工模式不做通知新鲜度校验**：跑之前先清掉通知中心里 Lumir 的旧通知，点之前核对条目是本次投递。
+ - **探针缺席**：验收构建没带 `--features acceptance-tap-probe` 时，`simulateNotificationTap` 等不到回执、
+   该场判 INVALID（环境项，不是产品缺陷）——用 `node scripts/acceptance/build-bundle.mjs` 重建即可。

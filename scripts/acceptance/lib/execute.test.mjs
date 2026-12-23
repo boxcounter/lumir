@@ -26,6 +26,15 @@ import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
 import { injectChordCGEvent, isNamedKeySpec, parseChordSpec, parseKeyWindowState, readAx, SETTLE_SAMPLE_MS, settle, StepError } from "./drive.mjs";
 import { InfraError, infraNoticeLines, repoRoot, secondVaultDir } from "./util.mjs";
+import {
+  pickNoticeRequestId,
+  simulateTapProblem,
+  simulateTapSpec,
+  TAP_PROBE_RECEIPT_FILE,
+  TAP_PROBE_TRIGGER_FILE,
+  UN_DEFAULT_ACTION_IDENTIFIER,
+  waitForTapProbeReceipt,
+} from "./execute.mjs";
 
 /** 临时根（每个用例一份，跑完不清也无妨——全在 `os.tmpdir()` 下）。 */
 function tmpRoot(name) {
@@ -5998,4 +6007,156 @@ test("252：count 判据里含 .* 的模式必须是 /正则/ 形态（子串形
   const line = '{"action":"run","event":"cron_click","level":"info","ok":"true","source":"relaunch","task":"t"}';
   assert.ok(matcher('/"action":"run","event":"cron_click".*"ok":"true".*"source":"relaunch"/').test(line));
   assert.ok(!matcher('"action":"run","event":"cron_click".*"ok":"true"').test(line));
+});
+
+// ── 验收专用「模拟 tap」探针（change add-acceptance-tap-probe-dec23）───────────────────────
+
+test("do: simulateNotificationTap（静态）：形状判据与运行期同一份（缺 task/requestId、未知键、非法 kind/source/timeoutMs 各自必红）", () => {
+  const errs = (spec) =>
+    checkScenario({
+      id: "tap-probe",
+      item: 0,
+      steps: [{ name: "模拟 tap", do: "simulateNotificationTap", ...spec }],
+    });
+  assert.deepEqual(errs({ task: "acc-x" }), [], "只给 task 合法");
+  assert.deepEqual(errs({ requestId: "lumir-cron-acc-x-trigger-1" }), [], "只给 requestId 合法");
+  assert.ok(errs({}).some((p) => p.includes("至少一项")), "两者都不给必须判红");
+  assert.ok(errs({ task: "  " }).some((p) => p.includes("至少一项")), "空 task 且无 requestId 归入「至少一项」");
+  assert.ok(
+    errs({ task: "  ", requestId: "lumir-cron-acc-x-trigger-1" }).some((p) => p.includes("task 需要非空字符串")),
+    "给了 requestId 时，空 task 仍必须判红（否则会静默忽略 task 去点显式 id）",
+  );
+  assert.ok(errs({ task: "acc-x", kind: "weird" }).some((p) => p.includes("kind 只能是")), "非法 kind 必须判红");
+  assert.ok(errs({ task: "acc-x", source: "os" }).some((p) => p.includes("source 只能是")), "非法 source 必须判红");
+  assert.ok(errs({ task: "acc-x", timeoutMs: 0 }).some((p) => p.includes("timeoutMs")), "非正整数 timeoutMs 必须判红");
+  assert.ok(errs({ task: "acc-x", target: { x: 1 } }).some((p) => p.includes("未知键")), "拼错的键必须判红（拼错即静默不生效）");
+  // 运行期规格与静态判据同源：同一份 simulateTapProblem。
+  assert.equal(simulateTapProblem({ task: "acc-x", kind: "result" }), null);
+  assert.deepEqual(simulateTapSpec({ task: "acc-x" }), {
+    task: "acc-x",
+    kind: "trigger",
+    requestId: null,
+    source: null,
+    timeoutMs: 20_000,
+  });
+  assert.throws(() => simulateTapSpec({}), /至少一项/);
+});
+
+test("台账取 request_id：按 task + kind 过滤；同任务同种类多条时取尾部毫秒最大的一条（反向：别的任务 / 别的种类不得命中）", () => {
+  const state = {
+    notices: {
+      "lumir-cron-acc-a-trigger-1700000000001": { task: "acc-a", kind: "trigger", date: "2026-12-23" },
+      "lumir-cron-acc-a-trigger-1700000000009": { task: "acc-a", kind: "trigger", date: "2026-12-23" },
+      "lumir-cron-acc-a-result-1700000000005": { task: "acc-a", kind: "result", date: "2026-12-23" },
+      "lumir-cron-acc-b-trigger-1700000000999": { task: "acc-b", kind: "trigger", date: "2026-12-23" },
+    },
+  };
+  assert.equal(pickNoticeRequestId(state, { task: "acc-a", kind: "trigger" }).requestId, "lumir-cron-acc-a-trigger-1700000000009");
+  assert.equal(pickNoticeRequestId(state, { task: "acc-a", kind: "result" }).requestId, "lumir-cron-acc-a-result-1700000000005");
+  assert.equal(pickNoticeRequestId(state, { task: "acc-b", kind: "trigger" }).requestId, "lumir-cron-acc-b-trigger-1700000000999");
+  assert.equal(pickNoticeRequestId(state, { task: "acc-c", kind: "trigger" }).requestId, null, "别的任务不得命中");
+  assert.equal(pickNoticeRequestId(state, { task: "acc-a", kind: "failure" }).requestId, null, "别的种类不得命中");
+  assert.equal(pickNoticeRequestId({}, { task: "acc-a" }).requestId, null, "空台账不得编造 id");
+  assert.deepEqual(pickNoticeRequestId(state, { task: "acc-a", kind: "trigger" }).candidates.length, 2);
+});
+
+test("探针回执：ok=true 且 id 相符才放行；ok=false / id 不符 / 超时各自判 INVALID（InfraError，不是产品 FAIL）", async () => {
+  const root = tmpRoot("tap-probe-receipt");
+  const receiptPath = path.join(root, "receipt.json");
+  const noSleep = async () => {};
+  fs.writeFileSync(receiptPath, JSON.stringify({ id: "p1", ok: true, action: "tap" }));
+  const got = await waitForTapProbeReceipt({ receiptPath, id: "p1", timeoutMs: 1000, sleepFn: noSleep });
+  assert.equal(got.action, "tap");
+
+  fs.writeFileSync(receiptPath, JSON.stringify({ id: "p2", ok: false, error: "request_id 为空" }));
+  await assert.rejects(
+    () => waitForTapProbeReceipt({ receiptPath, id: "p2", timeoutMs: 1000, sleepFn: noSleep }),
+    (e) => e instanceof InfraError && /request_id 为空/.test(e.message),
+    "探针拒绝触发必须判 INVALID 并带出原因",
+  );
+
+  fs.writeFileSync(receiptPath, JSON.stringify({ id: "other", ok: true }));
+  await assert.rejects(
+    () => waitForTapProbeReceipt({ receiptPath, id: "p3", timeoutMs: 1000, sleepFn: noSleep }),
+    (e) => e instanceof InfraError && /id 不符/.test(e.message),
+    "残留回执不得被当成本次注入的确认",
+  );
+
+  await assert.rejects(
+    () => waitForTapProbeReceipt({ receiptPath: path.join(root, "none.json"), id: "p4", timeoutMs: 30, sleepFn: noSleep }),
+    (e) => e instanceof InfraError && /没有回执/.test(e.message),
+    "探针缺席（等不到回执）必须判 INVALID",
+  );
+});
+
+test("do: simulateNotificationTap（动作级）：从台账取 request_id → 原子写触发文件 → 等回执；探针缺席判 INVALID", async (t) => {
+  const root = tmpRoot("tap-probe-action");
+  useTmpEnv(root);
+  const previousBundle = process.env.LUMIR_ACCEPTANCE_BUNDLE;
+  process.env.LUMIR_ACCEPTANCE_BUNDLE = path.join(root, "Lumir.app");
+  const envLumir = path.join(root, "env", "lumir");
+  fs.mkdirSync(envLumir, { recursive: true });
+  fs.writeFileSync(
+    path.join(envLumir, "cron-state.json"),
+    JSON.stringify({
+      notices: {
+        "lumir-cron-acc-tap-trigger-1700000000001": { task: "acc-tap", kind: "trigger", date: "2026-12-23" },
+        "lumir-cron-acc-tap-trigger-1700000000007": { task: "acc-tap", kind: "trigger", date: "2026-12-23" },
+      },
+    }),
+  );
+  // 假探针：读到触发文件就按协议删掉它并写回执（真探针在 Rust 侧，行为同形）。
+  const seen = [];
+  const timer = setInterval(() => {
+    const triggerPath = path.join(envLumir, TAP_PROBE_TRIGGER_FILE);
+    if (!fs.existsSync(triggerPath)) return;
+    const trigger = JSON.parse(fs.readFileSync(triggerPath, "utf8"));
+    seen.push(trigger);
+    fs.rmSync(triggerPath);
+    fs.writeFileSync(path.join(envLumir, TAP_PROBE_RECEIPT_FILE), JSON.stringify({ id: trigger.id, ok: true, action: "tap" }));
+  }, 20);
+  try {
+    const ctx = stubCtx(root);
+    const { status } = await runScenario(ctx, {
+      id: "tap-probe-action",
+      item: 0,
+      title: "模拟 tap 动作级",
+      file: path.join(root, "tap-probe.md"),
+      steps: [
+        { name: "模拟点击", do: "simulateNotificationTap", task: "acc-tap", kind: "trigger", timeoutMs: 5000 },
+      ],
+    });
+    assert.equal(status, "PASS", `注入应成功，实际：${JSON.stringify(ctx.evidence.records)}`);
+    assert.equal(seen.length, 1, `触发文件应只被消费一次，实际 ${seen.length} 次`);
+    assert.equal(seen[0].request_id, "lumir-cron-acc-tap-trigger-1700000000007", "应取台账里最新那条");
+    assert.equal(seen[0].action, UN_DEFAULT_ACTION_IDENTIFIER, "动作标识按系统默认动作原样交给归一化");
+    assert.equal(fs.existsSync(path.join(envLumir, TAP_PROBE_TRIGGER_FILE)), false, "触发文件用掉即删");
+
+    // 反向必红：没有探针（构建没带 feature）⇒ 等不到回执 ⇒ INVALID，不是 PASS 也不是产品 FAIL。
+    const root2 = tmpRoot("tap-probe-absent");
+    useTmpEnv(root2);
+    const envLumir2 = path.join(root2, "env", "lumir");
+    fs.mkdirSync(envLumir2, { recursive: true });
+    fs.writeFileSync(
+      path.join(envLumir2, "cron-state.json"),
+      JSON.stringify({ notices: { "lumir-cron-acc-tap-trigger-1": { task: "acc-tap", kind: "trigger", date: "2026-12-23" } } }),
+    );
+    const ctx2 = stubCtx(root2);
+    await assert.rejects(
+      () =>
+        runScenario(ctx2, {
+          id: "tap-probe-absent",
+          item: 0,
+          title: "探针缺席",
+          file: path.join(root2, "tap-probe.md"),
+          steps: [{ name: "模拟点击", do: "simulateNotificationTap", task: "acc-tap", timeoutMs: 200 }],
+        }),
+      (e) => e instanceof InfraError && /没有回执/.test(e.message),
+      "探针缺席必须判 INVALID",
+    );
+  } finally {
+    clearInterval(timer);
+    if (previousBundle === undefined) delete process.env.LUMIR_ACCEPTANCE_BUNDLE;
+    else process.env.LUMIR_ACCEPTANCE_BUNDLE = previousBundle;
+  }
 });

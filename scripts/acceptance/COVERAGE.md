@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：416
-- 验收项（不同 item 编号）：347
-- 分档：core 39 / full 358 / bundle 7 / evidence 12（full 批 = 全部 416 个，含其余各档）
+- 场景：417
+- 验收项（不同 item 编号）：348
+- 分档：core 39 / full 358 / bundle 8 / evidence 12（full 批 = 全部 417 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -365,3 +365,4 @@
 | 1329 | `1329-cron-hourly-trigger` | 小时级到点触发：错过多个应触发时刻只补最晚一个，该时刻不重复、更早时刻不回补（change add-cron-hourly-schedule-dec21） | full |
 | 1330 | `1330-cron-hourly-register-seed` | 小时级注册种子：已过点注册写「最晚一个 ≤ 现在的应触发时刻」，切前台 / 重启都不补发（change add-cron-hourly-schedule-dec21） | full |
 | 1331 | `1331-cron-hourly-token-usage` | 运行成本：运行记录带 token 用量，任务列表显示小时级调度摘要、每次用量与今日 token 求和（change add-cron-hourly-schedule-dec21） | full |
+| 1332 | `1332-cron-simulated-tap` | 到点通知 → 模拟 tap → 点击链路落地（探针注入；全自动、无人工点击；change add-acceptance-tap-probe-dec23） | bundle |
