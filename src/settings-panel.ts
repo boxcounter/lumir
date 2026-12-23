@@ -3427,7 +3427,9 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
         block.append(element("strong", undefined, t(C.deleteLast)));
       }
       // 审查目标是「跟随当前」时被删的是当前使用项：明说它会随新的当前 provider 变化，并清掉 model 覆盖。
-      if (!refs.review && draft.reviewOwner === null) {
+      // 与草稿 / 后端的清除条件同源：只有 `review.provider` 为 null（真·跟随当前）才清 model 覆盖；
+      // 悬空覆盖（raw 指向不存在的 id）不清，也不显示这句（评审 r3 P3-5）。
+      if (!refs.review && draft.review.provider === null) {
         block.append(element("p", "lumir-set-delete-note", t(C.deleteReviewFollowNote)));
       }
       wrap.append(block);
