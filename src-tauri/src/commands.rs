@@ -1882,7 +1882,7 @@ pub fn cron_list(app: tauri::AppHandle) -> Result<serde_json::Value, CommandErro
             .iter()
             .map(|summary| {
                 let mut value = summary.to_json();
-                let badge = vault_badge_of(&summary.vault, current.as_deref());
+                let badge = vault_badge_of(&summary.vault, current.as_deref(), summary.delivery);
                 value["vault_name"] = serde_json::json!(badge.name);
                 value["vault_unregistered"] = serde_json::json!(badge.unregistered);
                 value["vault_ask_tier"] = serde_json::json!(badge.ask_tier);
@@ -1894,7 +1894,16 @@ pub fn cron_list(app: tauri::AppHandle) -> Result<serde_json::Value, CommandErro
 
 /// 一条任务的目标 vault 可见面读数（[`crate::cron::vault_badge`] 的接线层）：注册表只读查找
 /// + 目标 vault 策略档位。读不到注册表按未登记处理（fail-closed），读不到策略文件按非 `ask`。
-fn vault_badge_of(target: &str, current: Option<&str>) -> crate::cron::VaultBadge {
+///
+/// `ask` 档提示只对**无人值守运行**（`silent-run` / `run-then-notify`）生效：`vault_patch` /
+/// `vault_create` / `vault_move` 在 `ask` 档也免审照常执行，需要确认的操作（`vault_delete`、命中
+/// review 规则的 `cli_run`）才按拒绝回送。`notify-then-run` 是点击发起的交互运行、用户在场，
+/// 批准照常生效，不提示。
+fn vault_badge_of(
+    target: &str,
+    current: Option<&str>,
+    delivery: crate::config::DeliveryPolicy,
+) -> crate::cron::VaultBadge {
     let root = std::fs::canonicalize(target).unwrap_or_else(|_| std::path::PathBuf::from(target));
     let registered = crate::vault_registry::find_registered(&root)
         .ok()
@@ -1903,9 +1912,12 @@ fn vault_badge_of(target: &str, current: Option<&str>) -> crate::cron::VaultBadg
             id: entry.id,
             name: crate::vault_registry::display_name(&entry.path),
         });
-    let ask_tier = crate::policy::Policy::load(&root)
-        .map(|policy| policy.tier().as_str() == "ask")
-        .unwrap_or(false);
+    let ask_tier = crate::cron::unattended_ask_hint(
+        delivery,
+        crate::policy::Policy::load(&root)
+            .map(|policy| policy.tier().as_str() == "ask")
+            .unwrap_or(false),
+    );
     let target = root.to_str().unwrap_or(target);
     crate::cron::vault_badge(target, current, registered.as_ref(), ask_tier)
 }

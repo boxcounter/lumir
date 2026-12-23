@@ -88,10 +88,26 @@
 | 目标目录不存在 / 不可读 | `cron_run_skipped(vault_unavailable)` | 不写 | 失败可见面 |
 | 目标 vault 策略非法 | `cron_run_skipped(policy_invalid)`（fail-closed，与交互发送同口径 `harness.rs:3150-3161`） | 不写 | 失败可见面 |
 | 起跑入口拒绝（busy / 配置缺失） | `cron_run_skipped(busy)` 或既有拒绝码 | 不写 | — |
+| 排队等 provider 许可超时（上限 10 分钟） | `cron_run_skipped(provider_queue_timeout)` | 不写 | 失败可见面 |
+| 排队期间任务已删 / 暂停 / 换配置 / 换目标 vault | `cron_run_skipped(task_changed)` | 不写 | 失败可见面 |
 | 运行失败 | `cron_run_finished(ok=false, error=…)` | 保持交接时写入的值 | 失败可见面；`run-then-notify` 照旧通知，`silent-run` 静默 |
 
 每任务每日至多落一条 `cron_run_skipped`（`lib.rs:2189-2196`、`logging.rs:139`）的口径不变；新原因进同一个闭集合。
 运行到达终态后 MUST NOT 在同一本地日期内自动重试（既有口径）。
+
+**排队 / 准入 / 过期决定（2026-12-23 返修补）**：无人值守运行的发起走两段——
+
+1. **准入线程**：`begin_unattended` 登记 `admitting` 后，交接前的可派发性检查（只读注册表 / 目标目录 / 策略文件）与
+   provider 许可准入（`acquire_provider_request_until`，上限 [`crate::cron::UNATTENDED_PROVIDER_WAIT`] = 10 分钟）
+   都在**准入线程**上，不占守护线程（tick / 点击 / 回执照常处理）。等待超时返回 `None` → `provider_queue_timeout`，
+   **不建会话、不起线程、不写 `last_fired`**；被拒 / 超时前取得的许可随 `RequestPermit` 的 `Drop` 归还，不阻塞新任务
+   与「立即运行」。
+2. **过期上下文闸**：provider 许可等待期间任务可能被移除 / 暂停 / 换配置，起跑前（拿到许可之后、建会话之前）由
+   `ensure_task_current` 重读配置、把当前任务与发起时刻登记在 `Handoff.task` 的**整份 `CronTask` 逐字段比对**
+   （`PartialEq`）——prompt / model / delivery / session / at / days / every_hours / 暂停 / 目标 vault / name 任一
+   变化都判 `task_changed`、不按过期上下文起跑。同 id 同库改配置同样取消，不只 id / 暂停 / 目标。
+
+两种取消路径都**不产生副作用**：不建会话、不写 `last_fired`、不写注册表、不重复执行已有副作用的运行。
 
 ### 2.6 并发（D4）
 
@@ -195,6 +211,14 @@ D6 是对 Alex 已确认原型（2026-12-21 确认的 cron 面板 v2「今日动
   （冲突后重读再写仍需批准，批准被直接拒绝回送模型、运行继续）；只有 full 档 vault 上后台运行写得动，那时冲突收口
   只剩上面这条磁盘 CAS 窗口。**本条不改动本 design 的方案**；是否加固（写核心加进程内互斥 / 账本键按解析后的路径
   规范化）留给实现期裁决。
+
+> **2026-12-23 返修修正（区分原始实测与之后修复）**：上段「ask 档 vault 上后台运行写不进去、只有 full 档写得动」
+> 是**原探针的错误推断**，已被 `permissions.rs` 第 5 层免审表推翻：`vault_patch` / `vault_create` / `vault_move`
+> 三类在 `ask` 档也**免审直接执行**（`permissions.rs:283`），无人值守 ask 档运行的写类 vault 工具照常落地；
+> 按拒绝回送、不执行的只有**需要用户确认的操作**（`vault_delete`、命中 review 规则的 `cli_run`）。上段的冲突收口
+> 观察只说明 `fs_io::fs_patch_file` 的磁盘 CAS 窗口，与「ask 档写不进」无关。面板提示 D1474 因此改为「后台运行时，
+> 需要你确认的操作不会执行」，且只对无人值守运行（`silent-run` / `run-then-notify`）显示，`notify-then-run` 的
+> 点击交互运行不提示（用户在场、批准照常生效）。
 
 ### ② provider 闸在多个后台运行并发时的排队体验：成立（无饿死），但排队无超时、无取消
 

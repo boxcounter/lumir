@@ -1974,6 +1974,34 @@ impl CronRunner {
         }
     }
 
+    /// 终态回执的**顺序无关收口**（change add-cron-cross-vault-run-dec21 的竞态收口，生产状态
+    /// 转换的唯一入口）：终态回执由轮次线程发出、准入回执由准入线程发出——同一 mpsc 的两个发送者
+    /// 不保证 FIFO。`finish` 先查 `inflight`（正序：`accept_run` 已登记）；回执先到（`run_id` 仍在
+    /// `admitting`）则升格 + 补记开始。两条到达顺序落同一终局：恰记一次 `record_run_start` +
+    /// `mark_fired`，且 `admitting` / `inflight` 都不残留该 run_id。
+    ///
+    /// `vault_of` 只在回执先到的升格路径被调用（`finish` 注入 `cross_vault_name`；单测注入
+    /// `|_| None`），正序路径不触发。抽成无 `self` 的关联函数，单测直接驱动**生产**的这段状态
+    /// 转换——若 `finish` 的查找顺序丢了「回执先到」分支（回到旧的「未登记就丢」），单测立刻红。
+    fn settle_run_for_finish(
+        state: &mut cron::CronState,
+        inflight: &mut std::collections::HashMap<String, InflightRun>,
+        admitting: &mut std::collections::HashMap<String, AdmittingRun>,
+        run_id: &str,
+        vault_of: impl FnOnce(&AdmittingRun) -> Option<String>,
+    ) -> Option<InflightRun> {
+        if let Some(run) = inflight.remove(run_id) {
+            return Some(run);
+        }
+        let admitting_run = admitting.remove(run_id)?;
+        let vault = vault_of(&admitting_run);
+        Some(Self::promote_admitting(
+            state,
+            admitting_run,
+            vault.as_deref(),
+        ))
+    }
+
     /// 起跑被接受（准入线程返回 `Ok`）：登记在途、写运行记录与 `last_fired`。
     /// `last_fired` 的写入点仍是「交接被接受」这一刻，只是判据从「emit 成功」换成了
     /// 「后端起跑入口返回成功」。
@@ -1981,7 +2009,7 @@ impl CronRunner {
         let Some(admitting) = self.admitting.remove(run_id) else {
             return;
         };
-        let vault = self.cross_vault_name(&admitting.vault_root);
+        let vault = Self::cross_vault_name(&self.app, &admitting.vault_root);
         let run = Self::promote_admitting(&mut self.state, admitting, vault.as_deref());
         self.inflight.insert(run_id.to_string(), run);
         // `promote_admitting` 已改内存态（`record_run_start` + `mark_fired`）；这里补一次落盘。
@@ -1999,8 +2027,10 @@ impl CronRunner {
     }
 
     /// 跨 vault 运行记录里的目标 vault 显示名（目标 vault 不是用户当前打开的 vault 时在场）。
-    fn cross_vault_name(&self, target_root: &str) -> Option<String> {
-        let current = current_vault_root(&self.app)
+    /// 无 `self` 的关联函数：`settle_run_for_finish` 在 `&mut self.state` / `&mut self.admitting`
+    /// 的借用下还要算 vault 名，直接读 `self.app` 会与那两个可变借用冲突，故把 `app` 显式传入。
+    fn cross_vault_name(app: &tauri::AppHandle, target_root: &str) -> Option<String> {
+        let current = current_vault_root(app)
             .map(|root| std::fs::canonicalize(&root).unwrap_or(root))
             .and_then(|root| root.to_str().map(str::to_string));
         let registered = crate::vault_registry::find_registered(std::path::Path::new(target_root))
@@ -2020,18 +2050,21 @@ impl CronRunner {
     /// （change add-cron-cross-vault-run-dec21 的竞态收口）：回执先到（`run_id` 仍在 `admitting`）
     /// 时在这里升格 + 补记开始，随后的 `Admission(Ok)` 发现 `admitting` 已空即自然 no-op。
     fn finish(&mut self, result: CronRunResult) {
-        let run = match self.inflight.remove(&result.run_id) {
+        let app = self.app.clone();
+        let run = match Self::settle_run_for_finish(
+            &mut self.state,
+            &mut self.inflight,
+            &mut self.admitting,
+            &result.run_id,
+            move |admitting| Self::cross_vault_name(&app, &admitting.vault_root),
+        ) {
             Some(run) => run,
             None => {
-                let Some(admitting) = self.admitting.remove(&result.run_id) else {
-                    logging::config_warning(
-                        "cron",
-                        &format!("收到未知 run_id（{}）的运行回执，已忽略", result.run_id),
-                    );
-                    return;
-                };
-                let vault = self.cross_vault_name(&admitting.vault_root);
-                Self::promote_admitting(&mut self.state, admitting, vault.as_deref())
+                logging::config_warning(
+                    "cron",
+                    &format!("收到未知 run_id（{}）的运行回执，已忽略", result.run_id),
+                );
+                return;
             }
         };
         let session_id = result
@@ -2911,6 +2944,7 @@ fn admit_unattended(app: &tauri::AppHandle, payload: &cron::Handoff) -> Result<(
         &payload.session,
         payload.session_id.clone(),
         payload.model.clone(),
+        payload.task.clone(),
     )
     .map_err(|error| error.code)
 }
@@ -3773,12 +3807,13 @@ mod cron_runtime_tests {
     }
 
     /// 顺序无关收口（change add-cron-cross-vault-run-dec21 的竞态收口）：终态回执由轮次线程发出、
-    /// 准入回执由准入线程发出——同一 mpsc 的两个发送者不保证 FIFO。`finish` 的解析（先查
-    /// `inflight`，回执先到则从 `admitting` 升格 + 补记开始）必须让两条到达顺序落同一终局：
-    /// 恰记一次 `record_run_start` + `mark_fired`，且 `admitting` / `inflight` 都不残留该 run_id。
+    /// 准入回执由准入线程发出——同一 mpsc 的两个发送者不保证 FIFO。`finish` 经
+    /// [`CronRunner::settle_run_for_finish`]（先查 `inflight`，回执先到则从 `admitting` 升格 +
+    /// 补记开始）必须让两条到达顺序落同一终局：恰记一次 `record_run_start` + `mark_fired`，且
+    /// `admitting` / `inflight` 都不残留该 run_id。
     ///
-    /// 这里不经过 `CronRunner::finish` / `accept_run`（它们要 `AppHandle` + 文件 IO），而是直接
-    /// 复演二者的 `promote_admitting` + map 转换——那份逻辑就是顺序无关收口的全部状态机。
+    /// 直接驱动**生产**的 `settle_run_for_finish`（`finish` 也走它），不是复演一套独立逻辑——
+    /// 若生产查找顺序丢了「回执先到」分支（回到旧的「未登记就丢」），本用例立刻红。
     #[test]
     fn unattended_finish_is_order_independent_between_admission_and_result() {
         use super::cron::CronState;
@@ -3795,21 +3830,21 @@ mod cron_runtime_tests {
             session_id: None,
         };
 
-        // —— 回执先到：run_id 仍在 admitting。finish 的解析升格 + 补记开始，随后的 accept 是 no-op。
+        // —— 回执先到：run_id 仍在 admitting。settle_run_for_finish 升格 + 补记开始。
         let mut state = CronState::default();
         let mut inflight: std::collections::HashMap<String, InflightRun> =
             std::collections::HashMap::new();
         let mut admitting_map: std::collections::HashMap<String, AdmittingRun> =
             std::collections::HashMap::new();
         admitting_map.insert("r1".to_string(), admitting("t", "2026-12-23 09:00"));
-        let promoted = match inflight.remove("r1") {
-            Some(run) => run,
-            None => super::CronRunner::promote_admitting(
-                &mut state,
-                admitting_map.remove("r1").unwrap(),
-                None,
-            ),
-        };
+        let promoted = super::CronRunner::settle_run_for_finish(
+            &mut state,
+            &mut inflight,
+            &mut admitting_map,
+            "r1",
+            |_| None,
+        )
+        .expect("回执先到也必须消费（未知 run_id 即丢是旧缺陷）");
         assert_eq!(promoted.task, "t");
         assert!(admitting_map.is_empty(), "回执先到升格后 admitting 不残留");
         assert_eq!(state.runs("t").len(), 1, "回执先到补记一次运行开始");
@@ -3819,7 +3854,7 @@ mod cron_runtime_tests {
             "随后的 Admission(Ok) 发现 admitting 已空，是 no-op（不重复记开始）"
         );
 
-        // —— 正序：先 accept（promote + insert inflight），再 finish（inflight.remove）。
+        // —— 正序：先 accept（promote + insert inflight），再 settle_run_for_finish（inflight 命中）。
         let mut state2 = CronState::default();
         let mut inflight2: std::collections::HashMap<String, InflightRun> =
             std::collections::HashMap::new();
@@ -3832,10 +3867,55 @@ mod cron_runtime_tests {
             None,
         );
         inflight2.insert("r2".to_string(), run);
-        let finished = inflight2.remove("r2").unwrap();
+        let finished = super::CronRunner::settle_run_for_finish(
+            &mut state2,
+            &mut inflight2,
+            &mut admitting2,
+            "r2",
+            |_| None,
+        )
+        .expect("正序终态回执也必须消费");
         assert_eq!(finished.task, "t");
         assert!(inflight2.is_empty(), "正序终态后 inflight 不残留");
+        assert!(admitting2.is_empty(), "正序终态后 admitting 不残留");
         assert_eq!(state2.runs("t").len(), 1, "正序也恰记一次开始");
         assert_eq!(state2.last_fired("t"), Some("2026-12-23 09:00"));
+    }
+
+    /// 无人值守装配不读 `VaultState`（change add-cron-cross-vault-run-dec21 tasks 1.1）：后台运行
+    /// 绝不碰用户当前打开的 vault。`vault_scope_for_target` 的函数体 MUST NOT 引用 `VaultState`
+    /// （含 `state::<VaultState>()`）——读到它即意味着装配读回了当前 vault，跨 vault 隔离被打破。
+    /// 只扫该函数体（文件其它处合法读 VaultState，如交互命令层）。
+    #[test]
+    fn unattended_scope_never_reads_vault_state() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("harness.rs");
+        let text = std::fs::read_to_string(&path).expect("harness.rs 可读");
+        let fn_start = text
+            .find("pub(crate) fn vault_scope_for_target(")
+            .expect("函数在场");
+        let body_open = text[fn_start..].find('{').expect("函数体开括号");
+        let body_start = fn_start + body_open + 1;
+        let mut depth = 1usize;
+        let mut end = body_start;
+        for (offset, ch) in text[body_start..].char_indices() {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = body_start + offset;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let body = &text[body_start..end];
+        assert!(
+            !body.contains("VaultState"),
+            "vault_scope_for_target 函数体不得引用 VaultState：\n{body}"
+        );
     }
 }

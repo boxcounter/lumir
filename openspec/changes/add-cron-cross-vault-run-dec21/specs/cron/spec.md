@@ -367,6 +367,17 @@ watch、不做全量枚举与建图、不写 `last_vault`、不写 vault 注册�
 - 目标目录不存在或不可读 ⇒ 跳过并落诊断。
 - 目标 vault 的权限策略文件不可读或非法 ⇒ 跳过并落诊断（fail-closed，与交互发送同一口径）。
 
+**准入与排队**：可派发性检查与 provider 许可准入 SHALL 在独立的准入线程上执行，不占守护线程（tick /
+点击 / 回执照常处理）。许可准入 SHALL 有上限（10 分钟）：超时即 `provider_queue_timeout`，MUST NOT 建会话、
+MUST NOT 起线程、MUST NOT 写 `last_fired`；被拒或超时前取得的许可 SHALL 归还，MUST NOT 阻塞新任务或
+「立即运行」。
+
+**过期上下文**：provider 许可等待期间任务可能被移除 / 暂停 / 换配置 / 换目标 vault，起跑前（拿到许可之后、
+建会话之前）SHALL 重读配置，把当前任务与发起时刻登记的整份任务配置**逐字段比对**——prompt / model /
+delivery / session / at / days / every_hours / 暂停 / 目标 vault / name 任一变化都判 `task_changed`、取消发起，
+MUST NOT 按过期上下文起跑。取消路径 MUST NOT 产生副作用：不建会话、不写 `last_fired`、不写注册表、不重复执行
+已有副作用的运行。
+
 **失败收口**：可派发性检查未通过时 MUST NOT 发起运行；运行本身失败 SHALL 走既有终态回执
 （`cron_run_finished(ok=false, error=…)`），MUST NOT 在同一本地日期内自动重试。跨 vault 无人值守失败 MUST NOT
 额外弹提示：失败 SHALL 出现在既有的失败可见面——modeline 指示钮的红色数字（未解决的失败次数）与任务面板「今天」时间线的失败行（带「看原因」）；「等你处理」色块只放待处理提醒，失败已在时间线里时 MUST NOT 在那里重复失败详情；

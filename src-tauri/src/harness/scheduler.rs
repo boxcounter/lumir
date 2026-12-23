@@ -656,4 +656,63 @@ mod turn_gate_tests {
             "续跑优先于新轮次"
         );
     }
+
+    /// provider 许可准入（change add-cron-cross-vault-run-dec21）：`acquire_provider_request_until`
+    /// 超时返回 `None`、不占名额；队首弃号（ticket 进 `cancelled`）不堵死后继——后继在名额释放后
+    /// 越过弃号拿到许可。每个 provider 用独立名字，不与全局闸里的其它用例串。
+    #[test]
+    fn provider_acquire_until_times_out_and_does_not_starve_successors() {
+        let provider = "test-acquire-until-timeout";
+        let holder = acquire_provider_request_until(provider, 0, RequestPriority::Parent, None)
+            .expect("拿到第一枚许可");
+
+        let start = std::time::Instant::now();
+        let timed_out = acquire_provider_request_until(
+            provider,
+            0,
+            RequestPriority::Child,
+            Some(std::time::Duration::from_millis(50)),
+        );
+        assert!(timed_out.is_none(), "许可被打满且超时，返回 None");
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "有截止时间时不无限阻塞"
+        );
+
+        // 后继不饿死：释放持有者后，新的 Child 越过已弃号的队首拿到许可。
+        drop(holder);
+        let next = acquire_provider_request_until(provider, 0, RequestPriority::Child, None)
+            .expect("释放后后继拿到许可");
+        drop(next);
+    }
+
+    /// 队首弃号不堵死整条 FIFO：`cancelled` 里的号在叫号时被跳过，`serving_ticket` 随之推进。
+    /// 区分度：若弃号不跳过，第二个 Child（ticket 1）会永远等不到叫号（`serving_ticket` 停在 0）。
+    #[test]
+    fn provider_acquire_until_head_timeout_does_not_block_the_next_child() {
+        let provider = "test-acquire-until-head";
+        let holder = acquire_provider_request_until(provider, 0, RequestPriority::Parent, None)
+            .expect("拿到第一枚许可");
+
+        let head = acquire_provider_request_until(
+            provider,
+            0,
+            RequestPriority::Child,
+            Some(std::time::Duration::from_millis(30)),
+        );
+        assert!(head.is_none(), "队首 Child 超时弃号");
+
+        drop(holder);
+        let next = acquire_provider_request_until(
+            provider,
+            0,
+            RequestPriority::Child,
+            Some(std::time::Duration::from_secs(2)),
+        );
+        assert!(
+            next.is_some(),
+            "队首弃号不堵死后继（serving_ticket 跳过 cancelled）"
+        );
+        drop(next);
+    }
 }

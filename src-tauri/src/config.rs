@@ -1668,7 +1668,7 @@ impl CronWeekday {
 /// **机制不知道任务要做什么**：字段只表达「何时叫醒谁、叫醒后怎么收尾」。任务要写哪个文件、
 /// 路径怎么拼、日期怎么进文件名、完成条件是什么，全部由 `prompt` 与目标 vault 的
 /// `AGENTS.md` 表达——实现代码里 MUST NOT 出现任何任务 id、样例路径或样例小节标题的字面量。
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export, export_to = "../../src/bindings/")]
 pub struct CronTask {
     /// 身份：去重状态的键、诊断事件的 `task`。校验期保证非空、无空白、唯一。

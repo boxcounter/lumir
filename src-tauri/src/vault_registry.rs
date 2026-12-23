@@ -1551,4 +1551,50 @@ mod tests {
         assert_eq!(round_trip.missing_since, original.missing_since);
         assert_eq!(round_trip.archived_at, original.archived_at);
     }
+
+    /// 只读查找（change add-cron-cross-vault-run-dec21 tasks 1.2）：`find_registered_in` 前后注册表
+    /// 目录逐字节不变（不注册、不 sweep、不改 last_opened_at、不写治理标记）。命中与未命中两条
+    /// 路径都无写副作用。
+    #[test]
+    fn find_registered_in_is_read_only_and_hits_by_canonical_path() {
+        let dir = TempDir::new();
+        let registry = dir.current();
+        fs::create_dir_all(&registry).expect("create registry dir");
+        let vault = dir.path().join("vault-b");
+        fs::create_dir_all(&vault).expect("create vault dir");
+        let canonical = fs::canonicalize(&vault).expect("canonicalize vault");
+        fs::write(
+            registry.join("acc-b.json"),
+            format!(
+                "{{\"id\":\"acc-b\",\"path\":{}}}",
+                serde_json::to_string(&canonical.display().to_string()).unwrap()
+            ),
+        )
+        .expect("write entry");
+
+        let snapshot = |d: &Path| -> Vec<u8> {
+            let mut names: Vec<_> = fs::read_dir(d)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name())
+                .collect();
+            names.sort();
+            let mut bytes = Vec::new();
+            for name in names {
+                bytes.extend_from_slice(name.to_str().unwrap().as_bytes());
+                bytes.extend_from_slice(fs::read(d.join(&name)).unwrap().as_slice());
+            }
+            bytes
+        };
+
+        let before = snapshot(&registry);
+        let hit = find_registered_in(&registry, &vault);
+        assert!(hit.is_some(), "按目标路径命中（内部 canonicalize）");
+        assert_eq!(hit.unwrap().id, "acc-b");
+        assert_eq!(snapshot(&registry), before, "命中后注册表目录逐字节不变");
+
+        let miss = find_registered_in(&registry, &dir.path().join("never-opened"));
+        assert!(miss.is_none(), "未登记目标返回 None");
+        assert_eq!(snapshot(&registry), before, "未命中同样不写盘");
+    }
 }

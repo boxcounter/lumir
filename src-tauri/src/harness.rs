@@ -3927,12 +3927,25 @@ pub(crate) fn vault_scope_for_target(root: &std::path::Path, vault_id: &str) -> 
 
 /// 无人值守运行的过期上下文闸（change add-cron-cross-vault-run-dec21；lead 2026-12-23 裁决）：
 /// provider 许可等待最多 [`crate::cron::UNATTENDED_PROVIDER_WAIT`]，期间任务可能被移除 / 暂停 /
-/// 重新注册换目标 vault。起跑前重读配置核对——任务已删、已暂停、或目标 vault 已变都判
-/// `task_changed`，不按过期上下文（旧 prompt / 旧 vault）起跑。
-fn ensure_task_current(task_id: &str, target_root: &std::path::Path) -> Result<(), CommandError> {
+/// 重新注册换目标 vault。起跑前重读配置核对**整份有效配置**——任务已删、已暂停、或同 id 同库改了
+/// prompt / model / delivery / session / at / days / every_hours / 目标 vault 任一字段都判
+/// `task_changed`，不按过期上下文（旧 prompt / 旧 vault / 旧调度）起跑。`original` 是发起时刻
+/// 登记在 [`cron::Handoff`] 里的完整任务配置（`CronTask` 逐字段 `PartialEq`）。
+fn ensure_task_current(task_id: &str, original: &config::CronTask) -> Result<(), CommandError> {
     let snapshot = config::load()?;
     let (scheduled, _drift) = crate::cron::schedule_of(&snapshot.config.cron.tasks);
-    let Some(task) = scheduled
+    ensure_task_matches(&scheduled, task_id, original)
+}
+
+/// [`ensure_task_current`] 的纯比较段（不读配置，单测直接驱动）：`scheduled` 里的当前任务与发起
+/// 时刻登记的 `original` 逐字段相等（`CronTask` 的 `PartialEq`），任一字段变化（prompt / model /
+/// delivery / session / at / days / every_hours / 暂停 / 目标 vault / name）都判 `task_changed`。
+fn ensure_task_matches(
+    scheduled: &[crate::cron::ScheduledTask],
+    task_id: &str,
+    original: &config::CronTask,
+) -> Result<(), CommandError> {
+    let Some(current) = scheduled
         .iter()
         .find(|scheduled| scheduled.task.id == task_id)
     else {
@@ -3941,18 +3954,10 @@ fn ensure_task_current(task_id: &str, target_root: &std::path::Path) -> Result<(
             "任务已删除或不存在，本次运行未发起",
         ));
     };
-    if task.task.paused {
+    if &current.task != original {
         return Err(CommandError::new(
             "task_changed",
-            "任务已暂停，本次运行未发起",
-        ));
-    }
-    let canonical =
-        |path: &std::path::Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    if canonical(std::path::Path::new(&task.vault_root)) != canonical(target_root) {
-        return Err(CommandError::new(
-            "task_changed",
-            "任务目标 vault 已改变，本次运行未发起",
+            "任务配置已改变，本次运行未发起",
         ));
     }
     Ok(())
@@ -3970,6 +3975,9 @@ struct CronLaunch {
     shape: config::SessionShape,
     session_id: Option<String>,
     model: Option<String>,
+    /// 无人值守运行的**完整任务配置**（过期上下文闸 [`ensure_task_current`] 用）；交互槽位为
+    /// `None`（点击 / 手动运行没有 provider 许可等待窗口，发起时任务即已解析）。
+    task: Option<config::CronTask>,
 }
 
 fn launch_cron_run(
@@ -3987,6 +3995,7 @@ fn launch_cron_run(
         shape,
         session_id,
         model,
+        task: original_task,
     } = launch;
     let (task, run_id) = validate_cron_spec(&spec)?;
     let mut base = config::load()?.config.harness;
@@ -4019,10 +4028,11 @@ fn launch_cron_run(
         ),
         None => None,
     };
-    // 无人值守运行在 provider 许可等待期间任务可能被移除 / 暂停 / 换目标（lead 2026-12-23 裁决）：
-    // 起跑前重读配置核对一次，过期上下文（任务已删 / 已暂停 / 目标 vault 已变）不得起跑。
-    if admission.is_some() {
-        ensure_task_current(&task, &scope.root)?;
+    // 无人值守运行在 provider 许可等待期间任务可能被移除 / 暂停 / 换配置（lead 2026-12-23 裁决）：
+    // 起跑前重读配置核对整份有效配置，过期上下文（任务已删 / 已暂停 / prompt / model / delivery /
+    // session / at / 目标 vault 任一变化）不得起跑。`original_task` 只在无人值守槽位 `Some`。
+    if let Some(original) = &original_task {
+        ensure_task_current(&task, original)?;
     }
     // 会话形态（design §6.3）：`new` 新建；`dedicated` 用状态里的 session_id 续写（缺少即新建）。
     // 续写失败（源文件缺失 / 损坏）回落新建——任务不因历史留存缺失而停摆。
@@ -4147,6 +4157,7 @@ pub(crate) fn start_unattended_run(
     session: &str,
     session_id: Option<String>,
     model: Option<String>,
+    task: config::CronTask,
 ) -> Result<(), CommandError> {
     // 入口只接受无人值守契约：会话目标与批准策略必须自洽（cron 入口不接受子运行目标）。
     if !matches!(spec.session_target, run::SessionTarget::Unattended { .. }) {
@@ -4179,6 +4190,7 @@ pub(crate) fn start_unattended_run(
             shape,
             session_id,
             model,
+            task: Some(task),
         },
         CronReceipt::Direct,
         Some(crate::cron::UNATTENDED_PROVIDER_WAIT),
@@ -4254,6 +4266,7 @@ pub fn harness_cron_run(
             shape,
             session_id,
             model,
+            task: None,
         },
         CronReceipt::Event,
         None,
@@ -6297,6 +6310,101 @@ mod tests {
                 .as_ref()
                 .and_then(|input| input.url.as_deref()),
             Some("https://other.example/b")
+        );
+    }
+
+    /// 过期上下文闸（change add-cron-cross-vault-run-dec21；lead 2026-12-23 返修）：
+    /// `ensure_task_matches` 逐字段比对，任一字段变化都判 `task_changed`——不只 id / 暂停 / 目标
+    /// vault，prompt / model / delivery / session / at / days / every_hours / name 任一变化都算。
+    /// 每种情况独立判据，避免「只核 id/暂停/目标」时同 id 同库改配置仍按旧任务起跑。
+    #[test]
+    fn ensure_task_matches_rejects_every_kind_of_config_change() {
+        use crate::config::{CronTask, CronWeekday, DeliveryPolicy, SessionShape};
+        use crate::cron::ScheduledTask;
+
+        let base = CronTask {
+            id: "t".into(),
+            name: "任务".into(),
+            vault: "/tmp/v".into(),
+            at: "09:00".into(),
+            days: CronWeekday::ALL.to_vec(),
+            every_hours: None,
+            prompt: "旧 prompt".into(),
+            delivery: DeliveryPolicy::SilentRun,
+            session: SessionShape::New,
+            model: None,
+            paused: false,
+        };
+        let scheduled_of = |task: &CronTask| ScheduledTask {
+            task: task.clone(),
+            at_minutes: 9 * 60,
+            vault_root: "/tmp/v".into(),
+        };
+
+        assert!(
+            ensure_task_matches(&[scheduled_of(&base)], "t", &base).is_ok(),
+            "原样通过"
+        );
+        assert_eq!(
+            ensure_task_matches(&[], "t", &base).unwrap_err().code,
+            "task_changed",
+            "任务被删除"
+        );
+
+        // 每种字段变化各一条独立判据。
+        let mut paused = base.clone();
+        paused.paused = true;
+        assert!(
+            ensure_task_matches(&[scheduled_of(&paused)], "t", &base).is_err(),
+            "暂停"
+        );
+        let mut prompt = base.clone();
+        prompt.prompt = "新 prompt".into();
+        assert!(
+            ensure_task_matches(&[scheduled_of(&prompt)], "t", &base).is_err(),
+            "prompt"
+        );
+        let mut model = base.clone();
+        model.model = Some("m".into());
+        assert!(
+            ensure_task_matches(&[scheduled_of(&model)], "t", &base).is_err(),
+            "model"
+        );
+        let mut delivery = base.clone();
+        delivery.delivery = DeliveryPolicy::RunThenNotify;
+        assert!(
+            ensure_task_matches(&[scheduled_of(&delivery)], "t", &base).is_err(),
+            "delivery"
+        );
+        let mut session = base.clone();
+        session.session = SessionShape::Dedicated;
+        assert!(
+            ensure_task_matches(&[scheduled_of(&session)], "t", &base).is_err(),
+            "session"
+        );
+        let mut at = base.clone();
+        at.at = "10:00".into();
+        assert!(
+            ensure_task_matches(&[scheduled_of(&at)], "t", &base).is_err(),
+            "at"
+        );
+        let mut every_hours = base.clone();
+        every_hours.every_hours = Some(1);
+        assert!(
+            ensure_task_matches(&[scheduled_of(&every_hours)], "t", &base).is_err(),
+            "every_hours"
+        );
+        let mut name = base.clone();
+        name.name = "改名".into();
+        assert!(
+            ensure_task_matches(&[scheduled_of(&name)], "t", &base).is_err(),
+            "name"
+        );
+        let mut vault = base.clone();
+        vault.vault = "/tmp/other".into();
+        assert!(
+            ensure_task_matches(&[scheduled_of(&vault)], "t", &base).is_err(),
+            "换目标 vault"
         );
     }
 }

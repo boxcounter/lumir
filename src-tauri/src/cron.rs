@@ -612,8 +612,10 @@ pub struct VaultBadge {
     pub name: Option<String>,
     /// 目标 vault 在注册表里没有稳定 id（从未在 Lumir 里打开过）。
     pub unregistered: bool,
-    /// 目标 vault 的策略档位是 `ask`（每次越界动作都要先问人）：无人值守运行按拒绝回送、
-    /// **写不进文件**（批准被直接拒绝，运行继续）。面板据此给一句人话，让用户看得到原因。
+    /// 无人值守运行（`silent-run` / `run-then-notify`）且目标 vault 的策略档位是 `ask`：
+    /// 需要用户确认的操作（`vault_delete`、命中 review 规则的 `cli_run` 等）在无人值守下按拒绝
+    /// 回送、**不会执行**；`vault_patch` / `vault_create` / `vault_move` 免审、照常执行。
+    /// 面板据此给一句人话。交互运行（`notify-then-run` 点击发起）不设此位。
     pub ask_tier: bool,
 }
 
@@ -640,6 +642,13 @@ pub fn vault_badge(
             ask_tier: false,
         },
     }
+}
+
+/// 是否需要给「需要确认不执行」的 ask 档提示（change add-cron-cross-vault-run-dec21 返修）：
+/// 目标 vault 是 `ask` 档**且**任务是无人值守运行（`silent-run` / `run-then-notify`）；`notify-then-run`
+/// 是点击发起的交互运行、用户在场批准照常生效，不提示。`ask_tier` 由调用方按策略文件档位给出。
+pub fn unattended_ask_hint(delivery: DeliveryPolicy, ask_tier: bool) -> bool {
+    ask_tier && !matches!(delivery, DeliveryPolicy::NotifyThenRun)
 }
 
 // ---------------------------------------------------------------------------
@@ -940,6 +949,11 @@ pub struct Handoff {
     /// `dedicated` 档的续写会话 id（来自 `cron-state.json`）；`new` 档为 `None`。
     pub session_id: Option<String>,
     pub model: Option<String>,
+    /// 本次运行对应的**完整任务配置**（change add-cron-cross-vault-run-dec21 的过期上下文闸）：
+    /// provider 许可等待期间任务可能被改（prompt / model / delivery / session / at / days /
+    /// 暂停 / 换目标 vault），起跑前与当前配置逐字段比对，任一变化即拒绝。只用于无人值守准入；
+    /// 点击 / 手动运行的事件载荷照旧，不因这个字段改变判定。
+    pub task: CronTask,
 }
 
 /// [`handoff`] 的输入：全部注入，函数本身不读时钟、随机数或配置。
@@ -1017,6 +1031,7 @@ pub fn handoff(input: &HandoffInput<'_>) -> Handoff {
             SessionShape::New => None,
         },
         model: input.scheduled.task.model.clone(),
+        task: input.scheduled.task.clone(),
     }
 }
 
@@ -3062,6 +3077,25 @@ mod tests {
 
     fn now(date: (i32, u32, u32), hour: u32, minute: u32) -> LocalNow {
         LocalNow::from_datetime(at(date, hour, minute))
+    }
+
+    /// ask 档提示只对无人值守运行（change add-cron-cross-vault-run-dec21 返修）：`silent-run` /
+    /// `run-then-notify` 且 ask 档 → 提示；`notify-then-run`（点击交互、用户在场）→ 不提示；
+    /// 非 ask 档 → 不提示。vault_patch / create / move 在 ask 档免审照常执行，故提示措辞只说
+    /// 「需要确认的操作不会执行」，不说「写不进文件」。
+    #[test]
+    fn unattended_ask_hint_only_fires_for_unattended_ask_tier() {
+        assert!(unattended_ask_hint(DeliveryPolicy::SilentRun, true));
+        assert!(unattended_ask_hint(DeliveryPolicy::RunThenNotify, true));
+        assert!(
+            !unattended_ask_hint(DeliveryPolicy::NotifyThenRun, true),
+            "点击交互运行不提示"
+        );
+        assert!(
+            !unattended_ask_hint(DeliveryPolicy::SilentRun, false),
+            "非 ask 档不提示"
+        );
+        assert!(!unattended_ask_hint(DeliveryPolicy::NotifyThenRun, false));
     }
 
     /// 2026-10-18 是周日。
