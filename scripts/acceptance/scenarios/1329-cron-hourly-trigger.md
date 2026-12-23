@@ -1,6 +1,6 @@
 ---
-id: "1326-cron-hourly-trigger"
-item: 1326
+id: "1329-cron-hourly-trigger"
+item: 1329
 tier: full
 title: 小时级到点触发：错过多个应触发时刻只补最晚一个，该时刻不重复、更早时刻不回补（change add-cron-hourly-schedule-dec21）
 config:
@@ -90,7 +90,7 @@ steps:
       - shot: 重启后的界面
 ---
 
-# 1326-cron-hourly-trigger —— 小时级到点触发与「只补最晚一个」
+# 1329-cron-hourly-trigger —— 小时级到点触发与「只补最晚一个」
 
 ## 本场景在验什么
 

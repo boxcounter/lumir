@@ -362,6 +362,6 @@
 | 1323 | `1323-review-output-invalid-dec21` | 审查模型输出不合格 → 批准卡明说「输出不合格」、留痕 failure=not_json_object 且不泄露原文、拒绝后笔记仍在（change harden-review-output-dec21 tasks 3.2，mock provider） | full |
 | 1324 | `1324-cron-landing-click-result` | 点击结果通知直接落地：目标文件被打开、光标落在回报的第 5 行、零字节改动（change add-cron-run-landing-dec22） | bundle |
 | 1325 | `1325-cron-landing-prompt-action` | 点击到点通知发起运行 → 终态提示 → 点「打开并定位」后落地（notify-then-run；change add-cron-run-landing-dec22） | bundle |
-| 1326 | `1326-cron-hourly-trigger` | 小时级到点触发：错过多个应触发时刻只补最晚一个，该时刻不重复、更早时刻不回补（change add-cron-hourly-schedule-dec21） | full |
-| 1327 | `1327-cron-hourly-register-seed` | 小时级注册种子：已过点注册写「最晚一个 ≤ 现在的应触发时刻」，切前台 / 重启都不补发（change add-cron-hourly-schedule-dec21） | full |
-| 1328 | `1328-cron-hourly-token-usage` | 运行成本：运行记录带 token 用量，任务列表显示小时级调度摘要、每次用量与今日 token 求和（change add-cron-hourly-schedule-dec21） | full |
+| 1329 | `1329-cron-hourly-trigger` | 小时级到点触发：错过多个应触发时刻只补最晚一个，该时刻不重复、更早时刻不回补（change add-cron-hourly-schedule-dec21） | full |
+| 1330 | `1330-cron-hourly-register-seed` | 小时级注册种子：已过点注册写「最晚一个 ≤ 现在的应触发时刻」，切前台 / 重启都不补发（change add-cron-hourly-schedule-dec21） | full |
+| 1331 | `1331-cron-hourly-token-usage` | 运行成本：运行记录带 token 用量，任务列表显示小时级调度摘要、每次用量与今日 token 求和（change add-cron-hourly-schedule-dec21） | full |

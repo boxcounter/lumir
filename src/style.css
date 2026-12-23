@@ -1125,6 +1125,10 @@ body {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* 成本读数的每一段内部不换行（数字与单位不拆开）；段与段之间由容器换行。 */
+.cron-row-meta-part {
+  white-space: nowrap;
+}
 .cron-row-go {
   flex: none;
   color: var(--accent);

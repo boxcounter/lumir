@@ -130,5 +130,5 @@ living 重做底稿。
 | implemented | 是 | 实现分支 `impl-cron-hourly-dec22`；tasks 1–8 除 5.3（像素基线待 Alex 过目）与 7.3（本批不跑 `all` / 真机）外全部完成，未勾项在 `tasks.md` 就地写了理由 |
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | `scripts/gate.sh quick` 与 `scripts/gate.sh visual` 的 `GATE RESULT` 原文与日志路径见实现报告；`node scripts/acceptance/run.mjs --check` 通过；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 37 passed / 0 failed |
-| native PASS | 否 | 真机验收场景已新增（1326 / 1327 / 1328）并回扫（169 / 174 / 207 / 208），本批不跑真机、不起 app，故未取真机读数 |
+| native PASS | 否 | 真机验收场景已新增（1329 / 1330 / 1331）并回扫（169 / 174 / 207 / 208），本批不跑真机、不起 app，故未取真机读数 |
 | archived | 否 | 待归档；四份在途 cron change 的归档顺序为串行：run-landing → hourly → cross-vault → script-executor |

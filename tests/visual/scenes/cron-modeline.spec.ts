@@ -377,6 +377,14 @@ test("小时级与运行成本：调度摘要、今日 token 用量、补跑标�
   await expect(taskRow.locator(".cron-row-l2")).toHaveText("每 1 小时（自 09:00 起） · 跑完通知你");
   await expect(taskRow.locator(".cron-row-meta")).toHaveText("今日 600 tokens");
 
+  // 成本读数的每一段内部不换行（数字与单位不拆开）；段与段之间才允许换行。
+  const parts = panel.locator(".cron-row-meta-part");
+  await expect(parts).toHaveCount(4);
+  const whiteSpaces = await parts.evaluateAll((nodes) =>
+    nodes.map((node) => getComputedStyle(node).whiteSpace),
+  );
+  expect(whiteSpaces, "每一段内部不换行").toEqual(["nowrap", "nowrap", "nowrap", "nowrap"]);
+
   // 1200 / 700 / 560 三种宽度：modeline 与面板都没有横向溢出。
   for (const width of [1200, 700, 560]) {
     await page.setViewportSize({ width, height: 600 });

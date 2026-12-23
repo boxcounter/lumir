@@ -1,6 +1,6 @@
 ---
-id: "1328-cron-hourly-token-usage"
-item: 1328
+id: "1331-cron-hourly-token-usage"
+item: 1331
 tier: full
 title: 运行成本：运行记录带 token 用量，任务列表显示小时级调度摘要、每次用量与今日 token 求和（change add-cron-hourly-schedule-dec21）
 config:
@@ -83,7 +83,7 @@ steps:
       - shot: 两次运行后的今日用量
 ---
 
-# 1328-cron-hourly-token-usage —— 运行成本与错过留痕的可见面
+# 1331-cron-hourly-token-usage —— 运行成本与错过留痕的可见面
 
 ## 本场景在验什么
 

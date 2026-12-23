@@ -1,6 +1,6 @@
 ---
-id: "1327-cron-hourly-register-seed"
-item: 1327
+id: "1330-cron-hourly-register-seed"
+item: 1330
 tier: full
 title: 小时级注册种子：已过点注册写「最晚一个 ≤ 现在的应触发时刻」，切前台 / 重启都不补发（change add-cron-hourly-schedule-dec21）
 open: harness-note.md
@@ -130,7 +130,7 @@ steps:
       - shot: 03-重启后
 ---
 
-# 1327-cron-hourly-register-seed —— 小时级注册种子
+# 1330-cron-hourly-register-seed —— 小时级注册种子
 
 ## 本场景在验什么
 

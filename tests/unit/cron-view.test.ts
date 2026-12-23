@@ -390,6 +390,7 @@ test("时间线：补跑标记与单次用量在场时显示，缺省不显示",
   );
   assert.equal(rows[0].result, "已完成");
   assert.equal(rows[0].cost, "补跑，错过 6 次 · 本次用量 150 tokens");
+  assert.deepEqual(rows[0].costParts, ["补跑，错过 6 次", "本次用量 150 tokens"], "分段渲染：每段内部不换行");
   assert.equal(rows[1].result, "已完成");
   assert.equal(rows[1].cost, null, "缺省不显示这一段");
 });
