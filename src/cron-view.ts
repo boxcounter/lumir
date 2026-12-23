@@ -58,7 +58,8 @@ export interface CronTask {
   vault_name: string | null;
   /** 目标 vault 从未在 Lumir 里打开过（注册表里没有稳定 id）——面板给一句人话。 */
   vault_unregistered: boolean;
-  /** 目标 vault 的策略档位是「逐个问我」——后台运行写不进文件，面板给一句人话。 */
+  /** 无人值守运行且目标 vault 策略档位是「逐个问我」——需要确认的操作不会执行（后端按
+   *   delivery 过滤：notify-then-run 的交互运行不设此位），面板给一句人话。 */
   vault_ask_tier: boolean;
 }
 
@@ -216,7 +217,9 @@ function unregisteredHintOf(task: CronTask): string | null {
   return task.vault_unregistered === true ? t("D1473") : null;
 }
 
-/** 目标 vault 是「逐个问我」档的人话：后台运行写不进文件。 */
+/** 无人值守运行且目标 vault 是「逐个问我」档的人话：需要确认的操作不会执行。
+ *  后端只在 `silent-run` / `run-then-notify` 时给这个标记（`vault_badge_of` 已按 delivery 过滤），
+ *  `notify-then-run` 的交互运行不提示。 */
 function askTierHintOf(task: CronTask): string | null {
   return task.vault_ask_tier === true ? t("D1474") : null;
 }
@@ -301,7 +304,7 @@ export interface TaskRow {
   vault: string | null;
   /** 目标 vault 从未在 Lumir 里打开过的人话提示（否则 null）。 */
   unregisteredHint: string | null;
-  /** 目标 vault 每次越界动作都要先问人、后台运行写不进文件的人话提示（否则 null）。 */
+  /** 无人值守运行需要确认的操作不会执行的人话提示（否则 null）。 */
   askTierHint: string | null;
   /** 「频率 · 做法」。 */
   line2: string;

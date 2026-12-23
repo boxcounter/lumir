@@ -491,6 +491,22 @@ function crossVaultFixture() {
         vault_ask_tier: false,
         runs: [],
       },
+      {
+        id: "askvault",
+        name: "审问库任务",
+        vault: "/tmp/lumir-visual-synthetic-ask",
+        at: "11:00",
+        days: ALL_DAYS,
+        every_hours: null,
+        delivery: "silent-run",
+        paused: false,
+        next_fire: null,
+        last_run: null,
+        vault_name: "审问库",
+        vault_unregistered: false,
+        vault_ask_tier: true,
+        runs: [],
+      },
     ],
   };
 }
@@ -522,6 +538,11 @@ test("跨 vault 面板点名：任务行 / 时间线行显示 vault 显示名，
   const freshRow = taskRows.filter({ hasText: "没打开过的库" });
   await expect(freshRow.locator(".cron-row-meta")).toContainText(
     "这个 vault 还没在 Lumir 里打开过，打开一次后任务才会运行",
+  );
+  const askRow = taskRows.filter({ hasText: "审问库任务" });
+  await expect(askRow.locator(".cron-row-vault")).toHaveText("审问库");
+  await expect(askRow.locator(".cron-row-meta")).toContainText(
+    "后台运行时，需要你确认的操作不会执行",
   );
 
   // 三宽都无横向溢出（显示名不把行撑破）。

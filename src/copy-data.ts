@@ -3711,8 +3711,8 @@ const COPY_TABLE = {
     en: "This vault hasn't been opened in Lumir yet. Open it once and the task will run.",
   },
   D1474: {
-    zh: "这个 vault 每次越界动作都要先问你，后台运行写不进文件",
-    en: "This vault asks you before every out-of-bounds action, so background runs can't write files.",
+    zh: "后台运行时，需要你确认的操作不会执行",
+    en: "In background runs, actions that need your confirmation won't run.",
   },
   D1475: {
     zh: "这次运行发生在「{vault}」，不在你当前打开的 vault 里",

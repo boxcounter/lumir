@@ -443,7 +443,7 @@ test("跨 vault：任务行只在目标 vault 不是当前 vault 时给显示名
   assert.equal(rows[3].vault, "审问库");
   assert.equal(
     rows[3].askTierHint,
-    "这个 vault 每次越界动作都要先问你，后台运行写不进文件",
+    "后台运行时，需要你确认的操作不会执行",
   );
 });
 

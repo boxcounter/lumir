@@ -80,6 +80,13 @@ function metaOf(parts: readonly string[]): HTMLElement {
   return meta;
 }
 
+/** 目标 vault 的人话提示（未登记 / 需要确认不执行，change add-cron-cross-vault-run-dec21）：
+ *  单独一行、可换行——直接放文本，**不套** `.cron-row-meta-part`（那是成本读数的 nowrap 分段，
+ *  长句套它会锁死成单行、挤到菜单区）。颜色 / 字号沿用 `.cron-row-meta` 的 meta 档。 */
+function hintOf(text: string): HTMLElement {
+  return el("div", "cron-row-meta", text);
+}
+
 /** 目标 vault 的次要文字（显示名 = vault 目录名，MUST NOT 是绝对路径）：与调度摘要同一档字号
  *  与次要文字色族（change add-cron-cross-vault-run-dec21 D6）；在场时返回节点，否则 null。 */
 function vaultTag(name: string | null): HTMLElement | null {
@@ -410,10 +417,10 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     const vault = vaultTag(row.vault);
     if (vault !== null) line1.append(vault);
     text.append(line1, el("div", "cron-row-l2", row.line2));
-    // 目标 vault 的两句人话（未登记 / 每次越界动作都要先问你）：单独一行、可换行，不被 l2 截断。
-    if (row.unregisteredHint !== null) text.append(metaOf([row.unregisteredHint]));
-    if (row.askTierHint !== null) text.append(metaOf([row.askTierHint]));
-    // 今日 token 用量（在场时）：单独一行、可换行。
+    // 目标 vault 的两句人话（未登记 / 需要确认不执行）：单独一行、可换行，不被 l2 截断。
+    if (row.unregisteredHint !== null) text.append(hintOf(row.unregisteredHint));
+    if (row.askTierHint !== null) text.append(hintOf(row.askTierHint));
+    // 今日 token 用量（在场时）：单独一行、可换行（成本读数保留 metaOf 的 nowrap 分段）。
     if (row.todayTokens !== null) text.append(metaOf([row.todayTokens]));
     main.append(iconOf(row.paused ? "off" : "next"), text);
     main.addEventListener("click", () => {
