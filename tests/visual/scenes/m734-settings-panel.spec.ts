@@ -2090,6 +2090,7 @@ test("设置面板：删除被审查模型引用的 provider → 删除确认列
   const block = page.locator('[data-delete-block="review"]');
   await expect(block).toBeVisible();
   await expect(block).toContainText(COPY.D1462.zh);
+  await expect(block).toContainText(COPY.D1465.zh);
   await expect(block.locator(".lumir-set-label")).toHaveText(COPY.D1454.zh);
   const select = block.locator("select");
   await expect(select).toBeVisible();
@@ -2097,4 +2098,14 @@ test("设置面板：删除被审查模型引用的 provider → 删除确认列
   expect(options).toContain(COPY.D786.zh);
   expect(options).toContain("local-lab");
   await expect(select).toHaveValue("follow");
+});
+
+test("设置面板：删除当前使用项且审查目标跟随当前 → 明说审查目标会随新的当前 provider 变化", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await openSettings(page, { snapshot: settingsSnapshot({ review: { provider: null, model: "k3-256k" } }) });
+  await page.locator(".lumir-set-danger .lumir-set-btn-danger").click();
+  const active = page.locator('[data-delete-block="active"]');
+  await expect(active).toBeVisible();
+  await expect(active).toContainText(COPY.D1466.zh);
+  await expect(page.locator('[data-delete-block="review"]')).toHaveCount(0);
 });

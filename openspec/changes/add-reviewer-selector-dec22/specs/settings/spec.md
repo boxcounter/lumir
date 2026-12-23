@@ -18,7 +18,7 @@
 #### Scenario: 默认跟随当前 provider
 
 - **WHEN** `harness.review` 两键缺省，当前使用 `kimi-work`
-- **THEN** 审查模型区显示 provider =「跟随当前 provider（默认）」、模型 =「生效模型（默认：<模型>）」，一行说明写「实际：kimi-work / <模型> · 跟随当前 provider · 下一次审查生效」
+- **THEN** 审查模型区显示 provider =「跟随当前 provider（默认）」、模型 =「生效模型（默认：<模型>）」，一行说明写「实际：kimi-work / <模型> · 跟随当前 provider · <JSON 能力读数> · 下一次审查生效 · AI 不能修改审查模型」
 
 #### Scenario: 指定目标并标出 JSON 能力
 

@@ -3678,6 +3678,14 @@ const COPY_TABLE = {
   D1462: { zh: "审查模型正在使用它。删除后：", en: "The review model uses it. After deleting it:" },
   D1463: { zh: "✓ JSON", en: "✓ JSON" },
   D1464: { zh: "· 未声明 JSON", en: "· JSON not declared" },
+  D1465: {
+    zh: "它的模型覆盖 harness.review.model 会一并清除（属于旧 provider 的清单）。",
+    en: "Its model override harness.review.model is cleared as well (it belongs to the old provider's list).",
+  },
+  D1466: {
+    zh: "审查模型跟随当前 provider：删除后它会随新的当前 provider 变化，模型覆盖 harness.review.model 会一并清除。",
+    en: "The review model follows the current provider: after deleting, it follows the new current provider and its model override harness.review.model is cleared.",
+  },
 
 } satisfies Record<string, CopyEntry>;
 

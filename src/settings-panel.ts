@@ -119,6 +119,8 @@ const C = {
   modelWindow: "D745",
   modelJson: "D1449",
   modelRowJsonAria: "D1453",
+  deleteReviewModelNote: "D1465",
+  deleteReviewFollowNote: "D1466",
   reviewTitle: "D1454",
   reviewLine: "D1455",
   reviewNoProvider: "D1456",
@@ -3424,6 +3426,10 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       } else {
         block.append(element("strong", undefined, t(C.deleteLast)));
       }
+      // 审查目标是「跟随当前」时被删的是当前使用项：明说它会随新的当前 provider 变化，并清掉 model 覆盖。
+      if (!refs.review && draft.reviewOwner === null) {
+        block.append(element("p", "lumir-set-delete-note", t(C.deleteReviewFollowNote)));
+      }
       wrap.append(block);
     }
     for (const kind of NAMING_KINDS) {
@@ -3470,6 +3476,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       });
       row.append(select);
       block.append(row);
+      block.append(element("p", "lumir-set-delete-note", t(C.deleteReviewModelNote)));
       wrap.append(block);
     }
     if (draftProviderDirty(provider)) {
