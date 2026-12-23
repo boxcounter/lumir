@@ -79,7 +79,20 @@
 - [ ] 8.2 `bash scripts/docs-check.sh` PASS。**机器**。
 - [ ] 8.3 `scripts/gate.sh all` 全绿（照抄 `GATE RESULT` 原文行 + 退出码）。**机器**。
 - [ ] 8.4 冷启动读数对照 <300ms 未退化（可派发性检查只在交接前做，不进启动路径）。**机器**。
-- [ ] 8.5 探针：两个独立 Runtime 同持一个 vault 时 `vault_patch` 的 revision CAS 与会话级读账本是否等价；provider 闸在
+- [x] 8.5 探针：两个独立 Runtime 同持一个 vault 时 `vault_patch` 的 revision CAS 与会话级读账本是否等价；provider 闸在
       多个后台运行并发时的排队；超大 vault 上后台运行首次全量枚举耗时。三项结论写进实现期记录。**机器** / **人工**。
+      → 2026-12-23 实测完成（另加 design §6 第四项：注册表只读查找与两个写者并发）。完整结论与读数写在 `design.md`
+      §6「实现期探针结论（2026-12-23 实测）」；探针代码与原始读数在 git 外
+      `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/cross-vault-dec23/`（`src/`、`out/`、`run-p3.sh`、`run-p4.sh`）。
+      四条摘要：
+      ① **有条件成立**——顺序交错成立（跨会话写入靠磁盘 revision 检出，`document_conflict`）；并发同窗不成立（两会话
+      同一基准同时起跑 1000 轮里 89 轮双成功、后写者静默覆盖先写者；8 写者 200 轮 442 次写入被静默覆盖）；另有新发现：
+      账本键只去前导 `./`，`notes//a.md` / `notes/./a.md` / `Notes/A.md` 三种写法绕过本会话账本，allow 档丢冲突信号。
+      ② **成立**——子请求 FIFO、父请求可越过排队者、测试的全部配置下未观察到饿死；但排队无超时无取消，且排队时间不计入
+      300s 请求超时；标题 / 审查 / 命名三类辅助调用不过闸。
+      ③ **成立**——2 万文件 `vault_list` ≈ 81ms、`vault_search` 未命中 ≈ 690ms；5 万文件 ≈ 204ms / ≈ 1.8s；峰值 RSS ≤ 25MB；
+      `vault_list` 代价与 `path` / `limit` 无关。
+      ④ **不成立**——两个写者共用同一 tmp 名（`<id>.json.tmp`），最终路径可被读到不可解析内容（4 写者 1.12% / 8 写者 11.2%
+      的读），已登记 vault 会被读成未登记；是否加固（tmp 名唯一化 / 进程内写锁 / 读侧重试）需实现期裁决。
 - [ ] 8.6 在 `docs/backlog.md` 归档跟踪队列落一条本 change 的记录；在 `proposal.md` 节点 2 块记录归档前五要件读数。
       **机器**（归档队列门禁）。

@@ -158,14 +158,89 @@ D6 是对 Alex 已确认原型（2026-12-21 确认的 cron 面板 v2「今日动
 - **判据**：结构断言（该行存在该显示名文本、当前 vault 的任务行不存在）+ 整页像素基线；**基线 `--update` 前的截图须
   Alex 过目**（原型未覆盖的视觉变化）。手感 / 审美不下沉机器判据。
 
-## 6. 未验证 / 推测项（实现期先探针）
+## 6. 实现期探针结论（2026-12-23 实测）
 
-- 两个独立 Runtime（后台 isolated + 交互）同时持有同一 vault 的会话时，`vault_patch` 的 revision CAS 与会话级读账本
-  是否等价（备忘录 238 行）。若用户随后打开 B 并同时编辑，后台运行与交互会话写同一文件时的冲突收口未验证。
-- provider 闸在多个后台运行并发时的排队体验（备忘录 240 行）。
-- 后台运行首次 `vault_list` / `vault_search` 的全量枚举在超大 vault 上的耗时（备忘录 239 行）。
-- 注册表只读查找与两个既有写者（command 通道、启动恢复线程）并发时的读数一致性：读到的永远是某个完整版本
-  （`vault_registry.rs` 模块头），但「读到未登记」与「刚被打开链路注册」之间的窗口未验证。
+四条原「未验证 / 推测项」已实测。探针代码与原始读数在 git 外：
+`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/cross-vault-dec23/`（`src/p1.rs`、`src/p1b.rs`、`src/p2.rs`、
+`src/p3.rs`、`src/p4.rs`；读数 `out/p1.txt`、`out/p1b.txt`、`out/p2.txt`、`out/p3.txt`、`out/p4.txt`、
+`out/p4-race-bytes.txt`、`out/p4-summary.txt`（`out/p4.txt` 的降噪版：原文含 7 万行 `mark_opened` 失败提示）；
+跑法 `run-p3.sh` / `run-p4.sh`）。探针是独立 cargo 程序，只调 `lumir_lib` 的公开 API
+（`harness::tools::execute*`、`fs_io`、`harness::scheduler`、`vault_registry`），不启 app、不碰 GUI；合成数据在
+`/tmp/lumir-probe-cross-vault-dec23/`（跑完已删）。代码基线 `master@293b1d65`（本 design 其余部分的行号口径仍是
+`master@6429d100`）。耗时类读数 5 次取中位数与最坏值；并发类读数按轮计数。
+
+### ① 两个独立 Runtime 同持一个 vault 时的 `vault_patch` revision CAS 与会话级读账本：有条件成立
+
+顺序交错成立；并发同窗**不成立**。
+
+- 成立面（`out/p1.txt`）：读账本是会话私有的（`ToolContext::reads` 每会话一份），跨会话写入靠**磁盘 revision** 检出。
+  A 读 → B 读 → A 写 → B 写，B 拿到 `document_conflict`（E1）；无读记录但带批准窗预览基准（ask 档）同样判
+  `document_conflict`（E3）；冲突后重读再写放行（E8）；ABA（被改走又改回原字节）放行且无害（E7）。
+- 不成立面（`out/p1b.txt`）：写核心 `fs_io::fs_patch_file` 的 CAS 是「读字节 → 比 hash → 写 tmp → `sync_all` →
+  rename 前重取 stat 比对」，守卫只**收窄**窗口、不提供互斥。两个会话各自读过、同一基准、同时起跑：1000 轮里
+  89 轮（8.9%）两个都返回 ok，后写者静默覆盖先写者（F2 jitter=0）；抖动 ≤200µs 36/1000；≤2ms 3/1000。8 写者
+  200 轮：工具层 623 次成功 / 423 次被静默覆盖（`out/p1.txt` E4），直调写核心 642 次成功 / 442 次被静默覆盖
+  （`out/p1b.txt` F1）——归因在写核心、不在工具层。落盘内容始终是某个胜者的完整结果（torn=0），被覆盖的写入
+  **没有任何冲突信号**。
+- 编辑器方向（F3，≤2ms 抖动 1000 轮）：718 轮编辑器胜、281 轮后台胜、1 轮（0.1%）双成功；两侧失败码都是
+  `document_conflict`。前端收口（`src/save-controller.ts`）：后台写入命中已打开文档时，dirty 走 sticky「检测到外部
+  修改」浮条、clean 自动重载；用户随后保存则 CAS 失败弹冲突处置。
+- 账本键的写法漏洞（**本轮新发现**，`out/p1.txt` E6）：`ledger_key` 只去掉前导 `./`。同一文件换写法（`notes//a.md`、
+  `notes/./a.md`、`Notes/A.md`——macOS 默认大小写不敏感）时账本查不到，allow 档回落「执行时刻当前值」，本会话
+  读后被外部改写的冲突信号丢失：三种写法 patch 均返回 ok。ask 档仍由批准窗预览基准兜住（预览基准按解析后的路径算）。
+- 对本 change 的收口含义：无人值守运行是 `ApprovalPolicy::RejectUnavailable`——ask 档 vault 上后台运行**写不进去**
+  （冲突后重读再写仍需批准，批准被直接拒绝回送模型、运行继续）；只有 full 档 vault 上后台运行写得动，那时冲突收口
+  只剩上面这条磁盘 CAS 窗口。**本条不改动本 design 的方案**；是否加固（写核心加进程内互斥 / 账本键按解析后的路径
+  规范化）留给实现期裁决。
+
+### ② provider 闸在多个后台运行并发时的排队体验：成立（无饿死），但排队无超时、无取消
+
+- 许可数 = `max_concurrent + 1`；配置合法区间 `[1, 16]`、出厂 4 ⇒ 许可 5；交互轮次上限 2（`TURN_GATE_LIMIT`）。
+  许可被打满才可能排队。
+- 子请求之间 FIFO：6 个子请求的取许可顺序 = 到达顺序（`out/p2.txt` E1）。
+- 父请求可越过排队中的子请求（E3：child2 早已入队，父请求在 child1 释放的同一刻拿到许可，child2 晚 55ms）。
+- 未观察到饿死：许可 2 + 2 个父请求（空档 0 / 5 / 50ms）、许可 5 + 2 个父请求 + 4 个后台运行、许可 2 + 5 个排队的
+  后台运行，各 5 轮、窗口 2000ms，全部在窗口内被服务（首个子请求读数 67–87ms，其中 60ms 是探针的布置时间），
+  `trials_with_zero_served=0`。
+- 排队**没有超时也没有取消**：`acquire_provider_request` 阻塞到取到许可为止（E4：持有者占 1500ms，排队者等 1500ms）。
+  许可在 `turn.rs` 紧贴 `client.complete()` 取、返回后立刻 drop，HTTP client（300s `SESSION_TIMEOUT`）在更早构造 ⇒
+  **排队时间不计入请求超时**，被挡住的运行总时长没有上界；停止信号（`aborted()`）在取到许可之后才被检查。
+- 辅助调用不过闸：标题 / 审查 / 图片命名三类 client 不调 `acquire_provider_request`（无调用点），闸因此不约束进程内
+  并发 provider 请求的总数。
+
+### ③ 后台运行首次 `vault_list` / `vault_search` 的全量枚举耗时：成立，量级如下
+
+合成 vault（文件名与内容全合成，每目录 100 个 `.md`，含根与嵌套 `.gitignore`、一个被忽略目录）；每格 = 中位数 / 最坏值：
+
+| 规模 | `scan_workspace` | `vault_list` 默认 | `vault_list` 子目录 + limit=10 | `vault_list` recursive + limit=1000 | `vault_search` 未命中 | `vault_search` 早命中 | `vault_search` 晚命中 | 峰值 RSS |
+|---|---|---|---|---|---|---|---|---|
+| 2 万文件 / 156MB | 85.6 / 103.9 ms | 80.9 / 84.8 ms | 79.1 / 83.1 ms | 250.6 / 254.9 ms | 690 / 946 ms | 79.2 / 83.2 ms | 692 / 696 ms | ≤ 17.9MB |
+| 5 万文件 / 391MB | 199.5 / 205.2 ms | 203.6 / 209.0 ms | 200.4 / 205.6 ms | 631 / 638.6 ms | 1814 / 1884 ms | 199 / 207 ms | 1846 / 1861 ms | ≤ 25.2MB |
+
+`IgnorePolicy::load` 冷启 2.9ms、热 0.5ms（`out/p3.txt`）。
+
+- `vault_list` 的代价恒等于一次全量枚举，**与 `path` / `limit` 无关**（指定子目录 + limit=10 与默认同价）。
+- `vault_search` 的代价 = 全量枚举 + 读每个非 lazy 文件全文；未命中或命中在末尾时 5 万文件 ≈ 1.8s。
+- §2.8「不另载索引 / 文件树、每次现扫」的代价量级成立：不需要为后台运行另载索引。
+
+### ④ 注册表只读查找与两个既有写者并发时的读数一致性：不成立（模块头「读到的永远是某个完整版本」被实测推翻）
+
+- 写者共用**同一个 tmp 名**：`write_entry` 用 `path.with_extension("json.tmp")`（即 `<id>.json.tmp`），不带 pid / 序号；
+  `fs::write` 会截断，command 通道（`vault_register` / `sweep_registry`）与启动恢复线程（`mark_opened`）写同一项时互相
+  截断对方的 tmp，rename 可能把**空文件或半截内容**发布到最终路径。
+- 实测（`out/p4.txt`、`out/p4-race-bytes.txt`）：4 写者 × 20000 次写 + 2 个读者，读者 159891 次读最终路径，其中 1797 次
+  （1.12%）不可解析、`is_registered` 返回「未登记」1689 次（1.06%）；8 写者时 11.2% / 10.4%。不可解析样本里既有 0 字节
+  （截断后被 rename）也有 148 字节（与完整条目等长的混合内容）。写者侧 29%–43% 的写入以 `workspace_write` 失败
+  （`mark_opened` 只打 eprintln）。四次运行结束时条目均可解析（未观察到持久损坏）。
+- 「读到未登记 vs 刚被打开链路注册」的窗口（`out/p4.txt` E2，200 轮）：`reconcile_vault` 中位 2.77ms / 最坏 5.82ms；
+  只读查找首次看到已登记中位 4.88ms / 最坏 9.73ms；200 轮里有 2 轮查找在**只有 tmp、最终 `.json` 尚未落地**时就返回
+  已登记。
+- 只读查找与打开链路都是 O(注册项数) 且逐项解析 JSON（`out/p4.txt` E3）：`is_registered` 100 项 0.12ms、1000 项 2.0ms、
+  5000 项 46.8ms；`reconcile_vault`（含 sweep）100 项 2.0ms、1000 项 18.4ms、5000 项 98.5ms。
+- 对本 change 的含义：§2.2 的「未登记 ⇒ 跳过」在有并发写者时可能**把已登记的 vault 读成未登记**，落一条
+  `cron_run_skipped(vault_unregistered)`；按 §2.2 / §3.4 的口径同日下一次拉取触发会重新评估，所以不会永久丢运行，
+  但面板上的原因会是错的。**本条不改动本 design 的方案**；是否加固（tmp 名唯一化 / 进程内写锁 / 读侧重试）留给
+  实现期裁决。
 
 ## 7. 被否的备选方案
 
