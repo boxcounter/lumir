@@ -73,8 +73,16 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | （待实现） |
+| implemented | 是 | 分支 `impl-rejection-notice-dec22` 合入 master `a7333512`；真机发现的档位缺陷修复合入 `d5c4eeae` |
 | released | 否：本批不打包 | |
-| machine PASS | 否 | （待门禁读数） |
-| native PASS | 否 | （待场景 252） |
+| machine PASS | 是（`all` 档一项既有红灯，见下） | `scripts/gate.sh quick` → `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`；`scripts/gate.sh visual` → `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）`；最终树 `7d2a873e` 上 `scripts/gate.sh all` → `GATE RESULT: 26/27 PASS（SKIP 0，沿用 0）`，唯一 FAIL 是 `perf-thresholds` 的 resident-memory（既有超阈，Alex 2026-12-23 裁决按既有红灯处理）；证据 `.local/reports/gate-all-2026-12-23/` |
+| native PASS | 是 | 252 PASS（2026-12-22 21:43，599.9s，33 断言，含两条档位断言）；证据 `.local/acceptance/2026-12-22/252-cron-click-after-exit/` |
 | archived | 否：待归档 | |
+
+### 归档前 — 2026-12-23：
+
+1. **方案已批准**：Alex 2026-12-21 原话「我没有其他的意见。请你安排」授权编排方代裁位置、措辞、时长；2026-12-22 过目原型截图后回复「通过。」（两条视觉基线据此入库）。实现期没有静默扩 scope。
+2. **独立 reviewer**：非作者独立评审两轮——首轮 revise（5 条：文案编号撞号、位置同步、互遮、live region 懒建、制品不符），全部修复并 rebase 后第二轮 clean / merge，绑定 tip `e4f8d344`（合入 master 为 `a7333512`）。真机验收发现档位缺陷后，修复分支由另一位非作者独立评审 clean / merge，绑定 tip `4fd7a56a`（合入 master 为 `d5c4eeae`）。
+3. **tasks 完成**：16 项全勾。4.3 的 `gate.sh all` 一项按 Alex 2026-12-23 裁决按既有红灯处理；4.4 即本块。
+4. **门禁与真机**：见上表 machine / native 两行。
+5. **规格对账（归档前读数）**：`bash scripts/docs-check.sh` PASS（含 `scripts/openspec-archive-check.mjs` 门禁模式）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 37 passed, 0 failed (37 items)`；归档跟踪队列有且仅有一条本 change 的条目。

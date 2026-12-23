@@ -26,8 +26,8 @@
 
 - [x] 4.1 回扫真机场景 `scripts/acceptance/scenarios/252-cron-click-after-exit.md`：判据 6 的 `ax.has` 改为新文案「定时任务：这条提醒对应的任务已删除」，判据 8 的两条 `ax.not` 改为「定时任务：」前缀的新串；其余判据（click 计数 / 不发起运行 / `notice_unknown` 不上屏）不变
 - [x] 4.2 真机 `node scripts/acceptance/run.mjs 252` 两条被拒提示 PASS（bundle 档）。2026-12-22 21:43 PASS（33 断言，含两条「有有效任务时提示带『打开定时任务』动作钮」）；证据 `.local/acceptance/2026-12-22/252-cron-click-after-exit`
-- [ ] 4.3 `scripts/gate.sh all` 全绿；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS。**部分完成**：`scripts/gate.sh quick` 全绿、openspec validate PASS；`all` 档的 visual-regression 因两条新截图基线未 `--update`（待 Alex 过目，见 2.5）判红，其余 PASS
-- [ ] 4.4 节点 2 记录按 `proposal.md`「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）；失败项按「失败与 finding 归类」四类归因，不混算。**归档时填**
+- [x] 4.3 `scripts/gate.sh all` 全绿；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS（2026-12-23：`gate.sh all` 26/27，唯一 FAIL 是既有 resident-memory 超阈，Alex 裁决按既有红灯处理；validate PASS）
+- [x] 4.4 节点 2 记录按 `proposal.md`「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）；失败项按「失败与 finding 归类」四类归因，不混算（已填）
 
 ## 5. AI 入口
 
