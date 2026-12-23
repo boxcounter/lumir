@@ -1148,11 +1148,6 @@ mod tests {
         });
 
         assert_eq!(
-            write_err.load(Ordering::SeqCst),
-            0,
-            "写者零失败（唯一 tmp 名 + 写锁下 rename 不会撞上别人的 tmp）"
-        );
-        assert_eq!(
             parse_fail.load(Ordering::SeqCst),
             0,
             "读者零不可解析（共 {} 次读）",
@@ -1168,6 +1163,11 @@ mod tests {
             0,
             "零「未登记」误判（共 {} 次读）",
             reads.load(Ordering::SeqCst)
+        );
+        assert_eq!(
+            write_err.load(Ordering::SeqCst),
+            0,
+            "写者零失败（唯一 tmp 名 + 写锁下 rename 不会撞上别人的 tmp）"
         );
         assert!(reads.load(Ordering::SeqCst) > 0, "读者应至少取样一次");
         let final_entry = read_entry_file(&entry).expect("最终注册项可解析");
