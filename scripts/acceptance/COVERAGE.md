@@ -362,5 +362,5 @@
 | 1323 | `1323-review-output-invalid-dec21` | 审查模型输出不合格 → 批准卡明说「输出不合格」、留痕 failure=not_json_object 且不泄露原文、拒绝后笔记仍在（change harden-review-output-dec21 tasks 3.2，mock provider） | full |
 | 1324 | `1324-cron-landing-click-result` | 点击结果通知直接落地：目标文件被打开、光标落在回报的第 5 行、零字节改动（change add-cron-run-landing-dec22） | bundle |
 | 1325 | `1325-cron-landing-prompt-action` | 点击到点通知发起运行 → 终态提示 → 点「打开并定位」后落地（notify-then-run；change add-cron-run-landing-dec22） | bundle |
-| 1327 | `1327-reviewer-target-stub-dec22` | 面板把审查目标改成合成桩 provider 并保存 → 下一次审查用该目标（change add-reviewer-selector-dec22 tasks 4.5，mock 会话 + 本地 anthropic 桩） | full |
+| 1327 | `1327-reviewer-target-stub-dec22` | 审查目标显式指向合成桩 provider → 面板读数如实、下一次审查用该目标（change add-reviewer-selector-dec22 tasks 4.5，mock 会话 + 本地 anthropic 桩） | full |
 | 1328 | `1328-reviewer-selector-dec22` | 设置面板「审查模型」区：悬空目标保留并标注、说明行常驻 AI 不能改、关闭面板不改写配置、下一次审查按回落执行（change add-reviewer-selector-dec22 tasks 4.2，mock provider） | full |
