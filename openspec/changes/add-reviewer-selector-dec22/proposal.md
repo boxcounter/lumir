@@ -51,3 +51,15 @@
 - 前端：`src/settings-panel.ts`、`src/copy-data.ts`、`文案-Copy.md`。
 - 文档：`docs/specs/config-reference.md`、内置 `lumir` skill。
 - AI 入口：豁免。审查目标选择是用户操作，AI 工具仍被拒。
+## 节点 2：归档前记录
+
+1. **方案已批准**：节点 1 Alex 2026-12-22「批准。」（方案 A；全局一个 reviewer；由人改，AI 继续被拒；删除保护要做；单独立新提案；形态为自动化节内的独立区域）。实现期没有静默扩 scope：真机场景 1327 来自提案已写的验收条款；文案 D1454–D1466、验收项改号（1324→1328、新增 1327）是实现与合并期的机械处理。
+2. **独立 reviewer**：`review-s2`（非作者、只读）。结论 clean / merge，绑定 `cc6a42dfcfff3cd79cd767cc895e0b7b1a5cec0d`（评审范围含实现、规格增量、文案、场景、测试与三张基线）。本记录与任务勾选是归档前唯一的增量（文档层），由同一 reviewer 在归档前确认。轮次记录见 `.local/missions/add-reviewer-selector-dec22/review-final-5c5f35af.md`。
+3. **tasks**：1.1–1.7、2.1–2.4、3.1、4.1–4.3、4.5、4.6 全部勾选，无放弃项。
+4. **门禁与真机**（证据目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/add-reviewer-selector-dec22/`）：machine —— `visual-full-final.log` `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）`，退出码 0，在 `cc6a42df` 上（该档含 quick 层的全部项）；native —— `native-1328-reviewer-selector-dec22/steps.md`（后台跑道 1/1 PASS）、`native-1327-reviewer-target-stub-dec22/steps.md`（后台跑道 1/1 PASS）、`native-942-self-knowledge-protected-review-model/steps.md`（前台跑道 1/1 PASS）。三场均在 12:00–13:00 窗口跑；1328 跑在 `0cd5a5a6`（其后只改了场景与任务文档，无产品代码变化），1327 通过时用的场景文件最后修改于 12:03:12、通过在 12:03:34、提交在 12:04:33 且之后未再改。未登记前后台等效。
+5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` PASS（9 份 delta、35 条 MODIFIED、对比 666 段，无静默丢段）；`openspec validate --all --strict` `Totals: 38 passed, 0 failed`；`docs/backlog.md` 归档跟踪队列有且仅有一条本 change 的条目。
+
+## 与提案验收的偏差（如实登记）
+
+- 提案验收写「真机：面板改审查目标后，下一次审查用新目标」。实测验收驱动**无法操作设置面板的原生下拉框**：点开选择器后原生菜单弹出，下一步开始时的窗口状态读取报 `WINDOW_UNAVAILABLE`（按菜单项名点选、弹出后键盘选择，两次都在同一处失败；证据 `native-window.log`、`native-1327-keyboard.log`；套件里也没有任何既有场景操作过原生 `<select>`）。场景 1327 因此从「已配置显式目标」出发，验的是面板读数与下一次审查用该目标；「在面板里改目标并保存」由 `tests/visual` 的「改审查目标并保存」用例（前端发出的 patch 形状）与 `settings.rs` 单测（落盘、换 provider 清 model 覆盖、model 不在清单被拒、删除保护）覆盖。
+- 视觉基线：审查模型区两张新基线与删除确认卡一张更新，Alex 2026-12-23「基线通过。」后提交；更新后的删除确认卡与送审图逐像素相同。
