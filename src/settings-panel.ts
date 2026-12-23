@@ -1502,6 +1502,8 @@ interface TargetResolutionView {
   effective: string;
   /** 目标 provider 的有效模型清单（后端已逐项校验；草稿预览过滤 `valid:false`）。 */
   options: TargetOptionView[];
+  /** 审查目标是否判为「没有可用模型」：以后端 `reason` 为准（mock 的模型维度为空是正常状态，不判失败）。 */
+  noModel: boolean;
   /** provider 选择器的候选（不含「跟随」那一项）。 */
   providerChoices: Array<{ id: string; isActive: boolean }>;
 }
@@ -1537,6 +1539,7 @@ function backendResolution(
     eligible,
     requested,
     inList: review !== null ? !review.resolved.model_fallback : inList,
+    noModel: review !== null ? state.resolved.reason === "no_model" : state.resolved.model === "",
     jsonObject: review !== null ? review.resolved.json_object === true : false,
     jsonSupported: review !== null ? review.resolved.json_supported !== false : true,
     effective: options.find((item) => item.isEffective)?.id ?? "",
@@ -1584,6 +1587,8 @@ function draftResolution(draft: Draft, kind: TargetKind): TargetResolutionView {
     eligible,
     requested,
     inList: requested !== null && options.some((item) => item.id === requested),
+    // mock 是 fixture 驱动档：没有模型维度是正常状态，审查照常走 fixture，不判「没有可用模型」。
+    noModel: resolved !== null && model === "" && (kind !== "review" || resolved.preset !== "mock"),
     jsonObject: selected?.jsonObject === true,
     jsonSupported: resolved !== null && wireSupportsJsonObject(resolved.wireValue),
     effective,
@@ -1694,7 +1699,7 @@ export function namingRowModel(input: NamingRowInput): NamingRowModel {
     if (view.provider === null) {
       bad = true;
       base = t(C.reviewNoProvider);
-    } else if (view.model === "") {
+    } else if (view.model === "" && view.noModel) {
       bad = true;
       base = t(C.reviewNoModel, {
         target: `${view.provider} / ${t(C.targetNone)}`,
@@ -1708,7 +1713,7 @@ export function namingRowModel(input: NamingRowInput): NamingRowModel {
           ? t(C.reviewJsonDeclared)
           : t(C.reviewJsonNotDeclared);
       base = t(C.reviewLine, {
-        target: `${view.provider} / ${view.model}`,
+        target: `${view.provider} / ${view.model === "" ? t(C.targetNone) : view.model}`,
         source: provenance,
         json,
         timing,

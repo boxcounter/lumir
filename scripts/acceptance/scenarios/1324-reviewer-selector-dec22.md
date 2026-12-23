@@ -42,6 +42,10 @@ steps:
         ax: { has: "AXPopUpButton (审查模型使用的模型)" }
       - label: 生效说明写明覆盖项悬空已回落当前 provider
         ax: { has: "覆盖项悬空，已回落当前 provider" }
+      - label: 目标是 mock（fixture 驱动档）：说明行如实写「（无模型）」，不得写「审查调用会失败」
+        ax: { has: "mock / （无模型）", not: "审查调用会失败" }
+      - label: mock 未声明 JSON 对象输出，说明行如实写出
+        ax: { has: "未声明 JSON 对象输出" }
       - label: 生效说明写明下一次审查生效
         ax: { has: "下一次审查生效" }
       - label: 生效说明常驻「AI 不能修改审查模型」

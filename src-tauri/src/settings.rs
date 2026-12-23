@@ -1457,9 +1457,13 @@ fn build_review_target(
         .map(|entry| entry.wire_api.supports_json_object())
         .unwrap_or(false);
 
+    // mock 是 fixture 驱动档：没有模型维度是正常状态，审查照常走 fixture，不判「没有可用模型」
+    // （评审 r1 P3-1：否则说明行会写「审查调用会失败」，与 mock 实际能审查矛盾）。
+    let target_is_mock =
+        entry.is_some_and(|entry| entry.preset == crate::config::ProviderPreset::Mock);
     let reason = if target.is_none() {
         Some("no_target_provider".to_string())
-    } else if model.trim().is_empty() {
+    } else if model.trim().is_empty() && !target_is_mock {
         Some("no_model".to_string())
     } else {
         None
@@ -5472,6 +5476,23 @@ mod tests {
             Some("no_target_provider")
         );
         assert_eq!(review.resolved.model, "");
+    }
+
+    /// 评审 r1 P3-1：目标是 mock 时模型维度为空是正常状态（fixture 驱动），不判「没有可用模型」。
+    #[test]
+    fn review_target_on_mock_has_no_failure_reason() {
+        let dir = TempDir::new("review-mock");
+        dir.write(
+            r#"{"harness":{"provider":"mock","providers":{"mock":{"preset":"mock","fixture":"/tmp/lumir-review-mock-fixture.json"}}}}"#,
+        );
+        let snapshot = snapshot(&dir);
+        let review = &snapshot.review;
+        assert_eq!(review.resolved.provider.as_deref(), Some("mock"));
+        assert_eq!(review.resolved.model, "");
+        assert_eq!(
+            review.resolved.reason, None,
+            "mock 没有模型维度是正常状态，不判失败"
+        );
     }
 
     #[test]

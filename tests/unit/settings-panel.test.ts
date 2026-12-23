@@ -2068,6 +2068,32 @@ test("reviewRowModel：无可用 provider / 无可用模型各有独立说明，
   assert.equal(noModel.bad, true);
 });
 
+test("reviewRowModel：目标是 mock 时不判「没有可用模型」（fixture 驱动档照常审查）", () => {
+  const base = snapshot({ providers: [provider("kimi-work")], active: "kimi-work" });
+  const mockBase: SettingsSnapshot = {
+    ...base,
+    review: {
+      ...base.review,
+      resolved: {
+        provider: "mock",
+        model: "",
+        follows_active: false,
+        dangling: false,
+        model_fallback: false,
+        json_object: false,
+        json_supported: true,
+        reason: null,
+      },
+    },
+  };
+  const draft = createDraft(mockBase);
+  const row = reviewRowModel({ draft, locked: false, snapshot: mockBase });
+  assert.ok(row.note.includes("mock / （无模型）"));
+  assert.equal(row.note.includes("审查调用会失败"), false);
+  assert.ok(row.note.endsWith(" · AI 不能修改审查模型"));
+  assert.equal(row.bad, false);
+});
+
 test("reviewRowModel：未编辑状态消费 snapshot.review 的后端解析（resolved / json_object / json_supported）", () => {
   const base = snapshot({
     providers: [provider("kimi-work"), provider("deepseek", { preset: "deepseek" })],
