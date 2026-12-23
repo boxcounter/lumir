@@ -109,6 +109,13 @@
 
 两种取消路径都**不产生副作用**：不建会话、不写 `last_fired`、不写注册表、不重复执行已有副作用的运行。
 
+**原子分界（2026-12-23 返修二）**：等待取消与授权启动之间用 [`crate::cron::AdmissionGate`] 做单次 CAS——
+准入线程在取得许可、`ensure_task_current` 重核之后、任何会话副作用（`new_session` / `start_turn`）之前
+`Waiting → Starting`；守护线程重载发现任务被移除 / 暂停 / 换配置时 `Waiting → Cancelled`。两个 CAS 只有一个能赢：
+取消赢则准入线程绝不启动（无副作用）；启动赢则 `admitting` 登记保留到终态 / 起跑失败（`accept_run` / `finish` /
+`reject_run` 照常收口），重载不再取消它。消除「重载在 `ensure_task_current` 成功后、`Admission(Ok)` 被处理前
+移除登记、导致真实启动那轮无人跟踪」的窗口——单靠多读一次取消位不能闭合，CAS 才是分界。
+
 ### 2.6 并发（D4）
 
 - 同一任务至多一个在途（`cron.rs:311`、`lib.rs:1645`）；不同任务可同时在途。
