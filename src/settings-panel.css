@@ -1259,6 +1259,29 @@
   filter: none;
 }
 
+/* 审查模型：自动化节内的独立目标区（两个命名目标之后、网页访问之前），沿用既有目标选择器。 */
+.lumir-set-review {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px solid var(--border-soft);
+  padding-top: 12px;
+}
+
+.lumir-set-review-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.lumir-set-review .lumir-set-auto-target {
+  margin-top: 0;
+}
+
+.lumir-set-review .lumir-set-auto-effective {
+  margin: 0;
+}
+
 /* 网页访问：独立网络授权区，沿用自动化行与正文滚动容器，不新增 overflow。 */
 .lumir-set-web {
   display: flex;

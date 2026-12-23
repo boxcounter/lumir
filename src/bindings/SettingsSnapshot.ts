@@ -3,6 +3,7 @@ import type { AutomationSettings } from "./AutomationSettings";
 import type { ConfigDiagnostic } from "./ConfigDiagnostic";
 import type { NamingSettings } from "./NamingSettings";
 import type { ProviderSettings } from "./ProviderSettings";
+import type { ReviewTargetState } from "./ReviewTargetState";
 import type { SettingsCapabilities } from "./SettingsCapabilities";
 import type { SettingsDefaults } from "./SettingsDefaults";
 import type { SettingsFileState } from "./SettingsFileState";
@@ -28,4 +29,4 @@ active: string | null,
 /**
  * `harness.provider` 键是否显式存在且指向有效条目。
  */
-active_explicit: boolean, automation: AutomationSettings, naming: NamingSettings, capabilities: SettingsCapabilities, defaults: SettingsDefaults, diagnostics: Array<ConfigDiagnostic>, web_access: WebAccessSettings, };
+active_explicit: boolean, automation: AutomationSettings, naming: NamingSettings, review: ReviewTargetState, capabilities: SettingsCapabilities, defaults: SettingsDefaults, diagnostics: Array<ConfigDiagnostic>, web_access: WebAccessSettings, };

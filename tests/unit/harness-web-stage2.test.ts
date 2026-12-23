@@ -40,7 +40,7 @@ function provider(id: string, preset: "kimi" | "deepseek" | "generic"): Provider
       wire_api: "responses",
       models: [],
     },
-    references: { active: false, session_naming: false, attachment_naming: false },
+    references: { active: false, session_naming: false, attachment_naming: false, review: false },
     unknown_keys: [],
   };
 }
@@ -75,6 +75,7 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
       subagents: { value: true, explicit: false },
     },
     naming: { session: naming, attachment: naming },
+    review: { override_provider: null, override_model: null, provider_options: [], model_options: [], resolved: { provider: null, model: "", follows_active: true, dangling: false, model_fallback: false, json_object: false, json_supported: true, reason: "no_target_provider" } },
     capabilities: {
       presets: [],
       provider_id_pattern: "^[a-z0-9][a-z0-9_-]{0,31}$",

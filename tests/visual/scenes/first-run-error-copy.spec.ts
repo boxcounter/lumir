@@ -257,7 +257,7 @@ function diagnosticSettingsSnapshot(): SnapshotJson<SettingsSnapshot> {
     override_provider: null,
     override_model: null,
     provider_options: [{ id: "kimi-work", is_active: true, configured: true }],
-    model_options: [{ id: "k3-256k", vision: true, is_effective: true }],
+    model_options: [{ id: "k3-256k", vision: true, json_object: false, is_effective: true }],
     resolved: {
       provider: "kimi-work",
       model: "k3-256k",
@@ -290,7 +290,7 @@ function diagnosticSettingsSnapshot(): SnapshotJson<SettingsSnapshot> {
           wire_api: "responses",
           models: [{ id: "k3-256k", effort: true, vision: true, json_object: false, window: 262144 }],
         },
-        references: { active: true, session_naming: false, attachment_naming: false },
+        references: { active: true, session_naming: false, attachment_naming: false, review: false },
         unknown_keys: [],
       },
     ],
@@ -303,6 +303,7 @@ function diagnosticSettingsSnapshot(): SnapshotJson<SettingsSnapshot> {
       subagents: flag,
     },
     naming: { session: namingTarget, attachment: namingTarget },
+    review: { override_provider: null, override_model: null, provider_options: [{ id: "kimi-work", is_active: true, configured: true }], model_options: [{ id: "k3-256k", vision: true, json_object: false, is_effective: true }], resolved: { provider: "kimi-work", model: "k3-256k", follows_active: true, dangling: false, model_fallback: false, json_object: false, json_supported: true, reason: null } },
     capabilities: {
       presets: [
         { preset: "kimi", official_base_url: "https://api.moonshot.cn/v1", supported_wire_apis: ["responses", "chat_completions"], default_wire_api: "responses", requires_api_key: true },

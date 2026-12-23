@@ -6,4 +6,4 @@
  * 命名两项只看显式覆盖（`provider` 键等于该 id）——「跟随当前」由删除 active 时的隐式
  * 重算处理，不需要替代目标控件。
  */
-export type ProviderReferences = { active: boolean, session_naming: boolean, attachment_naming: boolean, };
+export type ProviderReferences = { active: boolean, session_naming: boolean, attachment_naming: boolean, review: boolean, };

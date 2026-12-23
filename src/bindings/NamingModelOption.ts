@@ -4,4 +4,4 @@
  * 命名目标模型选择器的一项；`is_effective` = 它是该 provider 的生效模型（「生效模型
  * （默认：…）」选项的目标）。图片命名在前端按 `vision` 标资格。
  */
-export type NamingModelOption = { id: string, vision: boolean, is_effective: boolean, };
+export type NamingModelOption = { id: string, vision: boolean, json_object: boolean, is_effective: boolean, };

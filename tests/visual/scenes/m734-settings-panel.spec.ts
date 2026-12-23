@@ -42,8 +42,8 @@ const VAULT: VaultFixture = {
 
 type Json = Record<string, unknown>;
 
-function modelDraft(id: string, effort: boolean, vision: boolean, window: number): Json {
-  return { id, effort, vision, window, valid: true, diagnostics: [], unknown_keys: [] };
+function modelDraft(id: string, effort: boolean, vision: boolean, window: number, jsonObject = false): Json {
+  return { id, effort, vision, json_object: jsonObject, window, valid: true, diagnostics: [], unknown_keys: [] };
 }
 
 function provider(id: string, preset: string, fields: Json = {}): Json {
@@ -65,7 +65,7 @@ function provider(id: string, preset: string, fields: Json = {}): Json {
       wire_api: "responses",
       models,
     },
-    references: { active: false, session_naming: false, attachment_naming: false },
+    references: { active: false, session_naming: false, attachment_naming: false, review: false },
     unknown_keys: [],
     ...fields,
   };
@@ -89,6 +89,7 @@ function namingTarget(
   const modelOptions = declared.map((row) => ({
     id: row.id,
     vision: row.vision === true,
+    json_object: row.json_object === true,
     is_effective: row.id === effective,
   }));
   const requested = override.model;
@@ -116,11 +117,47 @@ function namingTarget(
   };
 }
 
+function reviewTarget(providers: Json[], override: { provider: string | null; model: string | null }): Json {
+  const activeId = (providers.find((item) => (item.references as Json | undefined)?.active === true)?.id as string | undefined) ?? null;
+  const targetId = override.provider !== null && providers.some((item) => item.id === override.provider) ? override.provider : activeId;
+  const target = providers.find((item) => item.id === targetId) ?? null;
+  const declared = ((target?.models as Json[] | undefined) ?? []).filter(
+    (row) => row.valid !== false && String(row.id ?? "").trim() !== "",
+  );
+  const effective = (target?.model as string | undefined) ?? (declared[0]?.id as string | undefined) ?? "";
+  const modelOptions = declared.map((row) => ({
+    id: row.id,
+    vision: row.vision === true,
+    json_object: row.json_object === true,
+    is_effective: row.id === effective,
+  }));
+  const inList = override.model !== null && modelOptions.some((row) => row.id === override.model);
+  const model = inList ? (override.model as string) : effective;
+  const wire = String(((target?.effective as Json | undefined)?.wire_api as string | undefined) ?? "responses");
+  return {
+    override_provider: override.provider,
+    override_model: override.model,
+    provider_options: providers.map((item) => ({ id: item.id, is_active: item.id === activeId, configured: true })),
+    model_options: modelOptions,
+    resolved: {
+      provider: targetId,
+      model,
+      follows_active: override.provider === null,
+      dangling: override.provider !== null && targetId !== override.provider,
+      model_fallback: override.model !== null && !inList,
+      json_object: modelOptions.find((row) => row.id === model)?.json_object === true,
+      json_supported: wire === "responses" || wire === "chat_completions",
+      reason: target === null ? "no_target_provider" : model === "" ? "no_model" : null,
+    },
+  };
+}
+
 function settingsSnapshot(overrides: Json = {}): Json {
   const {
     providers: providerOverride,
     active: activeOverride,
     naming: namingOverride,
+    review: reviewOverride,
     automation: automationOverride,
     ...rest
   } = overrides;
@@ -133,12 +170,14 @@ function settingsSnapshot(overrides: Json = {}): Json {
   ];
   const active = activeOverride !== undefined ? (activeOverride as string | null) : ((providers[0]?.id as string) ?? null);
   const namingOverrides = (namingOverride ?? {}) as { session?: Json; attachment?: Json };
+  const reviewOverrides = (reviewOverride ?? {}) as { provider?: string | null; model?: string | null };
   const withRefs = providers.map((item) => ({
     ...item,
     references: {
       active: item.id === active,
       session_naming: namingOverrides.session?.provider === item.id,
       attachment_naming: namingOverrides.attachment?.provider === item.id,
+      review: reviewOverrides.provider === item.id,
     },
   }));
   return {
@@ -164,6 +203,10 @@ function settingsSnapshot(overrides: Json = {}): Json {
         model: (namingOverrides.attachment?.model as string | null | undefined) ?? null,
       }),
     },
+    review: reviewTarget(withRefs, {
+      provider: (reviewOverrides.provider as string | null | undefined) ?? null,
+      model: (reviewOverrides.model as string | null | undefined) ?? null,
+    }),
     capabilities: {
       presets: [
         { preset: "kimi", official_base_url: "https://api.moonshot.cn/v1", supported_wire_apis: ["responses", "chat_completions"], default_wire_api: "responses", requires_api_key: true },
@@ -1982,4 +2025,76 @@ test("汇总条目很多（11 条）时：列表限高内部滚动，粘顶横�
       expect(probe.targetTop).toBeGreaterThanOrEqual(probe.slotBottom);
     }
   }
+});
+// ---------------------------------------------------------------------------
+// 审查模型：自动化节内独立目标区（change add-reviewer-selector-dec22）
+// ---------------------------------------------------------------------------
+
+test("设置面板：审查模型区默认跟随当前 provider——标题 / 两个选择器 aria-label / 一行说明（新区域基线）", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await openSettings(page, { snapshot: settingsSnapshot() });
+  const review = page.locator(".lumir-set-review");
+  await review.scrollIntoViewIfNeeded();
+  await expect(review).toBeVisible();
+  await expect(review.locator(".lumir-set-review-title")).toHaveText(COPY.D1454.zh);
+  const selects = review.locator("select");
+  await expect(selects).toHaveCount(2);
+  await expect(selects.nth(0)).toHaveAttribute("aria-label", COPY.D805.zh.replace("{label}", COPY.D1454.zh));
+  await expect(selects.nth(1)).toHaveAttribute("aria-label", COPY.D806.zh.replace("{label}", COPY.D1454.zh));
+  const note = review.locator(".lumir-set-auto-effective");
+  await expect(note).toHaveCount(1);
+  await expect(note).toContainText(COPY.D826.zh);
+  await expect(note).toContainText(COPY.D1460.zh);
+  await expect(note).toContainText(COPY.D1461.zh);
+  await expectScreenshot(review, "12-review-default.png");
+});
+
+test("设置面板：审查模型显式目标 + 声明 JSON 的模型——说明行 / 模型选项 JSON 后缀（新区域基线）", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  const providers = [
+    provider("kimi-work", "kimi"),
+    provider("local-lab", "generic", {
+      model: "local-json",
+      models: [
+        modelDraft("local-json", false, false, 131072, true),
+        modelDraft("local-chat", false, false, 131072, false),
+      ],
+    }),
+  ];
+  await openSettings(page, {
+    snapshot: settingsSnapshot({ providers, review: { provider: "local-lab", model: "local-json" } }),
+  });
+  const review = page.locator(".lumir-set-review");
+  await review.scrollIntoViewIfNeeded();
+  await expect(review).toBeVisible();
+  const selects = review.locator("select");
+  await expect(selects).toHaveCount(2);
+  await expect(selects.nth(0)).toHaveValue("local-lab");
+  await expect(selects.nth(1)).toHaveValue("local-json");
+  const note = review.locator(".lumir-set-auto-effective");
+  await expect(note).toContainText(COPY.D827.zh);
+  await expect(note).toContainText(COPY.D1458.zh);
+  const modelLabels = await selects.nth(1).locator("option").allTextContents();
+  expect(modelLabels.some((label) => label.includes(COPY.D1463.zh))).toBe(true);
+  expect(modelLabels.some((label) => label.includes(COPY.D1464.zh))).toBe(true);
+  await expectScreenshot(review, "13-review-json.png");
+});
+
+test("设置面板：删除被审查模型引用的 provider → 删除确认列出审查引用与替代目标选择", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await openSettings(page, {
+    snapshot: settingsSnapshot({ review: { provider: "kimi-work", model: "k3-256k" } }),
+  });
+  await page.locator(".lumir-set-danger .lumir-set-btn-danger").click();
+  await expect(page.locator(".lumir-set-delete-card")).toBeVisible();
+  const block = page.locator('[data-delete-block="review"]');
+  await expect(block).toBeVisible();
+  await expect(block).toContainText(COPY.D1462.zh);
+  await expect(block.locator(".lumir-set-label")).toHaveText(COPY.D1454.zh);
+  const select = block.locator("select");
+  await expect(select).toBeVisible();
+  const options = await select.locator("option").allTextContents();
+  expect(options).toContain(COPY.D786.zh);
+  expect(options).toContain("local-lab");
+  await expect(select).toHaveValue("follow");
 });

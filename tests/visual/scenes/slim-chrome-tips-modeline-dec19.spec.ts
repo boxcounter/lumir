@@ -346,7 +346,7 @@ function provider(id: string, preset: string): Json {
       wire_api: "responses",
       models,
     },
-    references: { active: id === "kimi-work", session_naming: false, attachment_naming: false },
+    references: { active: id === "kimi-work", session_naming: false, attachment_naming: false, review: false },
     unknown_keys: [],
   };
 }
@@ -356,7 +356,7 @@ function namingTarget(providers: Json[], kind: "session" | "attachment"): Json {
   const target = providers.find((item) => item.id === activeId) ?? null;
   const declared = ((target?.models as Json[] | undefined) ?? []).filter((row) => row.valid !== false);
   const effective = (target?.model as string | undefined) ?? (declared[0]?.id as string | undefined) ?? "";
-  const modelOptions = declared.map((row) => ({ id: row.id, vision: row.vision === true, is_effective: row.id === effective }));
+  const modelOptions = declared.map((row) => ({ id: row.id, vision: row.vision === true, json_object: row.json_object === true, is_effective: row.id === effective }));
   const vision = modelOptions.find((row) => row.id === effective)?.vision === true;
   const eligible = target !== null && (kind === "session" ? effective !== "" : vision);
   return {
@@ -384,6 +384,7 @@ function settingsSnapshot(): Json {
       subagents: { value: true, explicit: false },
     },
     naming: { session: namingTarget(providers, "session"), attachment: namingTarget(providers, "attachment") },
+    review: { override_provider: null, override_model: null, provider_options: [{ id: "kimi-work", is_active: true, configured: true }], model_options: [{ id: "k3-256k", vision: true, json_object: false, is_effective: true }], resolved: { provider: "kimi-work", model: "k3-256k", follows_active: true, dangling: false, model_fallback: false, json_object: false, json_supported: true, reason: null } },
     capabilities: {
       presets: [{ preset: "kimi", official_base_url: "https://api.moonshot.cn/v1", supported_wire_apis: ["responses"], default_wire_api: "responses", requires_api_key: true }],
       provider_id_pattern: "^[a-z0-9][a-z0-9_-]{0,31}$",

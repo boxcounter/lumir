@@ -438,7 +438,7 @@ function provider(id: string, preset: string): Json {
       wire_api: "responses",
       models,
     },
-    references: { active: true, session_naming: false, attachment_naming: false },
+    references: { active: true, session_naming: false, attachment_naming: false, review: false },
     unknown_keys: [],
   };
 }
@@ -488,6 +488,7 @@ function settingsSnapshot(origins: string[] = []): Json {
         },
       },
     },
+    review: { override_provider: null, override_model: null, provider_options: [{ id: "kimi-work", is_active: true, configured: true }], model_options: [{ id: "k3-256k", vision: true, json_object: false, is_effective: true }], resolved: { provider: "kimi-work", model: "k3-256k", follows_active: true, dangling: false, model_fallback: false, json_object: false, json_supported: true, reason: null } },
     capabilities: {
       presets: [
         {

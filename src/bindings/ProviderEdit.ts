@@ -22,4 +22,4 @@ models?: Array<ModelInput>, base_url?: FieldEdit<string>, wire_api?: FieldEdit<W
 /**
  * 删除的是当前使用项时必填（除非删后没有可替代候选）。
  */
-active_after?: string, session_naming_after?: NamingRetarget, attachment_naming_after?: NamingRetarget, };
+active_after?: string, session_naming_after?: NamingRetarget, attachment_naming_after?: NamingRetarget, review_after?: NamingRetarget, };

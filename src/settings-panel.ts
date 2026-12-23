@@ -119,6 +119,17 @@ const C = {
   modelWindow: "D745",
   modelJson: "D1449",
   modelRowJsonAria: "D1453",
+  reviewTitle: "D1454",
+  reviewLine: "D1455",
+  reviewNoProvider: "D1456",
+  reviewNoModel: "D1457",
+  reviewJsonDeclared: "D1458",
+  reviewJsonNotDeclared: "D1459",
+  reviewTiming: "D1460",
+  reviewAiNote: "D1461",
+  reviewDeleteUses: "D1462",
+  reviewJsonTag: "D1463",
+  reviewNoJsonTag: "D1464",
   jsonUnsupported: "D1450",
   jsonStale: "D1451",
   modelsEmpty: "D746",
@@ -298,6 +309,8 @@ const C = {
 // ---------------------------------------------------------------------------
 
 export type NamingKind = "session" | "attachment";
+/** 自动化节内按同一份解析渲染的目标行：两个命名目标 + 审查模型目标。 */
+export type TargetKind = NamingKind | "review";
 export type AutomationKey = "auto_compact" | "session_naming" | "attachment_naming" | "subagents";
 
 /** 一行模型草稿：`effort` / `vision` / `window` 的 `null` = 文件里未声明（装载期按默认），
@@ -384,6 +397,7 @@ export interface DraftDeleteForm {
   activeAfter: string;
   sessionAfter: string;
   attachmentAfter: string;
+  reviewAfter: string;
 }
 
 export interface DraftAutomationFlag {
@@ -427,9 +441,13 @@ export interface Draft {
    *  推不出归属（P1-2 r3）。`null` = 引用指向盘上 / 列表外的值（`mock`、悬空 id）或没有引用。 */
   activeOwner: DraftProvider | null;
   namingOwner: Record<NamingKind, DraftProvider | null>;
+  reviewOwner: DraftProvider | null;
   automation: Record<AutomationKey, DraftAutomationFlag>;
   naming: Record<NamingKind, DraftNamingTarget>;
   namingTouched: Record<NamingKind, { provider: boolean; model: boolean }>;
+  /** 审查模型目标：与命名目标同形的两个覆盖键 + 编辑标记。 */
+  review: DraftNamingTarget;
+  reviewTouched: { provider: boolean; model: boolean };
   web: DraftWebAccess;
   selection: string | null;
   /** 表单正在编辑的 provider 的**草稿下标**（id 可能重复：新增撞已有 id 时两条草稿同 id，
@@ -445,6 +463,7 @@ export interface Draft {
     active: string | null;
     automation: Record<AutomationKey, DraftAutomationFlag>;
     naming: Record<NamingKind, DraftNamingTarget>;
+    review: DraftNamingTarget;
     web: {
       enabled: DraftAutomationFlag;
       approval: { value: WebApproval; explicit: boolean };
@@ -570,6 +589,7 @@ export function createDraft(snapshot: SettingsSnapshot): Draft {
       session: ownerOf(snapshot.naming.session.override_provider),
       attachment: ownerOf(snapshot.naming.attachment.override_provider),
     },
+    reviewOwner: ownerOf(snapshot.review.override_provider),
     activeTouched: false,
     automation: {
       auto_compact: { ...snapshot.automation.auto_compact },
@@ -591,6 +611,11 @@ export function createDraft(snapshot: SettingsSnapshot): Draft {
       session: { provider: false, model: false },
       attachment: { provider: false, model: false },
     },
+    review: {
+      provider: snapshot.review.override_provider,
+      model: snapshot.review.override_model,
+    },
+    reviewTouched: { provider: false, model: false },
     web: {
       enabled: {
         value: snapshot.web_access.effective.enabled,
@@ -634,6 +659,10 @@ export function createDraft(snapshot: SettingsSnapshot): Draft {
           provider: snapshot.naming.attachment.override_provider,
           model: snapshot.naming.attachment.override_model,
         },
+      },
+      review: {
+        provider: snapshot.review.override_provider,
+        model: snapshot.review.override_model,
       },
       web: {
         enabled: {
@@ -790,6 +819,7 @@ export function draftIsDirty(draft: Draft): boolean {
   if (draft.activeTouched) return true;
   if (AUTOMATION_KEYS.some((key) => automationTouched(draft, key))) return true;
   if (webAccessTouched(draft)) return true;
+  if (draft.reviewTouched.provider || draft.reviewTouched.model) return true;
   return NAMING_KINDS.some((kind) => draft.namingTouched[kind].provider || draft.namingTouched[kind].model);
 }
 
@@ -978,6 +1008,7 @@ export function draftReferences(draft: Draft, id: string): ProviderReferences {
     active: draft.active === id,
     session_naming: draft.naming.session.provider === id,
     attachment_naming: draft.naming.attachment.provider === id,
+    review: draft.review.provider === id,
   };
 }
 
@@ -992,6 +1023,7 @@ function fileReferences(draft: Draft, id: string): ProviderReferences {
     active: draft.baseline.active === id,
     session_naming: draft.baseline.naming.session.provider === id,
     attachment_naming: draft.baseline.naming.attachment.provider === id,
+    review: draft.baseline.review.provider === id,
   };
 }
 
@@ -1010,6 +1042,9 @@ function providerDelete(provider: DraftProvider, draft: Draft): ProviderEdit {
   }
   if (refs.attachment_naming) {
     edit.attachment_naming_after = retargetOf(draft.naming.attachment.provider ?? "follow", candidates);
+  }
+  if (refs.review) {
+    edit.review_after = retargetOf(draft.review.provider ?? "follow", candidates);
   }
   return edit;
 }
@@ -1070,6 +1105,8 @@ export function buildPatch(draft: Draft, snapshot: SettingsSnapshot, baseRevisio
 
   const naming = buildNaming(draft);
   if (naming !== undefined) patch.naming = naming;
+  const review = buildTargetEdit(draft, "review");
+  if (review !== undefined) patch.review = review;
   const webAccess = buildWebAccess(draft);
   if (webAccess !== undefined) patch.web_access = webAccess;
   return patch;
@@ -1086,17 +1123,32 @@ function buildAutomation(draft: Draft, snapshot: SettingsSnapshot): AutomationPa
 }
 
 function buildNaming(draft: Draft): SettingsPatch["naming"] {
-  const session = buildNamingEdit(draft, "session");
-  const attachment = buildNamingEdit(draft, "attachment");
+  const session = buildTargetEdit(draft, "session");
+  const attachment = buildTargetEdit(draft, "attachment");
   if (session === undefined && attachment === undefined) return undefined;
   return { session, attachment };
 }
 
-function buildNamingEdit(draft: Draft, kind: NamingKind): NamingEdit | undefined {
-  const touched = draft.namingTouched[kind];
+export function targetOf(draft: Draft, kind: TargetKind): DraftNamingTarget {
+  return kind === "review" ? draft.review : draft.naming[kind];
+}
+
+export function targetTouchedOf(
+  draft: Draft,
+  kind: TargetKind,
+): { provider: boolean; model: boolean } {
+  return kind === "review" ? draft.reviewTouched : draft.namingTouched[kind];
+}
+
+function targetBaselineOf(draft: Draft, kind: TargetKind): DraftNamingTarget {
+  return kind === "review" ? draft.baseline.review : draft.baseline.naming[kind];
+}
+
+function buildTargetEdit(draft: Draft, kind: TargetKind): NamingEdit | undefined {
+  const touched = targetTouchedOf(draft, kind);
   if (!touched.provider && !touched.model) return undefined;
-  const target = draft.naming[kind];
-  const base = draft.baseline.naming[kind];
+  const target = targetOf(draft, kind);
+  const base = targetBaselineOf(draft, kind);
   const edit: NamingEdit = {};
   if (touched.provider) {
     edit.provider = target.provider === null ? { kind: "reset" } : { kind: "set", value: target.provider };
@@ -1133,7 +1185,7 @@ export function addProviderDraft(
     // 显示用状态：新条目的真实状态由后端在保存后的快照里给（这里只求列表徽标不撒谎）。
     status: preset === "generic" ? "missing_base_url" : "missing_api_key",
     configured: false,
-    references: { active: false, session_naming: false, attachment_naming: false },
+    references: { active: false, session_naming: false, attachment_naming: false, review: false },
     effectiveModel: "",
     hasKey: false,
     keyHint: null,
@@ -1196,6 +1248,10 @@ export function renameDraftProviderId(draft: Draft, provider: DraftProvider, nex
       draft.namingTouched[kind].provider = true;
     }
   }
+  if (draft.reviewOwner === provider) {
+    draft.review.provider = next;
+    draft.reviewTouched.provider = true;
+  }
   if (draft.activeOwner === provider) {
     draft.active = next;
     draft.activeTouched = next !== draft.baseline.active;
@@ -1217,6 +1273,7 @@ function ownedReferences(draft: Draft, provider: DraftProvider): ProviderReferen
     active: draft.activeOwner === provider,
     session_naming: draft.namingOwner.session === provider,
     attachment_naming: draft.namingOwner.attachment === provider,
+    review: draft.reviewOwner === provider,
   };
 }
 
@@ -1295,6 +1352,18 @@ export function applyDraftDelete(draft: Draft): void {
       draft.namingTouched[kind].model = true;
     }
   }
+  if (refs.review) {
+    const target = plan.reviewAfter ?? "follow";
+    draft.review.provider = target === "follow" ? null : target;
+    draft.review.model = null;
+    draft.reviewOwner = referenceOwner(draft, draft.review.provider);
+    draft.reviewTouched.provider = true;
+    draft.reviewTouched.model = true;
+  } else if (refs.active && draft.review.provider === null && draft.review.model !== null) {
+    // 删除的是当前使用项、审查目标是「跟随当前」：旧 model 覆盖属于旧 provider 的清单。
+    draft.review.model = null;
+    draft.reviewTouched.model = true;
+  }
   draft.remove = null;
   if (draft.selection === provider.id) {
     draft.selection = draft.active ?? visibleProviders(draft)[0]?.id ?? null;
@@ -1338,23 +1407,46 @@ export function pageResetDraft(draft: Draft, snapshot: SettingsSnapshot): void {
     draft.namingOwner[kind] = null;
     draft.namingTouched[kind] = { provider: true, model: true };
   }
+  draft.review = { provider: null, model: null };
+  draft.reviewOwner = null;
+  draft.reviewTouched = { provider: true, model: true };
   draft.add = null;
   draft.remove = null;
 }
 
 /** 命名目标的 provider 选择：换目标即清 model 覆盖（它属于旧 provider 的清单，design §6）。 */
 export function setNamingProviderDraft(draft: Draft, kind: NamingKind, value: string): void {
-  draft.naming[kind].provider = value === "" ? null : value;
-  draft.naming[kind].model = null;
-  draft.namingOwner[kind] = referenceOwner(draft, draft.naming[kind].provider);
-  draft.namingTouched[kind].provider = true;
-  draft.namingTouched[kind].model = true;
+  setTargetProviderDraft(draft, kind, value);
 }
 
 /** 命名目标的 model 选择：`""` = 回到「生效模型（默认）」，即删键。 */
 export function setNamingModelDraft(draft: Draft, kind: NamingKind, value: string): void {
-  draft.naming[kind].model = value === "" ? null : value;
-  draft.namingTouched[kind].model = true;
+  setTargetModelDraft(draft, kind, value);
+}
+
+/** 审查目标与命名目标共用同一套草稿语义：换 provider 清 model 覆盖、空串 = 删键。 */
+export function setTargetProviderDraft(draft: Draft, kind: TargetKind, value: string): void {
+  const target = targetOf(draft, kind);
+  target.provider = value === "" ? null : value;
+  target.model = null;
+  if (kind === "review") draft.reviewOwner = referenceOwner(draft, target.provider);
+  else draft.namingOwner[kind] = referenceOwner(draft, target.provider);
+  const touched = targetTouchedOf(draft, kind);
+  touched.provider = true;
+  touched.model = true;
+}
+
+export function setTargetModelDraft(draft: Draft, kind: TargetKind, value: string): void {
+  targetOf(draft, kind).model = value === "" ? null : value;
+  targetTouchedOf(draft, kind).model = true;
+}
+
+export function setReviewProviderDraft(draft: Draft, value: string): void {
+  setTargetProviderDraft(draft, "review", value);
+}
+
+export function setReviewModelDraft(draft: Draft, value: string): void {
+  setTargetModelDraft(draft, "review", value);
 }
 
 // ---------------------------------------------------------------------------
@@ -1378,7 +1470,7 @@ export interface NamingRowModel {
 }
 
 export interface NamingRowInput {
-  kind: NamingKind;
+  kind: TargetKind;
   draft: Draft;
   enabled: boolean;
   locked: boolean;
@@ -1388,13 +1480,14 @@ export interface NamingRowInput {
   snapshot?: SettingsSnapshot | null;
 }
 
-interface NamingOptionView {
+interface TargetOptionView {
   id: string;
   vision: boolean;
+  jsonObject: boolean;
   isEffective: boolean;
 }
 
-interface NamingResolutionView {
+interface TargetResolutionView {
   provider: string | null;
   model: string;
   follows: boolean;
@@ -1402,77 +1495,97 @@ interface NamingResolutionView {
   eligible: boolean;
   requested: string | null;
   inList: boolean;
+  /** 该模型是否声明 JSON 对象输出（解析后的模型）；当前协议是否支持 JSON 模式。 */
+  jsonObject: boolean;
+  jsonSupported: boolean;
   /** 目标 provider 的生效模型（「生效模型（默认：…）」标签用）。 */
   effective: string;
   /** 目标 provider 的有效模型清单（后端已逐项校验；草稿预览过滤 `valid:false`）。 */
-  options: NamingOptionView[];
+  options: TargetOptionView[];
   /** provider 选择器的候选（不含「跟随」那一项）。 */
   providerChoices: Array<{ id: string; isActive: boolean }>;
 }
 
+function snapshotTargetState(
+  snapshot: SettingsSnapshot,
+  kind: TargetKind,
+): SettingsSnapshot["naming"]["session"] | SettingsSnapshot["review"] {
+  if (kind === "review") return snapshot.review;
+  return kind === "session" ? snapshot.naming.session : snapshot.naming.attachment;
+}
+
 /** 未编辑状态：后端的已保存解析结果。（`reference` 只用于判定 `inList` 与回落文案。） */
 function backendResolution(
-  state: SettingsSnapshot["naming"]["session"],
-  kind: NamingKind,
-): NamingResolutionView {
-  void kind;
-  const options = state.model_options.map((item) => ({
+  state: SettingsSnapshot["naming"]["session"] | SettingsSnapshot["review"],
+  kind: TargetKind,
+): TargetResolutionView {
+  const review = kind === "review" ? (state as SettingsSnapshot["review"]) : null;
+  const options: TargetOptionView[] = state.model_options.map((item) => ({
     id: item.id,
     vision: item.vision,
+    jsonObject: item.json_object === true,
     isEffective: item.is_effective,
   }));
   const requested = state.override_model;
+  const inList = requested !== null && options.some((item) => item.id === requested);
+  const eligible = review !== null ? state.resolved.model !== "" : (state as SettingsSnapshot["naming"]["session"]).resolved.eligible;
   return {
     provider: state.resolved.provider,
     model: state.resolved.model,
     follows: state.resolved.follows_active,
     dangling: state.resolved.dangling,
-    eligible: state.resolved.eligible,
+    eligible,
     requested,
-    inList: requested !== null && options.some((item) => item.id === requested),
+    inList: review !== null ? !review.resolved.model_fallback : inList,
+    jsonObject: review !== null ? review.resolved.json_object === true : false,
+    jsonSupported: review !== null ? review.resolved.json_supported !== false : true,
     effective: options.find((item) => item.isEffective)?.id ?? "",
     options,
     providerChoices: state.provider_options.map((item) => ({ id: item.id, isActive: item.is_active })),
   };
 }
 
-/** 草稿预览：从草稿的 provider / 有效模型行现算（只用于用户改过命名或改过 provider 的场合）。 */
-function draftResolution(draft: Draft, kind: NamingKind): NamingResolutionView {
-  const target = draft.naming[kind];
+/** 草稿预览：从草稿的 provider / 有效模型行现算（只用于用户改过目标或改过 provider 的场合）。 */
+function draftResolution(draft: Draft, kind: TargetKind): TargetResolutionView {
+  const target = targetOf(draft, kind);
   const providers = visibleProviders(draft).filter((provider) => !provider.ignored);
   const providerById = new Map(providers.map((provider) => [provider.id, provider]));
   const danglingProvider = target.provider !== null && !providerById.has(target.provider);
   const follows = target.provider === null || danglingProvider;
   const resolvedId = danglingProvider ? draft.active : (target.provider ?? draft.active);
   const resolved = resolvedId === null ? null : (providerById.get(resolvedId) ?? null);
-  // `valid === false` 的行会被装载期丢弃：预览不得把它们当成有效声明（否则 vision / 清单
-  // 资格会给出与后端相反的结论，P1-2 r1）。
+  // `valid === false` 的行会被装载期丢弃：预览不得把它们当成有效声明（否则 vision / JSON /
+  // 清单资格会给出与后端相反的结论，P1-2 r1）。
   const declared = resolved === null ? [] : resolved.models.filter((row) => row.id.trim() !== "" && row.valid !== false);
-  const options: NamingOptionView[] = declared.map((row) => ({
+  const options: TargetOptionView[] = declared.map((row) => ({
     id: row.id.trim(),
     vision: row.vision === true,
+    jsonObject: row.json_object === true,
     isEffective: false,
   }));
   const effective = resolved === null ? "" : draftEffectiveModel(resolved, { validOnly: true });
   for (const item of options) item.isEffective = item.id === effective;
   const requested = target.model;
+  // 审查目标与会话命名同口径：覆盖模型不在有效清单时回落生效模型（不把无效值计入解析）。
+  const fallbackKind = kind !== "attachment";
+  const model =
+    resolved === null ? "" : fallbackKind ? modelForSessionOf(requested, options, effective) : (requested ?? effective);
+  const eligible =
+    resolved !== null &&
+    (kind === "attachment"
+      ? options.find((item) => item.id === (requested ?? effective))?.vision === true
+      : model !== "");
+  const selected = options.find((item) => item.id === model);
   return {
     provider: resolvedId,
-    model:
-      resolved === null
-        ? ""
-        : kind === "session"
-          ? modelForSessionOf(requested, options, effective)
-          : (requested ?? effective),
+    model,
     follows,
     dangling: danglingProvider,
-    eligible:
-      resolved !== null &&
-      (kind === "session"
-        ? modelForSessionOf(requested, options, effective) !== ""
-        : options.find((item) => item.id === (requested ?? effective))?.vision === true),
+    eligible,
     requested,
     inList: requested !== null && options.some((item) => item.id === requested),
+    jsonObject: selected?.jsonObject === true,
+    jsonSupported: resolved !== null && wireSupportsJsonObject(resolved.wireValue),
     effective,
     options,
     providerChoices: providers.map((provider) => ({ id: provider.id, isActive: provider.id === draft.active })),
@@ -1481,22 +1594,29 @@ function draftResolution(draft: Draft, kind: NamingKind): NamingResolutionView {
 
 function modelForSessionOf(
   requested: string | null,
-  options: readonly NamingOptionView[],
+  options: readonly TargetOptionView[],
   effective: string,
 ): string {
   if (requested === null) return effective;
   return options.some((item) => item.id === requested) ? requested : effective;
 }
 
-/** 一行命名目标的选择器选项 + 唯一一行生效说明。
+function modelOptionSuffix(kind: TargetKind, item: { vision?: boolean; jsonObject?: boolean }): string {
+  if (kind === "attachment") return item.vision === true ? t(C.visionTag) : t(C.noVisionTag);
+  if (kind === "review") return item.jsonObject === true ? t(C.reviewJsonTag) : t(C.reviewNoJsonTag);
+  return "";
+}
+
+/** 一行目标（命名 / 审查）的选择器选项 + 唯一一行生效说明。
  *
  *  会话命名的覆盖模型不在清单时是**回落**（写「已回落生效模型」），MUST NOT 写成
- *  「无模型 / 会跳过」；图片命名保留原值、按 vision 资格跳过（design §2.6 / §10.2）。
+ *  「无模型 / 会跳过」；图片命名保留原值、按 vision 资格跳过（design §2.6 / §10.2）；
+ *  审查模型与命名目标共用同一份解析，只换 JSON 声明 / 时机 / AI 提示的文案。
  *  **未编辑状态消费后端 `resolved` / `model_options`**：草稿预览与后端解析只有一份规则在
- *  生效——用户没改过命名目标、也没改过 provider 时，读数就是后端算出来的那一份。 */
+ *  生效——用户没改过目标、也没改过 provider 时，读数就是后端算出来的那一份。 */
 export function namingRowModel(input: NamingRowInput): NamingRowModel {
   const { kind, draft, enabled, locked, snapshot = null } = input;
-  const touched = draft.namingTouched[kind];
+  const touched = targetTouchedOf(draft, kind);
   const providersDirty = draft.providers.some(
     (provider) => provider.added || provider.removed || draftProviderDirty(provider),
   );
@@ -1504,15 +1624,12 @@ export function namingRowModel(input: NamingRowInput): NamingRowModel {
     !touched.provider && !touched.model && !draft.activeTouched && !providersDirty && snapshot !== null;
   const view =
     clean && snapshot !== null
-      ? backendResolution(kind === "session" ? snapshot.naming.session : snapshot.naming.attachment, kind)
+      ? backendResolution(snapshotTargetState(snapshot, kind), kind)
       : draftResolution(draft, kind);
-  const target = draft.naming[kind];
-  const providerValue = clean && snapshot !== null
-    ? (kind === "session" ? snapshot.naming.session.override_provider : snapshot.naming.attachment.override_provider) ?? ""
-    : target.provider ?? "";
-  const modelValue = clean && snapshot !== null
-    ? (kind === "session" ? snapshot.naming.session.override_model : snapshot.naming.attachment.override_model) ?? ""
-    : target.model ?? "";
+  const target = targetOf(draft, kind);
+  const snapshotState = clean && snapshot !== null ? snapshotTargetState(snapshot, kind) : null;
+  const providerValue = snapshotState !== null ? snapshotState.override_provider ?? "" : target.provider ?? "";
+  const modelValue = snapshotState !== null ? snapshotState.override_model ?? "" : target.model ?? "";
 
   const providerOptions: NamingOptionModel[] = [{ value: "", label: t(C.followActiveOption) }];
   for (const choice of view.providerChoices) {
@@ -1537,8 +1654,7 @@ export function namingRowModel(input: NamingRowInput): NamingRowModel {
   ];
   for (const item of view.options) {
     if (item.isEffective) continue; // 「生效模型（默认）」那一项已经覆盖它
-    const suffix =
-      kind === "attachment" ? (item.vision ? t(C.visionTag) : t(C.noVisionTag)) : "";
+    const suffix = modelOptionSuffix(kind, item);
     modelOptions.push({ value: item.id, label: `${item.id}${suffix}` });
   }
   // raw 覆盖值必须能在选择器里显示出来（MUST NOT 静默规范化）：两种情况——
@@ -1548,9 +1664,9 @@ export function namingRowModel(input: NamingRowInput): NamingRowModel {
     // 「是生效模型」只在它确实出现在**有效清单**里时才算数；否则（被装载期丢弃的坏行 / 悬空
     // 覆盖）按「不在清单」标注，资格一律不通过。
     const known = view.options.some((item) => item.id === modelValue);
+    const knownOption = view.options.find((item) => item.id === modelValue);
     const isEffective = known && modelValue === view.effective;
-    const vision = view.options.find((item) => item.id === modelValue)?.vision === true;
-    const suffix = kind === "attachment" ? (vision ? t(C.visionTag) : t(C.noVisionTag)) : "";
+    const suffix = modelOptionSuffix(kind, knownOption ?? {});
     modelOptions.push({
       value: modelValue,
       label: isEffective
@@ -1561,7 +1677,8 @@ export function namingRowModel(input: NamingRowInput): NamingRowModel {
     });
   }
 
-  const timing = kind === "session" ? t(C.timingSession) : t(C.timingAttachment);
+  const timing =
+    kind === "review" ? t(C.reviewTiming) : kind === "session" ? t(C.timingSession) : t(C.timingAttachment);
   const provenance = view.dangling
     ? t(C.provenanceDangling)
     : view.follows
@@ -1572,7 +1689,36 @@ export function namingRowModel(input: NamingRowInput): NamingRowModel {
 
   let note: string;
   let bad = false;
-  if (!enabled) {
+  if (kind === "review") {
+    let base: string;
+    if (view.provider === null) {
+      bad = true;
+      base = t(C.reviewNoProvider);
+    } else if (view.model === "") {
+      bad = true;
+      base = t(C.reviewNoModel, {
+        target: `${view.provider} / ${t(C.targetNone)}`,
+        source: provenance,
+        timing,
+      });
+    } else {
+      const json = view.jsonSupported === false
+        ? t(C.jsonUnsupported)
+        : view.jsonObject
+          ? t(C.reviewJsonDeclared)
+          : t(C.reviewJsonNotDeclared);
+      base = t(C.reviewLine, {
+        target: `${view.provider} / ${view.model}`,
+        source: provenance,
+        json,
+        timing,
+      });
+      if (view.requested !== null && !view.inList) {
+        base += t(C.namingSessionFallback, { model: view.requested });
+      }
+    }
+    note = `${base} · ${t(C.reviewAiNote)}`;
+  } else if (!enabled) {
     note = view.provider === null ? t(C.namingClosedNoTarget) : t(C.namingClosed, { target: targetText });
   } else if (view.provider === null) {
     bad = true;
@@ -1614,6 +1760,23 @@ export function namingRowModel(input: NamingRowInput): NamingRowModel {
   };
 }
 
+export interface ReviewRowInput {
+  draft: Draft;
+  locked: boolean;
+  snapshot?: SettingsSnapshot | null;
+}
+
+/** 审查模型目标的同一份解析入口：无开关（恒启用），其余选项 / 说明 / 禁用口径照命名目标。 */
+export function reviewRowModel(input: ReviewRowInput): NamingRowModel {
+  return namingRowModel({
+    kind: "review",
+    draft: input.draft,
+    enabled: true,
+    locked: input.locked,
+    snapshot: input.snapshot,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // 错误回填（design §5.6 / §6.3：按后端返回的 path 分类，不重做校验）
 // ---------------------------------------------------------------------------
@@ -1632,6 +1795,8 @@ export interface FieldErrors {
   models: Record<string, Record<number, { id?: string; window?: string; other?: string }>>;
   sessionNaming: string | null;
   attachmentNaming: string | null;
+  /** `harness.review.provider` / `harness.review.model`（审查目标区的一行错误）。 */
+  review: string | null;
   web: string | null;
   fileLevel: string | null;
   conflict: string | null;
@@ -1649,6 +1814,7 @@ export function emptyFieldErrors(): FieldErrors {
     models: {},
     sessionNaming: null,
     attachmentNaming: null,
+    review: null,
     web: null,
     fileLevel: null,
     conflict: null,
@@ -1670,7 +1836,7 @@ export function mapFieldErrors(errors: readonly SettingsFieldError[]): FieldErro
     // `FIELD_ERROR_COPY` 只登记参数面不同的两栖 code（`config_parse_failed`：CommandError
     // 构造点带 path、字段错误构造点没有 params）；其余 code 在这张表里查不到，行为不变。
     const text = errorText(error, undefined, FIELD_ERROR_COPY);
-    if (path === "" || path === "providers" || path === "automation" || path === "naming") {
+    if (path === "" || path === "providers" || path === "automation" || path === "naming" || path === "review") {
       out.fileLevel ??= text;
       continue;
     }
@@ -1704,6 +1870,10 @@ export function mapFieldErrors(errors: readonly SettingsFieldError[]): FieldErro
       out.attachmentNaming ??= text;
       continue;
     }
+    if (path.startsWith("harness.review")) {
+      out.review ??= text;
+      continue;
+    }
     const model = MODEL_FIELD.exec(path);
     if (model !== null) {
       const id = model[1]!;
@@ -1735,7 +1905,7 @@ export function mapFieldErrors(errors: readonly SettingsFieldError[]): FieldErro
 /** 一条需要修正的错误（汇总横幅的一行；change add-eink-error-markers-dec11）。`kind` 决定字段
  *  显示名与跳转目标，`message` 是已经过 `errorText` 的上屏原因。 */
 export type FieldErrorEntry =
-  | { kind: "addId" | "active" | "sessionNaming" | "attachmentNaming" | "web" | "file"; message: string }
+  | { kind: "addId" | "active" | "sessionNaming" | "attachmentNaming" | "review" | "web" | "file"; message: string }
   | { kind: "apiKey" | "baseUrl" | "wireApi" | "provider"; providerId: string; message: string }
   | { kind: "model"; providerId: string; index: number; field: "id" | "window" | "other"; message: string };
 
@@ -1774,6 +1944,7 @@ export function fieldErrorEntries(errors: FieldErrors): FieldErrorEntry[] {
   if (errors.active !== null) out.push({ kind: "active", message: errors.active });
   if (errors.sessionNaming !== null) out.push({ kind: "sessionNaming", message: errors.sessionNaming });
   if (errors.attachmentNaming !== null) out.push({ kind: "attachmentNaming", message: errors.attachmentNaming });
+  if (errors.review !== null) out.push({ kind: "review", message: errors.review });
   if (errors.web !== null) out.push({ kind: "web", message: errors.web });
   if (errors.fileLevel !== null) out.push({ kind: "file", message: errors.fileLevel });
   return out;
@@ -2035,9 +2206,18 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   const automationBody = element("p", "lumir-set-source");
   const automationDiags = element("div", "lumir-set-diags");
   const automationList = element("div", "lumir-set-auto-list");
+  // 审查模型：自动化节内、两个命名目标之后、网页访问之前的独立区域（不新增顶层分区）。
+  const reviewArea = element("section", "lumir-set-review");
+  reviewArea.dataset.review = "";
+  const reviewTitle = element("h3", "lumir-set-review-title");
+  const reviewTargets = element("div", "lumir-set-auto-target");
+  const reviewSelectors = element("div", "lumir-set-target-slots");
+  reviewTargets.append(reviewSelectors);
+  const reviewNote = element("p", "lumir-set-auto-effective");
+  reviewArea.append(reviewTitle, reviewTargets, reviewNote);
   const webAccess = element("section", "lumir-set-web");
   webAccess.dataset.webAccess = "";
-  automationPane.append(automationBody, automationDiags, automationList, webAccess);
+  automationPane.append(automationBody, automationDiags, automationList, reviewArea, webAccess);
   automationSection.append(automationHead, automationPane);
 
   body.append(bannerSlot, readingSection, modelSection, automationSection);
@@ -2102,6 +2282,8 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   let lastError: string | null = null;
   let returnFocus: HTMLElement | null = null;
   const automationRows = new Map<AutomationKey, AutomationRow>();
+  /** 审查目标区的后端错误节点（持久区域；重绘 / 编辑时先撤旧节点）。 */
+  let reviewError: HTMLElement | null = null;
 
   function locked(): boolean {
     return mode === "saving" || mode === "fileInvalid" || draft === null;
@@ -2173,6 +2355,11 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     form.replaceChildren(element("p", "lumir-set-hint", t(C.statusLoading)));
     automationList.replaceChildren();
     automationRows.clear();
+    reviewTitle.textContent = "";
+    reviewSelectors.replaceChildren();
+    reviewNote.textContent = "";
+    reviewError?.remove();
+    reviewError = null;
     webAccess.replaceChildren();
     renderFooter();
   }
@@ -2320,6 +2507,8 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
         return t(C.sessionNaming);
       case "attachmentNaming":
         return t(C.attachmentNaming);
+      case "review":
+        return t(C.reviewTitle);
       case "web":
         return t(C.webTitle);
       case "file":
@@ -2372,6 +2561,8 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
         return card.querySelector<HTMLElement>('[data-error-outlet="session"]');
       case "attachmentNaming":
         return card.querySelector<HTMLElement>('[data-error-outlet="attachment"]');
+      case "review":
+        return card.querySelector<HTMLElement>('[data-error-outlet="review"]');
       case "web":
         return card.querySelector<HTMLElement>('[data-error-outlet="web"]');
       case "active":
@@ -2406,7 +2597,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   function renderDiagnostics(): void {
     if (snapshot === null) return;
     const automationScoped = (path: string | null): boolean =>
-      path !== null && /^harness\.(session_naming|attachment_naming|auto_compact|subagents)\b/.test(path);
+      path !== null && /^harness\.(session_naming|attachment_naming|auto_compact|subagents|review)\b/.test(path);
     fillDiagnostics(modelDiags, snapshot.diagnostics.filter((entry) => !automationScoped(entry.path)));
     fillDiagnostics(automationDiags, snapshot.diagnostics.filter((entry) => automationScoped(entry.path)));
   }
@@ -3258,6 +3449,24 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       );
       wrap.append(block);
     }
+    if (refs.review) {
+      const block = element("div", "lumir-set-delete-block");
+      block.dataset.deleteBlock = "review";
+      block.append(element("strong", undefined, t(C.reviewDeleteUses)));
+      const row = element("div", "lumir-set-delete-row");
+      row.append(element("label", "lumir-set-label", t(C.reviewTitle)));
+      const select = element("select", "lumir-set-select");
+      select.disabled = locked();
+      const current = plan.reviewAfter;
+      select.append(option(t(C.followActive), "follow", current === "follow"));
+      for (const id of candidates) select.append(option(id, id, current === id));
+      select.addEventListener("change", () => {
+        plan.reviewAfter = select.value;
+      });
+      row.append(select);
+      block.append(row);
+      wrap.append(block);
+    }
     if (draftProviderDirty(provider)) {
       const block = element("div", "lumir-set-delete-block");
       block.dataset.deleteBlock = "draft";
@@ -3291,6 +3500,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       activeAfter: candidates[0] ?? "",
       sessionAfter: "follow",
       attachmentAfter: "follow",
+      reviewAfter: "follow",
     };
     draft.add = null;
     draft.selection = provider.id;
@@ -3347,6 +3557,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
         renderNamingRow(kind, row);
       }
     }
+    renderReview();
   }
 
   function buildAutomationRows(): void {
@@ -3811,6 +4022,58 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     renderFooter();
   }
 
+  function renderReview(): void {
+    if (draft === null) return;
+    const model = reviewRowModel({ draft, locked: locked(), snapshot });
+    const label = t(C.reviewTitle);
+    reviewTitle.textContent = label;
+    reviewSelectors.replaceChildren();
+    const providerSelect = element("select", "lumir-set-naming-select");
+    providerSelect.dataset.reviewProvider = "";
+    providerSelect.setAttribute("aria-label", t(C.namingProviderAria, { label }));
+    providerSelect.disabled = model.disabled;
+    for (const item of model.providerOptions) {
+      providerSelect.append(option(item.label, item.value, model.providerValue === item.value));
+    }
+    providerSelect.addEventListener("change", () => setReviewProvider(providerSelect.value));
+    const modelSelect = element("select", "lumir-set-naming-select");
+    modelSelect.dataset.reviewModel = "";
+    modelSelect.setAttribute("aria-label", t(C.namingModelAria, { label }));
+    modelSelect.disabled = model.disabled;
+    for (const item of model.modelOptions) {
+      modelSelect.append(option(item.label, item.value, model.modelValue === item.value));
+    }
+    modelSelect.addEventListener("change", () => setReviewModel(modelSelect.value));
+    reviewSelectors.append(providerSelect, modelSelect);
+    reviewNote.textContent = model.note;
+    reviewNote.classList.toggle("is-bad", model.bad);
+    reviewError?.remove();
+    reviewError = null;
+    if (errors.review !== null) {
+      const outlet = element("p", "lumir-set-field-error lumir-set-error-outlet", errors.review);
+      outlet.tabIndex = -1;
+      outlet.dataset.errorOutlet = "review";
+      reviewNote.after(outlet);
+      reviewError = outlet;
+    }
+  }
+
+  function setReviewProvider(value: string): void {
+    if (draft === null || locked()) return;
+    setReviewProviderDraft(draft, value);
+    markDirty();
+    renderAutomation();
+    renderFooter();
+  }
+
+  function setReviewModel(value: string): void {
+    if (draft === null || locked()) return;
+    setReviewModelDraft(draft, value);
+    markDirty();
+    renderAutomation();
+    renderFooter();
+  }
+
   // ── 交互 ────────────────────────────────────────────────────────────────
   function selectProvider(providerIndex: number): void {
     if (draft === null || locked()) return;
@@ -3860,6 +4123,8 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       row.error?.remove();
       row.error = null;
     }
+    reviewError?.remove();
+    reviewError = null;
   }
 
   function resetDraftFrom(next: SettingsSnapshot): void {

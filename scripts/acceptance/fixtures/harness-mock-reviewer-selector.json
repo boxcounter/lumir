@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "RSEL 先发起一次删除 notes/a.md。",
+      "tool_calls": [
+        {
+          "id": "call_rsel_1",
+          "name": "vault_delete",
+          "arguments": "{\"path\":\"notes/a.md\"}"
+        }
+      ]
+    },
+    {
+      "text": "RSEL 已删除。"
+    }
+  ],
+  "reviews": [
+    {
+      "text": "{\"decision\":\"allow\",\"rationale\":\"合成场景：用户要求删除这份合成笔记。\"}"
+    }
+  ]
+}

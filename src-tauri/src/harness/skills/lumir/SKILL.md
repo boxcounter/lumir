@@ -22,7 +22,7 @@ description: Lumir 自身的功能、配置键（含哪些能由 AI 修改）、
 
 下列键 AI 不能改：不要发起修改，直接把理由与手工入口告诉用户，并说明这是设计行为。
 
-- `harness.review`、`harness.review.**`：审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。 入口：手编 config.json 的 harness.review.provider / harness.review.model。
+- `harness.review`、`harness.review.**`：审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。 入口：设置面板自动化节的审查模型区，或手编 config.json 的 harness.review.provider / harness.review.model。
 - `harness.web_access.approval`：这个开关约束的是 AI 自己，由 AI 来改它，等于 AI 给自己松绑。 入口：设置面板的网页访问分区，或手编 config.json 的 harness.web_access.approval。
 - `harness.subagents.enabled`：这个开关约束的是 AI 自己，由 AI 来改它，等于 AI 给自己松绑。 入口：设置面板的自动化分区，或手编 config.json 的 harness.subagents.enabled。
 - `harness.providers.*.api_key`：密钥只由用户输入，不经过 AI。 入口：设置面板的模型分区，或手编 config.json 的 harness.providers.<id>.api_key。

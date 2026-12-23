@@ -49,7 +49,7 @@ pub struct WritableKey {
 
 const REVIEW_REASON: &str =
     "审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。";
-const REVIEW_ENTRY: &str = "手编 config.json 的 harness.review.provider / harness.review.model";
+const REVIEW_ENTRY: &str = "设置面板自动化节的审查模型区，或手编 config.json 的 harness.review.provider / harness.review.model";
 const POLICY_REASON: &str = "这个开关约束的是 AI 自己，由 AI 来改它，等于 AI 给自己松绑。";
 const KEY_REASON: &str = "密钥只由用户输入，不经过 AI。";
 const PROVIDERS_REASON: &str = "provider 的增删牵涉密钥与服务地址，密钥只由用户输入，不经过 AI。";

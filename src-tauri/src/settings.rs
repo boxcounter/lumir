@@ -158,6 +158,7 @@ pub struct ProviderReferences {
     pub active: bool,
     pub session_naming: bool,
     pub attachment_naming: bool,
+    pub review: bool,
 }
 
 /// 设置面里一个 provider 的完整视图（design §5）。
@@ -221,6 +222,7 @@ pub struct NamingProviderOption {
 pub struct NamingModelOption {
     pub id: String,
     pub vision: bool,
+    pub json_object: bool,
     pub is_effective: bool,
 }
 
@@ -260,6 +262,43 @@ pub struct NamingTargetState {
 pub struct NamingSettings {
     pub session: NamingTargetState,
     pub attachment: NamingTargetState,
+}
+
+/// 审查目标的解析结果（change add-reviewer-selector-dec22）：与命名目标同口径（provider 悬空
+/// 回落、model 覆盖无效回落生效模型），只是审查没有 enabled 开关、也没有 vision 资格闸；
+/// 多出 JSON 输出能力（模型声明 + 当前协议是否支持）两读数。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/bindings/")]
+pub struct ResolvedReviewTarget {
+    /// 解析后的 provider id；None = 没有目标 provider（无 active、覆盖也无效）。
+    pub provider: Option<String>,
+    /// 解析后的模型（空 = 无可用模型 / mock 无模型维度）。
+    pub model: String,
+    /// 目标是否来自缺省（跟随当前）而非显式覆盖。
+    pub follows_active: bool,
+    /// raw provider 覆盖悬空（已回落当前 provider）。
+    pub dangling: bool,
+    /// raw model 覆盖被回落（目标 provider 是 mock / 不在其清单）→ 用生效模型，raw 值保留。
+    pub model_fallback: bool,
+    /// 解析后模型条目的 JSON 对象输出声明值。
+    pub json_object: bool,
+    /// 目标 provider 生效 wire 是否支持 JSON 输出模式（WireApi::supports_json_object）。
+    pub json_supported: bool,
+    /// 不合格原因码：no_target_provider / no_model。
+    pub reason: Option<String>,
+}
+
+/// 审查目标：两个可编辑的覆盖键 + 解析结果 + 两个选择器的选项（与命名目标同形，没有开关）。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/bindings/")]
+pub struct ReviewTargetState {
+    /// raw harness.review.provider；None = 跟随当前。
+    pub override_provider: Option<String>,
+    /// raw harness.review.model；None = 用目标 provider 的生效模型。
+    pub override_model: Option<String>,
+    pub provider_options: Vec<NamingProviderOption>,
+    pub model_options: Vec<NamingModelOption>,
+    pub resolved: ResolvedReviewTarget,
 }
 
 /// 一个预设的能力（design §5「capabilities 由后端下发」）：官方 Base URL、支持的 wire、
@@ -343,6 +382,7 @@ pub struct SettingsSnapshot {
     pub active_explicit: bool,
     pub automation: AutomationSettings,
     pub naming: NamingSettings,
+    pub review: ReviewTargetState,
     pub capabilities: SettingsCapabilities,
     pub defaults: SettingsDefaults,
     pub diagnostics: Vec<ConfigDiagnostic>,
@@ -427,6 +467,8 @@ pub enum ProviderEdit {
         session_naming_after: Option<NamingRetarget>,
         #[ts(optional)]
         attachment_naming_after: Option<NamingRetarget>,
+        #[ts(optional)]
+        review_after: Option<NamingRetarget>,
     },
 }
 
@@ -505,6 +547,10 @@ pub struct SettingsPatch {
     pub automation: AutomationPatch,
     #[ts(optional)]
     pub naming: Option<NamingPatch>,
+    /// 审查目标的覆盖键编辑（与命名目标同形；没有开关，只有 provider / model 两键）。
+    #[serde(default)]
+    #[ts(optional)]
+    pub review: Option<NamingEdit>,
     #[ts(optional)]
     pub web_access: Option<WebAccessPatch>,
     /// 通用键编辑（change add-harness-self-knowledge）：设置工具 `settings_update` 的写入形态，
@@ -574,6 +620,7 @@ pub struct SettingsApplyOutcome {
 enum NamingKind {
     Session,
     Attachment,
+    Review,
 }
 
 impl NamingKind {
@@ -581,6 +628,7 @@ impl NamingKind {
         match self {
             NamingKind::Session => "session_naming",
             NamingKind::Attachment => "attachment_naming",
+            NamingKind::Review => "review",
         }
     }
 
@@ -588,6 +636,7 @@ impl NamingKind {
         match self {
             NamingKind::Session => "会话命名",
             NamingKind::Attachment => "图片命名",
+            NamingKind::Review => "审查模型",
         }
     }
 
@@ -617,6 +666,7 @@ struct ProviderDeleteRef<'a> {
     active_after: Option<&'a String>,
     session_naming_after: Option<&'a NamingRetarget>,
     attachment_naming_after: Option<&'a NamingRetarget>,
+    review_after: Option<&'a NamingRetarget>,
 }
 
 /// 本笔 patch 改过的路径集合（design §6.3 的 `changed_paths`）。
@@ -779,6 +829,7 @@ pub fn snapshot_at(path: &Path) -> SettingsSnapshot {
         session: build_naming_target(NamingKind::Session, raw, harness, active.as_deref()),
         attachment: build_naming_target(NamingKind::Attachment, raw, harness, active.as_deref()),
     };
+    let review = build_review_target(raw, harness, active.as_deref());
 
     SettingsSnapshot {
         path: path_str,
@@ -790,6 +841,7 @@ pub fn snapshot_at(path: &Path) -> SettingsSnapshot {
         web_access: build_web_access(raw, harness, &diagnostics),
         automation: build_automation(raw, harness),
         naming,
+        review,
         capabilities: capabilities(),
         defaults: settings_defaults(),
         diagnostics,
@@ -954,6 +1006,7 @@ fn build_provider(
             attachment_naming: raw_naming_provider_from(raw_harness, "attachment_naming")
                 .as_deref()
                 == Some(id),
+            review: raw_naming_provider_from(raw_harness, "review").as_deref() == Some(id),
         },
         unknown_keys: raw.map(unknown_provider_keys).unwrap_or_default(),
     }
@@ -1276,6 +1329,7 @@ fn build_naming_target(
             .and_then(|config| config.session_naming.model.clone())
             .unwrap_or(fallback_model),
         NamingKind::Attachment => override_model.clone().unwrap_or(fallback_model),
+        NamingKind::Review => unreachable!("build_naming_target 只处理命名目标"),
     };
     let model_options: Vec<NamingModelOption> = entry
         .map(|entry| {
@@ -1285,6 +1339,7 @@ fn build_naming_target(
                 .map(|spec| NamingModelOption {
                     id: spec.id.clone(),
                     vision: spec.vision,
+                    json_object: spec.json_object,
                     is_effective: spec.id == entry.model,
                 })
                 .collect()
@@ -1333,6 +1388,101 @@ fn build_naming_target(
     }
 }
 
+/// 审查目标的解析（change add-reviewer-selector-dec22）：与 build_naming_target 同口径，
+/// 只读 harness.review 两键。区别：没有 enabled 开关、没有 vision 资格闸；解析结果改用
+/// ResolvedReviewTarget（多 model_fallback / json_object / json_supported，少 eligible）。
+fn build_review_target(
+    raw: Option<&Map<String, Value>>,
+    harness: Option<&HarnessConfig>,
+    active: Option<&str>,
+) -> ReviewTargetState {
+    let table = raw
+        .and_then(|object| object.get("review"))
+        .and_then(Value::as_object);
+    let override_provider = raw_trimmed(table, "provider");
+    let override_model = raw_trimmed(table, "model");
+
+    let provider_options: Vec<NamingProviderOption> = match harness {
+        Some(config) => canonical_provider_ids(&config.providers, false)
+            .into_iter()
+            .filter_map(|id| config.providers.get(&id).map(|entry| (id, entry)))
+            .map(|(id, entry)| NamingProviderOption {
+                is_active: active == Some(id.as_str()),
+                configured: entry.configured,
+                id,
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+
+    // 解析：覆盖是有效条目 id 就用它；否则（缺省 / 悬空）用当前 active。
+    let target = override_provider
+        .as_deref()
+        .filter(|id| harness.is_some_and(|config| config.providers.contains_key(*id)))
+        .map(str::to_string)
+        .or_else(|| active.map(str::to_string));
+    let dangling = override_provider.is_some() && target.as_deref() != override_provider.as_deref();
+    let entry = target
+        .as_deref()
+        .and_then(|id| harness.and_then(|config| config.providers.get(id)));
+    let fallback_model = entry.map(|entry| entry.model.clone()).unwrap_or_default();
+    // 审查没有资格闸：model 覆盖无效（mock / 不在清单 / 空串）时回落生效模型，raw 值保留——
+    // 与 HarnessConfig::review_target + validate_review 同口径（覆盖值在校验期已回落 None）。
+    let model_fallback =
+        override_model.is_some() && harness.is_some_and(|config| config.review.model.is_none());
+    let model = harness
+        .and_then(|config| config.review.model.clone())
+        .unwrap_or(fallback_model);
+    let model_options: Vec<NamingModelOption> = entry
+        .map(|entry| {
+            entry
+                .models
+                .iter()
+                .map(|spec| NamingModelOption {
+                    id: spec.id.clone(),
+                    vision: spec.vision,
+                    json_object: spec.json_object,
+                    is_effective: spec.id == entry.model,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    // JSON 输出能力的两个读数：模型声明值 + 目标 provider 生效 wire 是否支持。
+    let json_object = entry
+        .and_then(|entry| entry.models.iter().find(|spec| spec.id == model))
+        .map(|spec| spec.json_object)
+        .unwrap_or(false);
+    let json_supported = entry
+        .map(|entry| entry.wire_api.supports_json_object())
+        .unwrap_or(false);
+
+    let reason = if target.is_none() {
+        Some("no_target_provider".to_string())
+    } else if model.trim().is_empty() {
+        Some("no_model".to_string())
+    } else {
+        None
+    };
+    let follows_active = override_provider.is_none();
+
+    ReviewTargetState {
+        override_provider,
+        override_model,
+        provider_options,
+        model_options,
+        resolved: ResolvedReviewTarget {
+            provider: target,
+            model,
+            follows_active,
+            dangling,
+            model_fallback,
+            json_object,
+            json_supported,
+            reason,
+        },
+    }
+}
 fn preset_rank(preset: Option<ProviderPreset>) -> u8 {
     match preset {
         Some(ProviderPreset::Kimi) => 0,
@@ -1481,6 +1631,7 @@ fn revision_of(value: &Value) -> String {
     for table in ["session_naming", "attachment_naming"] {
         canonical.insert(table.to_string(), revision_naming_section(harness, table));
     }
+    canonical.insert("review".to_string(), revision_review_section(harness));
     canonical.insert("subagents".to_string(), revision_subagents_section(harness));
     canonical.insert(
         "web_access".to_string(),
@@ -1497,6 +1648,22 @@ fn revision_naming_section(harness: Option<&Map<String, Value>>, table: &str) ->
         .and_then(Value::as_object);
     let mut section = Map::new();
     for key in ["enabled", "provider", "model"] {
+        section.insert(
+            key.to_string(),
+            raw.and_then(|object| object.get(key))
+                .cloned()
+                .unwrap_or(Value::Null),
+        );
+    }
+    Value::Object(section)
+}
+
+fn revision_review_section(harness: Option<&Map<String, Value>>) -> Value {
+    let raw = harness
+        .and_then(|object| object.get("review"))
+        .and_then(Value::as_object);
+    let mut section = Map::new();
+    for key in ["provider", "model"] {
         section.insert(
             key.to_string(),
             raw.and_then(|object| object.get(key))
@@ -1602,6 +1769,7 @@ fn parse_patch(value: Value) -> Result<SettingsPatch, Vec<SettingsFieldError>> {
             "providers",
             "automation",
             "naming",
+            "review",
             "web_access",
             "key_edits",
         ],
@@ -1629,6 +1797,9 @@ fn parse_patch(value: Value) -> Result<SettingsPatch, Vec<SettingsFieldError>> {
     }
     if let Some(naming) = object.get("naming") {
         check_naming(naming, &mut errors);
+    }
+    if let Some(review) = object.get("review") {
+        check_review(review, &mut errors);
     }
     if let Some(web_access) = object.get("web_access") {
         check_web_access(web_access, &mut errors);
@@ -1784,11 +1955,16 @@ fn check_provider_edit(item: &Value, index: usize, errors: &mut Vec<SettingsFiel
                     "active_after",
                     "session_naming_after",
                     "attachment_naming_after",
+                    "review_after",
                 ],
                 &path,
                 errors,
             );
-            for key in ["session_naming_after", "attachment_naming_after"] {
+            for key in [
+                "session_naming_after",
+                "attachment_naming_after",
+                "review_after",
+            ] {
                 if let Some(retarget) = object.get(key) {
                     check_retarget(retarget, &format!("{path}.{key}"), errors);
                 }
@@ -1991,6 +2167,25 @@ fn check_web_access(value: &Value, errors: &mut Vec<SettingsFieldError>) {
     }
 }
 
+/// 审查目标的 patch 形状（单个 NamingEdit 对象，没有 session/attachment 分组）。
+fn check_review(value: &Value, errors: &mut Vec<SettingsFieldError>) {
+    let Some(edit) = value.as_object() else {
+        errors.push(field_error(
+            "review",
+            "settings_patch_invalid",
+            "review 必须是对象",
+        ));
+        return;
+    };
+    unknown_keys(edit, &["provider", "model"], "review", errors);
+    if let Some(provider) = edit.get("provider") {
+        check_field_edit(provider, "review.provider", EditShape::Text, errors);
+    }
+    if let Some(model) = edit.get("model") {
+        check_field_edit(model, "review.model", EditShape::Text, errors);
+    }
+}
+
 fn check_naming(value: &Value, errors: &mut Vec<SettingsFieldError>) {
     let Some(object) = value.as_object() else {
         errors.push(field_error(
@@ -2122,6 +2317,7 @@ fn plan_and_apply(value: &mut Value, patch: &SettingsPatch) -> Result<(), ApplyS
     apply_web_access(&mut candidate, patch, &mut changes)?;
     apply_web_origins(&mut candidate, patch, &mut changes)?;
     apply_naming(&mut candidate, patch, &mut changes)?;
+    apply_review(&mut candidate, patch, &mut changes)?;
     apply_key_edits(&mut candidate, &patch.key_edits, &mut changes)?;
 
     // 7–9. 严格复解析 + 非回归判据（candidate × changed paths；不看 baseline 是否已有同一条）。
@@ -2368,6 +2564,7 @@ pub fn plan_key_changes_at(path: &Path, changes: &[KeyChange]) -> Result<KeyPlan
         providers: Vec::new(),
         automation: AutomationPatch::default(),
         naming: None,
+        review: None,
         web_access: None,
         key_edits: edits.clone(),
     };
@@ -2841,12 +3038,14 @@ fn apply_provider_edits(
                 active_after,
                 session_naming_after,
                 attachment_naming_after,
+                review_after,
             } => Some(ProviderDeleteRef {
                 index,
                 id: id.as_str(),
                 active_after: active_after.as_ref(),
                 session_naming_after: session_naming_after.as_ref(),
                 attachment_naming_after: attachment_naming_after.as_ref(),
+                review_after: review_after.as_ref(),
             }),
             _ => None,
         })
@@ -2857,6 +3056,7 @@ fn apply_provider_edits(
         active_after,
         session_naming_after: session_after,
         attachment_naming_after: attachment_after,
+        review_after,
     } in deletes
     {
         // mock 是验收专用的保留 id：设置面不呈现、不可新增、也不可删除（design §2.2/§2.3，
@@ -2965,6 +3165,7 @@ fn apply_provider_edits(
         for (kind, after) in [
             (NamingKind::Session, session_after),
             (NamingKind::Attachment, attachment_after),
+            (NamingKind::Review, review_after),
         ] {
             apply_naming_delete(
                 value,
@@ -3446,6 +3647,19 @@ fn apply_web_origins(
     Ok(())
 }
 
+/// 审查目标的 patch 应用：复用 apply_naming_edit（同一套 provider 先 / model 后、换 provider
+/// 清 model、model 按新目标清单校验的规则），只是表名是 review、没有 enabled 开关。
+fn apply_review(
+    value: &mut Value,
+    patch: &SettingsPatch,
+    changes: &mut AppliedChanges,
+) -> Result<(), ApplyStop> {
+    let Some(edit) = &patch.review else {
+        return Ok(());
+    };
+    apply_naming_edit(value, NamingKind::Review, edit, changes)
+}
+
 fn apply_naming(
     value: &mut Value,
     patch: &SettingsPatch,
@@ -3575,7 +3789,11 @@ fn check_references(
             }
         }
     }
-    for kind in [NamingKind::Session, NamingKind::Attachment] {
+    for kind in [
+        NamingKind::Session,
+        NamingKind::Attachment,
+        NamingKind::Review,
+    ] {
         if !changes.touched(&kind.provider_path()) {
             continue;
         }
@@ -5110,6 +5328,306 @@ mod tests {
         let model = &file_json(&dir)["harness"]["providers"]["kimi-work"]["models"][0];
         assert_eq!(model["id"], Value::String("new".into()));
         assert!(model.get("note").is_none(), "重命名 = 新条目，不复制旧键");
+    }
+
+    // -----------------------------------------------------------------
+    // 审查目标（change add-reviewer-selector-dec22）
+    // -----------------------------------------------------------------
+
+    #[test]
+    fn review_defaults_follow_active_and_exposes_json_readings() {
+        let dir = TempDir::new("review-default");
+        dir.write(BASE);
+        let snapshot = snapshot(&dir);
+        let review = &snapshot.review;
+        assert!(review.override_provider.is_none());
+        assert!(review.override_model.is_none());
+        assert_eq!(review.resolved.provider.as_deref(), Some("kimi-work"));
+        assert_eq!(review.resolved.model, "k3-256k");
+        assert!(review.resolved.follows_active);
+        assert!(!review.resolved.dangling);
+        assert!(!review.resolved.model_fallback);
+        assert_eq!(review.resolved.reason, None);
+        // kimi 生效模型未声明 json_object，但 kimi 生效 wire 是 Responses（支持 JSON）。
+        assert!(!review.resolved.json_object);
+        assert!(review.resolved.json_supported);
+        // provider 选项与命名目标同口径：合法、非 mock、规范顺序。
+        assert_eq!(
+            review
+                .provider_options
+                .iter()
+                .map(|o| o.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["kimi-work", "deepseek", "local-lab"]
+        );
+    }
+
+    #[test]
+    fn review_exposes_model_json_object_declaration_on_options_and_resolved() {
+        let dir = TempDir::new("review-json");
+        dir.write(r#"{"harness":{"provider":"kimi-work","providers":{"kimi-work":{"preset":"kimi","api_key":"test-key-1111","models":[{"id":"k3-256k","effort":true,"vision":true,"window":262144,"json_object":true}]}},"review":{"provider":"kimi-work","model":"k3-256k"}}}"#);
+        let snapshot = snapshot(&dir);
+        let review = &snapshot.review;
+        assert!(review.resolved.json_object);
+        assert!(review.resolved.json_supported);
+        let review_option = review
+            .model_options
+            .iter()
+            .find(|o| o.id == "k3-256k")
+            .unwrap();
+        assert!(review_option.json_object);
+        // 命名快照的模型选项同源带上 json_object（ts-rs 导出面）。
+        let naming_option = snapshot
+            .naming
+            .session
+            .model_options
+            .iter()
+            .find(|o| o.id == "k3-256k")
+            .unwrap();
+        assert!(naming_option.json_object);
+    }
+
+    #[test]
+    fn review_round_trip_sets_and_resets_keys() {
+        let dir = TempDir::new("review-roundtrip");
+        dir.write(BASE);
+        let patch = patch_with(
+            &dir,
+            serde_json::json!({"review": {
+                "provider": {"kind": "set", "value": "local-lab"},
+                "model": {"kind": "set", "value": "local-chat"}
+            }}),
+        );
+        let outcome = apply(&dir, patch);
+        assert_eq!(outcome.status, SettingsApplyStatus::Applied);
+        let value = file_json(&dir);
+        assert_eq!(
+            value["harness"]["review"]["provider"],
+            Value::String("local-lab".into())
+        );
+        assert_eq!(
+            value["harness"]["review"]["model"],
+            Value::String("local-chat".into())
+        );
+        let review = &outcome.snapshot.review;
+        assert_eq!(review.override_provider.as_deref(), Some("local-lab"));
+        assert_eq!(review.resolved.provider.as_deref(), Some("local-lab"));
+        assert_eq!(review.resolved.model, "local-chat");
+        assert!(!review.resolved.follows_active);
+
+        // 改回「跟随当前 provider」= 删键。
+        let patch = patch_with(
+            &dir,
+            serde_json::json!({"review": {"provider": {"kind": "reset"}}}),
+        );
+        let outcome = apply(&dir, patch);
+        assert_eq!(outcome.status, SettingsApplyStatus::Applied);
+        let value = file_json(&dir);
+        assert!(value["harness"]["review"].get("provider").is_none());
+        assert!(value["harness"]["review"].get("model").is_none());
+    }
+
+    #[test]
+    fn review_dangling_provider_falls_back_and_preserves_raw() {
+        let dir = TempDir::new("review-dangle");
+        dir.write(r#"{"harness":{"provider":"deepseek","providers":{"deepseek":{"preset":"deepseek","api_key":"test-key-2222","models":[{"id":"ds-chat","effort":false,"vision":false,"window":1024}]}},"review":{"provider":"gone","model":"ds-chat"}}}"#);
+        let snapshot = snapshot(&dir);
+        let review = &snapshot.review;
+        assert_eq!(review.override_provider.as_deref(), Some("gone"));
+        assert_eq!(review.resolved.provider.as_deref(), Some("deepseek"));
+        assert!(review.resolved.dangling);
+        assert!(!review.resolved.follows_active);
+        // 覆盖模型在回落目标 deepseek 的清单内 → 保留，不回落。
+        assert_eq!(review.resolved.model, "ds-chat");
+        assert!(!review.resolved.model_fallback);
+    }
+
+    #[test]
+    fn review_model_not_in_target_list_falls_back_with_flag() {
+        let dir = TempDir::new("review-model-fallback");
+        dir.write(r#"{"harness":{"provider":"kimi-work","providers":{"kimi-work":{"preset":"kimi","api_key":"test-key-1111","models":[{"id":"k3-256k","effort":true,"vision":true,"window":262144}]},"deepseek":{"preset":"deepseek","api_key":"test-key-2222","models":[{"id":"ds-chat","effort":false,"vision":false,"window":1024}]}},"review":{"provider":"deepseek","model":"k3-256k"}}}"#);
+        let snapshot = snapshot(&dir);
+        let review = &snapshot.review;
+        assert_eq!(review.override_provider.as_deref(), Some("deepseek"));
+        assert_eq!(review.override_model.as_deref(), Some("k3-256k"));
+        assert_eq!(review.resolved.provider.as_deref(), Some("deepseek"));
+        assert_eq!(review.resolved.model, "ds-chat");
+        assert!(
+            review.resolved.model_fallback,
+            "覆盖模型不在清单应回落生效模型"
+        );
+    }
+
+    #[test]
+    fn review_without_any_provider_reports_no_target_provider() {
+        let dir = TempDir::new("review-empty");
+        dir.write(r#"{"harness":{"review":{"provider":"gone"}}}"#);
+        let snapshot = snapshot(&dir);
+        let review = &snapshot.review;
+        assert_eq!(review.override_provider.as_deref(), Some("gone"));
+        assert_eq!(review.resolved.provider, None);
+        assert!(review.resolved.dangling);
+        assert_eq!(
+            review.resolved.reason.as_deref(),
+            Some("no_target_provider")
+        );
+        assert_eq!(review.resolved.model, "");
+    }
+
+    #[test]
+    fn review_model_must_be_in_target_list_and_reset_deletes_keys() {
+        let dir = TempDir::new("review-model");
+        dir.write(BASE);
+        let before = dir.read();
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"review": {
+                    "provider": {"kind": "set", "value": "deepseek"},
+                    "model": {"kind": "set", "value": "k3-256k"}
+                }}),
+            ),
+        );
+        assert_eq!(outcome.status, SettingsApplyStatus::Blocked);
+        assert_eq!(outcome.errors[0].code, "settings_naming_model_missing");
+        assert_eq!(outcome.errors[0].path, "harness.review.model");
+        assert_eq!(dir.read(), before);
+    }
+
+    #[test]
+    fn review_provider_change_clears_model_override() {
+        let dir = TempDir::new("review-provider");
+        dir.write(BASE);
+        let patch = patch_with(
+            &dir,
+            serde_json::json!({"review": {
+                "provider": {"kind": "set", "value": "kimi-work"},
+                "model": {"kind": "set", "value": "k3-256k"}
+            }}),
+        );
+        assert_eq!(apply(&dir, patch).status, SettingsApplyStatus::Applied);
+        // 换 provider 不带 model → 清除 model 覆盖。
+        let patch = patch_with(
+            &dir,
+            serde_json::json!({"review": {"provider": {"kind": "set", "value": "deepseek"}}}),
+        );
+        let outcome = apply(&dir, patch);
+        assert_eq!(outcome.status, SettingsApplyStatus::Applied);
+        let value = file_json(&dir);
+        assert_eq!(
+            value["harness"]["review"]["provider"],
+            Value::String("deepseek".into())
+        );
+        assert!(value["harness"]["review"].get("model").is_none());
+    }
+
+    #[test]
+    fn deleting_review_referenced_provider_requires_retarget() {
+        let dir = TempDir::new("delete-review");
+        dir.write(r#"{"harness":{"provider":"deepseek","providers":{"kimi-work":{"preset":"kimi","api_key":"test-key-1111","models":[{"id":"k3-256k","effort":false,"vision":false,"window":1024}]},"deepseek":{"preset":"deepseek","api_key":"test-key-2222","models":[{"id":"ds-chat","effort":false,"vision":false,"window":1024}]}},"review":{"provider":"kimi-work","model":"k3-256k"}}}"#);
+        let before = dir.read();
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"providers": [{"action": "delete", "id": "kimi-work"}]}),
+            ),
+        );
+        assert_eq!(outcome.status, SettingsApplyStatus::Blocked);
+        assert_eq!(
+            outcome.errors[0].code,
+            "settings_provider_delete_referenced"
+        );
+        assert_eq!(outcome.errors[0].path, "harness.review.provider");
+        assert_eq!(dir.read(), before);
+
+        // 指定替代目标：改写 review.provider、清除 review.model。
+        let patch = patch_with(
+            &dir,
+            serde_json::json!({"providers": [{"action": "delete", "id": "kimi-work",
+                "review_after": {"kind": "provider", "value": "deepseek"}}]}),
+        );
+        let outcome = apply(&dir, patch);
+        assert_eq!(outcome.status, SettingsApplyStatus::Applied);
+        let value = file_json(&dir);
+        assert_eq!(
+            value["harness"]["review"]["provider"],
+            Value::String("deepseek".into())
+        );
+        assert!(value["harness"]["review"].get("model").is_none());
+        // 删除保护引用面：review 布尔只反映显式覆盖。
+        assert!(
+            only_provider(&outcome.snapshot, "deepseek")
+                .references
+                .review
+        );
+    }
+
+    #[test]
+    fn external_change_of_review_key_makes_conflict() {
+        let dir = TempDir::new("review-conflict");
+        dir.write(BASE);
+        let patch = patch_with(
+            &dir,
+            serde_json::json!({"review": {"provider": {"kind": "set", "value": "deepseek"}}}),
+        );
+        let mut value = file_json(&dir);
+        value["harness"]["review"] = serde_json::json!({"provider": "local-lab"});
+        dir.write(&serde_json::to_string_pretty(&value).unwrap());
+
+        let outcome = apply(&dir, patch);
+        assert_eq!(outcome.status, SettingsApplyStatus::Conflict);
+        assert_eq!(outcome.errors[0].code, "settings_revision_conflict");
+        assert_eq!(
+            file_json(&dir)["harness"]["review"]["provider"],
+            Value::String("local-lab".into())
+        );
+    }
+
+    #[test]
+    fn settings_update_writing_review_is_rejected() {
+        let dir = TempDir::new("review-protected");
+        dir.write(BASE);
+        let result = plan_key_changes_at(
+            &dir.path(),
+            &[KeyChange {
+                key: "harness.review.provider".to_string(),
+                value: Some(Value::String("deepseek".into())),
+            }],
+        );
+        match result {
+            Err(KeyToolError::Protected(entry, key)) => {
+                assert_eq!(key, "harness.review.provider");
+                assert!(entry.manual_entry.contains("审查模型区"));
+            }
+            other => panic!("期望 Protected，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn review_unknown_keys_are_preserved() {
+        let dir = TempDir::new("review-unknown");
+        dir.write(r#"{"harness":{"provider":"kimi-work","providers":{"kimi-work":{"preset":"kimi","api_key":"test-key-1111","models":[{"id":"k3-256k","effort":true,"vision":true,"window":262144}]}},"review":{"provider":"kimi-work","custom_note":"keep"}}}"#);
+        let patch = patch_with(
+            &dir,
+            serde_json::json!({"review": {"model": {"kind": "set", "value": "k3-256k"}}}),
+        );
+        let outcome = apply(&dir, patch);
+        assert_eq!(outcome.status, SettingsApplyStatus::Applied);
+        let value = file_json(&dir);
+        assert_eq!(
+            value["harness"]["review"]["custom_note"],
+            Value::String("keep".into())
+        );
+        assert_eq!(
+            value["harness"]["review"]["provider"],
+            Value::String("kimi-work".into())
+        );
+        assert_eq!(
+            value["harness"]["review"]["model"],
+            Value::String("k3-256k".into())
+        );
     }
 
     // -----------------------------------------------------------------

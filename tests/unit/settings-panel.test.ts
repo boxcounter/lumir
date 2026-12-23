@@ -39,12 +39,15 @@ import {
   findProvider,
   mapFieldErrors,
   namingRowModel,
+  reviewRowModel,
   pageResetDraft,
   renameDraftProviderId,
   replacementCandidates,
   setActiveDraft,
   setNamingModelDraft,
   setNamingProviderDraft,
+  setReviewModelDraft,
+  setReviewProviderDraft,
   setWebBackendDraft,
   setWebTavilyKeyDraft,
   clearWebTavilyKeyDraft,
@@ -138,7 +141,7 @@ function provider(id: string, fields: Partial<ProviderSettings> = {}): ProviderS
       wire_api: "responses",
       models: [{ id: "k3-256k", effort: true, vision: true, json_object: false, window: 262144 as unknown as bigint }],
     },
-    references: { active: false, session_naming: false, attachment_naming: false },
+    references: { active: false, session_naming: false, attachment_naming: false, review: false },
     unknown_keys: [],
     ...fields,
   };
@@ -149,7 +152,7 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
   const active = overrides.active !== undefined ? overrides.active : (providers[0]?.id ?? null);
   const withRefs = providers.map((item) => ({
     ...item,
-    references: { active: item.id === active, session_naming: false, attachment_naming: false },
+    references: { active: item.id === active, session_naming: false, attachment_naming: false, review: false },
   }));
   const providerOptions = withRefs.map((item) => ({ id: item.id, is_active: item.id === active, configured: true }));
   return {
@@ -180,7 +183,7 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
         override_provider: null,
         override_model: null,
         provider_options: providerOptions,
-        model_options: [{ id: "k3-256k", vision: true, is_effective: true }],
+        model_options: [{ id: "k3-256k", vision: true, json_object: false, is_effective: true }],
         resolved: {
           provider: active,
           model: "k3-256k",
@@ -194,7 +197,7 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
         override_provider: null,
         override_model: null,
         provider_options: providerOptions,
-        model_options: [{ id: "k3-256k", vision: true, is_effective: true }],
+        model_options: [{ id: "k3-256k", vision: true, json_object: false, is_effective: true }],
         resolved: {
           provider: active,
           model: "k3-256k",
@@ -203,6 +206,22 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
           eligible: true,
           reason: null,
         },
+      },
+    },
+    review: {
+      override_provider: null,
+      override_model: null,
+      provider_options: providerOptions,
+      model_options: [{ id: "k3-256k", vision: true, json_object: false, is_effective: true }],
+      resolved: {
+        provider: active,
+        model: "k3-256k",
+        follows_active: true,
+        dangling: false,
+        model_fallback: false,
+        json_object: false,
+        json_supported: true,
+        reason: null,
       },
     },
     capabilities: {
@@ -374,7 +393,7 @@ test("buildPatch：删除当前使用项 + 草稿把命名指到它（真实确�
     index: 0,
     activeAfter: "deepseek",
     sessionAfter: "follow",
-    attachmentAfter: "deepseek",
+    attachmentAfter: "deepseek", reviewAfter: "follow",
   };
   applyDraftDelete(draft);
   const patch = buildPatch(draft, base, base.revision!);
@@ -391,13 +410,17 @@ test("buildPatch：删除当前使用项 + 草稿把命名指到它（真实确�
 
 test("buildPatch：删除最后一个 provider → 不带 active_after（后端删键），mock 不算可替代候选", () => {
   const base = snapshot({
-    providers: [provider("kimi-work", { references: { active: true, session_naming: false, attachment_naming: false } })],
+    providers: [
+      provider("kimi-work", {
+        references: { active: true, session_naming: false, attachment_naming: false, review: false },
+      }),
+    ],
   });
   const draft = createDraft(base);
   findProvider(draft, "kimi-work")!.removed = true;
   draft.active = null;
   draft.activeTouched = true;
-  draft.remove = { index: 0, activeAfter: "", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 0, activeAfter: "", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   const patch = buildPatch(draft, base, base.revision!);
   assert.deepEqual(patch.providers, [{ action: "delete", id: "kimi-work" }]);
   assert.deepEqual(patch.active_provider, { kind: "reset" });
@@ -416,7 +439,7 @@ test("buildPatch：删除当前使用项（真实确认流程）→ delete 编�
     providers: [provider("kimi-work"), provider("deepseek", { preset: "deepseek" })],
   });
   const draft = createDraft(base);
-  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   // 确认删除后草稿的当前使用已切到替代项（徽标按草稿走），文件里仍是 kimi-work。
   assert.equal(draft.active, "deepseek");
@@ -436,13 +459,13 @@ test("buildPatch：连续删除当前项与另一项（一笔保存）→ 替代
     ],
   });
   const draft = createDraft(base);
-  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   draft.remove = {
     index: draft.providers.indexOf(findProvider(draft, "deepseek")!),
     activeAfter: "local-lab",
     sessionAfter: "follow",
-    attachmentAfter: "follow",
+    attachmentAfter: "follow", reviewAfter: "follow",
   };
   applyDraftDelete(draft);
   assert.equal(draft.active, "local-lab");
@@ -461,13 +484,13 @@ test("buildPatch：连续删除到空清单（真实确认流程）→ 不带 ac
     providers: [provider("kimi-work"), provider("deepseek", { preset: "deepseek" })],
   });
   const draft = createDraft(base);
-  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   draft.remove = {
     index: draft.providers.indexOf(findProvider(draft, "deepseek")!),
     activeAfter: "",
     sessionAfter: "follow",
-    attachmentAfter: "follow",
+    attachmentAfter: "follow", reviewAfter: "follow",
   };
   applyDraftDelete(draft);
   assert.equal(draft.active, null);
@@ -484,7 +507,7 @@ test("buildPatch：删掉当前项后再「还原此页默认」→ delete 仍�
     providers: [provider("kimi-work"), provider("deepseek", { preset: "deepseek" })],
   });
   const draft = createDraft(base);
-  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   // 页级还原把 active 清成 null（Reset）——删除本身仍需要一个合法替代目标才能过删保护，
   // 随后同一笔的 Reset 再把键删掉。
@@ -502,7 +525,7 @@ test("buildPatch：命名目标指向被删项（真实确认流程）→ delete
   base.naming.session.override_provider = "kimi-work";
   base.naming.session.override_model = "k3-256k";
   const draft = createDraft(base);
-  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   const patch = buildPatch(draft, base, base.revision!);
   assert.deepEqual(patch.providers, [
@@ -525,7 +548,9 @@ test("buildPatch：命名目标指向被删项（真实确认流程）→ delete
 test("applyDraftDelete：命名目标被引用时改写为计划目标，并清掉旧 provider 的 model 覆盖", () => {
   const base = snapshot({
     providers: [
-      provider("kimi-work", { references: { active: true, session_naming: true, attachment_naming: true } }),
+      provider("kimi-work", {
+        references: { active: true, session_naming: true, attachment_naming: true, review: false },
+      }),
       provider("deepseek", { preset: "deepseek" }),
     ],
   });
@@ -536,7 +561,7 @@ test("applyDraftDelete：命名目标被引用时改写为计划目标，并清�
     index: 0,
     activeAfter: "deepseek",
     sessionAfter: "follow",
-    attachmentAfter: "deepseek",
+    attachmentAfter: "deepseek", reviewAfter: "follow",
   };
   applyDraftDelete(draft);
   assert.equal(findProvider(draft, "kimi-work")!.removed, true);
@@ -560,7 +585,7 @@ test("applyDraftDelete：未被引用的 provider 删除不影响 active / 命�
   const draft = createDraft(base);
   draft.naming.session = { provider: "kimi-work", model: null };
   draft.namingTouched.session.provider = false;
-  draft.remove = { index: 1, activeAfter: "kimi-work", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 1, activeAfter: "kimi-work", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   assert.equal(draft.active, "kimi-work");
   assert.deepEqual(draft.naming.session, { provider: "kimi-work", model: null });
@@ -735,7 +760,7 @@ test("自动化不随 provider 增删改：开关值与显式状态在草稿操�
   draft.automation.session_naming = { value: false, explicit: true };
   const before = JSON.stringify(draft.automation);
   addProviderDraft(draft, "local-lab", "generic", metaOf("local-lab", "generic"));
-  draft.remove = { index: 1, activeAfter: "kimi-work", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 1, activeAfter: "kimi-work", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   assert.equal(JSON.stringify(draft.automation), before);
 });
@@ -1073,7 +1098,7 @@ test("buildPatch：删掉一条从未落盘的新增项 = 草稿撤销，不发 
   const draft = createDraft(base);
   addProviderDraft(draft, "tmp-lab", "generic", metaOf("tmp-lab", "generic"));
   draft.selection = "tmp-lab";
-  draft.remove = { index: 1, activeAfter: "kimi-work", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 1, activeAfter: "kimi-work", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   const patch = buildPatch(draft, base, base.revision!);
   assert.deepEqual(patch.providers, []);
@@ -1086,7 +1111,7 @@ test("applyDraftDelete：替代目标失效时回落到第一个候选，不留�
     providers: [provider("kimi-work"), provider("deepseek", { preset: "deepseek" }), provider("local-lab", { preset: "generic" })],
   });
   const draft = createDraft(base);
-  draft.remove = { index: 0, activeAfter: "gone", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 0, activeAfter: "gone", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   assert.equal(draft.active, "deepseek");
 });
@@ -1127,7 +1152,7 @@ test("applyDraftDelete：撤销未落盘新增恢复 active 基线（空配置�
   const draft = createDraft(base);
   addProviderDraft(draft, "first", "kimi", metaOf("first", "kimi"));
   assert.equal(draft.active, "first");
-  draft.remove = { index: 0, activeAfter: "", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 0, activeAfter: "", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   assert.equal(draft.providers.length, 0);
   assert.equal(draft.active, null);
@@ -1146,7 +1171,7 @@ test("applyDraftDelete：新增前的 active 仍有条目时撤销回到它（�
   addProviderDraft(draft, "tmp-lab", "generic", metaOf("tmp-lab", "generic"));
   // 用户在新增后把 active 切到新条目（引用持有者随之落到它身上），再撤销它。
   setActiveDraft(draft, draft.providers[2]!);
-  draft.remove = { index: 2, activeAfter: "kimi-work", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 2, activeAfter: "kimi-work", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   assert.equal(draft.active, "kimi-work", "删除确认里选的替代项生效");
   assert.equal(draft.activeTouched, false, "回到基线值就不必再写一笔 active_provider");
@@ -1166,9 +1191,10 @@ test("draftReferences：引用面读当前草稿（先切 active / 命名再删�
     active: true,
     session_naming: true,
     attachment_naming: true,
+    review: false,
   });
   // 删除计划据此带替代目标，而不是按打开时的快照静默 follow / 首个候选。
-  draft.remove = { index: 1, activeAfter: "kimi-work", sessionAfter: "follow", attachmentAfter: "kimi-work" };
+  draft.remove = { index: 1, activeAfter: "kimi-work", sessionAfter: "follow", attachmentAfter: "kimi-work", reviewAfter: "follow" };
   applyDraftDelete(draft);
   const patch = buildPatch(draft, base, base.revision!);
   // 盘上引用面没指向 deepseek（引用是草稿里刚切的）：delete 编辑不带替代目标，换目标由同一笔的
@@ -1189,7 +1215,7 @@ test("applyDraftDelete：删 active 且命名 follow 时当场清掉旧 model �
   // 两个命名目标都是「跟随当前」，但文件里有旧 model 覆盖（属于 kimi-work 的清单）。
   draft.naming.session = { provider: null, model: "k3-256k" };
   draft.naming.attachment = { provider: null, model: "k3-256k" };
-  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   findProvider(draft, "kimi-work")!.removed = true;
   applyDraftDelete(draft);
   assert.deepEqual(draft.naming.session, { provider: null, model: null });
@@ -1209,7 +1235,7 @@ test("addProviderDraft：当前使用项指向列表外（只剩 mock 的配置�
   assert.equal(draft.activeTouched, true);
   assert.deepEqual(buildPatch(draft, base, base.revision!).active_provider, { kind: "set", value: "kimi-work" });
   // 撤销这条新增：active 回到盘上的 mock（不是 null，也不发一笔把 mock 删掉的 reset）。
-  draft.remove = { index: draft.providers.indexOf(added), activeAfter: "", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: draft.providers.indexOf(added), activeAfter: "", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   assert.equal(draft.active, "mock");
   assert.equal(draft.activeTouched, false);
@@ -1236,7 +1262,7 @@ test("applyDraftDelete：同 id 的已保存条目 + 被拒新增，计划按草
   // 新增撞上已有 id（后端会按重复 id 拒绝，草稿里于是两条同 id：0 = 已保存，2 = 新增）。
   addProviderDraft(draft, "kimi-work", "kimi", metaOf("kimi-work", "kimi"));
   assert.equal(draft.focusedIndex, 2);
-  draft.remove = { index: 2, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 2, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   assert.equal(draft.providers.length, 2, "只撤销新增那条");
   assert.equal(draft.providers[0]!.id, "kimi-work");
@@ -1253,7 +1279,7 @@ test("applyDraftDelete：同 id 时计划指向已保存条目 → 删的是它�
   });
   const draft = createDraft(base);
   addProviderDraft(draft, "kimi-work", "kimi", metaOf("kimi-work", "kimi"));
-  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 0, activeAfter: "deepseek", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   assert.equal(draft.providers[0]!.removed, true, "计划指向 0 = 已保存条目");
   assert.equal(draft.providers[2]!.added, true, "同 id 的新增草稿还在");
@@ -1319,8 +1345,8 @@ test("namingRowModel：未编辑状态消费后端 resolved / model_options（�
       { id: "deepseek", is_active: true, configured: true },
     ],
     model_options: [
-      { id: "backend-effective", vision: false, is_effective: true },
-      { id: "k3-256k", vision: true, is_effective: false },
+      { id: "backend-effective", vision: false, json_object: false, is_effective: true },
+      { id: "k3-256k", vision: true, json_object: false, is_effective: false },
     ],
     resolved: {
       provider: "kimi-work",
@@ -1400,7 +1426,7 @@ test("applyDraftDelete：mock 基线下两笔新增，删除**当前**那笔时�
   assert.equal(draft.activeOwner, draft.providers[0]);
 
   // 删除当前使用项 first：确认里选 second 作为替代（design §4.2）。
-  draft.remove = { index: 0, activeAfter: "second", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 0, activeAfter: "second", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   assert.equal(draft.providers.length, 1, "未落盘的 first 从草稿里摘掉");
   assert.equal(draft.providers[0], second);
@@ -1420,7 +1446,7 @@ test("applyDraftDelete：未落盘新增未被引用时仍是纯撤销——acti
   addProviderDraft(draft, "first", "kimi", metaOf("first", "kimi"));
   addProviderDraft(draft, "second", "deepseek", metaOf("second", "deepseek"));
   // 删第二笔（它没接管 active、也没被命名引用）。
-  draft.remove = { index: 1, activeAfter: "first", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 1, activeAfter: "first", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   assert.deepEqual(
     draft.providers.map((item) => item.id),
@@ -1438,7 +1464,7 @@ test("applyDraftDelete：被命名引用的新增删除时兑现命名重定向�
   setNamingProviderDraft(draft, "session", "second");
   setNamingModelDraft(draft, "session", "k3-256k");
   // 删除被会话命名引用的 second（它不是当前使用项）。
-  draft.remove = { index: 1, activeAfter: "first", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 1, activeAfter: "first", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   assert.deepEqual(draft.naming.session, { provider: null, model: null }, "follow + 清掉旧 provider 的 model 覆盖");
   assert.equal(draft.namingOwner.session, null);
@@ -1454,7 +1480,12 @@ test("deleteReferences：未落盘新增只看持有者身份，同 id 的已保
   });
   const draft = createDraft(base);
   const added = addProviderDraft(draft, "kimi-work", "kimi", metaOf("kimi-work", "kimi"));
-  assert.deepEqual(deleteReferences(draft, added), { active: false, session_naming: false, attachment_naming: false });
+  assert.deepEqual(deleteReferences(draft, added), {
+    active: false,
+    session_naming: false,
+    attachment_naming: false,
+    review: false,
+  });
   assert.equal(deleteReferences(draft, draft.providers[0]!).active, true, "已保存条目仍按 id 认领");
 });
 
@@ -1475,7 +1506,7 @@ test("applyDraftDelete：mock 基线 + 两笔同 id 新增，删当前第一笔�
   assert.equal(draft.active, "same");
   assert.equal(draft.activeOwner, first);
   // 计划里不带替代项（评审复现的最小形态）：也必须回落到候选首项，而不是「没有候选 → mock」。
-  draft.remove = { index: 0, activeAfter: "", sessionAfter: "follow", attachmentAfter: "follow" };
+  draft.remove = { index: 0, activeAfter: "", sessionAfter: "follow", attachmentAfter: "follow", reviewAfter: "follow" };
   applyDraftDelete(draft);
   assert.deepEqual(
     draft.providers.map((item) => item.id),
@@ -1809,4 +1840,447 @@ test("buildPatch：改 Base URL 使旧 JSON 授权失效 → 即便未碰模型�
       base_url: { kind: "set", value: "https://other.example.com/v1" },
     },
   ]);
+});
+// ── 审查模型：自动化节内的独立目标区 ────────────────────────────────
+
+test("reviewRowModel：默认跟随当前 provider——目标 / 生效模型 / JSON 声明 / 时机 / AI 提示同在一行", () => {
+  const base = snapshot();
+  const draft = createDraft(base);
+  const row = reviewRowModel({ draft, locked: false, snapshot: base });
+  assert.equal(row.providerValue, "");
+  assert.equal(row.modelValue, "");
+  assert.ok(row.providerOptions[0]!.label.includes("跟随当前 provider"));
+  assert.ok(row.modelOptions.some((item) => item.label === "生效模型（默认：k3-256k）"));
+  assert.ok(row.note.startsWith("实际："));
+  assert.ok(row.note.includes("kimi-work / k3-256k"));
+  assert.ok(row.note.includes("跟随当前 provider"));
+  assert.ok(row.note.includes("未声明 JSON 对象输出"));
+  assert.ok(row.note.includes("下一次审查生效"));
+  assert.ok(row.note.endsWith(" · AI 不能修改审查模型"));
+  assert.equal(row.bad, false);
+  assert.equal(row.disabled, false);
+  // 默认值以删键表达：未编辑不产生任何 review patch。
+  assert.equal(buildPatch(draft, base, base.revision!).review, undefined);
+});
+
+test("reviewRowModel：草稿选择与保存往返——specified provider/model 写进 patch，重开消费后端 review", () => {
+  const providers = [
+    provider("kimi-work"),
+    provider("local-lab", {
+      preset: "generic",
+      models: [modelDraft("m-json", { json_object: true }), modelDraft("m-plain", { json_object: false })],
+      model: "m-plain",
+    }),
+  ];
+  const base = snapshot({ providers });
+  const draft = createDraft(base);
+  setReviewProviderDraft(draft, "local-lab");
+  setReviewModelDraft(draft, "m-json");
+  assert.equal(draftIsDirty(draft), true);
+  const patch = buildPatch(draft, base, base.revision!);
+  assert.deepEqual(patch.review, {
+    provider: { kind: "set", value: "local-lab" },
+    model: { kind: "set", value: "m-json" },
+  });
+  assert.ok(reviewRowModel({ draft, locked: false }).note.includes("local-lab / m-json"));
+
+  const saved = snapshot({
+    providers,
+    review: {
+      override_provider: "local-lab",
+      override_model: "m-json",
+      provider_options: [
+        { id: "kimi-work", is_active: true, configured: true },
+        { id: "local-lab", is_active: false, configured: true },
+      ],
+      model_options: [
+        { id: "m-json", vision: false, json_object: true, is_effective: false },
+        { id: "m-plain", vision: false, json_object: false, is_effective: true },
+      ],
+      resolved: {
+        provider: "local-lab",
+        model: "m-json",
+        follows_active: false,
+        dangling: false,
+        model_fallback: false,
+        json_object: true,
+        json_supported: true,
+        reason: null,
+      },
+    },
+  });
+  const reopened = createDraft(saved);
+  const row = reviewRowModel({ draft: reopened, locked: false, snapshot: saved });
+  assert.equal(row.providerValue, "local-lab");
+  assert.equal(row.modelValue, "m-json");
+  assert.ok(row.note.includes("local-lab / m-json"));
+  assert.ok(row.note.includes("指定目标"));
+  assert.ok(row.note.includes("已声明 JSON 对象输出"));
+  assert.equal(buildPatch(reopened, saved, saved.revision!).review, undefined);
+});
+
+test("reviewRowModel：悬空 provider 保留原始 id、标注「不存在，已回落」，并回落当前 provider", () => {
+  const base = snapshot({
+    providers: [
+      provider("kimi-work"),
+      provider("deepseek", { preset: "deepseek", models: [modelDraft("ds-chat")], model: "ds-chat" }),
+    ],
+    active: "kimi-work",
+  });
+  base.review = {
+    override_provider: "gone",
+    override_model: null,
+    provider_options: [
+      { id: "kimi-work", is_active: true, configured: true },
+      { id: "deepseek", is_active: false, configured: true },
+    ],
+    model_options: [{ id: "k3-256k", vision: true, json_object: false, is_effective: true }],
+    resolved: {
+      provider: "kimi-work",
+      model: "k3-256k",
+      follows_active: true,
+      dangling: true,
+      model_fallback: false,
+      json_object: false,
+      json_supported: true,
+      reason: null,
+    },
+  };
+  const draft = createDraft(base);
+  for (const row of [
+    reviewRowModel({ draft, locked: false, snapshot: base }),
+    reviewRowModel({ draft, locked: false }),
+  ]) {
+    assert.equal(row.providerValue, "gone");
+    assert.ok(row.providerOptions.some((item) => item.value === "gone" && item.label.includes("不存在，已回落")));
+    assert.ok(row.note.includes("覆盖项悬空，已回落当前 provider"));
+    assert.ok(row.note.includes("kimi-work / k3-256k"));
+    assert.ok(row.note.endsWith(" · AI 不能修改审查模型"));
+  }
+  // 保存其它键 MUST NOT 静默改写悬空的 review 键。
+  assert.equal(buildPatch(draft, base, base.revision!).review, undefined);
+});
+
+test("审查目标：换 provider 清掉 draft.review.model 覆盖，保存时发 model 删键", () => {
+  const base = snapshot({
+    providers: [
+      provider("kimi-work"),
+      provider("deepseek", { preset: "deepseek", models: [modelDraft("ds-chat")], model: "ds-chat" }),
+    ],
+  });
+  base.review = {
+    override_provider: "kimi-work",
+    override_model: "k3-256k",
+    provider_options: [
+      { id: "kimi-work", is_active: true, configured: true },
+      { id: "deepseek", is_active: false, configured: true },
+    ],
+    model_options: [{ id: "k3-256k", vision: true, json_object: false, is_effective: true }],
+    resolved: {
+      provider: "kimi-work",
+      model: "k3-256k",
+      follows_active: false,
+      dangling: false,
+      model_fallback: false,
+      json_object: false,
+      json_supported: true,
+      reason: null,
+    },
+  };
+  const draft = createDraft(base);
+  setReviewProviderDraft(draft, "deepseek");
+  assert.equal(draft.review.provider, "deepseek");
+  assert.equal(draft.review.model, null);
+  const row = reviewRowModel({ draft, locked: false });
+  assert.equal(row.providerValue, "deepseek");
+  assert.equal(row.modelValue, "");
+  assert.ok(row.note.includes("deepseek / ds-chat"));
+  assert.ok(row.note.includes("指定目标"));
+  assert.deepEqual(buildPatch(draft, base, base.revision!).review, {
+    provider: { kind: "set", value: "deepseek" },
+    model: { kind: "reset" },
+  });
+  // 同一笔里显式重选新目标的模型，按新目标写 set。
+  setReviewModelDraft(draft, "ds-chat");
+  assert.deepEqual(buildPatch(draft, base, base.revision!).review, {
+    provider: { kind: "set", value: "deepseek" },
+    model: { kind: "set", value: "ds-chat" },
+  });
+});
+
+test("reviewRowModel：模型选项按 json_object 标 ✓ JSON / 未声明 JSON，说明行三分支", () => {
+  const base = snapshot({
+    providers: [
+      provider("local-lab", {
+        preset: "generic",
+        models: [
+          modelDraft("m-json", { json_object: true }),
+          modelDraft("m-plain", { json_object: false }),
+        ],
+        model: "m-plain",
+      }),
+    ],
+    active: "local-lab",
+  });
+  const draft = createDraft(base);
+  setReviewProviderDraft(draft, "local-lab");
+  setReviewModelDraft(draft, "m-json");
+  const declared = reviewRowModel({ draft, locked: false });
+  assert.ok(declared.modelOptions.some((item) => item.value === "m-json" && item.label.includes("✓ JSON")));
+  // 生效模型被「生效模型（默认：…）」那一项覆盖（与命名目标同口径，不另建模型表）。
+  assert.ok(declared.modelOptions.some((item) => item.label === "生效模型（默认：m-plain）"));
+  assert.ok(declared.note.includes("已声明 JSON 对象输出"));
+  assert.equal(declared.note.includes("未声明 JSON 对象输出"), false);
+
+  setReviewModelDraft(draft, "m-plain");
+  const plain = reviewRowModel({ draft, locked: false });
+  assert.ok(plain.modelOptions.some((item) => item.value === "m-plain" && item.label.includes("· 未声明 JSON")));
+  assert.ok(plain.note.includes("未声明 JSON 对象输出"));
+  assert.equal(plain.note.includes("已声明 JSON 对象输出"), false);
+
+  setReviewModelDraft(draft, "m-json");
+  draft.providers[0]!.wireValue = "anthropic_messages";
+  const unsupported = reviewRowModel({ draft, locked: false });
+  assert.ok(unsupported.note.includes("当前协议不支持 JSON 对象输出"));
+  assert.equal(unsupported.note.includes("已声明 JSON 对象输出"), false);
+  assert.ok(unsupported.note.endsWith(" · AI 不能修改审查模型"));
+});
+
+test("reviewRowModel：无可用 provider / 无可用模型各有独立说明，且都追加 AI 提示", () => {
+  const emptyBase = snapshot({ providers: [], active: null });
+  const emptyDraft = createDraft(emptyBase);
+  const noProvider = reviewRowModel({ draft: emptyDraft, locked: false, snapshot: emptyBase });
+  assert.ok(noProvider.note.startsWith("实际：无可用 provider"));
+  assert.ok(noProvider.note.endsWith(" · AI 不能修改审查模型"));
+  assert.equal(noProvider.bad, true);
+  assert.equal(noProvider.disabled, true);
+
+  const bareBase = snapshot({
+    providers: [provider("bare", { preset: "generic", models: [], model: "" })],
+    active: "bare",
+  });
+  const bareDraft = createDraft(bareBase);
+  const noModel = reviewRowModel({ draft: bareDraft, locked: false });
+  assert.ok(noModel.note.includes("bare / （无模型）"));
+  assert.ok(noModel.note.includes("没有可用模型，审查调用会失败"));
+  assert.ok(noModel.note.includes("下一次审查生效"));
+  assert.ok(noModel.note.endsWith(" · AI 不能修改审查模型"));
+  assert.equal(noModel.bad, true);
+});
+
+test("reviewRowModel：未编辑状态消费 snapshot.review 的后端解析（resolved / json_object / json_supported）", () => {
+  const base = snapshot({
+    providers: [provider("kimi-work"), provider("deepseek", { preset: "deepseek" })],
+    active: "deepseek",
+  });
+  base.review = {
+    override_provider: "kimi-work",
+    override_model: "k3-256k",
+    provider_options: [
+      { id: "kimi-work", is_active: false, configured: true },
+      { id: "deepseek", is_active: true, configured: true },
+    ],
+    model_options: [
+      { id: "backend-effective", vision: false, json_object: true, is_effective: true },
+      { id: "k3-256k", vision: true, json_object: false, is_effective: false },
+    ],
+    resolved: {
+      provider: "kimi-work",
+      model: "backend-effective",
+      follows_active: false,
+      dangling: false,
+      model_fallback: false,
+      json_object: true,
+      json_supported: false,
+      reason: null,
+    },
+  };
+  const draft = createDraft(base);
+  const row = reviewRowModel({ draft, locked: false, snapshot: base });
+  assert.ok(row.note.includes("kimi-work / backend-effective"));
+  assert.ok(row.note.includes("指定目标"));
+  assert.ok(row.note.includes("当前协议不支持 JSON 对象输出"));
+  assert.ok(row.note.includes("下一次审查生效"));
+  assert.ok(row.note.endsWith(" · AI 不能修改审查模型"));
+  assert.equal(row.modelValue, "k3-256k");
+  assert.ok(row.modelOptions.some((item) => item.label === "生效模型（默认：backend-effective）"));
+});
+
+test("reviewRowModel：草稿预览只把 valid !== false 的行当有效声明（JSON 不得假绿）", () => {
+  const base = snapshot({
+    providers: [
+      provider("kimi-work", {
+        model: "",
+        models: [
+          modelDraft("bad-json", { json_object: true }),
+          modelDraft("good", { json_object: false }),
+        ],
+      }),
+    ],
+  });
+  const draft = createDraft(base);
+  draft.providers[0]!.models[0]!.valid = false;
+  draft.review = { provider: "kimi-work", model: "bad-json" };
+  draft.reviewTouched = { provider: true, model: true };
+  const row = reviewRowModel({ draft, locked: false });
+  assert.ok(row.note.includes("kimi-work / good"));
+  assert.ok(row.note.includes("覆盖模型 bad-json 不在清单，已回落生效模型"));
+  assert.ok(row.note.includes("未声明 JSON 对象输出"));
+  assert.equal(row.note.includes("已声明 JSON 对象输出"), false);
+  assert.ok(row.modelOptions.some((item) => item.value === "bad-json" && !item.label.includes("✓ JSON")));
+});
+
+test("删除保护：审查引用显示替代目标，review_after 与 review patch 同笔携带", () => {
+  const providers = [
+    provider("kimi-work"),
+    provider("local-lab", {
+      preset: "generic",
+      models: [modelDraft("m-local")],
+      model: "m-local",
+    }),
+  ];
+  const base = snapshot({
+    providers,
+    review: {
+      override_provider: "kimi-work",
+      override_model: "k3-256k",
+      provider_options: [
+        { id: "kimi-work", is_active: true, configured: true },
+        { id: "local-lab", is_active: false, configured: true },
+      ],
+      model_options: [{ id: "k3-256k", vision: true, json_object: false, is_effective: true }],
+      resolved: {
+        provider: "kimi-work",
+        model: "k3-256k",
+        follows_active: false,
+        dangling: false,
+        model_fallback: false,
+        json_object: false,
+        json_supported: true,
+        reason: null,
+      },
+    },
+  });
+  const draft = createDraft(base);
+  assert.equal(draftReferences(draft, "kimi-work").review, true);
+  draft.remove = {
+    index: 0,
+    activeAfter: "local-lab",
+    sessionAfter: "follow",
+    attachmentAfter: "follow",
+    reviewAfter: "local-lab",
+  };
+  applyDraftDelete(draft);
+  assert.equal(draft.review.provider, "local-lab");
+  assert.equal(draft.review.model, null);
+  const patch = buildPatch(draft, base, base.revision!);
+  assert.deepEqual(patch.providers[0], {
+    action: "delete",
+    id: "kimi-work",
+    active_after: "local-lab",
+    review_after: { kind: "provider", value: "local-lab" },
+  });
+  assert.deepEqual(patch.review, {
+    provider: { kind: "set", value: "local-lab" },
+    model: { kind: "reset" },
+  });
+
+  // 选择「跟随当前 provider」：delete 带 follow_active，同笔删除 review 两个覆盖键。
+  const followDraft = createDraft(base);
+  followDraft.remove = {
+    index: 0,
+    activeAfter: "local-lab",
+    sessionAfter: "follow",
+    attachmentAfter: "follow",
+    reviewAfter: "follow",
+  };
+  applyDraftDelete(followDraft);
+  const followPatch = buildPatch(followDraft, base, base.revision!);
+  const followDelete = followPatch.providers[0]!;
+  assert.equal(followDelete.action, "delete");
+  if (followDelete.action === "delete") {
+    assert.deepEqual(followDelete.review_after, { kind: "follow_active" });
+  }
+  assert.deepEqual(followPatch.review, {
+    provider: { kind: "reset" },
+    model: { kind: "reset" },
+  });
+});
+
+test("删除当前使用项且审查目标「跟随当前」：当场清掉 review.model 覆盖", () => {
+  const base = snapshot();
+  base.review.override_model = "k3-256k";
+  const draft = createDraft(base);
+  draft.remove = {
+    index: 0,
+    activeAfter: "",
+    sessionAfter: "follow",
+    attachmentAfter: "follow",
+    reviewAfter: "follow",
+  };
+  applyDraftDelete(draft);
+  assert.equal(draft.review.provider, null);
+  assert.equal(draft.review.model, null);
+  assert.equal(draft.reviewTouched.model, true);
+  assert.deepEqual(buildPatch(draft, base, base.revision!).review, {
+    model: { kind: "reset" },
+  });
+});
+
+test("deleteReferences：审查引用按持有者身份判，未落盘新增同 id 不吃已保存条目的引用", () => {
+  const draft = createDraft(snapshot({ providers: [provider("kimi-work")] }));
+  const added = addProviderDraft(draft, "kimi-work", "kimi", metaOf("kimi-work", "kimi"));
+  setReviewProviderDraft(draft, "kimi-work");
+  // referenceOwner 优先已保存条目：未落盘新增不是审查引用的持有者。
+  assert.equal(deleteReferences(draft, added).review, false);
+  assert.equal(deleteReferences(draft, draft.providers[0]!).review, true);
+  const fresh = createDraft(snapshot({ providers: [provider("kimi-work")] }));
+  const another = addProviderDraft(fresh, "new-lab", "generic", metaOf("new-lab", "generic"));
+  setReviewProviderDraft(fresh, "new-lab");
+  assert.equal(deleteReferences(fresh, another).review, true);
+});
+
+test("pageResetDraft：审查目标的 provider / model 覆盖一并标为删键", () => {
+  const base = snapshot();
+  base.review.override_provider = "kimi-work";
+  base.review.override_model = "k3-256k";
+  const draft = createDraft(base);
+  pageResetDraft(draft, base);
+  assert.deepEqual(draft.review, { provider: null, model: null });
+  assert.deepEqual(draft.reviewTouched, { provider: true, model: true });
+  assert.deepEqual(buildPatch(draft, base, base.revision!).review, {
+    provider: { kind: "reset" },
+    model: { kind: "reset" },
+  });
+  // 基线没有 model 覆盖时不发无消费者的冗余 Reset。
+  const bare = snapshot();
+  const bareDraft = createDraft(bare);
+  pageResetDraft(bareDraft, bare);
+  assert.deepEqual(buildPatch(bareDraft, bare, bare.revision!).review, {
+    provider: { kind: "reset" },
+  });
+});
+
+test("mapFieldErrors：harness.review.provider / .model 归到 review，并计入「需要修正」汇总", () => {
+  const mapped = mapFieldErrors(errors([
+    ["harness.review.provider", "bad provider"],
+    ["harness.review.model", "bad model"],
+  ]));
+  assert.equal(mapped.review, "bad provider");
+  const entries = fieldErrorEntries({
+    ...emptyFieldErrors(),
+    sessionNaming: "s",
+    attachmentNaming: "a",
+    review: "r",
+    web: "w",
+  });
+  assert.deepEqual(entries.map((entry) => entry.kind), ["sessionNaming", "attachmentNaming", "review", "web"]);
+  assert.equal(errorCount({ ...emptyFieldErrors(), review: "r" }), 1);
+});
+
+test("结构：审查模型区在自动化节内、两个命名目标之后与网页访问之前", () => {
+  const source = readFileSync(path.join(root, "src/settings-panel.ts"), "utf8");
+  assert.match(source, /automationPane\.append\(automationBody, automationDiags, automationList, reviewArea, webAccess\)/);
+  assert.match(source, /reviewArea\.dataset\.review = ""/);
+  assert.equal((source.match(/element\("section", "lumir-set-section(?:\s|")/g) ?? []).length, 3);
 });

@@ -513,7 +513,7 @@ Tavily Key 归本表的 `tavily.api_key`（Tavily 不是 LLM provider），origi
 | `harness.review.provider` | string \| null | `null` | `providers` 表内的任意 provider id；`null` = 会话当前 provider | 每次审查取配置快照 ⇒ 改动**下一次审查**生效；id 不在映射内（含条目被装载期忽略）⇒ 装载期回落 `null` + 人话 warning | `config.rs` 的 `ReviewConfig`、`validate_review`、`HarnessConfig::review_target` |
 | `harness.review.model` | string \| null | `null` | 非空字符串，且须在**选定 provider** 的 `harness.providers.<id>.models` 清单内声明；`null` = 该 provider 的生效模型 | 同上 | 同上 |
 
-**怎么换审查模型**：手编 `config.json`，改 `harness.review.provider`（provider id）与 `harness.review.model`（该 provider 清单内的模型 id），下一次审查生效。设置面板目前没有这两个键的控件；AI 的 `settings_update` 对它们整笔拒绝（受保护键，见 settings spec「受保护配置的拒绝与说明」）。换过去的模型是否用 JSON 输出模式，取决于它在自己 provider 清单里的 `json_object` 声明，与审查目标的选择相互独立。
+**怎么换审查模型**：设置面板 →「自动化」→「审查模型」区，选目标 provider 与目标模型，点「保存」，下一次审查生效。也可以手编 `config.json` 的 `harness.review.provider`（provider id）与 `harness.review.model`（该 provider 清单内的模型 id）。两键缺省时跟随会话当前 provider 及其生效模型。AI 的 `settings_update` 对这两个键整笔拒绝（受保护键，见 settings spec「受保护配置的拒绝与说明」）。换过去的模型是否用 JSON 输出模式，取决于它在自己 provider 清单里的 `json_object` 声明，面板在该区一并显示；两者相互独立。
 
 口径：
 

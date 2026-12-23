@@ -3658,6 +3658,26 @@ const COPY_TABLE = {
     en: "json_object in this models entry isn't true / false, so JSON object output counts as unsupported; the model is kept",
   },
   D1453: { zh: "第 {n} 行 JSON 对象输出能力", en: "JSON object output capability in row {n}" },
+  D1454: { zh: "审查模型", en: "Review model" },
+  D1455: {
+    zh: "实际：{target} · {source} · {json} · {timing}",
+    en: "Effective: {target} · {source} · {json} · {timing}",
+  },
+  D1456: {
+    zh: "实际：无可用 provider · 审查调用会失败，交互会话转你确认、无人值守按拒绝回送",
+    en: "Effective: no usable provider · review calls will fail; interactive sessions hand over to you, unattended runs send back a denial",
+  },
+  D1457: {
+    zh: "实际：{target} · {source} · 没有可用模型，审查调用会失败 · {timing}",
+    en: "Effective: {target} · {source} · no usable model, review calls will fail · {timing}",
+  },
+  D1458: { zh: "已声明 JSON 对象输出", en: "JSON object output declared" },
+  D1459: { zh: "未声明 JSON 对象输出", en: "JSON object output not declared" },
+  D1460: { zh: "下一次审查生效", en: "takes effect on the next review" },
+  D1461: { zh: "AI 不能修改审查模型", en: "AI cannot change the review model" },
+  D1462: { zh: "审查模型正在使用它。删除后：", en: "The review model uses it. After deleting it:" },
+  D1463: { zh: "✓ JSON", en: "✓ JSON" },
+  D1464: { zh: "· 未声明 JSON", en: "· JSON not declared" },
 
 } satisfies Record<string, CopyEntry>;
 
