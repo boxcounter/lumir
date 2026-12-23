@@ -3658,6 +3658,13 @@ const COPY_TABLE = {
     en: "json_object in this models entry isn't true / false, so JSON object output counts as unsupported; the model is kept",
   },
   D1453: { zh: "第 {n} 行 JSON 对象输出能力", en: "JSON object output capability in row {n}" },
+  // D1465–D1468：小时级调度与运行成本（change add-cron-hourly-schedule-dec21，ADR 0015 第 6 条）——
+  // 任务行的小时级调度摘要、今日 token 用量、展开记录里的「补跑，错过 N 次」与单次用量。
+  // 取号接 master 末位 D1453；D1454–D1464 已被并行在途的设置面分支占用，本批顺延。
+  D1465: { zh: "每 {n} 小时（自 {time} 起）", en: "Every {n} hours (from {time})" },
+  D1466: { zh: "今日 {tokens} tokens", en: "{tokens} tokens today" },
+  D1467: { zh: "补跑，错过 {count} 次", en: "Catch-up run, missed {count} times" },
+  D1468: { zh: "本次用量 {tokens} tokens", en: "{tokens} tokens this run" },
 
 } satisfies Record<string, CopyEntry>;
 

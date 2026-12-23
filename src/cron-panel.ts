@@ -284,6 +284,8 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     if (row.action === "why") main.setAttribute("aria-expanded", String(expanded));
     const text = el("span", "cron-row-text");
     text.append(el("div", "cron-row-l1", row.taskName), el("div", "cron-row-l2", row.result));
+    // 运行成本与补跑标记（在场时）：单独一行、可换行，不被 l2 的单行截断吃掉。
+    if (row.cost !== null) text.append(el("div", "cron-row-meta", row.cost));
     main.append(el("span", "cron-row-time", row.time), iconOf(row.kind), text);
     if (row.action !== null) {
       // 失败详情展开后主动作切成「收起」（定稿原型同一形态）；收起态读视图模型给的「看原因」。
@@ -367,6 +369,7 @@ export function createCronUi(deps: CronUiDeps): CronUi {
         iconOf(run.kind),
         el("span", "cron-recent-text", `${t("D1423", { time: run.time })} · ${run.result}`),
       );
+      if (run.cost !== null) item.append(el("div", "cron-row-meta", run.cost));
       recent.append(item);
     }
     detail.append(recent);
@@ -383,6 +386,8 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     const line1 = el("div", "cron-row-l1", row.name);
     if (row.paused) line1.append(el("span", "cron-tag", t("D1378")));
     text.append(line1, el("div", "cron-row-l2", row.line2));
+    // 今日 token 用量（在场时）：单独一行、可换行。
+    if (row.todayTokens !== null) text.append(el("div", "cron-row-meta", row.todayTokens));
     main.append(iconOf(row.paused ? "off" : "next"), text);
     main.addEventListener("click", () => {
       if (expanded) state.taskKeys.delete(row.taskId);

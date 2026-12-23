@@ -12,6 +12,7 @@ import {
   buildPanelModel,
   cronIndicatorView,
   failureDetail,
+  frequencyLabel,
   nextRow,
   retentionHint,
   taskRows,
@@ -36,6 +37,8 @@ function run(overrides: Partial<CronRun> = {}): CronRun {
     retry: false,
     failure: null,
     landing: null,
+    usage: null,
+    missed: null,
     ...overrides,
   };
 }
@@ -47,11 +50,13 @@ function task(runs: CronRun[], overrides: Partial<CronTask> = {}): CronTask {
     vault: "/tmp/synthetic-vault",
     at: "08:30",
     days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+    every_hours: null,
     delivery: "run-then-notify",
     paused: false,
     next_fire: null,
     last_run: runs.length > 0 ? runs[runs.length - 1] : null,
     runs,
+    today_tokens: null,
     ...overrides,
   };
 }
@@ -328,6 +333,65 @@ test("保留上限提示：某任务记录顶到上限时给出，没有则不�
   const many = Array.from({ length: 10 }, (_unused, index) => run({ started_at: at(9, index) }));
   assert.equal(retentionHint([task(many)], 10), "每个任务只保留最近 10 次运行，更早的记录不在这里");
   assert.equal(retentionHint([task(many.slice(0, 3))], 10), null);
+});
+
+// ---------------------------------------------------------------------------
+// 小时级调度与运行成本（change add-cron-hourly-schedule-dec21）
+// ---------------------------------------------------------------------------
+
+test("任务行：小时级调度摘要显示「每 N 小时（自 HH:MM 起）」，星期子集拼在后面", () => {
+  assert.equal(
+    frequencyLabel(task([], { id: "h", name: "每小时检查", at: "09:00", every_hours: 1 })),
+    "每 1 小时（自 09:00 起）",
+  );
+  assert.equal(
+    frequencyLabel(task([], { id: "h4", name: "四小时一次", at: "22:00", every_hours: 4 })),
+    "每 4 小时（自 22:00 起）",
+  );
+  assert.equal(
+    frequencyLabel(
+      task([], { id: "hw", name: "工作日每两小时", at: "09:30", every_hours: 2, days: ["mon", "wed"] }),
+    ),
+    "每 2 小时（自 09:30 起） · 周一、周三",
+  );
+  assert.equal(frequencyLabel(task([], { at: "08:30" })), "每天 08:30", "缺省仍是每日口径");
+});
+
+test("任务行：今日 token 用量在场时拼在「频率 · 做法」后面，无模型调用时不显示", () => {
+  const withTokens = task([], {
+    id: "a",
+    name: "每小时拉数据",
+    at: "09:00",
+    every_hours: 1,
+    today_tokens: 600,
+  });
+  const row = taskRows([withTokens])[0];
+  assert.equal(row.line2, "每 1 小时（自 09:00 起） · 跑完通知你");
+  assert.equal(row.todayTokens, "今日 600 tokens", "今日用量单独成段，不并进会被截断的第二行");
+  const without = taskRows([task([], { id: "b", name: "无模型调用", at: "09:00" })])[0];
+  assert.equal(without.line2, "每天 09:00 · 跑完通知你");
+  assert.equal(without.todayTokens, null, "无模型调用时不显示这一段");
+});
+
+test("时间线：补跑标记与单次用量在场时显示，缺省不显示", () => {
+  const rows = todayRows(
+    [
+      task([
+        run({
+          started_at: at(15, 0),
+          status: "completed",
+          missed: 6,
+          usage: { input_tokens: 100, output_tokens: 50 },
+        }),
+        run({ started_at: at(16, 0), status: "completed" }),
+      ]),
+    ],
+    NOW,
+  );
+  assert.equal(rows[0].result, "已完成");
+  assert.equal(rows[0].cost, "补跑，错过 6 次 · 本次用量 150 tokens");
+  assert.equal(rows[1].result, "已完成");
+  assert.equal(rows[1].cost, null, "缺省不显示这一段");
 });
 
 test("全部任务行：名称 +「频率 · 做法」，暂停的行带标签", () => {

@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri } from "./tauri-stub";
 // Guards: openspec:cron/modeline cron 指示器与任务面板
+// Guards: openspec:cron/运行成本与错过留痕
 
 const DOC = "# Alpha\n\n正文一段。";
 
@@ -30,6 +31,10 @@ interface RunSeed {
   session_id: string | null;
   retry: boolean;
   failure: { step: string; reason: string } | null;
+  /** 该次运行的 token 用量（无模型调用时缺省）。 */
+  usage?: { input_tokens: number; output_tokens: number } | null;
+  /** 只补最近一次时被跳过的时刻数。 */
+  missed?: number | null;
 }
 
 function run(seed: Partial<RunSeed> = {}): RunSeed {
@@ -118,9 +123,46 @@ function listFixture() {
   };
 }
 
-/** 装 cron 后端桩：`cron_list` 回合成读数，四个动作命令只记录调用。 */
-async function stubCron(page: Page): Promise<void> {
-  const list = listFixture();
+/** 小时级 + 运行成本读数（change add-cron-hourly-schedule-dec21）：一条每小时的 `run-then-notify`
+ * 任务，两次运行分别带「补跑，错过 6 次」与单次用量，今日 token 用量 600。全部合成。 */
+function hourlyFixture() {
+  const today = dateKeyOf(Date.now());
+  return {
+    has_tasks: true,
+    failed_count: 0,
+    pending_count: 0,
+    runs_max: 10,
+    tasks: [
+      {
+        id: "hourly",
+        name: "每小时拉数据",
+        vault: "/tmp/lumir-visual-synthetic",
+        at: "09:00",
+        days: ALL_DAYS,
+        every_hours: 1,
+        delivery: "run-then-notify",
+        paused: false,
+        next_fire: { date: today, minutes: 16 * 60 },
+        last_run: null,
+        today_tokens: 600,
+        runs: [
+          run({
+            started_at: todayAt(14, 0),
+            usage: { input_tokens: 200, output_tokens: 250 },
+          }),
+          run({
+            started_at: todayAt(15, 0),
+            missed: 6,
+            usage: { input_tokens: 100, output_tokens: 50 },
+          }),
+        ],
+      },
+    ],
+  };
+}
+
+/** 装 cron 后端桩：`cron_list` 回给定读数，四个动作命令只记录调用。 */
+async function stubCronWith(page: Page, list: unknown): Promise<void> {
   await page.addInitScript((payload) => {
     const w = window as unknown as Record<string, any>;
     const invoke = w.__TAURI_INTERNALS__.invoke as (cmd: string, args: unknown) => unknown;
@@ -141,6 +183,10 @@ async function stubCron(page: Page): Promise<void> {
   }, list);
 }
 
+async function stubCron(page: Page): Promise<void> {
+  await stubCronWith(page, listFixture());
+}
+
 async function fireState(page: Page, state: { has_tasks: boolean; failed_count: number; pending_count: number }): Promise<void> {
   await page.evaluate((payload) => {
     const w = window as unknown as { __fireEvent?: (name: string, payload: unknown) => void };
@@ -154,6 +200,14 @@ async function noOverflow(page: Page): Promise<void> {
     return m ? m.scrollWidth <= m.clientWidth : false;
   });
   expect(fits, "modeline 无横向溢出").toBe(true);
+}
+
+async function noPanelOverflow(page: Page): Promise<void> {
+  const fits = await page.evaluate(() => {
+    const panel = document.querySelector<HTMLElement>("#lumir-cron-popover");
+    return panel ? panel.scrollWidth <= panel.clientWidth : false;
+  });
+  expect(fits, "任务面板无横向溢出").toBe(true);
 }
 
 const STATES = [
@@ -293,6 +347,42 @@ test("任务被全部移除：指示钮隐藏，面板随之关闭", async ({ pa
   await fireState(page, { has_tasks: false, failed_count: 0, pending_count: 0 });
   await expect(page.locator("#lumir-cron-popover")).toBeHidden();
   await expect(page.locator(".modeline-cron")).toBeHidden();
+});
+
+test("小时级与运行成本：调度摘要、今日 token 用量、补跑标记；三种宽度下 modeline 与面板无溢出", async ({ page }) => {
+  await stubTauri(page, {
+    entries: [{ path: "doc.md", kind: "file", size: DOC.length, mtime_ms: 0 }],
+    files: { "doc.md": DOC },
+  });
+  await stubCronWith(page, hourlyFixture());
+  await page.goto("/");
+  await page.locator('.ft-row[title="doc.md"]').click();
+  await fireState(page, { has_tasks: true, failed_count: 0, pending_count: 0 });
+  await page.locator(".modeline-cron").click();
+  const panel = page.locator("#lumir-cron-popover");
+  await expect(panel).toBeVisible();
+
+  // 「今天」时间线：补跑标记与单次用量在场时单独成段（14:00 只有用量，15:00 两者都有）。
+  const today = panel.locator('[data-section="today"] .cron-row:not(.cron-row-next)');
+  await expect(today).toHaveCount(2);
+  await expect(today.locator(".cron-row-l2").nth(0)).toHaveText("已完成");
+  await expect(today.locator(".cron-row-meta").nth(0)).toHaveText("本次用量 450 tokens");
+  await expect(today.locator(".cron-row-l2").nth(1)).toHaveText("已完成");
+  await expect(today.locator(".cron-row-meta").nth(1)).toHaveText("补跑，错过 6 次 · 本次用量 150 tokens");
+
+  // 「全部任务」：小时级调度摘要 + 今日 token 用量。
+  await panel.locator('[data-section="tasks"] .cron-toggle').click();
+  const taskRow = panel.locator('[data-section="tasks"] .cron-sub > .cron-row').first();
+  await expect(taskRow.locator(".cron-row-l1")).toHaveText("每小时拉数据");
+  await expect(taskRow.locator(".cron-row-l2")).toHaveText("每 1 小时（自 09:00 起） · 跑完通知你");
+  await expect(taskRow.locator(".cron-row-meta")).toHaveText("今日 600 tokens");
+
+  // 1200 / 700 / 560 三种宽度：modeline 与面板都没有横向溢出。
+  for (const width of [1200, 700, 560]) {
+    await page.setViewportSize({ width, height: 600 });
+    await noOverflow(page);
+    await noPanelOverflow(page);
+  }
 });
 
 test("行内动作：暂停写配置、立即运行与现在运行各自发对应命令", async ({ page }) => {

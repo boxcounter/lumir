@@ -1117,6 +1117,14 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 运行成本与补跑标记（change add-cron-hourly-schedule-dec21）：读数必须看得全，窄面板下换行而不是截断。 */
+.cron-row-meta {
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+  line-height: 17px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .cron-row-go {
   flex: none;
   color: var(--accent);
