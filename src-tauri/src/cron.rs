@@ -842,8 +842,10 @@ pub struct Handoff {
     /// `cron_run_started.trigger`。行为分支（会话槽位 / 批准策略）只读 `spec` 的枚举值，不读这个
     /// 字符串——同一语义不在两处各判一次（REVIEW.md「同一语义两处真源」条）。
     pub trigger: String,
-    /// 目标 vault（配置里的路径原值）：前端拿它与已打开的 vault 比，未打开时走既有打开
-    /// 链路；判定侧的规范化比较只发生在 `plan` 的 current / target 比较上。
+    /// 目标 vault 的**规范化**根（[`ScheduledTask::wire_vault`]）：前端 `ensureCronVault` 拿它与
+    /// 已装载的 vault 根做字符串比较（`samePath` 只去尾斜杠），而 vault 根是后端 canonicalize
+    /// 后的路径——给配置原值会让软链拼写（macOS `/tmp` → `/private/tmp`）在前端假判成另一个
+    /// vault，点击时多做一次整库重载（2026-12-23 真机现场）。
     pub vault: String,
     pub prompt: String,
     /// 会话形态 `new` / `dedicated`（`RunSpec` 不含任务知识，故留在载荷里）。
@@ -855,12 +857,13 @@ pub struct Handoff {
 
 /// [`handoff`] 的输入：全部注入，函数本身不读时钟、随机数或配置。
 pub struct HandoffInput<'a> {
-    pub task: &'a CronTask,
+    /// 调度形态的任务（任务本体 + 规范化后的目标 vault 根）：载荷的 `vault` 字段取
+    /// [`ScheduledTask::wire_vault`]，调用方 MUST NOT 另传一份路径（配置原值在前端会假判成
+    /// 另一个 vault，见该方法的说明）。
+    pub scheduled: &'a ScheduledTask,
     /// 本轮运行 id（由调用方生成：[`new_run_id`]）。
     pub run_id: &'a str,
     pub trigger: Trigger,
-    /// 目标 vault（配置里的路径原值）。
-    pub vault: &'a str,
     /// 运行时轮次上限（`[harness].loop_max`，与 `SessionContext::budget` 同一读数）。
     pub loop_max: u32,
     /// `cron-state.json` 里该任务的续写会话 id。
@@ -882,7 +885,7 @@ pub fn handoff(input: &HandoffInput<'_>) -> Handoff {
     Handoff {
         spec: RunSpec {
             origin: RunOrigin::Cron {
-                task: input.task.id.clone(),
+                task: input.scheduled.task.id.clone(),
                 run_id: input.run_id.to_string(),
             },
             // 无人值守运行在独立 `Runtime` 实例上跑（§6.2 的「等价形态」），槽位键取本轮
@@ -919,14 +922,14 @@ pub fn handoff(input: &HandoffInput<'_>) -> Handoff {
             background: false,
         },
         trigger: input.trigger.as_str().to_string(),
-        vault: input.vault.to_string(),
-        prompt: input.task.prompt.clone(),
-        session: input.task.session.as_str().to_string(),
-        session_id: match input.task.session {
+        vault: input.scheduled.wire_vault().to_string(),
+        prompt: input.scheduled.task.prompt.clone(),
+        session: input.scheduled.task.session.as_str().to_string(),
+        session_id: match input.scheduled.task.session {
             SessionShape::Dedicated => input.session_id.map(str::to_string),
             SessionShape::New => None,
         },
-        model: input.task.model.clone(),
+        model: input.scheduled.task.model.clone(),
     }
 }
 
@@ -1084,6 +1087,58 @@ pub struct ScheduledTask {
     pub task: CronTask,
     pub at_minutes: u16,
     pub vault_root: String,
+}
+
+impl ScheduledTask {
+    /// 交给前端的目标 vault 根：`cron:run` / `cron:open_session` / `cron:landing` 三个事件载荷
+    /// `vault` 字段的**唯一取值**（与判定侧同源，都取规范化根）。
+    ///
+    /// 为什么不能给配置原值：前端 `ensureCronVault` 拿它与已装载的 vault 根做字符串比较
+    /// （`samePath` 只去尾斜杠），而 vault 根是后端 canonicalize 后的路径。macOS `/tmp` →
+    /// `/private/tmp` 这类软链拼写下，前端会把同一个 vault 判成另一个，点击通知时多做一次整库
+    /// 重载——2026-12-23 真机现场（验收 vault 配 `/tmp/...`、注册表存 `/private/tmp/...`）：落地
+    /// 的打开被并发重载作废，`landAt` 静默无提示。
+    pub fn wire_vault(&self) -> &str {
+        &self.vault_root
+    }
+}
+
+/// `cron:open_session` 事件载荷的**唯一构造点**（纯函数）：恢复该次运行的会话。
+pub fn open_session_payload(scheduled: &ScheduledTask, session_id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "task": scheduled.task.id,
+        "vault": scheduled.wire_vault(),
+        "session_id": session_id,
+    })
+}
+
+/// `cron:landing` 事件载荷的**唯一构造点**（纯函数）：`mode` = `prompt`（终态提示，用户点动作
+/// 才落地）/ `immediate`（结果通知点击直接落地）；`run_id` 只在 `prompt` 档带。
+pub fn landing_payload(
+    mode: &str,
+    scheduled: &ScheduledTask,
+    run_id: Option<&str>,
+    landing: &LandingReport,
+) -> serde_json::Value {
+    let mut payload = serde_json::Map::new();
+    payload.insert("mode".to_string(), serde_json::json!(mode));
+    if let Some(run_id) = run_id {
+        payload.insert("run_id".to_string(), serde_json::json!(run_id));
+    }
+    payload.insert("task".to_string(), serde_json::json!(scheduled.task.id));
+    payload.insert(
+        "vault".to_string(),
+        serde_json::json!(scheduled.wire_vault()),
+    );
+    payload.insert("path".to_string(), serde_json::json!(landing.path));
+    payload.insert("revision".to_string(), serde_json::json!(landing.revision));
+    if let Some(heading) = &landing.heading {
+        payload.insert("heading".to_string(), serde_json::json!(heading));
+    }
+    if let Some(line) = landing.line {
+        payload.insert("line".to_string(), serde_json::json!(line));
+    }
+    serde_json::Value::Object(payload)
 }
 
 /// 把生效任务清单转成调度形态。**启动装载与运行期重载的唯一共用实现**（change
@@ -3102,11 +3157,15 @@ mod tests {
             model: None,
             paused: false,
         };
+        let scheduled = ScheduledTask {
+            task: task.clone(),
+            at_minutes: 0,
+            vault_root: task.vault.clone(),
+        };
         let handoff = handoff(&HandoffInput {
-            task: &task,
+            scheduled: &scheduled,
             run_id: "r1",
             trigger: Trigger::Timer,
-            vault: &task.vault,
             loop_max: 3,
             session_id: None,
         });
@@ -3133,6 +3192,68 @@ mod tests {
             line: Some(12),
             revision: "abc123".to_string(),
         }
+    }
+
+    /// 事件载荷的目标 vault 必须是规范化根（[`ScheduledTask::wire_vault`]），不是配置原值：
+    /// 前端 `ensureCronVault` 用字符串比较判「目标 vault 是否当前 vault」，软链拼写（macOS
+    /// `/tmp` → `/private/tmp`）下给原值会让点击路径多做一次整库重载（2026-12-23 真机现场）。
+    /// 三个载荷（`cron:run` 交接 / `cron:open_session` / `cron:landing`）逐个钉住。
+    #[test]
+    fn wire_payloads_carry_the_canonical_vault_root_not_the_config_spelling() {
+        let base =
+            std::env::temp_dir().join(format!("lumir-cron-wire-vault-{}", std::process::id()));
+        let real = base.join("real-vault");
+        let link = base.join("link-vault");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let canonical = std::fs::canonicalize(&real).unwrap().display().to_string();
+
+        let task = crate::config::CronTask {
+            id: "t".to_string(),
+            name: "任务".to_string(),
+            vault: link.display().to_string(),
+            at: "21:00".to_string(),
+            days: CronWeekday::ALL.to_vec(),
+            prompt: "p".to_string(),
+            delivery: DeliveryPolicy::RunThenNotify,
+            session: SessionShape::New,
+            model: None,
+            paused: false,
+        };
+        let (scheduled, issues) = schedule_of(std::slice::from_ref(&task));
+        assert!(issues.is_empty());
+        let scheduled = &scheduled[0];
+        assert_ne!(scheduled.wire_vault(), task.vault, "配置原值是软链拼写");
+        assert_eq!(scheduled.wire_vault(), canonical);
+
+        // cron:run 交接载荷。
+        let handoff = handoff(&HandoffInput {
+            scheduled,
+            run_id: "r1",
+            trigger: Trigger::Timer,
+            loop_max: 3,
+            session_id: None,
+        });
+        assert_eq!(handoff.vault, canonical);
+
+        // cron:open_session 载荷。
+        let open = open_session_payload(scheduled, "s-1");
+        assert_eq!(open["vault"], serde_json::json!(canonical));
+        assert_eq!(open["task"], serde_json::json!("t"));
+        assert_eq!(open["session_id"], serde_json::json!("s-1"));
+
+        // cron:landing 载荷（immediate 不带 run_id，prompt 带）。
+        let immediate = landing_payload("immediate", scheduled, None, &landing_report());
+        assert_eq!(immediate["vault"], serde_json::json!(canonical));
+        assert_eq!(immediate["mode"], serde_json::json!("immediate"));
+        assert!(immediate.get("run_id").is_none());
+        assert_eq!(immediate["path"], serde_json::json!("日志/2026-12-22.md"));
+        let prompt = landing_payload("prompt", scheduled, Some("r1"), &landing_report());
+        assert_eq!(prompt["vault"], serde_json::json!(canonical));
+        assert_eq!(prompt["run_id"], serde_json::json!("r1"));
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// tasks 3.4（change add-cron-run-landing-dec22）：终态把同一份落地目标写成两处快照——逐字相同、
@@ -3666,11 +3787,15 @@ mod tests {
         trigger: Trigger,
         session_id: Option<&'a str>,
     ) -> Handoff {
+        let scheduled = ScheduledTask {
+            task: task.clone(),
+            at_minutes: 0,
+            vault_root: "/tmp/vault-a".to_string(),
+        };
         handoff(&HandoffInput {
-            task,
+            scheduled: &scheduled,
             run_id: "run-1",
             trigger,
-            vault: "/tmp/vault-a",
             loop_max: 42,
             session_id,
         })

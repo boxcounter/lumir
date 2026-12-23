@@ -1334,11 +1334,15 @@ mod tests {
             model: None,
             paused: false,
         };
+        let scheduled = crate::cron::ScheduledTask {
+            task: task.clone(),
+            at_minutes: 0,
+            vault_root: task.vault.clone(),
+        };
         let handoff = crate::cron::handoff(&crate::cron::HandoffInput {
-            task: &task,
+            scheduled: &scheduled,
             run_id: "run-1",
             trigger: crate::cron::Trigger::Timer,
-            vault: &task.vault,
             loop_max: 42,
             session_id: None,
         });
@@ -1446,11 +1450,15 @@ mod tests {
             model: None,
             paused: false,
         };
+        let scheduled = crate::cron::ScheduledTask {
+            task: task.clone(),
+            at_minutes: 0,
+            vault_root: task.vault.clone(),
+        };
         let handoff = crate::cron::handoff(&crate::cron::HandoffInput {
-            task: &task,
+            scheduled: &scheduled,
             run_id: "run-ws",
             trigger: crate::cron::Trigger::Timer,
-            vault: &task.vault,
             loop_max: 3,
             session_id: None,
         });
@@ -1569,11 +1577,15 @@ mod tests {
             model: None,
             paused: false,
         };
+        let scheduled = crate::cron::ScheduledTask {
+            task: task.clone(),
+            at_minutes: 0,
+            vault_root: task.vault.clone(),
+        };
         let handoff = crate::cron::handoff(&crate::cron::HandoffInput {
-            task: &task,
+            scheduled: &scheduled,
             run_id: "run-land",
             trigger: crate::cron::Trigger::Timer,
-            vault: &task.vault,
             loop_max: 3,
             session_id: None,
         });

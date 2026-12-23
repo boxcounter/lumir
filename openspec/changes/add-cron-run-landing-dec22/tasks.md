@@ -47,7 +47,8 @@
 
 - [x] 4.1 点击处置：结果 / 失败通知的上下文带落地目标时，恢复会话之外发 `cron:landing`（`mode: immediate`）；
       无落地目标时行为逐字不变；被判拒的点击不落地；落地失败不把已接受的点击变成拒绝
-- [x] 4.2 前端订阅 `cron:landing`：`mode: prompt` 时给提示（文案表、动作「打开并定位」、锚点沿用
+- [x] 4.2 前端订阅 `cron:landing`：`mode: prompt` 时给提示（文案表、动作「打开」（D1471，2026-12-23
+      改为「打开」；任务列表行仍是「打开并定位」）、整条不换行、锚点沿用
       `harnessPaneMount()`、时长沿用 `toast-stack.ts` 的 `LIFETIME_MS`），运行结束不自动打开、不移动光标、
       不抢焦点；`mode: immediate` 时不提示直接落地
 - [x] 4.3 `landAt`（三个入口共用）：把三档降级判定抽成纯函数并单测；`ensureCronVault` →

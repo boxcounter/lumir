@@ -1706,6 +1706,22 @@ body {
   padding: var(--sp-1) var(--sp-5);
   border-radius: var(--r5);
 }
+
+/* 终态提示（分支 fix-cron-landing-click-dec23）整条不换行：文案（含其中的 vault 相对路径）与动作
+   按钮都不折行。窄面板里按钮文字被拆成两行、路径在中间断开很难看（真机 2026-12-23 现场），而且
+   折行后 AX 暴露的文本不是连续串、验收场景读不到提示。只在调用方显式传 `nowrap` 时才加这三个类，
+   其余提示条零变化。 */
+.lumir-toast--nowrap {
+  /* 提示条随文案变宽：堆叠容器仍 70% 上限，超出部分向左溢出而不是把文字裁掉。 */
+  max-width: none;
+}
+.toast-text--nowrap {
+  white-space: nowrap;
+}
+.toast-action--nowrap {
+  white-space: nowrap;
+  flex: none;
+}
 /* sticky 浮条的原生关闭钮（独立评审 P2-2）：Tab 可达，Enter / Space 触发 click，Escape
    在钮上冒泡到浮条关闭。只由显式 dismissible 的 sticky 追加，既有浮条不渲染它。 */
 .toast-close {

@@ -10,7 +10,7 @@ run_report_landing ──► 接收端（进程内，按 run_id）
       │                     │
       │ 校验 + 算 revision    ├─► 台账条目 / 进程内上下文表条目（供点击，含跨进程）
       │                     ├─► 运行记录（供任务列表行）
-      │                     └─► cron:landing 事件（仅点击发起 / 立即运行）──► 提示 + 「打开并定位」
+      │                     └─► cron:landing 事件（仅点击发起 / 立即运行）──► 提示 + 「打开」
       ▼                                                                │
   丢弃则回执错误 + 诊断          点击结果通知（进程内 / 跨进程）──► cron:landing 事件（直接落地）
                                                                        │
@@ -113,8 +113,11 @@ pub trait LandingPort: Send + Sync {
    `openspec/specs/cron/spec.md` 第 409–414 行）。到点通知（`notify-then-run` 的派发）在投递时还没有回报，
    MUST NOT 带落地目标，也 MUST NOT 被后续运行回填。
 4. **提示事件**：触发源是点击发起或「立即运行」时，发一条 `cron:landing` 事件（`mode: prompt`），载荷
-   `{run_id, vault, path, heading?, line?, revision}`；`vault` 用配置里的目标 vault 原值（与既有
-   `cron:open_session` 载荷同形，`src/main.ts` 第 4409–4411 行）。无人值守运行不发提示事件——它的入口是
+   `{run_id, vault, path, heading?, line?, revision}`；`vault` 用目标 vault 的**规范化根**
+   （`ScheduledTask::wire_vault`，与 `cron:open_session` / `cron:run` 载荷同形、同一个取值点）。
+   原稿写的是「配置里的目标 vault 原值」，2026-12-23 真机复验改成规范化根：前端 `ensureCronVault` 拿它与
+   已装载的 vault 根做字符串比较，软链拼写（macOS `/tmp` → `/private/tmp`）下给原值会被判成另一个 vault，
+   点击时多做一次整库重载，把落地的在途打开作废。无人值守运行不发提示事件——它的入口是
    结果通知点击与任务列表行。
 
 快照内容只有 vault 相对 `path` + 可选 `heading` + 可选 `line` + `revision`；MUST NOT 落任何绝对路径。
@@ -146,7 +149,10 @@ pub trait LandingPort: Send + Sync {
 订阅 `cron:landing`（与既有四条订阅同批装好，`src/main.ts` 第 4404–4429 行）。`mode: prompt` 时：
 
 - 文案取文案表（后端只发结构化载荷，MUST NOT 持有可见文案，与 `cron:notice` 同口径）；
-- 动作按钮「打开并定位」，点击进入 `landAt`；
+- 动作按钮「打开」（D1471；Alex 2026-12-23 裁决「按钮折行很难看，改为『打开』」——任务列表行的主动作
+  仍是 D1438「打开并定位」，那一行里「打开」= 恢复会话，两者 MUST NOT 混用），点击进入 `landAt`；
+- 整条提示不换行（文案含路径 + 动作按钮都 `white-space: nowrap`，提示条随文案变宽）：窄面板里按钮文字被
+  拆成两行、路径在中间断开很难看，且折行后 AX 暴露的文本不是连续串（真机 2026-12-23 现场）；
 - 锚点沿用 `harnessPaneMount()`（`src/main.ts` 第 2116–2122 行），时长沿用 `src/toast-stack.ts` 的
   `LIFETIME_MS`（带动作的 neutral = 8000ms，第 21–33 行），MUST NOT 新增第二套锚点或时长。
 

@@ -9,6 +9,7 @@ import {
   landingPlan,
   landingUnavailableMessage,
   resolveLandingHeading,
+  runLandingOpen,
 } from "../../src/cron-landing.ts";
 
 // 落地「零字节改动」的机器断言（tasks 6.3）：直接 import 生产代码 revealLineSpec（src/editor.ts 的
@@ -107,5 +108,77 @@ test("landingDirtyDecision dirty 目标只打开不定位 + 一句人话", () =>
 test("landingModeIsPrompt 两种取值：prompt 给提示、immediate 直接落地", () => {
   assert.equal(landingModeIsPrompt("prompt"), true);
   assert.equal(landingModeIsPrompt("immediate"), false);
+});
+
+// 「失败必有人话」的机器判据（分支 fix-cron-landing-click-dec23）：落地的「打开 + 落点」段
+// 任何失败形态都必须经 onFailure 上屏，MUST NOT 静默返回（真机 2026-12-23 现场）。
+test("runLandingOpen 打开返回 false → 一句人话，且不跑 afterOpened", async () => {
+  const failures: string[] = [];
+  let afterOpened = 0;
+  await runLandingOpen({
+    open: async () => false,
+    afterOpened: () => {
+      afterOpened += 1;
+    },
+    onFailure: (text) => failures.push(text),
+    notOpenedText: "没能打开",
+    errorText: () => "不该走到这里",
+  });
+  assert.deepEqual(failures, ["没能打开"]);
+  assert.equal(afterOpened, 0);
+});
+
+test("runLandingOpen 打开抛异常 → 走 errorText 收口", async () => {
+  const failures: string[] = [];
+  await runLandingOpen({
+    open: async () => {
+      throw new Error("boom");
+    },
+    onFailure: (text) => failures.push(text),
+    notOpenedText: "没能打开",
+    errorText: (error) => `错误：${(error as Error).message}`,
+  });
+  assert.deepEqual(failures, ["错误：boom"]);
+});
+
+test("runLandingOpen afterOpened 抛异常 → 同样收口成人话", async () => {
+  const failures: string[] = [];
+  await runLandingOpen({
+    open: async () => true,
+    afterOpened: () => {
+      throw new Error("reveal 失败");
+    },
+    onFailure: (text) => failures.push(text),
+    notOpenedText: "没能打开",
+    errorText: (error) => `错误：${(error as Error).message}`,
+  });
+  assert.deepEqual(failures, ["错误：reveal 失败"]);
+});
+
+test("runLandingOpen 成功 → 不提示，afterOpened 跑一次", async () => {
+  const failures: string[] = [];
+  let afterOpened = 0;
+  await runLandingOpen({
+    open: async () => true,
+    afterOpened: () => {
+      afterOpened += 1;
+    },
+    onFailure: (text) => failures.push(text),
+    notOpenedText: "没能打开",
+    errorText: () => "不该走到这里",
+  });
+  assert.deepEqual(failures, []);
+  assert.equal(afterOpened, 1);
+});
+
+test("runLandingOpen 没有 afterOpened 时成功也不提示", async () => {
+  const failures: string[] = [];
+  await runLandingOpen({
+    open: async () => true,
+    onFailure: (text) => failures.push(text),
+    notOpenedText: "没能打开",
+    errorText: () => "不该走到这里",
+  });
+  assert.deepEqual(failures, []);
 });
 

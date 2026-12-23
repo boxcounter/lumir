@@ -150,6 +150,7 @@ import {
   landingPlan,
   landingUnavailableMessage,
   resolveLandingHeading,
+  runLandingOpen,
 } from "./cron-landing";
 import type { LandingTarget } from "./cron-landing";
 import { createCronIcon } from "./cron-icon";
@@ -2143,6 +2144,11 @@ interface ToastOptions {
   stack?: HTMLElement;
   /** 文案之前的前置图标节点（cron 时钟）；缺省只有语气字形（success ✓ / error ✕）。 */
   leadingIcon?: HTMLElement;
+  /** 整条提示不换行：文案（含其中的 vault 相对路径）与动作按钮都 `white-space: nowrap`，
+   *  提示条自身随文案变宽。窄面板里按钮文字被拆成两行、路径在中间断开很难看（真机 2026-12-23
+   *  现场），而且折行后 AX 暴露的文本不是连续串、验收场景读不到提示。**不拆 DOM**（文案仍是
+   *  一个文本节点，AX 仍是一条连续串）；不传时 DOM 与旧调用逐字节一致。 */
+  nowrap?: boolean;
 }
 
 /** toast 的归属挂载元素（M420）：提示锚定到**发起它的 pane** 右下角，不跨 pane。
@@ -2325,6 +2331,8 @@ function showToast(
   }
   const el = document.createElement("div");
   el.className = "lumir-toast toast-surface";
+  // 整条不换行（终态提示）：提示条随文案变宽，见 ToastOptions.nowrap。
+  if (options.nowrap === true) el.classList.add("lumir-toast--nowrap");
   // 语气标记（change add-eink-error-markers-dec11）：样式挂 `data-tone`；播报档在创建元素时按 tone
   // 直接设：error 自带 role="alert"（assertive），neutral / success 不自带、靠堆叠容器的 status 播报
   //（toast-stack change design §5 的口径：只有一档，不另建映射函数）。neutral / success 不写任何属性，
@@ -2376,6 +2384,7 @@ function showToast(
   }
   const span = document.createElement("span");
   span.textContent = text;
+  if (options.nowrap === true) span.className = "toast-text--nowrap";
   el.append(span);
   const record: ToastRecord = {
     text,
@@ -2394,6 +2403,7 @@ function showToast(
     btn.type = "button";
     btn.textContent = action.label;
     btn.className = "toast-action";
+    if (options.nowrap === true) btn.classList.add("toast-action--nowrap");
     btn.addEventListener("click", (event) => {
       // 动作钮的点击不得冒到浮条本体那条「点掉即关闭」的监听上（M254）：那条现在还要
       // 通知 onDismiss，而钮已经给出答复（选了某个出口）。少了这一行，「保存并关闭」这条
@@ -4473,7 +4483,12 @@ type CronLandingPayload = {
 };
 
 /** 落地（三个入口共用）：vault 就绪 → 读快照 → 三档降级 → 打开 + 落点。落地只移动光标与视口，
- *  MUST NOT 改写文件内容、不产生撤销步、不产生瞬态行高亮（spec「落地定位的三档降级与收口」）。 */
+ *  MUST NOT 改写文件内容、不产生撤销步、不产生瞬态行高亮（spec「落地定位的三档降级与收口」）。
+ *
+ *  读完快照之后的「打开 + 落点」段 MUST NOT 静默失败：打开返回 false 与任何异常都经
+ *  `runLandingOpen`（src/cron-landing.ts 的唯一实现）落成一句人话——真机 2026-12-23 现场是
+ *  「点了通知、文件没开、也没有任何提示」（并发 vault 重载让 `loadSessionContent` 按
+ *  `save.isCurrent` 早退返回 false，调用方既不看返回值也没有 try/catch）。 */
 async function landAt(vault: string, target: LandingTarget): Promise<void> {
   const landingError = (text: string): void => {
     void showToast(harnessPaneMount(), text, [], false, "error");
@@ -4496,45 +4511,82 @@ async function landAt(vault: string, target: LandingTarget): Promise<void> {
     landingError(message !== null ? t(message) : errorText(error));
     return;
   }
-  // 3. 目标会话已打开且 dirty → 只打开不定位，不碰未保存内容。
-  const existing = editor.sessionForPath(target.path);
-  const dirty = landingDirtyDecision(existing !== undefined && existing.dirty);
-  if (dirty.openOnly) {
-    const opened = await openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path);
-    if (opened && dirty.message !== null) landingError(t(dirty.message));
-    return;
-  }
-  // 三档降级判定（唯一实现，见 src/cron-landing.ts）：只判定、不打开。
-  const plan = landingPlan({
-    revisionMatch: snapshot.revision === target.revision,
-    line: target.line,
-    heading: target.heading,
-    totalLines: snapshot.content.split("\n").length,
-  });
-  if (plan.kind === "line") {
-    const handle = activeEditor();
-    const jump = jumpPlanFor(handle, target.path, plan.line, undefined, true);
-    await openPathAtLine(jump, target.path, plan.line);
-    return;
-  }
-  if (plan.kind === "heading") {
-    const opened = await openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path);
-    if (!opened) return;
-    const handle = activeEditor();
-    const resolution = resolveLandingHeading(
-      extractHeadings(handle.view.state, true).map((heading) => ({ text: heading.text, line: heading.line })),
-      target.heading as string,
-    );
-    if (resolution.kind === "line") {
-      handle.jumpToLine(resolution.line);
-    } else {
-      landingError(t(resolution.message));
+  // 3 之后的整段（「打开 + 落点」）：判定与装配阶段的同步异常同样收口成人话。
+  try {
+    const notOpenedText = t("D1472");
+    // 3. 目标会话已打开且 dirty → 只打开不定位，不碰未保存内容。
+    const existing = editor.sessionForPath(target.path);
+    const dirty = landingDirtyDecision(existing !== undefined && existing.dirty);
+    if (dirty.openOnly) {
+      await runLandingOpen({
+        open: () =>
+          openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path),
+        afterOpened: () => {
+          if (dirty.message !== null) landingError(t(dirty.message));
+        },
+        onFailure: landingError,
+        notOpenedText,
+        errorText,
+      });
+      return;
     }
-    return;
+    // 三档降级判定（唯一实现，见 src/cron-landing.ts）：只判定、不打开。
+    const plan = landingPlan({
+      revisionMatch: snapshot.revision === target.revision,
+      line: target.line,
+      heading: target.heading,
+      totalLines: snapshot.content.split("\n").length,
+    });
+    if (plan.kind === "line") {
+      const handle = activeEditor();
+      const jump = jumpPlanFor(handle, target.path, plan.line, undefined, true);
+      await runLandingOpen({
+        open: () => openPathAtLine(jump, target.path, plan.line),
+        onFailure: landingError,
+        notOpenedText,
+        errorText,
+      });
+      return;
+    }
+    if (plan.kind === "heading") {
+      await runLandingOpen({
+        open: () =>
+          openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path),
+        afterOpened: () => {
+          const handle = activeEditor();
+          const resolution = resolveLandingHeading(
+            extractHeadings(handle.view.state, true).map((heading) => ({
+              text: heading.text,
+              line: heading.line,
+            })),
+            target.heading as string,
+          );
+          if (resolution.kind === "line") {
+            handle.jumpToLine(resolution.line);
+          } else {
+            landingError(t(resolution.message));
+          }
+        },
+        onFailure: landingError,
+        notOpenedText,
+        errorText,
+      });
+      return;
+    }
+    // 只打开：带一句人话（message 为 null 时不提示）。
+    await runLandingOpen({
+      open: () =>
+        openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path),
+      afterOpened: () => {
+        if (plan.message !== null) landingError(t(plan.message));
+      },
+      onFailure: landingError,
+      notOpenedText,
+      errorText,
+    });
+  } catch (error) {
+    landingError(errorText(error));
   }
-  // 只打开：带一句人话（message 为 null 时不提示）。
-  const opened = await openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path);
-  if (opened && plan.message !== null) landingError(t(plan.message));
 }
 
 // ---------------------------------------------------------------------------
@@ -4720,12 +4772,17 @@ async function installCronBridge(): Promise<void> {
         revision: payload.revision,
       };
       if (landingModeIsPrompt(payload.mode)) {
+        // 动作文案是 D1471「打开」（Alex 2026-12-23 裁决：按钮折行很难看，改为「打开」）；任务列表
+        // 行的主动作仍是 D1438「打开并定位」，两者 MUST NOT 混用。按钮与路径片段都不换行——窄面板里
+        // 按钮文字被拆成两行、路径在中间断开很难看（真机 2026-12-23 现场）。
         void showToast(
           harnessPaneMount(),
           t("D1439", { path: payload.path }),
-          [{ label: t("D1438"), run: () => void landAt(payload.vault, target) }],
+          [{ label: t("D1471"), run: () => void landAt(payload.vault, target) }],
           false,
           "neutral",
+          undefined,
+          { nowrap: true },
         );
         return;
       }

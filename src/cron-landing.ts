@@ -82,3 +82,38 @@ export function landingModeIsPrompt(mode: "prompt" | "immediate"): boolean {
   return mode === "prompt";
 }
 
+/** 落地「打开 + 落点」段的**唯一执行实现**（`landAt` 的四个分支共用）：打开失败（`openFile` /
+ *  `openPathAtLine` 返回 false）与任何异常都 MUST 收成一句人话，MUST NOT 静默返回。
+ *
+ *  真机现场（2026-12-23，验收场景 1324）：点击结果通知后目标文件没被打开、编辑器仍是空态、
+ *  也没有任何提示——`loadSessionContent` 在并发 vault 重载下按 `save.isCurrent` 早退返回 false，
+ *  而调用方既不看返回值也没有 try/catch。
+ *
+ *  `notOpenedText` 是「打开返回 false」那句人话（调用方从文案表取）；异常一律走调用方注入的
+ *  `errorText`（与落地其它失败提示同一出口）。`afterOpened` 里的异常同样收口。 */
+export async function runLandingOpen(input: {
+  open: () => Promise<boolean>;
+  afterOpened?: () => void;
+  onFailure: (text: string) => void;
+  notOpenedText: string;
+  errorText: (error: unknown) => string;
+}): Promise<void> {
+  let opened: boolean;
+  try {
+    opened = await input.open();
+  } catch (error) {
+    input.onFailure(input.errorText(error));
+    return;
+  }
+  if (!opened) {
+    input.onFailure(input.notOpenedText);
+    return;
+  }
+  if (input.afterOpened === undefined) return;
+  try {
+    input.afterOpened();
+  } catch (error) {
+    input.onFailure(input.errorText(error));
+  }
+}
+

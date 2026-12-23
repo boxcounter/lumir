@@ -1889,13 +1889,13 @@ impl CronRunner {
         }
         let run_id = cron::new_run_id();
         // 载荷由 `cron::handoff` 纯函数合成（RunSpec + 任务载荷）：本接线层不字段自列。
-        // `vault` 用配置里的目标路径原值（既有线格式口径）：前端拿它与已打开的 vault 比，
-        // 未打开时走既有打开链路；判定侧的规范化比较只发生在 `plan` 的 current/target 比较上。
+        // `vault` 取规范化根（`ScheduledTask::wire_vault`）：前端拿它与已打开的 vault 根做字符串
+        // 比较，配置原值在软链拼写（macOS `/tmp` → `/private/tmp`）下会被前端判成另一个 vault，
+        // 点击时多做一次整库重载（2026-12-23 真机现场）。
         let payload = cron::handoff(&cron::HandoffInput {
-            task,
+            scheduled,
             run_id: &run_id,
             trigger,
-            vault: &task.vault,
             loop_max: self.loop_max,
             session_id: match task.session {
                 config::SessionShape::Dedicated => self.state.session_id(&task.id),
@@ -2079,50 +2079,26 @@ impl CronRunner {
     /// 终态提示事件（mode: prompt）：点击发起 / 立即运行的运行完成后给一条带动作的提示。
     /// 无人值守运行不调这里（见 `finish` 的触发源判据）。
     fn emit_landing_prompt(&self, task_id: &str, run_id: &str, landing: &cron::LandingReport) {
-        let Some(vault) = self
+        let Some(scheduled) = self
             .tasks
             .iter()
             .find(|scheduled| scheduled.task.id == task_id)
-            .map(|scheduled| scheduled.task.vault.clone())
         else {
             return;
         };
-        let mut payload = serde_json::Map::new();
-        payload.insert("mode".to_string(), serde_json::json!("prompt"));
-        payload.insert("run_id".to_string(), serde_json::json!(run_id));
-        payload.insert("task".to_string(), serde_json::json!(task_id));
-        payload.insert("vault".to_string(), serde_json::json!(vault));
-        payload.insert("path".to_string(), serde_json::json!(landing.path));
-        payload.insert("revision".to_string(), serde_json::json!(landing.revision));
-        if let Some(heading) = &landing.heading {
-            payload.insert("heading".to_string(), serde_json::json!(heading));
-        }
-        if let Some(line) = landing.line {
-            payload.insert("line".to_string(), serde_json::json!(line));
-        }
-        let _ = self
-            .app
-            .emit(CRON_LANDING_EVENT, serde_json::Value::Object(payload));
+        let _ = self.app.emit(
+            CRON_LANDING_EVENT,
+            cron::landing_payload("prompt", scheduled, Some(run_id), landing),
+        );
     }
 
     /// 结果 / 失败通知点击的立即落地事件（mode: immediate）：恢复会话之外，前端直接落地
     /// （design §5.1 / §6.1）。落地失败不把已接受的点击变成拒绝（前端只给一句人话）。
-    fn emit_landing_immediate(&self, task: &config::CronTask, landing: &cron::LandingReport) {
-        let mut payload = serde_json::Map::new();
-        payload.insert("mode".to_string(), serde_json::json!("immediate"));
-        payload.insert("task".to_string(), serde_json::json!(task.id));
-        payload.insert("vault".to_string(), serde_json::json!(task.vault));
-        payload.insert("path".to_string(), serde_json::json!(landing.path));
-        payload.insert("revision".to_string(), serde_json::json!(landing.revision));
-        if let Some(heading) = &landing.heading {
-            payload.insert("heading".to_string(), serde_json::json!(heading));
-        }
-        if let Some(line) = landing.line {
-            payload.insert("line".to_string(), serde_json::json!(line));
-        }
-        let _ = self
-            .app
-            .emit(CRON_LANDING_EVENT, serde_json::Value::Object(payload));
+    fn emit_landing_immediate(&self, scheduled: &ScheduledTask, landing: &cron::LandingReport) {
+        let _ = self.app.emit(
+            CRON_LANDING_EVENT,
+            cron::landing_payload("immediate", scheduled, None, landing),
+        );
     }
 
     /// 投递点登记的**唯一**构造函数（§5.2）：一份上下文同时进进程内上下文表与台账。
@@ -2288,7 +2264,7 @@ impl CronRunner {
             self.reject_notice("cron_click_task_deleted");
             return;
         };
-        let task = scheduled.task;
+        let task = &scheduled.task;
         // 前端接线层未就绪（webview 的监听器不在场）：`app.emit` 会返回 Ok 但无人接收，运行会
         // 空挂到 stale 回收、点击去重也永远等不到回执。按通道策略处置——macOS 上用户手里没有
         // 第二次点击的机会（响应已被 delegate 收走），所以保留整份上下文等接线层就绪后重放。
@@ -2367,11 +2343,11 @@ impl CronRunner {
                         },
                     );
                 }
-                self.open_session(&task, &session_id, source, action, simulated);
+                self.open_session(&scheduled, &session_id, source, action, simulated);
                 // 结果 / 失败通知点击，上下文带落地目标：恢复会话之外发 cron:landing
                 // （mode: immediate），前端直接落地。被判拒的点击不会走到这里（接收判据已挡）。
                 if let Some(landing) = &context.landing {
-                    self.emit_landing_immediate(&task, landing);
+                    self.emit_landing_immediate(&scheduled, landing);
                 }
             }
             cron::ClickPlan::Reject(reason) => {
@@ -2380,17 +2356,18 @@ impl CronRunner {
                     notice(&self.app, &format!("任务 {} 还没有可恢复的会话", task.id));
                 }
             }
-            cron::ClickPlan::Run => self.start_click_run(&task, source, simulated),
+            cron::ClickPlan::Run => self.start_click_run(&scheduled, source, simulated),
         }
     }
 
     /// 到点通知的点击：在交互会话槽位发起一次运行（同日幂等已由 [`cron::plan_click`] 判过）。
     fn start_click_run(
         &mut self,
-        task: &config::CronTask,
+        scheduled: &ScheduledTask,
         source: cron::ClickSource,
         simulated: bool,
     ) {
+        let task = &scheduled.task;
         let now = cron::LocalNow::now();
         self.clicked_today.insert(
             task.id.clone(),
@@ -2403,10 +2380,9 @@ impl CronRunner {
         // 与定时派发同一个纯函数合成点：点击运行的差异只落在契约值上
         // （`Interactive` 槽位 + 交互批准），不在载荷形状或接线层分叉。
         let payload = cron::handoff(&cron::HandoffInput {
-            task,
+            scheduled,
             run_id: &run_id,
             trigger: cron::Trigger::Click,
-            vault: &task.vault,
             loop_max: self.loop_max,
             session_id: match task.session {
                 config::SessionShape::Dedicated => self.state.session_id(&task.id),
@@ -2546,22 +2522,20 @@ impl CronRunner {
     /// 换成任务的最新会话：同一任务可以有多条通知，各自持有不同的会话。
     fn open_session(
         &self,
-        task: &config::CronTask,
+        scheduled: &ScheduledTask,
         session_id: &str,
         source: cron::ClickSource,
         action: &str,
         simulated: bool,
     ) {
-        let payload = serde_json::json!({
-            "task": task.id,
-            "vault": task.vault,
-            "session_id": session_id,
-        });
+        let payload = cron::open_session_payload(scheduled, session_id);
         match self.app.emit(CRON_OPEN_SESSION_EVENT, payload) {
-            Ok(()) => logging::cron_click(&task.id, true, action, source, None, simulated),
+            Ok(()) => {
+                logging::cron_click(&scheduled.task.id, true, action, source, None, simulated)
+            }
             Err(error) => {
                 logging::cron_click(
-                    &task.id,
+                    &scheduled.task.id,
                     false,
                     action,
                     source,
@@ -2570,7 +2544,7 @@ impl CronRunner {
                 );
                 notice(
                     &self.app,
-                    &format!("无法打开任务 {} 的会话（{error}）", task.id),
+                    &format!("无法打开任务 {} 的会话（{error}）", scheduled.task.id),
                 );
             }
         }
@@ -2687,7 +2661,7 @@ impl CronRunner {
         else {
             return;
         };
-        let task = scheduled.task;
+        let task = &scheduled.task;
         // 在途互斥的判定在纯函数里（[`cron::plan_run_now`]）：会话快照来自 InflightRun（`dedicated`
         // 发起时已知；`new` 尚未回执为 None）。
         let inflight_session = self
@@ -2696,9 +2670,9 @@ impl CronRunner {
             .find(|run| run.task == task.id)
             .map(|run| run.session_id.as_deref());
         match cron::plan_run_now(inflight_session) {
-            cron::RunNowPlan::Start => self.start_manual_run(&task, retry),
+            cron::RunNowPlan::Start => self.start_manual_run(&scheduled, retry),
             cron::RunNowPlan::OpenSession(session_id) => self.open_session(
-                &task,
+                &scheduled,
                 &session_id,
                 cron::ClickSource::InProcess,
                 "open-session",
@@ -2742,13 +2716,13 @@ impl CronRunner {
 
     /// 立即运行的实际发起：与点击通知同一段发起实现（[`cron::Trigger::Manual`] ⇒ Interactive
     /// 槽位 + 交互批准），但**不写** `clicked_today` / `last_fired`（手动运行不吃掉当日定时触发）。
-    fn start_manual_run(&mut self, task: &config::CronTask, retry: bool) {
+    fn start_manual_run(&mut self, scheduled: &ScheduledTask, retry: bool) {
+        let task = &scheduled.task;
         let run_id = cron::new_run_id();
         let payload = cron::handoff(&cron::HandoffInput {
-            task,
+            scheduled,
             run_id: &run_id,
             trigger: cron::Trigger::Manual,
-            vault: &task.vault,
             loop_max: self.loop_max,
             session_id: match task.session {
                 config::SessionShape::Dedicated => self.state.session_id(&task.id),

@@ -3695,6 +3695,14 @@ const COPY_TABLE = {
   D1469: { zh: "补跑，错过 {count} 次", en: "Catch-up run, missed {count} times" },
   D1470: { zh: "本次用量 {tokens} tokens", en: "{tokens} tokens this run" },
 
+  // D1471–D1472（分支 fix-cron-landing-click-dec23）：终态提示的动作按钮与落地「打开 + 落点」失败的人话。
+  // D1471 是终态提示（mode: prompt）的动作按钮——Alex 2026-12-23 裁决「按钮折行很难看，改为『打开』」；
+  // 任务列表行的主动作仍是 D1438「打开并定位」（那一行里「打开」= 恢复会话，带落地目标的行必须与它区分）。
+  D1471: { zh: "打开", en: "Open" },
+  // D1472：openFile 返回 false 或「打开 + 落点」段抛异常时 MUST 上屏，MUST NOT 静默（真机 2026-12-23
+  // 现场：点了通知、文件没开、也没有提示）。
+  D1472: { zh: "运行结果指向的文件没能打开", en: "The file the run pointed to could not be opened" },
+
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */
