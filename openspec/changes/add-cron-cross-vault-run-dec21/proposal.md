@@ -205,6 +205,8 @@
   living 改写为「指示钮的红色数字 +『今天』时间线的失败行（带『看原因』）」。
 - **另一处交叠**：`fix-cron-rejection-notice-dec21` 已于 2026-12-23 归档，只 ADDED 一条「被拒点击提示的归属与呈现」，
   与本 change 无 requirement 交叠。
+- **归档顺序（有序链，串行）**：add-cron-run-landing-dec22 → add-cron-hourly-schedule-dec21 → add-cron-cross-vault-run-dec21 → add-cron-script-executor-dec22；后一环归档前按前一环归档后的 living 重做底稿。本 change 在这条链里排第 3：
+  前两环归档后，本 change 对「运行记录」与「modeline cron 指示器与任务面板」的 MODIFIED 需按它们归档后的 living 重做底稿。
 
 ## 需要 Alex 裁决的点
 

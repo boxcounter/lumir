@@ -356,13 +356,14 @@ systemd timer / 登录项 / 第三方调度器）；用户要求「应用没运�
 写者 SHALL 仍只有守护线程一处；任务面板与 `cron_task_list` 只读。`runs` 的读取纪律与该文件其余字段相同：缺失或
 损坏时读作空记录，MUST NOT 报错、MUST NOT 阻断启动。任务从配置删除后其记录惰性残留，面板 MUST NOT 显示已删除任务。
 
-脚本运行的记录：会话标识字段 SHALL 为空（脚本运行没有会话）；失败归类并入上述「失败归类」字段并扩展其闭集合（脚本运行的
-码见「脚本运行的记录、超时与失败收口」），MUST NOT 另立一个失败归类字段；除此之外 SHALL 额外记：退出码、耗时、确认时的
-脚本指纹、当次生效的能力清单（可写目录与网络主机，vault 相对路径，MUST NOT 含绝对路径）。脚本运行的记录 MUST NOT 记脚本
-stdout / stderr、脚本全文、脚本路径或 vault 绝对路径。
+脚本运行的记录：会话标识字段 SHALL 为空（脚本运行没有会话）；失败归类并入上述「失败归类」字段并扩展其闭集合——步骤沿用现行
+两档闭集合 `start` / `run`（脚本语境下的人话分别是「未发起」/「脚本执行」），原因码见「脚本运行的记录、超时与失败收口」的两级
+映射，MUST NOT 另立一个失败归类字段；除此之外 SHALL 额外记：退出码、耗时、确认时的脚本指纹、当次生效的能力清单（可写目录
+与网络主机，vault 相对路径，MUST NOT 含绝对路径）。脚本运行的记录 MUST NOT 记脚本 stdout / stderr、脚本全文、脚本路径或
+vault 绝对路径。
 
-脚本运行未被发起（跳过）时 SHALL 记一条终态为「跳过」的记录并带对应归类码（终态闭集合因此扩展出一档）；跳过类 MUST NOT
-写 `last_fired`（见「脚本运行的记录、超时与失败收口」）。
+脚本运行未被发起时 SHALL 记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、带对应原因码），MUST NOT 新增第五种终态；
+这类运行 MUST NOT 写 `last_fired`（见「脚本运行的记录、超时与失败收口」）。面板按既有失败行呈现（带「看原因」）。
 
 #### Scenario: 运行记录随终态更新
 
@@ -571,20 +572,21 @@ Lumir 配置目录不可读）。
 沙箱无法建立时 SHALL fail-closed（命令不执行）。脚本执行者 MUST NOT 使用 `escalate`。
 
 **沙箱级别**：能力清单的运行时强制依赖沙箱级别 `strict`。目标 vault 的沙箱级别为 `permissive`（写不限）或 `off`（不经沙箱）时，
-脚本任务 SHALL 不发起运行，按「运行被跳过」处理（不写 `last_fired`），落一条可区分的跳过记录，并给出一句人话
-（「当前沙箱级别无法按能力清单限制写入范围」）。
+脚本任务 SHALL 不发起运行：不写 `last_fired`，记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、原因
+`sandbox_level_unsupported`），面板按既有失败行呈现（带「看原因」），失败详情给出那句人话（「当前沙箱级别无法按能力清单
+限制写入范围」）。
 
 **运行前指纹兜底**：每次运行前 SHALL 用 `fs_io::file_revision`（文件内容 sha256）计算脚本当前内容，与任务配置里确认时的
-`script_sha256` 比对。两者不一致 ⇒ **拒绝运行**：按「运行被跳过」处理（不写 `last_fired`，当日下一次拉取触发会重新评估），
-落一条诊断事件，并给出一句人话提示「脚本已改动，确认后才会再运行」。重新确认 SHALL 走 `cron_task_confirm_script`
+`script_sha256` 比对。两者不一致 ⇒ **拒绝运行**：不写 `last_fired`（当日下一次拉取触发会重新评估），记一条终态为 `failed` 的
+运行记录（步骤 `start`「未发起」、原因 `fingerprint_mismatch`），落一条诊断事件，面板按既有失败行呈现（带「看原因」）并给出
+那句人话提示「脚本已改动，确认后才会再运行」。重新确认 SHALL 走 `cron_task_confirm_script`
 （同一张批准卡）；脚本内容变了但能力清单不变时是一次确认，能力清单变了时重新批准新增的能力；只收窄不需要重新批准。
-脚本不存在或不可读时 SHALL 同样按跳过处理，并给出可区分的人话提示。
+脚本不存在或不可读时 SHALL 同样不发起运行：记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、原因 `script_missing`或 `script_unreadable`），不写 `last_fired`，面板失败行给出可区分的人话提示。
 
 **不调模型**：脚本运行 MUST NOT 发起任何模型回合、MUST NOT 装配会话、MUST NOT 落会话留存。
 
 **跨 vault**：脚本运行的 vault 根 SHALL 是任务配置的目标 vault。目标 vault 未打开时 SHALL 依赖跨 vault 后台运行能力的
-vault 作用域构造与可派发性检查（该能力尚未落地时，脚本任务在目标 vault 不是当前打开的 vault 时同样不运行，沿用既有
-`vault_not_current` 跳过），MUST NOT 切换用户当前 vault。
+vault 作用域构造与可派发性检查（该能力尚未落地时，脚本任务在目标 vault 不是当前打开的 vault 时同样不发起运行：记一条终态为 `failed` 的运行记录、步骤 `start`「未发起」、原因复用 `vault`，不写 `last_fired`），MUST NOT 切换用户当前 vault。
 
 #### Scenario: 三档下脚本运行都不送审
 
@@ -605,25 +607,26 @@ vault 作用域构造与可派发性检查（该能力尚未落地时，脚本�
 #### Scenario: forbid 命中时脚本不运行
 
 - **WHEN** 目标 vault 的命令规则含 `{"pattern": "bash", "decision": "forbid"}`，一条 `interpreter = bash` 的脚本任务到点
-- **THEN** 该次运行被确定性拒绝、脚本不执行；落一条归因为 `forbidden` 的跳过记录；不写 `last_fired`
+- **THEN** 该次运行被确定性拒绝、脚本不执行；运行记录为终态 `failed`、步骤 `start`「未发起」、原因 `forbidden`；不写 `last_fired`
 
 #### Scenario: 脚本改动后拒绝运行
 
 - **WHEN** 一条脚本任务确认后，用户在编辑器里把 `.lumir/scripts/<script>` 改动了一个字节，任务到点
-- **THEN** 该次运行不执行；`cron-state.json` 的 `last_fired` 不写；面板与诊断面出现「脚本已改动，确认后才会再运行」；
+- **THEN** 该次运行不执行；`cron-state.json` 的 `last_fired` 不写；运行记录为终态 `failed`、步骤 `start`「未发起」、原因
+  `fingerprint_mismatch`；面板「今天」时间线出现失败行（带「看原因」）并显示「脚本已改动，确认后才会再运行」；
   用户经 `cron_task_confirm_script` 重新确认后，当日下一次拉取触发即恢复运行
 
 #### Scenario: 脚本不存在
 
 - **WHEN** 任务到点，`.lumir/scripts/<script>` 不存在或不可读
-- **THEN** 该次运行不执行；落一条归因为 `script_missing` 或 `script_unreadable` 的跳过记录；不写 `last_fired`；
-  提示写明该任务的脚本文件找不到
+- **THEN** 该次运行不执行；运行记录为终态 `failed`、步骤 `start`「未发起」、原因 `script_missing` 或 `script_unreadable`；
+  不写 `last_fired`；面板失败行（带「看原因」）的提示写明该任务的脚本文件找不到
 
 #### Scenario: 非 strict 沙箱级别不运行
 
 - **WHEN** 目标 vault 的沙箱级别是 `permissive` 或 `off`，一条脚本任务到点
-- **THEN** 该次运行不发起；落一条归因为 `sandbox_level_unsupported` 的跳过记录；不写 `last_fired`；
-  面板出现「当前沙箱级别无法按能力清单限制写入范围」
+- **THEN** 该次运行不发起；运行记录为终态 `failed`、步骤 `start`「未发起」、原因 `sandbox_level_unsupported`；不写 `last_fired`；
+  面板「今天」时间线出现失败行（带「看原因」）并显示「当前沙箱级别无法按能力清单限制写入范围」
 
 #### Scenario: 脚本读不到 deny、写不了策略目录与其他 vault
 
@@ -650,7 +653,7 @@ vault 作用域构造与可派发性检查（该能力尚未落地时，脚本�
 
 - **WHEN** 一条脚本任务到点，目标 vault 不是用户当前打开的 vault，跨 vault 后台运行已落地
 - **THEN** 该次运行按目标 vault 的根、策略与沙箱在后台执行；用户当前 vault 不被切换；跨 vault 后台运行未落地时
-  该次运行按既有 `vault_not_current` 跳过、不写 `last_fired`
+  该次运行不发起：记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、原因复用 `vault`），不写 `last_fired`
 
 ### Requirement: 脚本运行的记录、超时与失败收口
 
@@ -658,16 +661,21 @@ vault 作用域构造与可派发性检查（该能力尚未落地时，脚本�
 当次生效的能力清单都在那一条里；本条只规定超时、输出、失败归类闭集合、越界写入的呈现与触达策略收口。
 
 **超时**：脚本运行 SHALL 沿用「整次调用截止时间 + 进程组清理」的既有口径，缺省 60 秒；任务可声明 `timeout`（1–1800 秒）。
-超时 SHALL 按失败收口（终态 `failed`，归类 `timeout`）。
+超时 SHALL 按失败收口（终态 `failed`，步骤 `run`「脚本执行」，原因 `timeout`）。
 
 **输出**：脚本的 stdout / stderr SHALL 沿用单侧 10,000 字符截断的既有口径，但只进诊断通道——MUST NOT 落 `cron-state.json`、
 MUST NOT 落会话留存、MUST NOT 进入任何模型上下文。
 
-**失败归类**（闭集合）：`exit_nonzero`（退出码非零）、`timeout`、`write_out_of_scope`（写入超出能力清单被沙箱拒绝）、
-`sandbox_unavailable`、`policy_invalid`、`script_missing`、`script_unreadable`、`fingerprint_mismatch`、`forbidden`、
-`sandbox_level_unsupported`、`vault_unavailable`。其中 `exit_nonzero`、`timeout` 与 `write_out_of_scope` 是**运行到达终态**：
-运行被发起（交接被接受）时已写 `last_fired`，当日 MUST NOT 自动重试；其余八类是**运行未被发起**（跳过）：MUST NOT 写
-`last_fired`，当日下一次拉取触发会重新评估。
+**失败归类**（两级，沿用「运行记录」条的「卡在哪一步 + 原因」结构）：步骤沿用现行两档闭集合 `start` / `run`，脚本语境下的人话
+是「未发起」/「脚本执行」；原因码在现行 `busy` / `vault` / `model` / `stopped` / `other` 之外扩展出脚本运行的原因码，逐个如下：
+
+- 步骤 `run`「脚本执行」：`exit_nonzero`（退出码非零）、`timeout`（超过任务声明的 `timeout` 或缺省 60 秒）、
+  `write_out_of_scope`（写入超出能力清单被沙箱拒绝）。这三类是**运行到达终态**：运行被发起（交接被接受）时已写 `last_fired`，
+  当日 MUST NOT 自动重试。
+- 步骤 `start`「未发起」：`sandbox_unavailable`、`policy_invalid`、`script_missing`、`script_unreadable`、
+  `fingerprint_mismatch`、`forbidden`、`sandbox_level_unsupported`，以及 `vault_unavailable`——后者与现行原因码 `vault`
+  （目标 vault 打不开 / 不是当前 vault）语义相同，SHALL 复用 `vault`，MUST NOT 另造同义码。这八类是**运行未被发起**：
+  MUST NOT 写 `last_fired`，当日下一次拉取触发会重新评估；记录终态仍为 `failed`（步骤「未发起」），MUST NOT 新增终态档。
 
 **越界写入的呈现**：`write_out_of_scope` 的失败 SHALL 出现在既有的失败可见面——modeline 指示钮的红色数字（未解决的失败
 次数）与任务面板「今天」时间线的失败行（带「看原因」），并显示被拒的写入目标（落在目标 vault 内时显示 vault 相对路径，
@@ -680,7 +688,7 @@ MUST NOT 在那里重复失败详情。运行器识别不出被拒路径时 SHAL
 #### Scenario: 越界写入作为失败出现在时间线失败行
 
 - **WHEN** 脚本写入 `write_dirs` 之外的目录被沙箱拒绝，随后脚本以非零退出码结束
-- **THEN** 记录终态为 `failed`、失败归类为 `write_out_of_scope`；面板「今天」时间线出现该次失败行（带「看原因」）并显示被拒的
+- **THEN** 记录终态为 `failed`、步骤为 `run`「脚本执行」、原因为 `write_out_of_scope`；面板「今天」时间线出现该次失败行（带「看原因」）并显示被拒的
   vault 相对路径，指示钮带未解决失败的红色数字；「等你处理」色块不重复该失败；
   `last_fired` 保持交接被接受时写入的值；当日不再自动重试
 
@@ -692,17 +700,17 @@ MUST NOT 在那里重复失败详情。运行器识别不出被拒路径时 SHAL
 #### Scenario: 非零退出码是失败终态
 
 - **WHEN** 脚本以退出码 2 结束（写入都在声明目录内）
-- **THEN** 记录终态为 `failed`、失败归类为 `exit_nonzero`、退出码为 2；`last_fired` 保持交接被接受时写入的值；
+- **THEN** 记录终态为 `failed`、步骤为 `run`「脚本执行」、原因为 `exit_nonzero`、退出码为 2；`last_fired` 保持交接被接受时写入的值；
   当日不再自动重试；`run-then-notify` 投递「运行失败」通知、`silent-run` 不投递
 
 #### Scenario: 超时按失败收口
 
 - **WHEN** 脚本运行超过任务声明的 `timeout`（或缺省 60 秒）
-- **THEN** 整个进程组被清理；记录终态为 `failed`、失败归类为 `timeout`；当日不再自动重试
+- **THEN** 整个进程组被清理；记录终态为 `failed`、步骤为 `run`「脚本执行」、原因为 `timeout`；当日不再自动重试
 
-#### Scenario: 跳过类不写去重
+#### Scenario: 未发起类不写去重
 
 - **WHEN** 一次运行因 `fingerprint_mismatch` / `script_missing` / `forbidden` / `sandbox_unavailable` / `policy_invalid` /
   `sandbox_level_unsupported` 未被发起
-- **THEN** 记录终态为跳过并带对应归类码；`cron-state.json` 的 `last_fired` 不写；当日下一次拉取触发会重新评估
+- **THEN** 记录终态为 `failed`、步骤为 `start`「未发起」、带对应原因码；`cron-state.json` 的 `last_fired` 不写；当日下一次拉取触发会重新评估
 
