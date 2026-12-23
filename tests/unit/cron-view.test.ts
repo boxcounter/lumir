@@ -39,6 +39,7 @@ function run(overrides: Partial<CronRun> = {}): CronRun {
     landing: null,
     usage: null,
     missed: null,
+    vault: null,
     ...overrides,
   };
 }
@@ -57,6 +58,9 @@ function task(runs: CronRun[], overrides: Partial<CronTask> = {}): CronTask {
     last_run: runs.length > 0 ? runs[runs.length - 1] : null,
     runs,
     today_tokens: null,
+    vault_name: null,
+    vault_unregistered: false,
+    vault_ask_tier: false,
     ...overrides,
   };
 }
@@ -312,6 +316,7 @@ test("失败详情：时间 / 卡在哪一步 / 原因来自闭集合，已重�
   const subject = task([failed, retried]);
   assert.deepEqual(failureDetail(subject, 0), {
     time: "今天 12:00",
+    vault: null,
     step: "跑到一半",
     reason: "没连上模型服务，或模型报错了",
     retries: 1,
@@ -403,4 +408,59 @@ test("全部任务行：名称 +「频率 · 做法」，暂停的行带标签",
   assert.equal(rows[0].line2, "周一、周二、周三、周四、周五 16:30 · 到点先提醒你");
   assert.equal(rows[1].line2, "每天 12:00 · 跑完不提醒你");
   assert.equal(rows[1].paused, true);
+});
+
+// ---------------------------------------------------------------------------
+// 跨 vault 可见面（change add-cron-cross-vault-run-dec21 D6）
+// ---------------------------------------------------------------------------
+
+test("跨 vault：任务行只在目标 vault 不是当前 vault 时给显示名，未登记 / ask 档各给一句人话", () => {
+  const rows = taskRows([
+    task([], { id: "cross", name: "跨库整理", vault_name: "另一个库" }),
+    task([], { id: "cur", name: "当前库" }), // 未给 vault_name ⇒ 当前 vault ⇒ 不显示
+    task([], {
+      id: "fresh",
+      name: "没打开过",
+      vault_name: null,
+      vault_unregistered: true,
+    }),
+    task([], {
+      id: "ask",
+      name: "逐个问我",
+      vault_name: "审问库",
+      vault_ask_tier: true,
+    }),
+  ]);
+  assert.equal(rows[0].vault, "另一个库");
+  assert.equal(rows[0].unregisteredHint, null);
+  assert.equal(rows[0].askTierHint, null);
+  assert.equal(rows[1].vault, null, "当前 vault 的任务不显示显示名");
+  assert.equal(rows[2].vault, null);
+  assert.equal(
+    rows[2].unregisteredHint,
+    "这个 vault 还没在 Lumir 里打开过，打开一次后任务才会运行",
+  );
+  assert.equal(rows[3].vault, "审问库");
+  assert.equal(
+    rows[3].askTierHint,
+    "这个 vault 每次越界动作都要先问你，后台运行写不进文件",
+  );
+});
+
+test("跨 vault：时间线行带目标 vault 显示名，失败详情带该次运行记录的 vault 显示名", () => {
+  const subject = task(
+    [
+      run({ started_at: at(9, 0), status: "failed", failure: { step: "run", reason: "model" }, vault: "另一个库" }),
+      run({ started_at: at(10, 0), status: "completed", vault: "另一个库" }),
+    ],
+    { vault_name: "另一个库" },
+  );
+  const rows = todayRows([subject], NOW);
+  assert.equal(rows[0].vault, "另一个库");
+  assert.equal(rows[0].detail?.vault, "另一个库", "失败详情点名这次运行发生在哪个 vault");
+  assert.equal(rows[1].vault, "另一个库");
+
+  // 运行记录未带 vault（非跨 vault）时失败详情不点名。
+  const local = task([run({ status: "failed", failure: { step: "run", reason: "model" } })]);
+  assert.equal(failureDetail(local, 0).vault, null);
 });

@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：419
-- 验收项（不同 item 编号）：350
-- 分档：core 39 / full 360 / bundle 8 / evidence 12（full 批 = 全部 419 个，含其余各档）
+- 场景：422
+- 验收项（不同 item 编号）：353
+- 分档：core 39 / full 362 / bundle 9 / evidence 12（full 批 = 全部 422 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -368,3 +368,6 @@
 | 1330 | `1330-cron-hourly-register-seed` | 小时级注册种子：已过点注册写「最晚一个 ≤ 现在的应触发时刻」，切前台 / 重启都不补发（change add-cron-hourly-schedule-dec21） | full |
 | 1331 | `1331-cron-hourly-token-usage` | 运行成本：运行记录带 token 用量，任务列表显示小时级调度摘要、每次用量与今日 token 求和（change add-cron-hourly-schedule-dec21） | full |
 | 1332 | `1332-cron-simulated-tap` | 到点通知 → 模拟 tap → 点击链路落地（探针注入；全自动、无人工点击；change add-acceptance-tap-probe-dec23） | bundle |
+| 1333 | `1333-cron-cross-vault-silent` | 跨 vault 后台运行（silent-run）：目标 vault B 未打开也照常在后台运行，不切换用户当前 vault A，A 的未保存内容不变（change add-cron-cross-vault-run-dec21） | full |
+| 1334 | `1334-cron-cross-vault-run-notify` | 跨 vault 后台运行（run-then-notify）：到点静默运行、终态后投递结果通知，目标 vault B 未打开也照常，不切换用户当前 vault A（change add-cron-cross-vault-run-dec21） | bundle |
+| 1335 | `1335-cron-cross-vault-unregistered` | 跨 vault 目标 vault 从未打开过：跳过 + 落诊断 + 面板一句人话，不写注册表、不写 last_fired（change add-cron-cross-vault-run-dec21 D2） | full |

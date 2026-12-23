@@ -35,6 +35,8 @@ interface RunSeed {
   usage?: { input_tokens: number; output_tokens: number } | null;
   /** 只补最近一次时被跳过的时刻数。 */
   missed?: number | null;
+  /** 跨 vault 运行的目标 vault 显示名（change add-cron-cross-vault-run-dec21 D6）。 */
+  vault?: string | null;
 }
 
 function run(seed: Partial<RunSeed> = {}): RunSeed {
@@ -429,4 +431,109 @@ test("行内动作：暂停写配置、立即运行与现在运行各自发对�
   await panel.locator(".cron-menu-item").first().click();
   calls = await page.evaluate(() => (window as unknown as { __cronCalls: Array<[string, unknown]> }).__cronCalls);
   expect(calls).toContainEqual(["cron_pause", { id: "digest", paused: true }]);
+});
+
+/** 跨 vault 可见面（change add-cron-cross-vault-run-dec21 D6）：一条任务的目标 vault 不是当前
+ * 打开的 vault（显示名「另一个库」）、一条是当前 vault、一条从未登记。全部合成。 */
+function crossVaultFixture() {
+  const today = dateKeyOf(Date.now());
+  return {
+    has_tasks: true,
+    failed_count: 0,
+    pending_count: 0,
+    runs_max: 10,
+    tasks: [
+      {
+        id: "cross",
+        name: "跨库整理",
+        vault: "/tmp/lumir-visual-synthetic-other",
+        at: "08:30",
+        days: ALL_DAYS,
+        every_hours: null,
+        delivery: "silent-run",
+        paused: false,
+        next_fire: null,
+        last_run: null,
+        vault_name: "另一个库",
+        vault_unregistered: false,
+        vault_ask_tier: false,
+        runs: [{ ...run({ started_at: todayAt(8, 31) }), vault: "另一个库" }],
+      },
+      {
+        id: "local",
+        name: "当前库任务",
+        vault: "/tmp/lumir-visual-synthetic",
+        at: "09:00",
+        days: ALL_DAYS,
+        every_hours: null,
+        delivery: "run-then-notify",
+        paused: false,
+        next_fire: null,
+        last_run: null,
+        vault_name: null,
+        vault_unregistered: false,
+        vault_ask_tier: false,
+        runs: [],
+      },
+      {
+        id: "fresh",
+        name: "没打开过的库",
+        vault: "/tmp/lumir-visual-synthetic-never",
+        at: "10:00",
+        days: ALL_DAYS,
+        every_hours: null,
+        delivery: "silent-run",
+        paused: false,
+        next_fire: null,
+        last_run: null,
+        vault_name: null,
+        vault_unregistered: true,
+        vault_ask_tier: false,
+        runs: [],
+      },
+    ],
+  };
+}
+
+test("跨 vault 面板点名：任务行 / 时间线行显示 vault 显示名，当前 vault 与未登记各按口径", async ({ page }) => {
+  await stubTauri(page, {
+    entries: [{ path: "doc.md", kind: "file", size: DOC.length, mtime_ms: 0 }],
+    files: { "doc.md": DOC },
+  });
+  await stubCronWith(page, crossVaultFixture());
+  await page.goto("/");
+  await page.locator('.ft-row[title="doc.md"]').click();
+  await fireState(page, { has_tasks: true, failed_count: 0, pending_count: 0 });
+  await page.locator(".modeline-cron").click();
+  const panel = page.locator("#lumir-cron-popover");
+  await expect(panel).toBeVisible();
+
+  // 今天时间线：跨库整理那行点名 vault（显示名是次要文字，落在 .cron-row-vault）。
+  const today = panel.locator('[data-section="today"] .cron-row:not(.cron-row-next)');
+  await expect(today.locator(".cron-row-vault").first()).toHaveText("另一个库");
+
+  // 全部任务：跨库整理行带显示名；当前库任务行没有；没打开过的库行给一句人话。
+  await panel.locator('[data-section="tasks"] .cron-toggle').click();
+  const taskRows = panel.locator('[data-section="tasks"] .cron-sub > .cron-row');
+  const crossRow = taskRows.filter({ hasText: "跨库整理" });
+  await expect(crossRow.locator(".cron-row-vault")).toHaveText("另一个库");
+  const localRow = taskRows.filter({ hasText: "当前库任务" });
+  await expect(localRow.locator(".cron-row-vault")).toHaveCount(0);
+  const freshRow = taskRows.filter({ hasText: "没打开过的库" });
+  await expect(freshRow.locator(".cron-row-meta")).toContainText(
+    "这个 vault 还没在 Lumir 里打开过，打开一次后任务才会运行",
+  );
+
+  // 三宽都无横向溢出（显示名不把行撑破）。
+  // 现状图（原型未覆盖的视觉变化，基线 --update 前须 Alex 过目）：设 LUMIR_REVIEW_SHOTS_DIR
+  // 时把三宽整页截图写到该目录（默认不写、不进门禁）。
+  const reviewShotsDir = process.env.LUMIR_REVIEW_SHOTS_DIR;
+  for (const width of [1200, 700, 560]) {
+    await page.setViewportSize({ width, height: 800 });
+    await noOverflow(page);
+    await noPanelOverflow(page);
+    if (reviewShotsDir) {
+      await page.screenshot({ path: `${reviewShotsDir}/cross-vault-${width}.png` });
+    }
+  }
 });
