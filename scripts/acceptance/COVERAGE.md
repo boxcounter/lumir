@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：413
-- 验收项（不同 item 编号）：344
-- 分档：core 39 / full 357 / bundle 5 / evidence 12（full 批 = 全部 413 个，含其余各档）
+- 场景：415
+- 验收项（不同 item 编号）：346
+- 分档：core 39 / full 357 / bundle 7 / evidence 12（full 批 = 全部 415 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -360,5 +360,7 @@
 | 1321 | `1321-cron-list-panel` | modeline cron 指示钮与任务面板 v2：面板结构、全部任务行内菜单的暂停 / 恢复写配置（change add-cron-task-visibility-dec20） | full |
 | 1322 | `1322-cron-run-landing-report` | 运行结果回报落地位置：run_report_landing 进终态两处同源快照（运行记录 + 结果通知台账） | full |
 | 1323 | `1323-review-output-invalid-dec21` | 审查模型输出不合格 → 批准卡明说「输出不合格」、留痕 failure=not_json_object 且不泄露原文、拒绝后笔记仍在（change harden-review-output-dec21 tasks 3.2，mock provider） | full |
+| 1324 | `1324-cron-landing-click-result` | 点击结果通知直接落地：目标文件被打开、光标落在回报的第 5 行、零字节改动（change add-cron-run-landing-dec22） | bundle |
+| 1325 | `1325-cron-landing-prompt-action` | 点击到点通知发起运行 → 终态提示 → 点「打开并定位」后落地（notify-then-run；change add-cron-run-landing-dec22） | bundle |
 | 1327 | `1327-reviewer-target-stub-dec22` | 面板把审查目标改成合成桩 provider 并保存 → 下一次审查用该目标（change add-reviewer-selector-dec22 tasks 4.5，mock 会话 + 本地 anthropic 桩） | full |
 | 1328 | `1328-reviewer-selector-dec22` | 设置面板「审查模型」区：悬空目标保留并标注、说明行常驻 AI 不能改、关闭面板不改写配置、下一次审查按回落执行（change add-reviewer-selector-dec22 tasks 4.2，mock provider） | full |

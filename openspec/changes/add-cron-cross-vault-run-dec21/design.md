@@ -124,24 +124,25 @@ harness 工具今天不消费 `LinkGraph` 与文件树（`VaultState.graph` 只�
 
 - **面板点名 vault（D6）**：任务行与运行记录在目标 vault ≠ 当前 vault 时以次要文字显示该 vault 的显示名。显示名取注册表
   的 `name` 字段（vault 目录名，`vault_registry.rs:427-428`），MUST NOT 是绝对路径。运行记录（`cron-state.json` 的 `runs`
-  段）因此增加一个字段；归属与派发判据不使用它。
+  段）因此增加一个字段；归属与派发判据不使用它。两处落点已改写成对 living「运行记录」与「modeline cron 指示器与
+  任务面板」两条 requirement 的 MODIFIED（见 §4）。
 - **切换器行与标题栏活动标记**：不因后台运行改变（隔离 runtime 不发面板事件）；living spec `harness` 里
   「后端结构上拒绝跨 vault 派发」这句已不成立，spec 增量已改写。
 - **通知**：`run-then-notify` 的结果通知照旧；`silent-run` 仍静默；点击结果通知恢复会话时仍会切到目标 vault（既有行为）。
-- **失败**：不额外弹提示，落在面板既有的失败可见面（D7）。
+- **失败**：不额外弹提示，落在既有的失败可见面——modeline 指示钮的红色数字与任务面板「今天」时间线的失败行（D7）。
 
 ## 4. 与在途 change 的衔接
 
-- `add-cron-task-visibility-dec20` 的 delta MODIFIED 了「运行时定时守护」，并以 ADDED 定义「运行记录」与
-  「modeline cron 指示器与任务列表」。本 change 对「运行时定时守护」的 MODIFIED **以该 delta 的版本为基**，归档顺序
-  MUST 是它先、本 change 后。
-- 另外两条（它以 ADDED 定义、living 里尚不存在）**不能**被本 change MODIFY：`scripts/openspec-archive-check.mjs`
-  判「MODIFIED 指向的 requirement 不在 living spec 里」为红。因此跨 vault 的记录字段与面板行点名写进本 change ADDED 的
-  「跨 vault 无人值守后台运行」条，并在条内显式声明这是对「运行记录」条字段闭集合的增量例外。等它归档后若要改成
-  MODIFIED，需按当时的 living 文本重做这两段。
-- 该 delta 目前没有描述实现分支上的 v2 面板（「今日动态」/「等你处理」/「全部任务」/ 失败详情）。本 change 的 D6 / D7
-  按 delta 的中性措辞落点；若该 delta 后续补上 v2 条款，本 change 的 MODIFIED 需重做基线。
-- `fix-cron-rejection-notice-dec21` 只 ADDED「被拒点击提示的归属与呈现」，与本 change 无 requirement 交叠。
+- `add-cron-task-visibility-dec20` 已于 2026-12-23 归档：它对「运行时定时守护」的 MODIFIED 与它 ADDED 的「运行记录」
+  「modeline cron 指示器与任务面板」都已并入 living spec。本 change 对「运行时定时守护」的 MODIFIED **以归档后的 living
+  现行正文为基**，正文已按归档后的 living 核对；归档顺序 MUST 是它先、本 change 后（已满足）。
+- 另外两条现在已在 living 里，`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」
+  为红这条约束不再适用；跨 vault 的记录字段与面板行点名已按归档后的 living 改写成对那两条的 MODIFIED（正文 = 现行正文 +
+  本 change 的改动），不再用「增量例外」声明。
+- 归档后的 living 已含任务面板的 v2 条款（「等你处理」色块 /「今天」时间线 /「接下来」/「近 7 天」/「全部任务」/
+  失败详情）。D6 的面板 MODIFIED 整条复制现行正文后追加点名段落；D7 的失败可见面已按归档后的 living 改写为「指示钮的
+  红色数字 +『今天』时间线的失败行（带『看原因』）」。
+- `fix-cron-rejection-notice-dec21` 已于 2026-12-23 归档，只 ADDED「被拒点击提示的归属与呈现」，与本 change 无 requirement 交叠。
 
 ## 5. 视觉保真
 

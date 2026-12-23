@@ -1,7 +1,7 @@
 # Tasks: add-cron-run-landing-dec22
 
-> 节点 1 待 Alex 裁决（proposal 的「已定方案（代裁）」D1–D5、「覆盖与例外声明」与「起草期发现的事实冲突与
-> 待裁决点」）。运行记录快照与任务列表行入口依赖在途 change `add-cron-task-visibility-dec20` 先落地；
+> 节点 1 待 Alex 裁决（proposal 的「已定方案（代裁）」D1–D5、「对现行条款的改动」与「起草期发现的事实冲突与
+> 待裁决点」）。运行记录快照与任务列表行入口依赖 `add-cron-task-visibility-dec20` 先落地——它已于 2026-12-23 归档并入 master；
 > 台账条目带落地目标、结果通知点击落地、无人值守回报只依赖已归档的既有链路。
 
 ## 1. 回报通道（Rust）
@@ -25,7 +25,7 @@
       闭集合；交互发送路径与子运行 MUST NOT 拿到它——实现期核对 `TOOL_NAMES` 同时是子运行白名单的界，
       补一条单测断言「子运行的工具清单里没有它」
 - [x] 2.3 工具描述写明调用时机（运行做完了、结果在某个文件的某个位置时调用它）与「它不会自己打开文件」；
-      **不改**「定时任务」固定段正文（该 requirement 已被在途 change MODIFIED）
+      **不改**「定时任务」固定段正文（该 requirement 已被已归档 change MODIFIED）
 - [x] 2.4 **AI 入口**：重新生成 `lumir` skill（`scripts/gen-lumir-skill.mjs`）并 `--check`；`src/bindings/**`
       的 ts-rs 重导出随实现提交
 - [x] 2.5 回扫既有断言：cron 交接白名单件数的测试（`src-tauri/src/cron.rs` 与

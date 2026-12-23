@@ -5,7 +5,7 @@
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 - 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 4 条；落地拆分第 4 项的一半（脚本执行者）；例外口径见 [ADR 0016](../../../docs/adr/0016-script-executor-approval-dec22.md)（accepted）
 - 依据调查: 本机只读调查备忘录 `.local/reports/script-executor-landing-dec22.md`（261 行，git 外）
-- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（本 change 的 delta 需按归档后的 living 文本重做）；跨 vault 后台运行（`add-cron-cross-vault-run-dec21`）落地后脚本任务才在目标 vault 未打开时运行
+- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（本 change 的 delta 正文已按归档后的 living 核对，无需重做）；跨 vault 后台运行（`add-cron-cross-vault-run-dec21`）落地后脚本任务才在目标 vault 未打开时运行
 - 裁决: Alex 2026-12-22 四项裁决已并入（脚本放 `.lumir/scripts/` + 写保护名单；批准卡改成批准能力清单、脚本全文折叠、运行时由沙箱按声明强制；脚本任务只在严格沙箱档位下运行；`.lumir/scripts/` 不在文件树里隐藏）
 
 ## 先看这里
@@ -18,7 +18,7 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 - 脚本放在目标 vault 的 `.lumir/scripts/`，由 Lumir 在用户确认后写入；agent 的写类工具 MUST NOT 写它。
 - 任务创建时脚本 MUST 声明**能力**：可写目录（vault 相对路径，必须在目标 vault 内）与可访问的网络主机。
 - 批准卡是**批准能力清单**：能力清单 + agent 写的一段人话说明（标注仅供理解、不是保证）+ 必审清单静态扫描标出的敏感命令（仅提示）+ 脚本全文默认折叠可展开。
-- 运行期不再逐次送 ask / review 判定；**运行时由沙箱按声明强制**：写入范围收窄到声明目录，越界写入失败并作为失败出现在面板「等你处理」；网络按声明的主机放行。
+- 运行期不再逐次送 ask / review 判定；**运行时由沙箱按声明强制**：写入范围收窄到声明目录，越界写入失败并作为失败出现在面板「今天」时间线的失败行（带「看原因」）与 modeline 指示钮的红色数字；网络按声明的主机放行。
 - 沙箱、deny 清单、策略文件保护、命令规则 `forbid` 一律不变；内容指纹保留为兜底。
 
 ## Why
@@ -64,7 +64,7 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 
 ### D5 运行时由沙箱按声明强制
 
-- **内容**：脚本运行时的可写根 = 任务声明的 `write_dirs`；越界写入由沙箱拒绝，该次运行按失败收口并出现在面板的「等你处理」区。网络按 `net_hosts` 放行。**能力清单只收窄写与网络，不收窄读**——读仍按 ADR 0011 的沙箱边界（deny 不可读、其他 vault 不可见、配置目录不可读）。
+- **内容**：脚本运行时的可写根 = 任务声明的 `write_dirs`；越界写入由沙箱拒绝，该次运行按失败收口并出现在面板「今天」时间线的失败行（带「看原因」）与 modeline 指示钮的红色数字。网络按 `net_hosts` 放行。**能力清单只收窄写与网络，不收窄读**——读仍按 ADR 0011 的沙箱边界（deny 不可读、其他 vault 不可见、配置目录不可读）。
 - **依据**：Alex 裁决二；ADR 0016 第 1 节第 5 条与第 3 节。
 - **被否备选**：只在批准卡上展示能力、运行时不强制——清单变成空话，等于回到「读全文」的把关方式。
 
@@ -92,15 +92,15 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 - **依据**：共用同一文件时，一条任务重新确认脚本内容会让另一条任务的指纹静默失配、那条任务无声停跑。
 - **被否备选**：允许多条任务共用同一脚本文件 + 引用计数删除——多一份状态，且「改一条、另一条停跑」需要额外提示。
 
-### D10 失败收口：越界写入作为失败出现在「等你处理」
+### D10 失败收口：越界写入作为失败出现在时间线失败行
 
-- **内容**：运行被发起（交接被接受）即写 `last_fired`；非零退出码、超时与**越界写入被沙箱拒绝**是终态 `failed`，当日不重试。运行未被发起（脚本不存在 / 不可读、指纹不符、`forbid` 命中、沙箱不可用、策略非法、沙箱级别不支持、目标 vault 不可派发）按「运行被跳过」处理，不写 `last_fired`。三档触达策略照旧收口。
-- **依据**：Alex 裁决二（越界写入失败并作为失败出现在面板「等你处理」）；living spec `cron` 的「三档触达策略」「触发去重状态与持久化」条。
+- **内容**：运行被发起（交接被接受）即写 `last_fired`；非零退出码、超时与**越界写入被沙箱拒绝**是终态 `failed`，当日不重试。运行未被发起（脚本不存在 / 不可读、指纹不符、`forbid` 命中、沙箱不可用、策略非法、沙箱级别不支持、目标 vault 不可派发）时记一条终态为 `failed` 的运行记录（步骤「未发起」、带对应原因码，`vault_unavailable` 复用现行原因码 `vault`），不写 `last_fired`，MUST NOT 新增第五种终态。三档触达策略照旧收口。
+- **依据**：Alex 裁决二（越界写入失败并作为失败出现在面板的失败可见面）；living spec `cron` 的「三档触达策略」「触发去重状态与持久化」「运行记录」「modeline cron 指示器与任务面板」条。
 - **被否备选**：把越界写入当普通非零退出码、不单独归类——用户看不出「脚本想写它不该写的地方」。
 
 ### D11 运行记录：退出码、耗时、失败归类、指纹、能力清单快照；不落脚本输出
 
-- **内容**：脚本运行记入在途 change 的同一 `runs` 段，会话标识字段为空（脚本运行没有会话），额外记退出码、耗时、失败归类码、确认时的脚本指纹与**当次生效的能力清单**（可写目录与网络主机，vault 相对路径，不含绝对路径）。MUST NOT 记脚本 stdout / stderr、脚本全文、vault 绝对路径。
+- **内容**：脚本运行记入 living「运行记录」条的同一 `runs` 段（本 change 对该条写 MODIFIED），会话标识字段为空（脚本运行没有会话），失败归类并入该条已有的「失败归类」字段（两级：步骤 + 原因），额外记退出码、耗时、确认时的脚本指纹与**当次生效的能力清单**（可写目录与网络主机，vault 相对路径，不含绝对路径）。MUST NOT 记脚本 stdout / stderr、脚本全文、vault 绝对路径。
 - **依据**：备忘录 87 行；ADR 0016「已定口径」第 3 条（不落输出）。
 - **被否备选**：留一段尾部输出（最多 2,000 字符、只取 stderr 尾部、落盘前脱敏）——状态文件多一处可能含 vault 正文的内容，且脱敏规则要长期维护。
 
@@ -116,11 +116,11 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 - **依据**：闭集合避免把任意可执行路径交给配置；缺省 `bash` 覆盖绝大多数脚本；显式声明让「用哪个解释器跑」在批准卡上可见。
 - **被否备选**：固定 `bash`——会把「拉数据后处理」这类脚本排除在外。
 
-### D14 与在途 change 的三处交叠用「增量例外」表达
 
-- **内容**：「运行记录」「立即运行」「通知的投递与点击唤起」三条由在途 change `add-cron-task-visibility-dec20` 以 ADDED 定义或 MODIFIED 改写；本 change 不对它们写 MODIFIED，而是在本 change ADDED 的两条 requirement 里显式声明脚本运行的例外（记录字段增量、无会话的立即运行、无会话的结果通知点击）。
-- **依据**：`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」为红；跨 vault change 的同一处置。
+### D14 与已归档 change 的三处交叠改写成 MODIFIED
 
+- **内容**：「运行记录」「立即运行」「通知的投递与点击唤起」三条已随 `add-cron-task-visibility-dec20` 归档进 living spec；本 change 对它们写 MODIFIED（正文 = 现行正文 + 本 change 的改动）：记录字段增量（会话标识为空、失败归类并入该条字段并扩展其闭集合、额外的退出码 / 耗时 / 脚本指纹 / 当次生效的能力清单）、无会话的立即运行、无会话的结果通知点击。不再用「增量例外」声明。
+- **依据**：起草时的门禁约束（`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」为红）随该 change 归档而解除；归档后的 living 已是这三条的现行正文。
 ### D15 `.lumir/scripts/` 不在文件树里隐藏（Alex 已裁）
 
 - **内容**：脚本文件照常出现在文件树、`vault_list` 与 `vault_search` 的结果里；MUST NOT 为 `.lumir/scripts/` 新增缺省忽略规则，也 MUST NOT 在本 change 里提供隐藏开关。隐藏开关不列入本 change，也不在 `docs/backlog.md` 立条目。
@@ -155,7 +155,7 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 
 ## Impact
 
-- **影响的 specs**：`cron`（2 ADDED + 4 MODIFIED）、`harness`（2 ADDED + 1 MODIFIED）。
+- **影响的 specs**：`cron`（2 ADDED + 7 MODIFIED）、`harness`（2 ADDED + 1 MODIFIED）。
 - **影响的代码**（实现期，不在本 change 的起草范围）：`src-tauri/src/config.rs`（任务字段校验）、`src-tauri/src/cron.rs`（脚本运行的发起、跳过与终态归类、`runs` 写入）、`src-tauri/src/policy.rs` 与 `src-tauri/src/fs_io.rs`（`.lumir/scripts/` 写保护名单扩展）、`src-tauri/src/harness/tools.rs`（`cron_task_create` 参数、`cron_task_confirm_script`、脚本正文写入 `.lumir/scripts/`、脚本执行入口复用 `cli_run_sandboxed`）、`src-tauri/src/harness/sandbox_spec.rs` 与 `src-tauri/src/harness/sandbox.rs`（按任务声明收窄可写根、按主机放行网络——两项都需先探针）、`src-tauri/src/harness/prompts/cron-reference.md`（固定段）、前端任务面板与批准卡文案、`src/bindings/**`（ts-rs 重导出）、`lumir` skill 重新生成。
 - **验收面**：`cargo test`（字段校验、写保护名单、指纹、能力清单收窄、失败归类、沙箱逃逸用例）、`scripts/acceptance/scenarios/`（脚本任务 `run-then-notify` / `silent-run` 各一条、指纹不符一条、越界写入一条）、既有 cron 与权限场景回扫（改判定口径必须回扫闸期望）。
 - **关联约束**：冷启动 <300ms 不受影响（脚本运行不进启动路径）；不改写源文件铁律不受影响（本 change 不碰 vault 内容）；信息卫生——运行记录不落脚本输出、脚本全文与 vault 绝对路径；`.lumir` 不在缺省忽略名单里（`config.rs:238-253`），脚本文件照常出现在文件树与搜索结果里（Alex 裁决不隐藏，见 D15）。
@@ -172,12 +172,12 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 
 照备忘录 §4.3（226–235 行）并按本 change 的范围调整：
 
-1. **指纹兜底**：改动脚本一个字节后（用户在编辑器里手改），下一次到点运行不执行、落一条明确终态（跳过 + 归类 `fingerprint_mismatch`）、不写 `last_fired`、面板出现人话提示；重新确认后当日下一次拉取触发恢复运行。
+1. **指纹兜底**：改动脚本一个字节后（用户在编辑器里手改），下一次到点运行不执行、记一条终态为 `failed` 的运行记录（步骤「未发起」+ 原因 `fingerprint_mismatch`）、不写 `last_fired`、面板失败行（带「看原因」）出现人话提示；重新确认后当日下一次拉取触发恢复运行。
 2. **写保护名单**：agent 的四件写类工具以 `.lumir/scripts/x.sh` 为目标或目的地时全部返回 `policy_file_protected`、文件不变；`vault_read` 照常可读；沙箱内命令写 `.lumir/scripts/x.sh` 以权限错误失败。
-3. **能力清单强制**：脚本写声明目录之外的文件（含 vault 根下的其他目录、临时目录、其他 vault、配置目录）全部以权限错误失败；该次运行以失败收口并出现在面板「等你处理」区；声明目录内的写入照常成功。
+3. **能力清单强制**：脚本写声明目录之外的文件（含 vault 根下的其他目录、临时目录、其他 vault、配置目录）全部以权限错误失败；该次运行以失败收口并出现在面板「今天」时间线的失败行（带「看原因」）与 modeline 指示钮的红色数字；声明目录内的写入照常成功。
 4. **沙箱边界**（macOS 真实 `sandbox-exec`，进 `cargo test`）：脚本读 deny 路径、写 `.lumir/`、写其他已登记 vault、写配置目录全部以权限错误失败。
 5. **判定口径**：三种 argv 形态（`bash <文件>` / `bash -c` / `python3 <文件>`）在 `review` / `ask` / `full` 三档下的处置各一条断言——脚本执行者一律直接执行、不调审查模型、不进批准闸；`forbid` 命中一律拒绝。
-6. **失败收口**：非零退出码、超时、越界写入、沙箱不可用、策略非法、脚本不存在、脚本不可读、指纹不符、`forbid` 命中、沙箱级别不支持各落一条明确终态，且跳过类不写 `last_fired`。
+6. **失败收口**：非零退出码、超时、越界写入、沙箱不可用、策略非法、脚本不存在、脚本不可读、指纹不符、`forbid` 命中、沙箱级别不支持各落一条明确终态（终态一律 `failed`，步骤区分「脚本执行」/「未发起」，原因用脚本失败码集合），且未发起类不写 `last_fired`。
 7. **不落敏感输出**：`cron-state.json` 与诊断日志里 grep 不到脚本 stdout / stderr / 脚本全文 / vault 绝对路径。
 8. **不调模型**：一次脚本运行前后没有任何模型请求、没有会话建立、没有会话留存写入。
 9. **批准卡**：创建与重新确认两张卡都以能力清单为批准对象；agent 的人话说明带「仅供理解，不是保证」标注；敏感命令被标出（仅提示，不阻断确认）；脚本全文默认折叠、可展开；卡上没有次级动作。
@@ -185,11 +185,13 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 
 ## 与在途 change 的衔接
 
-- **归档顺序**：本 change 对 cron 四条 requirement 的 MODIFIED 以 `add-cron-task-visibility-dec20` 的 delta 版本为基（它 MODIFIED 了同样四条）。本 change MUST 在它归档之后归档；它若再改这几条，本 delta 需按新文本重做。
-- **不对在途 ADDED 的 requirement 写 MODIFIED**：「运行记录」「立即运行」「modeline cron 指示器与任务列表」由在途 change 以 ADDED 定义，living 里尚不存在；`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」为红。脚本运行对「运行记录」字段闭集合的增量、对「立即运行」交互槽位的例外、对结果通知点击的例外，都写在本 change ADDED 的「脚本运行的记录、超时与失败收口」里，并显式声明是增量例外。
+- **归档顺序**：`add-cron-task-visibility-dec20` 已于 2026-12-23 归档（它 MODIFIED 了同样四条 requirement，已并入 living spec）。本 change 对 cron 四条 requirement 的 MODIFIED 以归档后的 living 现行正文为基，正文已按归档后的 living 核对；此后若又有 change 改这几条并归档，本 delta 需按新文本重做。
+- **三处交叠已改写成 MODIFIED**：「运行记录」「立即运行」「通知的投递与点击唤起」已随该 change 归档进 living spec，`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」为红这条约束不再适用；脚本运行对「运行记录」字段的增量、对「立即运行」交互槽位的例外、对结果通知点击的例外，已按归档后的 living 改写成对这三条的 MODIFIED（正文 = 现行正文 + 本 change 的改动），不再用「增量例外」声明。
 - **harness 侧新增一条 MODIFIED**：「vault 权限策略文件」在 living 里、且没有任何在途 change 改它，本 change 对它写 MODIFIED（整条复制现行正文 + 追加 `.lumir/scripts/` 写保护与一条场景）。
-- **与跨 vault change 的关系**：目标 vault 未打开时脚本任务依赖 `add-cron-cross-vault-run-dec21` 的 vault 作用域构造与可派发性检查；本 change 不重复定义。该 change 的 delta 与本 change 无 requirement 交叠。
-- **另一处交叠**：在途 change `fix-cron-rejection-notice-dec21` 只 ADDED 一条「被拒点击提示的归属与呈现」，与本 change 无 requirement 交叠。
+- **与跨 vault change 的关系**：目标 vault 未打开时脚本任务依赖 `add-cron-cross-vault-run-dec21` 的 vault 作用域构造与可派发性检查（该 change 仍在途）；本 change 不重复定义。该 change 的 delta 与本 change 无 requirement 交叠。
+- **另一处交叠**：`fix-cron-rejection-notice-dec21` 已于 2026-12-23 归档，只 ADDED 一条「被拒点击提示的归属与呈现」，与本 change 无 requirement 交叠。
+- **归档顺序（有序链，串行）**：add-cron-run-landing-dec22 → add-cron-hourly-schedule-dec21 → add-cron-cross-vault-run-dec21 → add-cron-script-executor-dec22；后一环归档前按前一环归档后的 living 重做底稿。本 change 是这条链的最后一环：
+  前三环归档后，本 change 对「运行记录」「立即运行」「通知的投递与点击唤起」的 MODIFIED 需按它们归档后的 living 重做底稿。
 
 ## 需要 Alex 裁决的点
 

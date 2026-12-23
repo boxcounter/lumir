@@ -1,7 +1,7 @@
 # Tasks: add-cron-cross-vault-run-dec21
 
-> 节点 1 待 Alex 裁决（proposal 的「已定方案（代裁）」D1–D7 可逐条否决）。依赖 `add-cron-task-visibility-dec20` 先归档，
-> 归档前不开工。
+> 节点 1 待 Alex 裁决（proposal 的「已定方案（代裁）」D1–D7 可逐条否决）。依赖 `add-cron-task-visibility-dec20` 先归档——
+> 它已于 2026-12-23 归档，本 change 的 delta 正文已按归档后的 living 核对。
 >
 > 每项标注验收通道：**机器** = `cargo test` / `pnpm test` / 视觉门禁 / 静态门禁可判；**真机** = `node scripts/acceptance/run.mjs`
 > 在真实 WKWebView 下判；**人工** = Alex 过目。

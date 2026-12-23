@@ -1,6 +1,6 @@
 # Tasks: add-cron-hourly-schedule-dec21
 
-> 依赖 `add-cron-task-visibility-dec20` 先归档，归档前不开工。本 change 的 MODIFIED 以其增量文本为底稿。
+> 依赖 `add-cron-task-visibility-dec20` 先归档——它已于 2026-12-23 归档。本 change 的 MODIFIED 以归档后的 living 现行正文为底稿。
 
 ## 1. 配置与时刻模型
 

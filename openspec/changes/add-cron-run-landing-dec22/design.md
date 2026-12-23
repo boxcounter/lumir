@@ -85,8 +85,7 @@ pub trait LandingPort: Send + Sync {
 ### 3.2 每一次 cron 运行都有接收端
 
 接收端在**每一次 cron 运行**里注入：定时触发、三个拉取兜底触发、点击到点通知发起、任务列表「立即运行」
-发起（`Trigger::Manual` 由在途 change `add-cron-task-visibility-dec20` 提供，master 上尚无该枚举值，
-`src-tauri/src/cron.rs` 第 70–82 行）。无人值守运行同样有。
+发起（`Trigger::Manual` 由已归档 change `add-cron-task-visibility-dec20` 提供，已在 master）。无人值守运行同样有。
 
 ### 3.3 工具进白名单（9 → 10）
 
@@ -238,9 +237,9 @@ MUST NOT 新写第三份标题解析（ADR 0013 第 3 条）。已知边界：Ru
 - 到点通知的幂等重复点击不落地（台账条目是投递时刻快照）。
 - 台账写入原子性与裁剪对落地目标的影响未验证（备忘录第 260 行）；本 change 的对策是同一次原子落盘与整条
   裁剪，实现期须逐条回扫「台账写失败后同进程点击照常」这类既有分支。
-- `Trigger::Manual` 与 `cron_run_now` 只存在于在途 change 的实现分支，master 上没有；实现期以归档后的实际
+- `Trigger::Manual` 与 `cron_run_now` 已随 `add-cron-task-visibility-dec20` 归档进入 master；实现期以归档后的实际
   形态对齐。
-- 提示锚点与时长依赖既有 toast 归属解析；与在途 change `fix-cron-rejection-notice-dec21` 都动 cron 的
+- 提示锚点与时长依赖既有 toast 归属解析；与已归档 change `fix-cron-rejection-notice-dec21` 都动 cron 的
   app 内提示，两者都落地时按归档后的既有口径对齐，MUST NOT 各写一套。
 - 落地接收端的生产注入点（src-tauri/src/harness.rs 的 harness_cron_run）没有用例直接覆盖：单测走
   手工注入的替身（run_turn_for_with_landing），生产装配的注入路径由代码审查与整体回归兜底。

@@ -18,11 +18,11 @@
 
 ## MODIFIED Requirements
 
-<!-- 「运行时定时守护」的基线是仓内在途 change `add-cron-task-visibility-dec20` 的 delta 版本（它 MODIFIED 了同一条
-     requirement）。本 change MUST 在它归档之后归档；它若再改这一条，本 delta 需按新文本重做。
-     「运行记录」与「modeline cron 指示器与任务列表」两条由该 change 以 ADDED 定义、living 里尚无：归档对账门禁
-     不接受指向 living 之外 requirement 的 MODIFIED，故本 change 不 MODIFY 它们，跨 vault 的记录字段与面板行点名
-     写进下方 ADDED 的「跨 vault 无人值守后台运行」。 -->
+<!-- 「运行时定时守护」的基线是已归档 change `add-cron-task-visibility-dec20` 并入 living 后的现行正文（它 MODIFIED 了
+     同一条 requirement，2026-12-23 归档）；本 delta 的正文已按归档后的 living 核对。此后若又有 change 改这一条并归档，
+     本 delta 需按新文本重做。「运行记录」与「modeline cron 指示器与任务面板」两条已随该 change 归档进 living：现在对
+     它们写 MODIFIED 的门禁前提已成立，本 change 仍不 MODIFY 它们（是否改写成 MODIFIED 待编排方裁决），跨 vault 的记录
+     字段与面板行点名写进下方 ADDED 的「跨 vault 无人值守后台运行」。 -->
 
 ### Requirement: 运行时定时守护
 
@@ -83,6 +83,139 @@ MUST NOT 写 `last_fired`、MUST NOT 改变任务集；判据与终态见「跨 
 - **WHEN** 应用进程在运行、主窗口未创建或已关闭（前端接线层不在场），一条 `silent-run` 任务到点
 - **THEN** 该次运行按目标 vault 在后台发起并完成；不落 `not_ready`；交接被接受时写 `last_fired`
 
+### Requirement: 运行记录
+
+守护线程 SHALL 为每条任务保存最近的运行记录，落在 `cron-state.json` 的 `runs` 段（键为任务 `id`，每任务至多 10 条，
+新记录挤出最旧的）。每条记录 SHALL 只含：开始时间、来源（`scheduled` / `manual` / `click`）、终态
+（`completed` / `failed` / `in_flight` / `notified`）、会话标识、失败归类（闭集合：卡在哪一步 + 原因，仅 `failed`
+在场）与「是否由再试一次发起」的标记。MUST NOT 记录 prompt、运行正文或 vault 路径，也 MUST NOT 记录上游错误码
+原文——归类后的两个闭集合码是失败原因的唯一留存形态。
+`notify-then-run` 的「已通知、未点击」SHALL 作为一条终态为 `notified` 的记录出现，使用户能看到「提醒过但没处理」。
+
+写者 SHALL 仍只有守护线程一处；任务面板与 `cron_task_list` 只读。`runs` 的读取纪律与该文件其余字段相同：缺失或
+损坏时读作空记录，MUST NOT 报错、MUST NOT 阻断启动。任务从配置删除后其记录惰性残留，面板 MUST NOT 显示已删除任务。
+
+跨 vault 运行的运行记录在上述字段之外 SHALL 额外带目标 vault 的显示名（注册表显示名，即 vault 目录名）：目标 vault 不是
+用户当前打开的 vault 时在场，是当前打开的 vault 时不带。MUST NOT 记 vault 绝对路径，显示名 MUST NOT 成为会话归属或
+派发判定的依据。
+
+#### Scenario: 运行记录随终态更新
+
+- **WHEN** 一次 `run-then-notify` 运行开始，随后完成
+- **THEN** 该任务的 `runs` 先出现一条 `in_flight` 记录，完成后同一条变为 `completed` 且带会话标识；条目不含 prompt
+
+#### Scenario: 失败记录只留闭集合归类
+
+- **WHEN** 一次运行以错误码 `harness_network_failed` 失败
+- **THEN** 该条记录带失败归类（卡在「跑到一半」、原因「模型服务」），不含错误码原文、不含 prompt 与 vault 路径
+
+#### Scenario: 记录上限
+
+- **WHEN** 某任务已有 10 条记录，又发生一次运行
+- **THEN** 最旧一条被挤出，记录数保持 10；面板的「近 7 天」区块底部给出一句保留上限提示
+
+#### Scenario: 已通知未点击可见
+
+- **WHEN** `notify-then-run` 任务到点投递了通知，用户整天没有点击
+- **THEN** 该任务有一条终态为 `notified` 的记录；面板的「等你处理」色块里出现这一条
+
+#### Scenario: 跨 vault 运行的记录带 vault 显示名
+
+- **WHEN** 一次目标 vault 不是用户当前打开的 vault 的无人值守运行到达终态
+- **THEN** 该条运行记录带目标 vault 的显示名（vault 目录名，不是绝对路径）；目标 vault 是用户当前打开的 vault 时不带；
+  记录里检索不到 vault 绝对路径
+
+### Requirement: modeline cron 指示器与任务面板
+
+存在至少一条有效任务时，modeline 右段 SHALL 常驻一个 cron 指示钮（`.modeline-cron`），位于栏宽入口之前；没有任何
+有效任务时 MUST NOT 显示任何入口——指示钮整颗隐藏、没有命令、没有空态面板；任务在面板开着时被全部移除，面板
+SHALL 随之关闭。
+
+指示钮 SHALL 只显示时钟图标，按当天读数呈现三种形态：有尚未解决的失败时加一个红色数字（数字是失败次数）；有等你
+处理的提醒时加一个空心环；全部正常时只有图标。墨水屏下 SHALL 靠形状区分（实心数字 / 空心环）。完整可访问名 SHALL
+同时写进钮的 `title` 与 `aria-label`（WKWebView 下 AX 可读的唯一载体），MUST NOT 只靠颜色。窄窗时 SHALL 保持至少
+24×24 CSS px 的可点面积，modeline MUST NOT 横向溢出。指示钮 MUST NOT 自动展开、MUST NOT 抢焦点、MUST NOT 触发
+系统通知，也 MUST NOT 新增全局键位。
+
+点击指示钮 SHALL 打开任务面板，语义与栏宽浮层相同：非模态，打开时焦点进入面板，Escape 逐层关闭（行内菜单 → 失败
+详情 → 任务详情 → 面板）并把焦点交还指示钮，light dismiss 已把焦点交给其他控件时 MUST NOT 抢回；打开设置前 SHALL
+关闭该面板。
+
+面板自上而下 SHALL 是：
+
+1. 标题「定时任务」+ 右侧一句汇总：有待处理提醒时写「N 件事等你处理」；否则今天有未解决的失败时写
+   「今天 N 次运行失败」；否则写「今天都好 · 下一件 {时间} {任务名}」，今天没有下一件时写「今天都好」。
+2. 「等你处理」色块：只放需要用户动手的事项（今天提醒过、之后没有任何后续记录的提醒），每条一个主动作
+   「现在运行」；失败已在时间线里时 MUST NOT 在这里重复失败详情。
+3. 「今天」时间线：每行是时间、状态图标、任务名、一句人话结果、一个主动作（已完成 =「打开」恢复该次运行的会话；
+   失败 =「看原因」；待处理 =「现在运行」；运行中 =「打开会话」）。
+4. 「接下来」行：下一件何时、怎么做；今天没有下一件时给一句说明。
+5. 「近 7 天」：按天一行汇总——每条运行都完成时写「N 次运行全部完成」；有失败时写「N 次运行，M 次失败」；没有失败但有
+   运行没跑完（终态回执缺失的残留记录）时写「N 次运行，M 次没有跑完」，MUST NOT 声称「全部完成」——可展开看当天每次运行；某任务的记录已
+   顶到保留上限时 SHALL 在区块底部显示一句保留上限提示。
+6. 「全部任务」：每任务一行——名称、「频率 · 做法」、行尾「…」菜单（暂停 / 恢复、立即运行、打开会话），可再展开看
+   频率、做法与最近几次。
+
+任务行与它展开的每条运行记录，当任务的目标 vault 不是用户当前打开的 vault 时 SHALL 以次要文字显示该 vault 的显示名
+（注册表显示名，即 vault 目录名）；目标 vault 是当前打开的 vault 时 MUST NOT 显示；MUST NOT 改变该行的匹配对象、游标
+空间与既有操作的语义。
+
+状态图标：已完成 SHALL 用 harness pane 工具调用完成态的**同一个**对勾图标资源与同一组颜色 token，MUST NOT 另造
+一份；失败、待处理、接下来、运行中按同一视觉族协调（失败 = 叉、待处理 / 接下来 = 空心环、运行中 = 实心点）。
+
+措辞 SHALL 是人话：三种触达方式统一为「到点先提醒你」「跑完通知你」「跑完不提醒你」，MUST NOT 出现暗示背着用户
+的措辞。
+
+失败详情（「看原因」）SHALL 显示：时间、卡在哪一步、原因、已重试几次；动作是「再试一次」与「打开会话看过程」。
+步骤与原因 SHALL 来自后端的闭集合码，MUST NOT 记录或显示 prompt、文档正文或 vault 路径；「已重试 N 次」SHALL 由
+同任务当天的重试记录推，推不出时 MUST NOT 显示这一项。
+
+面板的数据 SHALL 只来自配置（任务定义）与 `cron-state.json`（`last_fired` 与 `runs`），由后端读出后交给前端；前端
+MUST NOT 另存一份任务表或运行记录。两个计数（今天未解决的失败 / 今天待处理的提醒）SHALL 由 `runs` 派生，MUST NOT
+另立第二套运行状态；「未解决」= 该失败记录之后同一任务没有再完成过一次。
+
+#### Scenario: 没有任务时不显示任何入口
+
+- **WHEN** 配置无有效任务
+- **THEN** modeline 无 cron 指示钮；没有命令、没有空态面板；注册第一条任务并重载确认后指示钮出现，无需重启
+
+#### Scenario: 任务被全部移除时面板关闭
+
+- **WHEN** 面板开着时所有任务被移除
+- **THEN** 指示钮隐藏，面板随之关闭，不残留陈旧内容
+
+#### Scenario: 失败与待处理可瞥见
+
+- **WHEN** 一条 `silent-run` 任务今天运行失败且之后没有再完成过，用户未打开面板
+- **THEN** 指示钮带红色数字（失败次数），可访问名含对应状态词；「再试一次」成功后数字归零
+
+#### Scenario: 面板结构与行内菜单
+
+- **WHEN** 打开任务面板
+- **THEN** 自上而下是标题与汇总、「等你处理」、「今天」时间线、「接下来」、「近 7 天」、「全部任务」；全部任务每行
+  的行尾菜单提供暂停 / 恢复、立即运行、打开会话；面板内容与 `cron_task_list` 的回执同源
+
+#### Scenario: 失败详情与再试一次
+
+- **WHEN** 在时间线的失败行点「看原因」，随后点「再试一次」
+- **THEN** 详情显示时间、卡在哪一步、原因与（推得出时）已重试几次；再试一次在交互会话槽位重跑该任务，时间线新增一行
+
+#### Scenario: 浮层焦点纪律
+
+- **WHEN** 从指示钮打开面板，展开失败详情后按 Escape，再按一次；再次打开后 light dismiss 到另一控件
+- **THEN** 第一次 Escape 只收详情、面板仍在；第二次 Escape 关闭面板且焦点回到指示钮；light dismiss 不抢回焦点
+
+#### Scenario: 窄窗共存
+
+- **WHEN** 在 1200、700 与 560 CSS px 窗口下读取 modeline
+- **THEN** cron 指示钮在场且可点面积不小于 24×24、读屏名完整；栏宽入口、行号钮、主题钮仍在；modeline 无横向溢出
+
+#### Scenario: 面板点名非当前 vault
+
+- **WHEN** 任务的目标 vault 不是当前打开的 vault
+- **THEN** 任务行与它的运行记录以次要文字显示该 vault 的显示名（vault 目录名，不是绝对路径）；目标 vault 是当前
+  vault 的任务不显示
+
 ## ADDED Requirements
 
 ### Requirement: 运行装配与会话形态
@@ -110,7 +243,7 @@ MUST NOT 自动放行（`full` 档按该档语义直接执行）。
 权限：目标 vault 的三层指令上下文与 Skill 索引、`.lumir/permissions.json` 策略、审查环境、沙箱规则、工具
 路径解析与会话留存（`sessions/<目标 vault 的稳定 id>/`）SHALL 全部按目标 vault 取值。目标 vault 不是用户
 当前打开的 vault 时 SHALL 照常在后台运行，且 MUST NOT 切换用户当前 vault、MUST NOT 打开目标 vault。
-可派发性、可见性、并发、失败收口与可见面点名见「跨 vault 无人值守后台运行」。
+可派发性、可见性、并发与失败收口见「跨 vault 无人值守后台运行」；可见面点名见「运行记录」与「modeline cron 指示器与任务面板」。
 
 #### Scenario: 每次触发新会话
 
@@ -172,17 +305,11 @@ watch、不做全量枚举与建图、不写 `last_vault`、不写 vault 注册�
 
 **失败收口**：可派发性检查未通过时 MUST NOT 发起运行；运行本身失败 SHALL 走既有终态回执
 （`cron_run_finished(ok=false, error=…)`），MUST NOT 在同一本地日期内自动重试。跨 vault 无人值守失败 MUST NOT
-额外弹提示：失败 SHALL 出现在任务面板既有的失败可见面（modeline 指示钮的「有未读失败」态与面板的待处理区）；
+额外弹提示：失败 SHALL 出现在既有的失败可见面——modeline 指示钮的红色数字（未解决的失败次数）与任务面板「今天」时间线的失败行（带「看原因」）；「等你处理」色块只放待处理提醒，失败已在时间线里时 MUST NOT 在那里重复失败详情；
 `run-then-notify` 的结果通知照旧投递；`silent-run` 仍 MUST NOT 投递任何通知。
 
 **并发**：同一任务同一时刻 MUST NOT 有多个在途运行（既有口径）；不同任务 SHALL 允许同时在途，沿用既有
 provider 级并发闸；MUST NOT 新增后台运行总数上限。
-
-**可见面点名 vault**：任务面板的任务行与它展开的每条运行记录，当任务的目标 vault 不是用户当前打开的 vault 时
-SHALL 以次要文字显示该 vault 的显示名（注册表显示名，即 vault 目录名）；目标 vault 是当前打开的 vault 时 MUST NOT
-显示；MUST NOT 改变该行的匹配对象、游标空间与既有操作的语义。跨 vault 运行的运行记录 SHALL 额外带目标 vault 的
-显示名，这是对「运行记录」条字段闭集合（开始时间 / 来源 / 终态 / 会话标识）的增量例外；MUST NOT 记录 vault 绝对
-路径，显示名 MUST NOT 成为会话归属或派发判定的依据。
 
 **用户在场发起的运行不受本条约束**：点击 `notify-then-run` 通知、面板的「现在运行」与「立即运行」SHALL 一律
 允许经既有 vault 打开链路切到目标 vault（用户在场即意图）。当前 vault 有未保存修改时 MUST NOT 自动丢弃修改，
@@ -226,14 +353,8 @@ SHALL 走既有切换前置门；用户未选择继续时该次运行不落地�
 #### Scenario: 跨 vault 失败不上屏额外提示
 
 - **WHEN** 一次跨 vault 无人值守运行以失败终态结束
-- **THEN** 不弹额外提示；失败出现在任务面板的失败可见面；`run-then-notify` 照旧投递结果通知、`silent-run` 不投递
+- **THEN** 不弹额外提示；失败出现在 modeline 指示钮的红色数字与任务面板「今天」时间线的失败行（带「看原因」），  「等你处理」色块不重复失败详情；`run-then-notify` 照旧投递结果通知、`silent-run` 不投递
   任何通知；`last_fired` 保持交接被接受时写入的值
-
-#### Scenario: 面板点名非当前 vault
-
-- **WHEN** 任务的目标 vault 不是当前打开的 vault
-- **THEN** 任务行与它的运行记录以次要文字显示该 vault 的显示名（vault 目录名，不是绝对路径）；目标 vault 是当前
-  vault 的任务不显示
 
 #### Scenario: 用户在场发起的运行照旧切 vault
 

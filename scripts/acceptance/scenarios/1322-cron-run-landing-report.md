@@ -34,17 +34,24 @@ steps:
       - label: 运行记录带落地目标，且 path 是 vault 相对路径（不含 vault 根）
         file:
           path: "env:cron-state.json"
-          has: '"landing":{"path":"cron-landing-target.md"'
+          # cron-state.json 由 `cron::save_state` 用 `serde_json::to_string_pretty` 写出（键值之间有
+          # 空格、嵌套对象换行）。紧凑形态的子串（`"landing":{"path":…`）在 pretty JSON 下恒不命中
+          # （正向恒假红），紧凑形态的 `"path":"/` 负向判据则恒真（假绿）——判据一律写成容忍空白的正则。
+          has: '/"path":\s*"cron-landing-target\.md"/'
       - label: 落地目标含回报时的 heading / line / revision（revision 是内容指纹，不含路径）
         file:
           path: "env:cron-state.json"
-          has: '"heading":"今天的标题","line":3,"revision":"'
+          has: '/"heading":\s*"今天的标题",\s*"line":\s*5,\s*"revision":\s*"/'
       - label: 结果通知台账条目带同一份落地目标（同源快照，供点击落地）
         file:
           path: "env:cron-state.json"
-          has: '"landing":{"path":"cron-landing-target.md","heading":"今天的标题","line":3,'
+          # 锚在**台账条目自己的字段序列**上（`NoticeRecord` 的声明序：task → kind → date →
+          # session_id? → landing?）：不锚的话，运行记录里那份同形对象就能满足它，等于没判「台账条目带」。
+          # `session_id` 对结果通知在场（终态回执带会话），写成可选段以免它缺席时误判。
+          has: '/"task":\s*"acc-cron-landing",\s*"kind":\s*"result",\s*"date":\s*"[^"]+",(?:\s*"session_id":\s*"[^"]+",)?\s*"landing":\s*\{\s*"path":\s*"cron-landing-target\.md"/'
       - label: 状态文件里不出现任何绝对路径（落地目标只落 vault 相对路径）
         file:
           path: "env:cron-state.json"
-          count: { pattern: '"path":"/', exact: 0 }
+          # 判据是「path 的值以 `/` 开头」= 绝对路径；只写 `"path":\s*"` 会把相对路径也数进去（假红）。
+          count: { pattern: '/"path":\s*"[/]/', exact: 0 }
 ---

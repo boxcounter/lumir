@@ -24,7 +24,7 @@ ADR 0015 Context 的结论：机制本身通用，差距在「调度只有每天
 
 ## What Changes
 
-逐条对应 `specs/cron/spec.md` 的增量（9 个 MODIFIED + 1 个 ADDED）：
+逐条对应 `specs/cron/spec.md` 的增量（11 个 MODIFIED + 1 个 ADDED）：
 
 1. **任务形状加 `every_hours`**（MODIFIED「通用定时任务机制」）：`{id, name, vault, at, days?, every_hours?, prompt, …}`；
    `every_hours` 只表达「以 `at` 为相位、每隔整数小时」，机制 MUST NOT 从中解析任何任务知识。
@@ -40,29 +40,33 @@ ADR 0015 Context 的结论：机制本身通用，差距在「调度只有每天
 5. **触达策略的「当日」口径改为「应触发时刻」**（MODIFIED「三档触达策略」）：「记录当日已触发」→「记录该时刻已触发」，
    「同一本地日期内不自动重试」→「同一应触发时刻内不自动重试」。
 6. **注册 / 恢复种子改为时刻粒度**（MODIFIED「运行时任务集重载」）：注册时已过点写「最近一个已过点的应触发时刻」种子。
-7. **token 成本与错过留痕**（ADDED「运行成本与错过留痕」）：运行记录加 `usage`（input/output tokens）与 `missed`
-   （只补最近一次时被跳过的时刻数）；列表每行显示「今日 token 用量」，展开记录显示每次用量与「补跑，错过 N 次」，
-   小时级任务调度摘要显示「每 N 小时」。本 requirement 是对 change 1 的「运行记录」「modeline cron 指示器与任务列表」
-   的补充，见「依赖」。
+7. **token 成本与错过留痕**（MODIFIED「运行记录」+ MODIFIED「modeline cron 指示器与任务面板」+ ADDED「运行成本与错过留痕」）：
+   运行记录加 `usage`（input/output tokens）与 `missed`（只补最近一次时被跳过的时刻数）——落成对「运行记录」的 MODIFIED；
+   列表每行显示「今日 token 用量」、展开记录显示每次用量与「补跑，错过 N 次」、小时级任务调度摘要显示「每 N 小时」——
+   落成对「modeline cron 指示器与任务面板」的 MODIFIED；ADDED「运行成本与错过留痕」只留 living 里没有的那条规则
+   （今日 token 用量由当日记录求和派生、MUST NOT 另存累计字段）。见「依赖」。
 8. **能力告知**（MODIFIED「定时任务能力告知与外部调度器禁令」）：告知「每小时 / 每隔几小时」用 `every_hours` 表达，禁令不变。
 
 ## 依赖
 
-本 change 是 ADR 0015 落地拆分的**有序链第 2 环**，依赖在途 change `add-cron-task-visibility-dec20`（第 1 环）先归档。
-第 1 环 MODIFIED 了「通用定时任务机制」「运行时定时守护」「任务定义与配置校验」「对话式任务注册」「定时任务能力告知」，
-本 change 对它们五个的 MODIFIED 以第 1 环的增量文本为底稿；第 1 环在收尾期若再改这些 requirement，本 change 的 MODIFIED
-需按新文本重做。
 
-**对第 1 环 ADDED 的 requirement 的处理**：第 1 环 ADDED 了「任务暂停」「立即运行」「运行记录」「modeline cron 指示器与
-任务列表」。本 change 的 token 成本 / 错过留痕 / 列表展示落在它们之上，但**不以 MODIFIED 形式改它们**——`docs-check.sh` 的
-归档对账门禁拒绝「MODIFIED 指向尚未并入 living 的 requirement」（本 change 与第 1 环同批在途时 living 还没有这四条），
-故以 ADDED「运行成本与错过留痕」补充（引用「运行记录」与「modeline cron 指示器与任务列表」为基底）。第 1 环归档后，
-这条 ADDED 与第 1 环的「运行记录」「modeline」并列生效，其中「运行记录」的「每条记录只含」白名单由本 ADDED 追加两字段。
-「任务暂停」「立即运行」里的「当日种子 / 当日的定时触发」字样不逐字改写，按「触发去重状态与持久化」的种子新定义
-（最近一个已过点的应触发时刻）理解。
+本 change 是 ADR 0015 落地拆分的**第 2 项**；第 1 项 `add-cron-task-visibility-dec20` 已于 2026-12-23 归档。
+第 1 项 MODIFIED 了「通用定时任务机制」「运行时定时守护」「任务定义与配置校验」「对话式任务注册」「定时任务能力告知」，
+本 change 对它们五个的 MODIFIED 以归档后的 living 现行正文为底稿（正文已按归档后的 living 核对）；此后若又有 change 改
+这些 requirement 并归档，本 change 的 MODIFIED 需按新文本重做。
 
-跨 vault 后台运行（第 3 环）、脚本执行者与落地动作（第 4 环）不在本 change；本 change 的「目标 vault 未打开时延后」语义
-沿用现状，留给第 3 环改写。
+**对第 1 项 ADDED 的 requirement 的处理**：第 1 项 ADDED 了「任务暂停」「立即运行」「运行记录」「modeline cron 指示器与
+任务面板」，四条都已随它归档进 living spec。起草时的门禁约束（`docs-check.sh` 的归档对账门禁拒绝「MODIFIED 指向尚未并入
+living 的 requirement」）已解除，本 change 的 token 成本 / 错过留痕 / 列表展示已按归档后的 living 改写成对「运行记录」与
+「modeline cron 指示器与任务面板」的两条 MODIFIED（正文 = 现行正文 + 本 change 的改动），ADDED「运行成本与错过留痕」只留
+living 里没有的派生规则。「任务暂停」「立即运行」里的「当日种子 / 当日的定时触发」字样不逐字改写，按「触发去重状态与持久化」
+的种子新定义（最近一个已过点的应触发时刻）理解。
+跨 vault 后台运行（第 3 项）、脚本执行者与落地动作（第 4 项）不在本 change；本 change 的「目标 vault 未打开时延后」语义
+沿用现状，留给第 3 项改写。
+
+**归档顺序（有序链，串行）**：add-cron-run-landing-dec22 → add-cron-hourly-schedule-dec21 → add-cron-cross-vault-run-dec21 → add-cron-script-executor-dec22；后一环归档前按前一环归档后的 living 重做底稿。本 change 在这条链里排第 2：
+`add-cron-run-landing-dec22` 归档后，本 change 对「运行记录」与「modeline cron 指示器与任务面板」的 MODIFIED 需按它归档后的
+living 重做底稿。
 
 ## Non-goals
 
@@ -70,10 +74,10 @@ ADR 0015 Context 的结论：机制本身通用，差距在「调度只有每天
 - 跨 vault 后台运行：目标 vault 未打开时仍延后（ADR 0015 拆分第 3 项，另立 change）。
 - 脚本执行者：本 change 所有任务仍是 agent 任务；token 字段为未来脚本任务留空（缺省）。
 - 落地动作（点击后打开文件定位）：ADR 0015 拆分第 4 项。
-- 任务列表里新建 / 编辑 / 删除任务的界面入口：仍经对话或手改配置（沿用第 1 环的只读列表 + 三操作）。
+- 任务列表里新建 / 编辑 / 删除任务的界面入口：仍经对话或手改配置（沿用第 1 项的只读列表 + 三操作）。
 - 运行记录的长期历史与检索：仍只保留每任务最近 10 条。
 - 通知正文、权限流程、三档触达策略的**行为**语义：除「当日 → 时刻」口径外不变。
-- 任务名称、暂停、立即运行、运行记录本身：这些是第 1 环的产物，本 change 只在其上叠「小时级」与「token 成本」。
+- 任务名称、暂停、立即运行、运行记录本身：这些是第 1 项的产物，本 change 只在其上叠「小时级」与「token 成本」。
 
 ## 需要裁决的事项（附推荐默认值，spec 增量按推荐写就）
 
@@ -105,14 +109,14 @@ ADR 0015 Context 的结论：机制本身通用，差距在「调度只有每天
 
 ## Impact
 
-- 影响的 specs：`cron`（9 个 MODIFIED + 1 个 ADDED，无 REMOVED）。
+- 影响的 specs：`cron`（11 个 MODIFIED + 1 个 ADDED，无 REMOVED）。
 - 影响的代码：`src-tauri/src/cron.rs`（`every_hours` 解析与校验、应触发时刻计算、`decide`/`next_fire`/`plan_reload` 改时刻
   粒度、`last_fired` 改时刻键、`runs` 加 `usage`/`missed`、schema 升 2）、`src-tauri/src/config.rs`（`CronTask.every_hours`）、
   `src-tauri/src/harness/tools.rs`（`cron_task_create` 加 `every_hours`、`list` 回执加 token 用量）、`src-tauri/src/lib.rs`
   （运行终态回执捕获会话 usage 差值）、前端 modeline 列表（调度摘要 + 今日 token + 补跑标记）、`src/bindings/**`（ts-rs 重导出）、
   文案表、`lumir` skill 重新生成。
 - 验收面：视觉门禁新增「小时级调度摘要 + 今日 token + 补跑标记」场景；真机验收新增「小时级触发 / 只补最近一次 / 今日 token
-  求和」场景；既有通知标题场景的回扫由第 1 环承担，本 change 回扫「当日去重 → 时刻去重」相关既有场景期望。
+  求和」场景；既有通知标题场景的回扫由第 1 项承担，本 change 回扫「当日去重 → 时刻去重」相关既有场景期望。
 - 关联约束：冷启动 <300ms（应触发时刻集合懒算，不进启动路径）；不改写源文件铁律不受影响（本 change 不碰 vault）；
   变更默认直接切断（schema 升版不做迁移）。
 

@@ -1,10 +1,10 @@
 ## MODIFIED Requirements
 
-<!-- 基线说明：以下四条 requirement 的基线是仓内在途 change `add-cron-task-visibility-dec20` 的 delta 版本（它 MODIFIED 了同样四条）。
-     本 change MUST 在它归档之后归档；它若再改这几条，本 delta 需按新文本重做。
-     「运行记录」「立即运行」「modeline cron 指示器与任务列表」由该 change 以 ADDED 定义、living 里尚无：归档对账门禁
-     不接受指向 living 之外 requirement 的 MODIFIED，故本 change 不 MODIFY 它们，脚本运行的记录字段、立即运行与结果通知
-     点击的例外写进下方 ADDED 的「脚本运行的记录、超时与失败收口」，并显式声明是增量例外。 -->
+<!-- 基线说明：以下四条 requirement 的基线是已归档 change `add-cron-task-visibility-dec20` 并入 living 后的现行正文（它 MODIFIED 了
+     同样四条，2026-12-23 归档）；本 delta 的正文已按归档后的 living 核对。此后若又有 change 改这几条并归档，本 delta 需按新文本重做。
+     「运行记录」「立即运行」「modeline cron 指示器与任务面板」已随该 change 归档进 living：现在对它们写 MODIFIED 的门禁前提已成立，
+     本 change 仍不 MODIFY 它们（是否改写成 MODIFIED 待编排方裁决），脚本运行的记录字段、立即运行与结果通知点击的例外写进下方
+     ADDED 的「脚本运行的记录、超时与失败收口」，并显式声明是增量例外。 -->
 
 ### Requirement: 通用定时任务机制
 
@@ -344,6 +344,210 @@ systemd timer / 登录项 / 第三方调度器）；用户要求「应用没运�
 - **THEN** 抽样检查：前一种情形走调度工具而非 `cli_run` 手搓调度；后一种情形说明边界而不是自己
   搭 launchd。不满足时作为提示词迭代输入，MUST NOT 据此判本次实现失败
 
+### Requirement: 运行记录
+
+守护线程 SHALL 为每条任务保存最近的运行记录，落在 `cron-state.json` 的 `runs` 段（键为任务 `id`，每任务至多 10 条，
+新记录挤出最旧的）。每条记录 SHALL 只含：开始时间、来源（`scheduled` / `manual` / `click`）、终态
+（`completed` / `failed` / `in_flight` / `notified`）、会话标识、失败归类（闭集合：卡在哪一步 + 原因，仅 `failed`
+在场）与「是否由再试一次发起」的标记。MUST NOT 记录 prompt、运行正文或 vault 路径，也 MUST NOT 记录上游错误码
+原文——归类后的两个闭集合码是失败原因的唯一留存形态。
+`notify-then-run` 的「已通知、未点击」SHALL 作为一条终态为 `notified` 的记录出现，使用户能看到「提醒过但没处理」。
+
+写者 SHALL 仍只有守护线程一处；任务面板与 `cron_task_list` 只读。`runs` 的读取纪律与该文件其余字段相同：缺失或
+损坏时读作空记录，MUST NOT 报错、MUST NOT 阻断启动。任务从配置删除后其记录惰性残留，面板 MUST NOT 显示已删除任务。
+
+脚本运行的记录：会话标识字段 SHALL 为空（脚本运行没有会话）；失败归类并入上述「失败归类」字段并扩展其闭集合——步骤沿用现行
+两档闭集合 `start` / `run`（脚本语境下的人话分别是「未发起」/「脚本执行」），原因码闭集合在本 change 扩展为 living 现行五码
+（`busy` / `vault` / `model` / `stopped` / `other`）加上 ADDED「脚本运行的记录、超时与失败收口」列出的脚本码；该 ADDED 条是脚本码的
+唯一真源，本 MODIFIED 不重复列举。MUST NOT 另立一个失败归类字段；除此之外 SHALL 额外记：退出码、耗时、确认时的脚本指纹、当次生效的能力清单（可写目录
+与网络主机，vault 相对路径，MUST NOT 含绝对路径）。脚本运行的记录 MUST NOT 记脚本 stdout / stderr、脚本全文、脚本路径或
+vault 绝对路径。
+
+脚本运行未被发起时 SHALL 记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、带对应原因码），MUST NOT 新增第五种终态；
+这类运行 MUST NOT 写 `last_fired`（见「脚本运行的记录、超时与失败收口」）。面板按既有失败行呈现（带「看原因」）。
+
+#### Scenario: 运行记录随终态更新
+
+- **WHEN** 一次 `run-then-notify` 运行开始，随后完成
+- **THEN** 该任务的 `runs` 先出现一条 `in_flight` 记录，完成后同一条变为 `completed` 且带会话标识；条目不含 prompt
+
+#### Scenario: 失败记录只留闭集合归类
+
+- **WHEN** 一次运行以错误码 `harness_network_failed` 失败
+- **THEN** 该条记录带失败归类（卡在「跑到一半」、原因「模型服务」），不含错误码原文、不含 prompt 与 vault 路径
+
+#### Scenario: 记录上限
+
+- **WHEN** 某任务已有 10 条记录，又发生一次运行
+- **THEN** 最旧一条被挤出，记录数保持 10；面板的「近 7 天」区块底部给出一句保留上限提示
+
+#### Scenario: 已通知未点击可见
+
+- **WHEN** `notify-then-run` 任务到点投递了通知，用户整天没有点击
+- **THEN** 该任务有一条终态为 `notified` 的记录；面板的「等你处理」色块里出现这一条
+
+#### Scenario: 脚本运行的记录字段
+
+- **WHEN** 一条脚本任务完成一次运行（退出码 0，耗时 1.2 秒）
+- **THEN** 该任务的 `runs` 出现一条终态 `completed` 的记录，含开始时间、来源、退出码、耗时、失败归类为空、脚本指纹、
+  能力清单（vault 相对路径）；会话标识为空；记录里 grep 不到脚本输出、脚本全文、脚本路径与 vault 绝对路径
+
+### Requirement: 立即运行
+
+任务面板 SHALL 为每条任务提供「立即运行」（在「全部任务」行的行尾菜单里）。立即运行是用户在场的手动运行：SHALL
+不论任务的 `delivery` 档，一律在交互会话槽位发起运行（与点击 `notify-then-run` 通知同一段发起实现），
+使用户看见运行过程；目标 vault 不是当前 vault 时 SHALL 经既有 vault 打开链路切过去（用户的显式动作）。
+
+立即运行 MUST NOT 读写 `last_fired`：它不消耗也不重置当日的定时触发。立即运行 MUST 遵守「同一任务同一时刻不得
+有多个在途运行」：该任务已有在途运行时 SHALL 不发起新运行，改为打开该在途运行的会话。已暂停的任务 SHALL 仍可
+立即运行（暂停只管定时派发）。立即运行 SHALL 记入运行记录，来源标为手动。
+
+失败详情里的「再试一次」SHALL 走与「立即运行」**同一段**发起实现与同一套在途互斥判定，只在运行记录上多带一个
+「由再试一次发起」的标记（时间线据此把成功的那次标为「重试成功」，并把原失败行标为「已由重试解决」）。
+
+待处理提醒的主动作「现在运行」SHALL 语义等同点击那条到点通知：唤起并聚焦主窗口、必要时经既有 vault 打开链路
+打开目标 vault、在交互会话槽位发起运行；同日已跑过或已有在途运行时按点击通知的同一判定处置（只打开已有会话 /
+只聚焦），MUST NOT 另写一套。
+
+脚本任务没有交互会话槽位：面板的「立即运行」对脚本任务 SHALL 直接执行脚本（不发起模型回合、不装配会话），不适用本条
+「一律在交互会话槽位发起运行」与「改为打开该在途运行的会话」两句；仍遵守「同一任务同一时刻不得有多个在途运行」与
+「不读写 `last_fired`」，并记入运行记录（来源 `manual`）。
+
+#### Scenario: 立即运行不影响当日定时触发
+
+- **WHEN** 10:00 对一条 `at = "21:00"` 的任务点「立即运行」
+- **THEN** 交互会话槽位出现一次运行，prompt 作为用户消息在场；`cron-state.json` 的 `last_fired` 不变；21:00 照常触发
+
+#### Scenario: 已有在途运行时不重复发起
+
+- **WHEN** 一条任务的运行仍在途，用户再点「立即运行」
+- **THEN** 不新建会话、不产生新的模型请求；界面打开该在途运行的会话
+
+#### Scenario: 再试一次与立即运行同构
+
+- **WHEN** 在失败详情里点「再试一次」，随后该次运行完成
+- **THEN** 时间线新增一行并标注「重试成功」，原失败行标注「已由重试解决」；该任务的未解决失败计数归零
+
+#### Scenario: 现在运行等同点击通知
+
+- **WHEN** 在「等你处理」色块里对一条今天的待处理提醒点「现在运行」
+- **THEN** 窗口被唤起、目标 vault 未打开时先打开、交互会话槽位出现一次运行；当日已跑过时只打开已有会话
+
+#### Scenario: 立即运行直接执行脚本
+
+- **WHEN** 用户对一条脚本任务点「立即运行」，该任务没有在途运行
+- **THEN** 脚本直接执行（无交互会话槽位、无模型请求）；运行记录出现一条来源为 `manual` 的记录；`last_fired` 不变；
+  该任务已有在途运行时不再发起第二次
+
+### Requirement: 通知的投递与点击唤起
+
+系统 SHALL 经系统通知中心投递通知（macOS 上为通知中心；应用在后台、被遮挡或最小化时同样投递）。
+通知标题 SHALL 为任务的 `name`，正文 SHALL 是通用文案（「到点」/「已完成」/「运行失败」）；MUST NOT
+含任务 prompt 内容、文档正文或 vault 绝对路径。
+
+通知权限：存在至少一条有效任务时，系统 SHALL 在启动装载期检查通知权限；权限未决定 SHALL 申请
+一次（系统弹窗）；权限被拒 SHALL 给出一条人话 warning、MUST NOT 反复申请、MUST NOT 阻断守护的
+判定或非通知类功能。
+
+点击响应 SHALL 由两条通道接收，彼此不互为前提：macOS 打包实例由进程内常驻的 delegate 接收（跨进程
+恢复见「进程退出后的通知点击恢复」），非 macOS 平台与 macOS dev flavour 沿用投递时登记的等待回调。
+两条通道 MUST 交出**同一形状的已校验点击上下文**（request id、任务、通知种类、快照会话标识、派发
+本地日期）并进入同一段处置实现，MUST NOT 各写一套。
+
+上下文的来源按通道分，MUST NOT 互为前提：
+
+- **进程内通道**（所有平台）：投递时 SHALL 把该条通知的上下文按 request id 登记进**进程内上下文表**
+  ——任务、通知种类、结果 / 失败通知的会话快照在投递点都已知；点击时由 macOS 的 delegate 回调或
+  非 macOS 的等待回调按 request id 取用（实现 MAY 用逐条闭包携带同一份上下文，判据是「按 request
+  id 可取、不读持久化台账」）。MUST NOT 因为「本机没有台账」而降级成只传任务 id。
+- **跨进程通道**（仅 macOS 打包实例）：上下文由通知台账校验得出（台账只在 macOS 打包实例写入）。
+
+动作标识 SHALL 在平台层归一化：系统默认动作（`UNNotificationDefaultActionIdentifier`）归一为内部
+`tap`，MUST NOT 依赖任何依赖库的转换层（自持后那一层已不存在）；dismiss 与自定义动作 MUST 保持
+非处置路径。收到 `tap` 后，系统 SHALL 按上下文里的通知种类执行：`notify-then-run` → 唤起并聚焦主
+窗口、必要时经既有 vault 打开链路打开目标 vault、在交互会话槽位发起运行；`run-then-notify` →
+唤起并聚焦主窗口、恢复**该条通知对应的那次运行**的会话（取自上下文快照：进程内通道来自投递点构造
+的那份，跨进程通道来自台账，MUST NOT 用任务的最新会话）。任一步失败 SHALL 落一条诊断事件并给人话
+反馈，MUST NOT 静默。诊断事件 SHALL 带 `source` 字段区分来源（进程内 / 跨进程恢复）。
+
+重复点击同一通知 SHALL 幂等：当日该任务已有运行会话时，只聚焦并打开该会话，MUST NOT 重复发起
+运行，MUST NOT 产生重复的模型请求。
+
+点击结果通知（`run-then-notify` / `silent-run` 的终态通知，以及幂等重复点击）时的**键盘焦点** SHALL
+保持在点击前的正文编辑器上：系统 SHALL 展开 harness pane 并恢复该次运行的会话（pane 已存在时同样
+确保可见与内容恢复），但 MUST NOT 把焦点移到 harness composer，MUST NOT 改变正文的阅读位置。显式
+打开 / 切换 harness（`harness.toggle` 等用户主动动作）的 composer 聚焦行为 MUST NOT 受此条影响。
+
+脚本运行没有会话可恢复：`run-then-notify` 的结果通知被点击时 SHALL 只唤起窗口并打开任务列表，MUST NOT 尝试恢复会话、
+MUST NOT 重新运行（脚本运行的会话标识为空）。
+
+#### Scenario: 到点通知内容
+
+- **WHEN** `notify-then-run` 任务到点，通知被投递
+- **THEN** 通知标题为任务 `name`，正文为通用文案；不含 prompt、文档内容或绝对路径
+
+#### Scenario: 点击通知发起运行
+
+- **WHEN** 通知已投递，用户点击通知本体
+- **THEN** 主窗口被唤起并置于前台；目标 vault 未打开时先打开；交互会话槽位出现一次新运行，任务的
+  prompt 作为用户消息在场；运行事件与结果可在界面上观察
+
+#### Scenario: 结果通知点击恢复会话
+
+- **WHEN** `run-then-notify` 的结果通知被点击
+- **THEN** 窗口被唤起，该次运行的会话被恢复并可继续对话；不产生第二次运行
+
+#### Scenario: 结果通知点击不抢正文焦点
+
+- **WHEN** 文档编辑器持有键盘焦点时，用户点击 `run-then-notify` 的结果通知（harness pane 关闭或已
+  打开两种状态）
+- **THEN** 窗口被唤起、harness pane 展开 / 保持可见、该次运行的会话恢复并可继续对话；键盘焦点仍在
+  正文编辑器，正文的阅读位置不变；随后的键入落在正文而不是 harness composer
+
+#### Scenario: 默认动作归一化为 tap
+
+- **WHEN** 用户点击通知正文，系统报告的 `actionIdentifier` 是
+  `UNNotificationDefaultActionIdentifier`
+- **THEN** 平台层把它归一化为内部 `tap`，该次点击进入处置（发起运行或恢复会话）；`dismiss` 与
+  自定义动作不进入处置，只按既有防御性口径落 warning
+
+#### Scenario: 非 macOS 无台账仍能点击恢复
+
+- **WHEN** 非 macOS 平台上一条 `run-then-notify` 的结果通知被点击，而本机没有任何持久化台账
+  （`notices` 段为空或不存在）
+- **THEN** 点击上下文由投递时登记的进程内上下文表构造（闭包携带同一份；任务、通知种类、该次运行
+  的会话快照），进入同一段处置并恢复该次会话；`cron_click.source` 为 `in-process`；MUST NOT 因
+  「台账查不到」而拒绝
+
+#### Scenario: 台账写失败后同进程点击照常
+
+- **WHEN** 一条通知的台账条目落盘失败（warning 已记），此后**同一进程内**该通知被点击
+- **THEN** 上下文由投递点登记的进程内上下文表给出，点击照常处置（发起运行或恢复该次会话）；
+  MUST NOT 落 `notice_unknown`，MUST NOT 因台账缺失拒绝
+
+#### Scenario: 两种来源共用同一段处置
+
+- **WHEN** 一条通知在投递它的进程内被点击，另一条在进程退出后被点击
+- **THEN** 两者落到同一段处置实现，并交出同一形状的已校验点击上下文（request id、任务、通知
+  种类、快照会话标识、派发日期）：vault 打开、窗口唤起、发起运行或恢复会话的行为逐项相同；
+  诊断里仅以 `cron_click.source` 区分来源
+
+#### Scenario: 权限被拒
+
+- **WHEN** 用户拒绝通知权限，配置含合法任务
+- **THEN** 启动不失败，产生一条人话 warning；到点不投递通知、不写 `last_fired`；其它任务形态
+  （如 `silent-run`）的判定与运行不受影响
+
+#### Scenario: 重复点击幂等
+
+- **WHEN** 同一 `notify-then-run` 通知被连续点击两次，第一次已发起运行
+- **THEN** 第二次只聚焦并打开已有运行会话；不新建第二个会话、不产生第二次模型请求
+
+#### Scenario: 结果通知点击不恢复会话
+
+- **WHEN** 用户点击一条脚本任务的结果通知
+- **THEN** 窗口被唤起并打开任务列表；不恢复任何会话、不重新运行脚本、不产生模型请求
+
 ## ADDED Requirements
 
 ### Requirement: 脚本执行者
@@ -369,20 +573,21 @@ Lumir 配置目录不可读）。
 沙箱无法建立时 SHALL fail-closed（命令不执行）。脚本执行者 MUST NOT 使用 `escalate`。
 
 **沙箱级别**：能力清单的运行时强制依赖沙箱级别 `strict`。目标 vault 的沙箱级别为 `permissive`（写不限）或 `off`（不经沙箱）时，
-脚本任务 SHALL 不发起运行，按「运行被跳过」处理（不写 `last_fired`），落一条可区分的跳过记录，并给出一句人话
-（「当前沙箱级别无法按能力清单限制写入范围」）。
+脚本任务 SHALL 不发起运行：不写 `last_fired`，记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、原因
+`sandbox_level_unsupported`），面板按既有失败行呈现（带「看原因」），失败详情给出那句人话（「当前沙箱级别无法按能力清单
+限制写入范围」）。
 
 **运行前指纹兜底**：每次运行前 SHALL 用 `fs_io::file_revision`（文件内容 sha256）计算脚本当前内容，与任务配置里确认时的
-`script_sha256` 比对。两者不一致 ⇒ **拒绝运行**：按「运行被跳过」处理（不写 `last_fired`，当日下一次拉取触发会重新评估），
-落一条诊断事件，并给出一句人话提示「脚本已改动，确认后才会再运行」。重新确认 SHALL 走 `cron_task_confirm_script`
+`script_sha256` 比对。两者不一致 ⇒ **拒绝运行**：不写 `last_fired`（当日下一次拉取触发会重新评估），记一条终态为 `failed` 的
+运行记录（步骤 `start`「未发起」、原因 `fingerprint_mismatch`），落一条诊断事件，面板按既有失败行呈现（带「看原因」）并给出
+那句人话提示「脚本已改动，确认后才会再运行」。重新确认 SHALL 走 `cron_task_confirm_script`
 （同一张批准卡）；脚本内容变了但能力清单不变时是一次确认，能力清单变了时重新批准新增的能力；只收窄不需要重新批准。
-脚本不存在或不可读时 SHALL 同样按跳过处理，并给出可区分的人话提示。
+脚本不存在或不可读时 SHALL 同样不发起运行：记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、原因 `script_missing`或 `script_unreadable`），不写 `last_fired`，面板失败行给出可区分的人话提示。
 
 **不调模型**：脚本运行 MUST NOT 发起任何模型回合、MUST NOT 装配会话、MUST NOT 落会话留存。
 
 **跨 vault**：脚本运行的 vault 根 SHALL 是任务配置的目标 vault。目标 vault 未打开时 SHALL 依赖跨 vault 后台运行能力的
-vault 作用域构造与可派发性检查（该能力尚未落地时，脚本任务在目标 vault 不是当前打开的 vault 时同样不运行，沿用既有
-`vault_not_current` 跳过），MUST NOT 切换用户当前 vault。
+vault 作用域构造与可派发性检查（该能力尚未落地时，脚本任务在目标 vault 不是当前打开的 vault 时同样不发起运行：记一条终态为 `failed` 的运行记录、步骤 `start`「未发起」、原因复用 `vault`，不写 `last_fired`），MUST NOT 切换用户当前 vault。
 
 #### Scenario: 三档下脚本运行都不送审
 
@@ -393,7 +598,7 @@ vault 作用域构造与可派发性检查（该能力尚未落地时，脚本�
 
 - **WHEN** 任务的 `write_dirs` 是 `["logs/"]`，脚本内容是写 `logs/a.txt`、写 `notes/b.md`、写 `/tmp/x`、写另一个已登记 vault
 - **THEN** 只有 `logs/a.txt` 写入成功；其余三项以权限错误失败；该次运行按失败收口（归类 `write_out_of_scope`）
-  并出现在任务面板的「等你处理」区
+  并出现在任务面板「今天」时间线的失败行（带「看原因」）
 
 #### Scenario: 能力清单不收窄读
 
@@ -403,25 +608,26 @@ vault 作用域构造与可派发性检查（该能力尚未落地时，脚本�
 #### Scenario: forbid 命中时脚本不运行
 
 - **WHEN** 目标 vault 的命令规则含 `{"pattern": "bash", "decision": "forbid"}`，一条 `interpreter = bash` 的脚本任务到点
-- **THEN** 该次运行被确定性拒绝、脚本不执行；落一条归因为 `forbidden` 的跳过记录；不写 `last_fired`
+- **THEN** 该次运行被确定性拒绝、脚本不执行；运行记录为终态 `failed`、步骤 `start`「未发起」、原因 `forbidden`；不写 `last_fired`
 
 #### Scenario: 脚本改动后拒绝运行
 
 - **WHEN** 一条脚本任务确认后，用户在编辑器里把 `.lumir/scripts/<script>` 改动了一个字节，任务到点
-- **THEN** 该次运行不执行；`cron-state.json` 的 `last_fired` 不写；面板与诊断面出现「脚本已改动，确认后才会再运行」；
+- **THEN** 该次运行不执行；`cron-state.json` 的 `last_fired` 不写；运行记录为终态 `failed`、步骤 `start`「未发起」、原因
+  `fingerprint_mismatch`；面板「今天」时间线出现失败行（带「看原因」）并显示「脚本已改动，确认后才会再运行」；
   用户经 `cron_task_confirm_script` 重新确认后，当日下一次拉取触发即恢复运行
 
 #### Scenario: 脚本不存在
 
 - **WHEN** 任务到点，`.lumir/scripts/<script>` 不存在或不可读
-- **THEN** 该次运行不执行；落一条归因为 `script_missing` 或 `script_unreadable` 的跳过记录；不写 `last_fired`；
-  提示写明该任务的脚本文件找不到
+- **THEN** 该次运行不执行；运行记录为终态 `failed`、步骤 `start`「未发起」、原因 `script_missing` 或 `script_unreadable`；
+  不写 `last_fired`；面板失败行（带「看原因」）的提示写明该任务的脚本文件找不到
 
 #### Scenario: 非 strict 沙箱级别不运行
 
 - **WHEN** 目标 vault 的沙箱级别是 `permissive` 或 `off`，一条脚本任务到点
-- **THEN** 该次运行不发起；落一条归因为 `sandbox_level_unsupported` 的跳过记录；不写 `last_fired`；
-  面板出现「当前沙箱级别无法按能力清单限制写入范围」
+- **THEN** 该次运行不发起；运行记录为终态 `failed`、步骤 `start`「未发起」、原因 `sandbox_level_unsupported`；不写 `last_fired`；
+  面板「今天」时间线出现失败行（带「看原因」）并显示「当前沙箱级别无法按能力清单限制写入范围」
 
 #### Scenario: 脚本读不到 deny、写不了策略目录与其他 vault
 
@@ -448,50 +654,43 @@ vault 作用域构造与可派发性检查（该能力尚未落地时，脚本�
 
 - **WHEN** 一条脚本任务到点，目标 vault 不是用户当前打开的 vault，跨 vault 后台运行已落地
 - **THEN** 该次运行按目标 vault 的根、策略与沙箱在后台执行；用户当前 vault 不被切换；跨 vault 后台运行未落地时
-  该次运行按既有 `vault_not_current` 跳过、不写 `last_fired`
+  该次运行不发起：记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、原因复用 `vault`），不写 `last_fired`
 
 ### Requirement: 脚本运行的记录、超时与失败收口
 
-脚本运行的记录 SHALL 落在 `cron-state.json` 的同一 `runs` 段（键为任务 `id`，每任务至多 10 条，新记录挤出最旧的；
-写者仍只有守护线程）。脚本运行没有会话，其**会话标识字段 SHALL 为空**；在此基础上 SHALL 额外记五样：
-**退出码**、**耗时**、**失败归类码**、**确认时的脚本指纹**、**当次生效的能力清单**（可写目录与网络主机，vault 相对路径，
-MUST NOT 含绝对路径）——这是对「运行记录」条字段闭集合（开始时间 / 来源 / 终态 / 会话标识）的增量例外。
-脚本运行的记录 MUST NOT 记脚本 stdout / stderr、脚本全文、脚本路径或 vault 绝对路径。
+脚本运行的记录字段见「运行记录」条：会话标识为空、失败归类并入该条的「失败归类」字段、额外的退出码 / 耗时 / 脚本指纹 /
+当次生效的能力清单都在那一条里；本条只规定超时、输出、失败归类闭集合、越界写入的呈现与触达策略收口。
 
 **超时**：脚本运行 SHALL 沿用「整次调用截止时间 + 进程组清理」的既有口径，缺省 60 秒；任务可声明 `timeout`（1–1800 秒）。
-超时 SHALL 按失败收口（终态 `failed`，归类 `timeout`）。
+超时 SHALL 按失败收口（终态 `failed`，步骤 `run`「脚本执行」，原因 `timeout`）。
 
 **输出**：脚本的 stdout / stderr SHALL 沿用单侧 10,000 字符截断的既有口径，但只进诊断通道——MUST NOT 落 `cron-state.json`、
 MUST NOT 落会话留存、MUST NOT 进入任何模型上下文。
 
-**失败归类**（闭集合）：`exit_nonzero`（退出码非零）、`timeout`、`write_out_of_scope`（写入超出能力清单被沙箱拒绝）、
-`sandbox_unavailable`、`policy_invalid`、`script_missing`、`script_unreadable`、`fingerprint_mismatch`、`forbidden`、
-`sandbox_level_unsupported`、`vault_unavailable`。其中 `exit_nonzero`、`timeout` 与 `write_out_of_scope` 是**运行到达终态**：
-运行被发起（交接被接受）时已写 `last_fired`，当日 MUST NOT 自动重试；其余八类是**运行未被发起**（跳过）：MUST NOT 写
-`last_fired`，当日下一次拉取触发会重新评估。
+**失败归类**（两级，沿用「运行记录」条的「卡在哪一步 + 原因」结构）：步骤沿用现行两档闭集合 `start` / `run`，脚本语境下的人话
+是「未发起」/「脚本执行」；原因码在现行 `busy` / `vault` / `model` / `stopped` / `other` 之外扩展出脚本运行的原因码，逐个如下：
 
-**越界写入的呈现**：`write_out_of_scope` 的失败 SHALL 出现在任务面板的「等你处理」区（失败可见面），并显示被拒的写入目标
-（落在目标 vault 内时显示 vault 相对路径，落在目标 vault 之外时只显示「目标 vault 之外」，MUST NOT 显示绝对路径）。
-运行器识别不出被拒路径时 SHALL 按退出码收口，失败照常出现在同一可见面。
+- 步骤 `run`「脚本执行」：`exit_nonzero`（退出码非零）、`timeout`（超过任务声明的 `timeout` 或缺省 60 秒）、
+  `write_out_of_scope`（写入超出能力清单被沙箱拒绝）。这三类是**运行到达终态**：运行被发起（交接被接受）时已写 `last_fired`，
+  当日 MUST NOT 自动重试。
+- 步骤 `start`「未发起」：`sandbox_unavailable`、`policy_invalid`、`script_missing`、`script_unreadable`、
+  `fingerprint_mismatch`、`forbidden`、`sandbox_level_unsupported`，以及 `vault_unavailable`——后者与现行原因码 `vault`
+  （目标 vault 打不开 / 不是当前 vault）语义相同，SHALL 复用 `vault`，MUST NOT 另造同义码。这八类是**运行未被发起**：
+  MUST NOT 写 `last_fired`，当日下一次拉取触发会重新评估；记录终态仍为 `failed`（步骤「未发起」），MUST NOT 新增终态档。
+
+**越界写入的呈现**：`write_out_of_scope` 的失败 SHALL 出现在既有的失败可见面——modeline 指示钮的红色数字（未解决的失败
+次数）与任务面板「今天」时间线的失败行（带「看原因」），并显示被拒的写入目标（落在目标 vault 内时显示 vault 相对路径，
+落在目标 vault 之外时只显示「目标 vault 之外」，MUST NOT 显示绝对路径）；「等你处理」色块只放待处理提醒，失败已在时间线里时
+MUST NOT 在那里重复失败详情。运行器识别不出被拒路径时 SHALL 按退出码收口，失败照常出现在同一可见面。
 
 **触达策略收口**：脚本运行按任务的三档触达策略收口——`notify-then-run` 到点照旧只投通知；`run-then-notify` 在终态后投递结果通知
-（正文只表明「已完成」或「运行失败」）；`silent-run` MUST NOT 投递任何通知。失败 SHALL 出现在任务面板既有的失败可见面。
+（正文只表明「已完成」或「运行失败」）；`silent-run` MUST NOT 投递任何通知。失败 SHALL 出现在上述失败可见面（指示钮的红色数字与「今天」时间线的失败行）。
 
-**无会话的例外**：脚本运行没有会话可恢复，因此（a）`run-then-notify` 的结果通知被点击时 SHALL 只唤起窗口并打开任务列表，
-MUST NOT 尝试恢复会话、MUST NOT 重新运行；（b）面板的「立即运行」对脚本任务 SHALL 直接执行脚本（没有交互会话槽位），
-仍遵守「同一任务同一时刻不得有多个在途运行」与「不读写 `last_fired`」，并记入运行记录（来源 `manual`）——这是对在途 change
-「立即运行」条「一律在交互会话槽位」的增量例外。落地入口（点击后打开文件并定位）由 ADR 0015 拆分第 4 项的另一半另立 change。
-
-#### Scenario: 脚本运行的记录字段
-
-- **WHEN** 一条脚本任务完成一次运行（退出码 0，耗时 1.2 秒）
-- **THEN** 该任务的 `runs` 出现一条终态 `completed` 的记录，含开始时间、来源、退出码、耗时、失败归类码为空、脚本指纹、
-  能力清单（vault 相对路径）；会话标识为空；记录里 grep 不到脚本输出、脚本全文、脚本路径与 vault 绝对路径
-
-#### Scenario: 越界写入作为失败出现在等你处理
+#### Scenario: 越界写入作为失败出现在时间线失败行
 
 - **WHEN** 脚本写入 `write_dirs` 之外的目录被沙箱拒绝，随后脚本以非零退出码结束
-- **THEN** 记录终态为 `failed`、失败归类为 `write_out_of_scope`；面板「等你处理」区出现该次失败并显示被拒的 vault 相对路径；
+- **THEN** 记录终态为 `failed`、步骤为 `run`「脚本执行」、原因为 `write_out_of_scope`；面板「今天」时间线出现该次失败行（带「看原因」）并显示被拒的
+  vault 相对路径，指示钮带未解决失败的红色数字；「等你处理」色块不重复该失败；
   `last_fired` 保持交接被接受时写入的值；当日不再自动重试
 
 #### Scenario: 被拒目标在 vault 之外不显示绝对路径
@@ -502,27 +701,17 @@ MUST NOT 尝试恢复会话、MUST NOT 重新运行；（b）面板的「立即�
 #### Scenario: 非零退出码是失败终态
 
 - **WHEN** 脚本以退出码 2 结束（写入都在声明目录内）
-- **THEN** 记录终态为 `failed`、失败归类为 `exit_nonzero`、退出码为 2；`last_fired` 保持交接被接受时写入的值；
+- **THEN** 记录终态为 `failed`、步骤为 `run`「脚本执行」、原因为 `exit_nonzero`、退出码为 2；`last_fired` 保持交接被接受时写入的值；
   当日不再自动重试；`run-then-notify` 投递「运行失败」通知、`silent-run` 不投递
 
 #### Scenario: 超时按失败收口
 
 - **WHEN** 脚本运行超过任务声明的 `timeout`（或缺省 60 秒）
-- **THEN** 整个进程组被清理；记录终态为 `failed`、失败归类为 `timeout`；当日不再自动重试
+- **THEN** 整个进程组被清理；记录终态为 `failed`、步骤为 `run`「脚本执行」、原因为 `timeout`；当日不再自动重试
 
-#### Scenario: 跳过类不写去重
+#### Scenario: 未发起类不写去重
 
 - **WHEN** 一次运行因 `fingerprint_mismatch` / `script_missing` / `forbidden` / `sandbox_unavailable` / `policy_invalid` /
   `sandbox_level_unsupported` 未被发起
-- **THEN** 记录终态为跳过并带对应归类码；`cron-state.json` 的 `last_fired` 不写；当日下一次拉取触发会重新评估
+- **THEN** 记录终态为 `failed`、步骤为 `start`「未发起」、带对应原因码；`cron-state.json` 的 `last_fired` 不写；当日下一次拉取触发会重新评估
 
-#### Scenario: 结果通知点击不恢复会话
-
-- **WHEN** 用户点击一条脚本任务的结果通知
-- **THEN** 窗口被唤起并打开任务列表；不恢复任何会话、不重新运行脚本、不产生模型请求
-
-#### Scenario: 立即运行直接执行脚本
-
-- **WHEN** 用户对一条脚本任务点「立即运行」，该任务没有在途运行
-- **THEN** 脚本直接执行（无交互会话槽位、无模型请求）；运行记录出现一条来源为 `manual` 的记录；`last_fired` 不变；
-  该任务已有在途运行时不再发起第二次
