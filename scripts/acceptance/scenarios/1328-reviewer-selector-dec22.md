@@ -1,6 +1,6 @@
 ---
-id: "1324-reviewer-selector-dec22"
-item: 1324
+id: "1328-reviewer-selector-dec22"
+item: 1328
 tier: full
 title: 设置面板「审查模型」区：悬空目标保留并标注、说明行常驻 AI 不能改、关闭面板不改写配置、下一次审查按回落执行（change add-reviewer-selector-dec22 tasks 4.2，mock provider）
 open: harness-note.md
@@ -91,7 +91,7 @@ steps:
       - shot: 02-审查按回落目标执行
 ---
 
-# 1324-reviewer-selector —— 设置面板的「审查模型」区：读数、悬空保留与下一次审查
+# 1328-reviewer-selector —— 设置面板的「审查模型」区：读数、悬空保留与下一次审查
 
 ## 本场景在验什么
 
@@ -107,9 +107,10 @@ change `add-reviewer-selector-dec22` task 4.2：设置面板自动化节「审�
 - **AI 不能改**：说明行常驻「AI 不能修改审查模型」；`settings_update` 的拒绝由场景 942 守。
 - **下一次审查**：会话留存的 review 记录 `provider` 是会话当前 provider（mock），被审动作照常执行。
 
-## 边界：写路径不在本场景
+## 边界
 
-验收环境只有 `mock` 一个 provider，而 provider 选项按口径不含 `mock`，所以本场景里两个选择器是禁用的
-（没有可选目标），真机上无法在这里把审查目标改成另一个 provider。探针（2026-12-23）实测：驱动对这两个
-`AXPopUpButton` 也给不出可寻址的 bounds。写路径因此由前端单测与 `settings.rs` 单测覆盖：保存往返、
-默认删键、换 provider 清 model 覆盖、model 不在清单被拒、删除保护要求替代目标。
+本场景的验收环境只有 `mock` 一个 provider，而 provider 选项按口径不含 `mock`，所以这里两个选择器是禁用的
+（没有可选目标），本场景只验读路径与下一次审查。写路径（面板改目标并保存 → 下一次审查用该目标）由场景
+`1327-reviewer-target-stub-dec22` 守：它经 `rawProviders` 加一个指向本地合成桩的非 mock provider，
+在面板里选它并保存。model 覆盖的写入 / 删键 / 换 provider 清除、model 不在清单被拒、删除保护要求替代目标
+由前端单测、`settings.rs` 单测与 `tests/visual` 的「改审查目标并保存」用例覆盖。

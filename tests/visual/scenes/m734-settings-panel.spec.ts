@@ -2109,3 +2109,30 @@ test("设置面板：删除当前使用项且审查目标跟随当前 → 明说
   await expect(active).toContainText(COPY.D1466.zh);
   await expect(page.locator('[data-delete-block="review"]')).toHaveCount(0);
 });
+
+test("设置面板：改审查目标并保存 → patch 携带 review（provider / model）", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  const providers = [
+    provider("kimi-work", "kimi"),
+    provider("local-lab", "generic", {
+      model: "local-chat",
+      models: [modelDraft("local-chat", false, false, 131072, false), modelDraft("local-json", false, false, 131072, true)],
+    }),
+  ];
+  await openSettings(page, { snapshot: settingsSnapshot({ providers }) });
+  const review = page.locator(".lumir-set-review");
+  const selects = review.locator("select");
+  await selects.nth(0).selectOption("local-lab");
+  // 换 provider 清掉 model 覆盖：模型回到「生效模型（默认）」。
+  await expect(selects.nth(1)).toHaveValue("");
+  await expect(review.locator(".lumir-set-auto-effective")).toContainText(COPY.D827.zh);
+  await selects.nth(1).selectOption("local-json");
+  await expect(review.locator(".lumir-set-auto-effective")).toContainText(COPY.D1458.zh);
+  await page.locator(".lumir-set-btn-primary").click();
+  const patches = await appliedPatches(page);
+  expect(patches).toHaveLength(1);
+  expect((patches[0] as { review?: unknown }).review).toEqual({
+    provider: { kind: "set", value: "local-lab" },
+    model: { kind: "set", value: "local-json" },
+  });
+});

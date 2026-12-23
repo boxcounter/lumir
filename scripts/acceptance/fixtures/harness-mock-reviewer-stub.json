@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "RSTUB 先发起一次删除 notes/a.md。",
+      "tool_calls": [
+        {
+          "id": "call_rstub_1",
+          "name": "vault_delete",
+          "arguments": "{\"path\":\"notes/a.md\"}"
+        }
+      ]
+    },
+    {
+      "text": "RSTUB 已取消删除，笔记保留。"
+    }
+  ],
+  "reviews": []
+}
