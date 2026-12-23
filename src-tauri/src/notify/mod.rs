@@ -138,7 +138,9 @@ mod tests {
         use std::sync::Arc;
 
         // 与验收探针测试共享同一份全局缓冲 / 唤醒计数：先持锁再触碰（见 test_buffer_lock）。
-        let _guard = test_buffer_lock().lock().expect("test buffer lock poisoned");
+        let _guard = test_buffer_lock()
+            .lock()
+            .expect("test buffer lock poisoned");
 
         let calls = Arc::new(AtomicUsize::new(0));
         let counter = calls.clone();
