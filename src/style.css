@@ -1129,6 +1129,16 @@ body {
 .cron-row-meta-part {
   white-space: nowrap;
 }
+/* 跨 vault 任务行 / 运行记录的目标 vault 显示名（change add-cron-cross-vault-run-dec21 D6）：
+   复用面板既有的 meta 档字号与次要文字色族（随主题切换），不新增行、不换行、不用强调色；
+   超长时由所在行的既有省略口径截断。 */
+.cron-row-vault {
+  margin-left: var(--sp-3);
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-regular);
+  white-space: nowrap;
+}
 .cron-row-go {
   flex: none;
   color: var(--accent);

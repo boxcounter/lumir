@@ -3703,19 +3703,41 @@ const COPY_TABLE = {
   // 现场：点了通知、文件没开、也没有提示）。
   D1472: { zh: "运行结果指向的文件没能打开", en: "The file the run pointed to could not be opened" },
 
-  // D1473–D1475（change add-cron-cross-vault-run-dec21，在途）：跨 vault 后台运行的可见面三条，
-  // 号段由该 change 占用，本 change 顺延到 D1476。
-  // D1476（本 change add-hourly-approval-card-schedule-dec23）：小时级任务批准卡的注册提示——
+  // D1473–D1475（change add-cron-cross-vault-run-dec21）：跨 vault 后台运行的可见面三条——
+  // 目标 vault 从未在 Lumir 里打开过的人话（D2）、目标 vault 是「逐个问我」档时后台运行
+  // 写不进文件的人话（design §2.5 的失败收口矩阵）、失败详情里点名这次运行发生在哪个 vault。
+  D1473: {
+    zh: "这个 vault 还没在 Lumir 里打开过，打开一次后任务才会运行",
+    en: "This vault hasn't been opened in Lumir yet. Open it once and the task will run.",
+  },
+  D1474: {
+    zh: "这个 vault 每次越界动作都要先问你，后台运行写不进文件",
+    en: "This vault asks you before every out-of-bounds action, so background runs can't write files.",
+  },
+  D1475: {
+    zh: "这次运行发生在「{vault}」，不在你当前打开的 vault 里",
+    en: "This run happened in “{vault}”, not the vault you have open.",
+  },
+  // D1476（change add-hourly-approval-card-schedule-dec23）：小时级任务批准卡的注册提示——
   // 小时级不以「今天」为粒度，创建前错过的不会补跑、从下一个计划时间开始；只在 every_hours 在场
   // 时使用，替代每日口径的 D534/D535。
   D1476: {
     zh: "创建前错过的不会补跑，从下一个计划时间开始",
     en: "Runs start at the next scheduled time. Earlier runs are skipped.",
   },
-
-  // D1479（本 change add-hourly-approval-card-schedule-dec23）：小时级调度摘要的英文单数——
-  // 中文无单复数区分、恒用 D1467；英文单数「Every hour」不带数字。D1477–D1478 由在途
-  // change add-cron-cross-vault-run-dec21 占用（无人值守运行的内部错误码），故顺延到 D1479。
+  // D1477–D1478（change add-cron-cross-vault-run-dec21）：无人值守运行的内部错误码文案。
+  // 这两个 code 只落日志（`cron_run_skipped`），不上前端 UI；进 ERROR_COPY 只为满足「每个
+  // CommandError code 都有文案」的完整性门禁。
+  D1477: {
+    zh: "排队等模型服务许可超时，本次运行未发起",
+    en: "Timed out waiting for model service availability; this run was not started.",
+  },
+  D1478: {
+    zh: "任务已改变，本次运行未发起",
+    en: "The task changed; this run was not started.",
+  },
+  // D1479（change add-hourly-approval-card-schedule-dec23）：小时级调度摘要的英文单数——
+  // 中文无单复数区分、恒用 D1467；英文单数「Every hour」不带数字。
   D1479: { zh: "每 1 小时（自 {time} 起）", en: "Every hour (from {time})" },
 
 } satisfies Record<string, CopyEntry>;
@@ -3823,6 +3845,10 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   harness_draft_write_failed: "D456",
   // cron 运行入口的运行契约校验（M593）：由 `harness_cron_run` 构造，命中即拒绝本次运行。
   run_spec_invalid: "D476",
+  // 无人值守运行的内部错误码（change add-cron-cross-vault-run-dec21）：只落日志
+  // （`cron_run_skipped`），不上前端 UI；进表只为满足完整性门禁。
+  provider_queue_timeout: "D1477",
+  task_changed: "D1478",
   document_write_failed: "D187",
   document_write_unknown: "D188",
   document_conflict: "D41",

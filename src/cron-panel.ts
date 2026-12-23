@@ -80,6 +80,12 @@ function metaOf(parts: readonly string[]): HTMLElement {
   return meta;
 }
 
+/** 目标 vault 的次要文字（显示名 = vault 目录名，MUST NOT 是绝对路径）：与调度摘要同一档字号
+ *  与次要文字色族（change add-cron-cross-vault-run-dec21 D6）；在场时返回节点，否则 null。 */
+function vaultTag(name: string | null): HTMLElement | null {
+  return name === null ? null : el("span", "cron-row-vault", name);
+}
+
 /** 状态图标：完成 / 失败复用 harness pane 的工具调用图标（同一份资源与颜色 token）；
  *  待处理 = 空心环、接下来 / 已暂停 = 空心环、运行中 = 实心点、没跑完 = 中性空心环（不用完成
  *  对勾——那天有 in_flight 残留，不声称完成）（形状承载语义，墨水屏下颜色退场）。 */
@@ -271,6 +277,7 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     const data = row.detail;
     if (data !== null) {
       add(t("D523"), data.time);
+      if (data.vault !== null) detail.append(el("div", "cron-detail-line", t("D1475", { vault: data.vault })));
       if (data.step !== null) add(t("D1411"), data.step);
       add(t("D1412"), data.reason);
       if (data.retries !== null) detail.append(el("div", "cron-detail-line", t("D1413", { count: data.retries })));
@@ -295,7 +302,10 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     const expanded = row.action === "why" && state.detailKeys.has(row.key);
     if (row.action === "why") main.setAttribute("aria-expanded", String(expanded));
     const text = el("span", "cron-row-text");
-    text.append(el("div", "cron-row-l1", row.taskName), el("div", "cron-row-l2", row.result));
+    const line1 = el("div", "cron-row-l1", row.taskName);
+    const vault = vaultTag(row.vault);
+    if (vault !== null) line1.append(vault);
+    text.append(line1, el("div", "cron-row-l2", row.result));
     // 运行成本与补跑标记（在场时）：单独一行、可换行，不被 l2 的单行截断吃掉。
     if (row.cost !== null) text.append(metaOf(row.costParts));
     main.append(el("span", "cron-row-time", row.time), iconOf(row.kind), text);
@@ -377,10 +387,10 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     const recent = el("ul", "cron-recent");
     for (const run of row.runs) {
       const item = el("li", "cron-recent-item");
-      item.append(
-        iconOf(run.kind),
-        el("span", "cron-recent-text", `${t("D1423", { time: run.time })} · ${run.result}`),
-      );
+      const recentText = el("span", "cron-recent-text", `${t("D1423", { time: run.time })} · ${run.result}`);
+      const vault = vaultTag(run.vault);
+      if (vault !== null) recentText.append(vault);
+      item.append(iconOf(run.kind), recentText);
       if (run.cost !== null) item.append(metaOf(run.costParts));
       recent.append(item);
     }
@@ -397,7 +407,12 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     const text = el("span", "cron-row-text");
     const line1 = el("div", "cron-row-l1", row.name);
     if (row.paused) line1.append(el("span", "cron-tag", t("D1378")));
+    const vault = vaultTag(row.vault);
+    if (vault !== null) line1.append(vault);
     text.append(line1, el("div", "cron-row-l2", row.line2));
+    // 目标 vault 的两句人话（未登记 / 每次越界动作都要先问你）：单独一行、可换行，不被 l2 截断。
+    if (row.unregisteredHint !== null) text.append(metaOf([row.unregisteredHint]));
+    if (row.askTierHint !== null) text.append(metaOf([row.askTierHint]));
     // 今日 token 用量（在场时）：单独一行、可换行。
     if (row.todayTokens !== null) text.append(metaOf([row.todayTokens]));
     main.append(iconOf(row.paused ? "off" : "next"), text);

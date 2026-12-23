@@ -33,6 +33,9 @@ export interface CronRun {
   usage: { input_tokens: number; output_tokens: number } | null;
   /** 只补最近一次时被跳过的更早应触发时刻数（仅 scheduled 来源且 > 0 时在场）。 */
   missed: number | null;
+  /** 跨 vault 运行的目标 vault 显示名（vault 目录名，不是绝对路径；change
+   *  add-cron-cross-vault-run-dec21 D6）：运行发起时目标 vault 不是用户当前打开的 vault 才在场。 */
+  vault: string | null;
 }
 
 export interface CronTask {
@@ -50,6 +53,13 @@ export interface CronTask {
   runs: CronRun[];
   /** 今日 token 用量（后端由当日记录派生；无模型调用时为 null）。 */
   today_tokens: number | null;
+  /** 目标 vault 不是用户当前打开的 vault 时的显示名（vault 目录名，不是绝对路径）；当前 vault
+   *  的任务与未登记的目标为 null。 */
+  vault_name: string | null;
+  /** 目标 vault 从未在 Lumir 里打开过（注册表里没有稳定 id）——面板给一句人话。 */
+  vault_unregistered: boolean;
+  /** 目标 vault 的策略档位是「逐个问我」——后台运行写不进文件，面板给一句人话。 */
+  vault_ask_tier: boolean;
 }
 
 export interface CronListResponse {
@@ -177,6 +187,8 @@ function laterRuns(task: CronTask, index: number): CronRun[] {
 export interface FailureDetail {
   /** 时间读数（今天 HH:MM）。 */
   time: string;
+  /** 这次运行发生在哪个 vault（跨 vault 运行的显示名；不是跨 vault 运行时为 null）。 */
+  vault: string | null;
   /** 卡在哪一步；后端没给归类时为 null（不编）。 */
   step: string | null;
   /** 原因（闭集合码的人话文案）。 */
@@ -194,6 +206,21 @@ const FAILURE_REASON_KEY: Record<string, CopyKey> = {
   other: "D1422",
 };
 
+/** 目标 vault 的次要文字（显示名）：只在目标 vault 不是当前打开的 vault 时给（后端判定）。 */
+function vaultNameOf(task: CronTask): string | null {
+  return task.vault_name === undefined ? null : task.vault_name;
+}
+
+/** 目标 vault 未登记的人话（后端给标记，文案在前端取）。 */
+function unregisteredHintOf(task: CronTask): string | null {
+  return task.vault_unregistered === true ? t("D1473") : null;
+}
+
+/** 目标 vault 是「逐个问我」档的人话：后台运行写不进文件。 */
+function askTierHintOf(task: CronTask): string | null {
+  return task.vault_ask_tier === true ? t("D1474") : null;
+}
+
 /** 失败详情（时间 / 卡在哪一步 / 原因 / 已重试几次）——全部由记录推，不编造。 */
 export function failureDetail(task: CronTask, index: number): FailureDetail {
   const run = task.runs[index];
@@ -203,6 +230,7 @@ export function failureDetail(task: CronTask, index: number): FailureDetail {
   ).length;
   return {
     time: t("D1423", { time: clock(run.started_at) }),
+    vault: run.vault === undefined ? null : run.vault,
     step: stepKey === undefined ? null : t(stepKey),
     reason: t(FAILURE_REASON_KEY[run.failure?.reason ?? "other"] ?? "D1422"),
     retries: retries > 0 ? retries : null,
@@ -234,6 +262,8 @@ export interface TimelineRow {
   /** 落地目标（带落地目标的运行记录主动作「打开并定位」；无回报为 null）。 */
   landing: LandingTarget | null;
   detail: FailureDetail | null;
+  /** 任务目标 vault 的显示名（目标 vault 不是当前打开的 vault 时在场；当前 vault 为 null）。 */
+  vault: string | null;
 }
 
 export interface AttentionRow {
@@ -267,6 +297,12 @@ export interface TaskRow {
   taskId: string;
   name: string;
   paused: boolean;
+  /** 目标 vault 的显示名（目标 vault 不是当前打开的 vault 时在场；当前 vault 为 null）。 */
+  vault: string | null;
+  /** 目标 vault 从未在 Lumir 里打开过的人话提示（否则 null）。 */
+  unregisteredHint: string | null;
+  /** 目标 vault 每次越界动作都要先问人、后台运行写不进文件的人话提示（否则 null）。 */
+  askTierHint: string | null;
   /** 「频率 · 做法」。 */
   line2: string;
   frequency: string;
@@ -320,6 +356,7 @@ function rowOf(flat: FlatRun): TimelineRow {
       sessionId,
       landing,
       detail: null,
+      vault: vaultNameOf(task),
     };
   }
   if (run.status === "failed") {
@@ -338,6 +375,7 @@ function rowOf(flat: FlatRun): TimelineRow {
       sessionId,
       landing: null,
       detail: failureDetail(task, index),
+      vault: vaultNameOf(task),
     };
   }
   if (run.status === "notified") {
@@ -355,6 +393,7 @@ function rowOf(flat: FlatRun): TimelineRow {
       sessionId: null,
       landing: null,
       detail: null,
+      vault: vaultNameOf(task),
     };
   }
   return {
@@ -371,6 +410,7 @@ function rowOf(flat: FlatRun): TimelineRow {
     sessionId,
     landing: null,
     detail: null,
+    vault: vaultNameOf(task),
   };
 }
 
@@ -482,6 +522,9 @@ export function taskRows(tasks: readonly CronTask[]): TaskRow[] {
       taskId: task.id,
       name: task.name,
       paused: task.paused,
+      vault: vaultNameOf(task),
+      unregisteredHint: unregisteredHintOf(task),
+      askTierHint: askTierHintOf(task),
       line2: `${frequency} · ${how}`,
       todayTokens,
       frequency,
