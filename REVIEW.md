@@ -121,6 +121,12 @@ worker 动工前、reviewer 给出 verdict 前逐条过一遍。每条按「症�
 - 证据：Alex 2026-12-12 真机手感验收报告；change `align-link-activation-dec11` 实现分支 `impl-align-link-activation-dec11`（修复提交 `7f865001`，`src/link-follow.ts`）；复现场景 `tests/visual/scenes/link-menu-viewport-dec11.spec.ts`（修前 WebKit 4/4 红、`scrollTop 1396 → 0`，chromium 4/4 绿）；消融读数 `.local/missions/impl-align-link-activation-dec11/viewport-jump/06-ablation-final.log`。
 - 防线：凡把焦点交还编辑器，一律走 `editor.focusPreservingReadingPosition()`，浮层内元素聚焦带 `preventScroll`，评审时 grep 改动面里的 `.focus()` 与 `scrollIntoView`；凡在焦点即将移交给浮层的路径上恢复 / 改写编辑器选区，先让编辑器失焦（或确保不留下视口外的 DOM 选区）。相关测试 MUST 把光标放在视口外一屏以上、覆盖全部关闭路径、并在 webkit 项目里跑——只跑 chromium 等于没测。
 
+**30. 动作层没有自动断言、被当成可接受残留放行——真机成了第一次验证，而真机里「点通知」要人点**
+- 症状：change `add-cron-run-landing-dec22` 的判定层（三档降级、参数校验、零字节事务形状）有单测，动作层（点击之后真的打开文件并落点、提示真的以可读文本出现）没有；评审把它标成「动作层未覆盖」，编排方以「真机场景会覆盖」放行。真机才发现：点结果通知后会话恢复了、文件没打开、也没有任何提示；终态提示的文案与按钮在窄面板折行，读屏读不到连续文本。反馈周期以天计（三天里十几次人工点击，多轮因专注模式 / 指令不清 / 等待超时作废）。
+- 根因：把真机验收当成了动作层的第一次验证；而这条真机链路里「点系统通知」这一步在 macOS 27.3 上无法自动驱动，只能人点，于是缺陷的发现成本等于人的时间。
+- 证据：2026-12-23 真机 `.local/acceptance/2026-12-23/1324-cron-landing-click-result/`（FAIL：等落地完成 60s 超时）与 `1325-cron-landing-prompt-action/`（FAIL：等终态提示 30s 超时，AX 读不到被折行拆开的文案与按钮文字）；评审记录里「4.7 只覆盖判定层」「`landAt` 的动作未覆盖」两条 P3。
+- 防线：① 合并前必须有覆盖动作层的自动断言（浏览器里跑真实前端代码的场景，或可单测的纯逻辑）；评审遇到「动作层未覆盖」不得作为可接受残留放行。② 真机验收里凡是需要人点的步骤，先问有没有机器可点的路径：应用内控件一律机器点；系统通知用验收专用探针模拟（探针 MUST NOT 进正式构建），人工点击只留给 OS 级接线。③ 真机发现的缺陷，先把复现补成自动断言，再修。
+
 ## 五、多实例与调度（tower 侧）
 
 **15. 同一 mission 被重复 spawn，两个 live loop 共写同一 worktree**

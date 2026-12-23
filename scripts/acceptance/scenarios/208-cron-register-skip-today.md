@@ -76,10 +76,10 @@ steps:
     waitFor:
       has: ["任务已注册，今天不再触发。"]
     expect:
-      - label: 注册即写当日种子（cron-state.json 里该任务今日 last_fired）
+      - label: 注册即写种子（cron-state.json 里该任务 last_fired = 最晚一个已过点的应触发时刻）
         file:
           path: "env:cron-state.json"
-          has: '/"acc-cron-skip":\s*\{\s*"last_fired":\s*"\d{4}-\d{2}-\d{2}"/'
+          has: '/"acc-cron-skip":\s*\{\s*"last_fired":\s*"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"/'
       - label: 配置里两条任务都在（新增不覆盖对照组）
         file: { path: "env:config.json", has: '"id": "acc-cron-skip"' }
       - label: 对照组仍在配置里
@@ -134,7 +134,8 @@ steps:
 ## 本场景在验什么
 
 `at` 是**今日已过**的任务在对话里注册：批准卡必须如实给出「今天已过点，注册后今天不再触发」，
-采纳后写当日种子（`cron_task_registered(skip_today=true)` + `cron-state.json` 今日 `last_fired`），
+采纳后写种子（`cron_task_registered(skip_today=true)` + `cron-state.json` 的 `last_fired` = 最晚一个已过点的
+应触发时刻，change add-cron-hourly-schedule-dec21），
 此后多次切前台（焦点拉取触发）与 `restart`（启动补触发）都不得投递该任务的通知。
 
 ## 区分度（负向断言的正观测）

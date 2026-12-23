@@ -68,6 +68,18 @@ function button(className: string, text?: string): HTMLButtonElement {
   return node;
 }
 
+/** 成本读数的一段一行（change add-cron-hourly-schedule-dec21）：每段内部不换行（`.cron-row-meta-part`
+ *  的 `white-space: nowrap`），段与段之间留一个可断行的空格——窄宽度下宁可整段掉到下一行，也不把
+ *  「本次用量 150 tokens」拆成数字与单位两行。 */
+function metaOf(parts: readonly string[]): HTMLElement {
+  const meta = el("div", "cron-row-meta");
+  parts.forEach((part, index) => {
+    if (index > 0) meta.append(" ");
+    meta.append(el("span", "cron-row-meta-part", index < parts.length - 1 ? `${part} ·` : part));
+  });
+  return meta;
+}
+
 /** 状态图标：完成 / 失败复用 harness pane 的工具调用图标（同一份资源与颜色 token）；
  *  待处理 = 空心环、接下来 / 已暂停 = 空心环、运行中 = 实心点、没跑完 = 中性空心环（不用完成
  *  对勾——那天有 in_flight 残留，不声称完成）（形状承载语义，墨水屏下颜色退场）。 */
@@ -284,6 +296,8 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     if (row.action === "why") main.setAttribute("aria-expanded", String(expanded));
     const text = el("span", "cron-row-text");
     text.append(el("div", "cron-row-l1", row.taskName), el("div", "cron-row-l2", row.result));
+    // 运行成本与补跑标记（在场时）：单独一行、可换行，不被 l2 的单行截断吃掉。
+    if (row.cost !== null) text.append(metaOf(row.costParts));
     main.append(el("span", "cron-row-time", row.time), iconOf(row.kind), text);
     if (row.action !== null) {
       // 失败详情展开后主动作切成「收起」（定稿原型同一形态）；收起态读视图模型给的「看原因」。
@@ -367,6 +381,7 @@ export function createCronUi(deps: CronUiDeps): CronUi {
         iconOf(run.kind),
         el("span", "cron-recent-text", `${t("D1423", { time: run.time })} · ${run.result}`),
       );
+      if (run.cost !== null) item.append(metaOf(run.costParts));
       recent.append(item);
     }
     detail.append(recent);
@@ -383,6 +398,8 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     const line1 = el("div", "cron-row-l1", row.name);
     if (row.paused) line1.append(el("span", "cron-tag", t("D1378")));
     text.append(line1, el("div", "cron-row-l2", row.line2));
+    // 今日 token 用量（在场时）：单独一行、可换行。
+    if (row.todayTokens !== null) text.append(metaOf([row.todayTokens]));
     main.append(iconOf(row.paused ? "off" : "next"), text);
     main.addEventListener("click", () => {
       if (expanded) state.taskKeys.delete(row.taskId);

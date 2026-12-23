@@ -52,6 +52,7 @@ config.json 的全部键（真源：config-reference §1）。点开头的键（
 | `vault` | string | 必填 | 绝对路径 | 丢该项 + warning（路径是否存在不在装载期判定：装载期 stat 会拖慢启动，且外置盘可能后挂载） | 仅手工 |
 | `at` | string | 必填 | `HH:MM`（`00:00`–`23:59`，两位时分） | 丢该项 + warning | 仅手工 |
 | `days` | string 数组 | 全周（七项） | `mon` / `tue` / `wed` / `thu` / `fri` / `sat` / `sun` 的非空数组 | 含非法值 / 空数组 / 非数组 → 丢该项 + warning | 仅手工 |
+| `every_hours` | 整数 | 缺席（每日一次） | `1`–`23`：以 `at` 为相位、每隔 N 小时的连续均匀网格（跨日连续；`at` 决定相位与分钟对齐） | 非整数 / `0` / 负数 / 大于 `23` → 丢该项 + warning（`field = every_hours`；MUST NOT 回落到每日一次） | 仅手工 |
 | `prompt` | string | 必填 | trim 后非空 | 缺失 / 空白 / 非字符串 → 丢该项 + warning（没有载荷的任务无从运行） | 仅手工 |
 | `delivery` | string 枚举 | `"notify-then-run"` | `"notify-then-run"` \| `"run-then-notify"` \| `"silent-run"` | 闭集合外取值 → 保留任务、回落缺省 + warning（向「不花 token」的保守方向回落） | 仅手工 |
 | `session` | string 枚举 | `"new"` | `"new"` \| `"dedicated"` | 闭集合外取值 → 保留任务、回落 `new` + warning | 仅手工 |

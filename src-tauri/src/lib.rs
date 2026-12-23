@@ -1116,6 +1116,9 @@ pub struct CronRuntime {
     /// （`finish`）取走。与在途运行同生命周期——每次运行注入一个接收端（tasks 1.4）。
     landings:
         std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>>,
+    /// 本次运行用量的进程内表（`run_id` → 用量；change add-cron-hourly-schedule-dec21）：运行
+    /// 线程在终态写入，守护线程在 `finish` 取走写进运行记录。与在途运行同生命周期。
+    usages: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::RunUsage>>>,
 }
 
 struct CronRuntimeInner {
@@ -1171,6 +1174,7 @@ impl CronRuntime {
             }),
             bridge_ready: std::sync::atomic::AtomicBool::new(false),
             landings: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            usages: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         }
     }
 
@@ -1180,6 +1184,21 @@ impl CronRuntime {
     ) -> std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>>
     {
         std::sync::Arc::clone(&self.landings)
+    }
+
+    /// 记一次运行的 token 用量（运行线程在终态调用；守护线程在 `finish` 取走）。
+    pub(crate) fn record_usage(&self, run_id: &str, usage: cron::RunUsage) {
+        self.usages
+            .lock()
+            .expect("run usages poisoned")
+            .insert(run_id.to_string(), usage);
+    }
+
+    /// 用量进程内表的共享句柄（守护线程终态取走 / 丢弃）。
+    pub(crate) fn usages(
+        &self,
+    ) -> std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::RunUsage>>> {
+        std::sync::Arc::clone(&self.usages)
     }
 
     /// 前端接线层就绪（`cron_bridge_ready` 命令）：置位并投一次 `BridgeReady`（重放保留的点击
@@ -1519,7 +1538,7 @@ fn cron_loop(app: &tauri::AppHandle, rx: Receiver<CronMessage>) {
         state_path,
         loop_max,
         inflight: std::collections::HashMap::new(),
-        skipped_today: std::collections::HashMap::new(),
+        skipped_moment: std::collections::HashMap::new(),
         clicked_today: std::collections::HashMap::new(),
         delivery_retry: std::collections::HashMap::new(),
         cached_vault: None,
@@ -1585,7 +1604,9 @@ struct CronRunner {
     /// 在途运行：`run_id` → 任务。同一任务同一时刻至多一个（design §6.6）。
     inflight: std::collections::HashMap<String, InflightRun>,
     /// 今日已落过 skip 的任务 → 日期（每任务每日最多一条 `cron_run_skipped`）。
-    skipped_today: std::collections::HashMap<String, String>,
+    /// 已落过 skip 的任务 → 该应触发时刻键（每任务**每个应触发时刻**最多一条 `cron_run_skipped`；
+    /// change add-cron-hourly-schedule-dec21：下一个时刻是新的派发，不受上一时刻的 skip 影响）。
+    skipped_moment: std::collections::HashMap<String, String>,
     /// 今日点击过的通知（repeat-click 幂等，design §5.1 / §4.6）：记录本次点击的日期与该次
     /// 运行的会话 id（回执带回才写）。同日第二次点击只聚焦 / 打开已有会话，不重复运行。
     clicked_today: std::collections::HashMap<String, ClickState>,
@@ -1713,7 +1734,7 @@ impl CronRunner {
         }
         self.tasks = plan.tasks;
         self.loop_max = plan.loop_max;
-        cron::retain_live_tasks(&mut self.skipped_today, &plan.removed);
+        cron::retain_live_tasks(&mut self.skipped_moment, &plan.removed);
         cron::retain_live_tasks(&mut self.clicked_today, &plan.removed);
         cron::retain_live_tasks(&mut self.delivery_retry, &plan.removed);
         // 在途运行（`self.inflight`）**不清理**：被删任务的运行还要收尾并回执（design §3.3 第 5 步）。
@@ -1749,6 +1770,7 @@ impl CronRunner {
                 );
                 // 回执丢失的运行若已回报落地位置，进程内表的条目也要清掉（否则永不清理）。
                 self.drop_landing(&run_id);
+                self.drop_usage(&run_id);
                 // 回执丢失的点击运行可能从未真正发起（webview 监听器不在场时 emit 返回 Ok
                 // 但事件被丢弃）——它的 clicked_today 条目 session_id 仍是 None，不撤掉的话
                 // 当日再点只会落进「只聚焦、不运行」分支。保留有 session_id 的条目（那次运行
@@ -1774,8 +1796,7 @@ impl CronRunner {
     ) {
         let task = &scheduled.task;
         let inflight = self.inflight.values().any(|run| run.task == task.id);
-        let skipped_today =
-            self.skipped_today.get(&task.id).map(String::as_str) == Some(now.date.as_str());
+        let skipped_moment = self.skipped_moment.get(&task.id).map(String::as_str);
         let plan = cron::plan(&cron::PlanInput {
             task,
             at_minutes: scheduled.at_minutes,
@@ -1784,21 +1805,22 @@ impl CronRunner {
             current_vault,
             target_vault: &scheduled.vault_root,
             inflight,
-            skipped_today,
+            skipped_moment,
             frontend_ready: self.app.state::<CronRuntime>().is_bridge_ready(),
             trigger,
             paused: task.paused,
         });
         match plan {
             cron::Plan::Idle => {}
-            cron::Plan::Notify => {
+            cron::Plan::Notify(dispatch) => {
+                let moment = dispatch.moment.key();
                 // 投递失败（权限 / 投递后端错误）：不写 last_fired，下一次评估重试
                 // （design §5.4）。重试**节奏与日志量**由 `cron::DeliveryRetry` 管（M637）：
                 // 失败按指数退避，连续失败到当日上限即停——不这样做的现场是每 30s 重试一整天、
                 // 同一条 warning 刷 123 条。退避窗口内的评估直接跳过，不投递也不落日志。
                 // 可见提示（M635）与重试节奏（M637）各记各的账：前者按连续失败阈值在 app 内
                 // 上屏一次，后者管调度与日志量；成功时两条账都清。
-                if !self.delivery_ready(&task.id, &now.date) {
+                if !self.delivery_ready(&task.id, &moment) {
                     return;
                 }
                 match deliver_notification(
@@ -1822,26 +1844,38 @@ impl CronRunner {
                             &now.date,
                         );
                         // 到点通知投递成功：记一条 `notified`（「已提醒、未点击」，design §2）。
-                        self.state.record_notified(&task.id, cron::unix_millis());
-                        self.mark_fired(&task.id, &now.date);
+                        self.state.record_notified(
+                            &task.id,
+                            cron::unix_millis(),
+                            Some(dispatch.missed),
+                        );
+                        self.mark_fired(&task.id, &moment);
                         self.emit_indicator();
                     }
                     Err(error) => {
                         self.note_notify_failure(&task.id, &error);
-                        self.record_delivery_failure(&task.id, &now.date, &error);
+                        self.record_delivery_failure(&task.id, &moment, &error);
                     }
                 }
             }
-            cron::Plan::Handoff => self.handoff(scheduled, trigger, now),
-            cron::Plan::Skip(reason) => self.record_skip(&task.id, &now.date, reason),
+            cron::Plan::Handoff(dispatch) => self.handoff(scheduled, trigger, &dispatch),
+            cron::Plan::Skip(reason, moment) => {
+                self.record_skip(&task.id, &moment.key(), reason);
+            }
         }
     }
 
     /// 发起运行交接：`cron:run` 投递成功即视为「交接被接受」，随后写 `last_fired`。
-    fn handoff(&mut self, scheduled: &ScheduledTask, trigger: cron::Trigger, now: &cron::LocalNow) {
+    fn handoff(
+        &mut self,
+        scheduled: &ScheduledTask,
+        trigger: cron::Trigger,
+        dispatch: &cron::Dispatch,
+    ) {
         let task = &scheduled.task;
+        let moment = dispatch.moment.key();
         if self.app.get_webview_window(MAIN_WINDOW_LABEL).is_none() {
-            self.record_skip(&task.id, &now.date, cron::SkipReason::NotReady);
+            self.record_skip(&task.id, &moment, cron::SkipReason::NotReady);
             return;
         }
         let run_id = cron::new_run_id();
@@ -1883,13 +1917,14 @@ impl CronRunner {
                     cron::RunSource::Scheduled,
                     cron::unix_millis(),
                     false,
+                    Some(dispatch.missed),
                 );
-                self.mark_fired(&task.id, &now.date);
+                self.mark_fired(&task.id, &moment);
                 self.emit_indicator();
                 // `cron_run_started` 的产出点在 `harness_cron_run`（运行交接被前端接受的那一刻
                 // ——design §11 的语义），这里只投事件与写去重状态，不重复落事件。
             }
-            Err(_) => self.record_skip(&task.id, &now.date, cron::SkipReason::NotReady),
+            Err(_) => self.record_skip(&task.id, &moment, cron::SkipReason::NotReady),
         }
     }
 
@@ -1921,6 +1956,9 @@ impl CronRunner {
         // 终态取走该次运行的落地回报（没有即什么都不写）。同一份回报派生运行记录快照、点击快照
         // 与提示事件三处，MUST NOT 各自重新推导。
         let landing = self.take_landing(&result.run_id);
+        // 终态取走该次运行的 token 用量（change add-cron-hourly-schedule-dec21；没有模型调用即
+        // 什么都不写）。写者仍只有守护线程一处。
+        let usage = self.take_usage(&result.run_id);
         // 运行记录终态（change add-cron-task-visibility-dec20）：最新一条 in_flight →
         // completed / failed，并写会话标识与失败归类（闭集合码；错误码原文不进状态文件）。
         let failure = if result.ok {
@@ -1936,6 +1974,7 @@ impl CronRunner {
             session_id.clone(),
             failure,
             landing.clone(),
+            usage,
         );
         // 终态的唯一产出点（design §6.1 / §11）：成功与否只来自这次回执。
         logging::cron_run_finished(&run.task, result.ok, result.error.as_deref());
@@ -2005,6 +2044,26 @@ impl CronRunner {
             .landings()
             .lock()
             .expect("landing reports poisoned")
+            .remove(run_id);
+    }
+
+    /// 取走该次运行的 token 用量（change add-cron-hourly-schedule-dec21；没有即 None）。
+    fn take_usage(&self, run_id: &str) -> Option<cron::RunUsage> {
+        self.app
+            .state::<CronRuntime>()
+            .usages()
+            .lock()
+            .expect("run usages poisoned")
+            .remove(run_id)
+    }
+
+    /// 丢弃该次运行的 token 用量（回执丢失时清理，避免进程内表留下永不清理的条目）。
+    fn drop_usage(&self, run_id: &str) {
+        self.app
+            .state::<CronRuntime>()
+            .usages()
+            .lock()
+            .expect("run usages poisoned")
             .remove(run_id);
     }
 
@@ -2329,6 +2388,7 @@ impl CronRunner {
                     cron::RunSource::Click,
                     cron::unix_millis(),
                     false,
+                    None,
                 );
                 self.persist_state();
                 self.emit_indicator();
@@ -2446,8 +2506,8 @@ impl CronRunner {
 
     /// 派发成功后的唯一写入口：内存先改、随后原子落盘；写失败降级为 warning（最多导致一次
     /// 重复触发，design §8 接受）。
-    fn mark_fired(&mut self, task: &str, date: &str) {
-        self.state.mark_fired(task, date);
+    fn mark_fired(&mut self, task: &str, moment: &str) {
+        self.state.mark_fired(task, moment);
         self.persist_state();
     }
 
@@ -2460,13 +2520,14 @@ impl CronRunner {
         }
     }
 
-    /// 当次不派发的诊断：每任务每日最多一条（多个拉取触发反复重试时不再重复写日志）。
-    fn record_skip(&mut self, task: &str, date: &str, reason: cron::SkipReason) {
-        if self.skipped_today.get(task).map(String::as_str) == Some(date) {
+    /// 当次不派发的诊断：每任务**每个应触发时刻**最多一条（多个拉取触发反复重试时不再重复写
+    /// 日志；换一个应触发时刻是新的派发，照常记一条）。
+    fn record_skip(&mut self, task: &str, moment: &str, reason: cron::SkipReason) {
+        if self.skipped_moment.get(task).map(String::as_str) == Some(moment) {
             return;
         }
-        self.skipped_today
-            .insert(task.to_string(), date.to_string());
+        self.skipped_moment
+            .insert(task.to_string(), moment.to_string());
         logging::cron_run_skipped(task, reason.as_str());
     }
 
@@ -2493,22 +2554,23 @@ impl CronRunner {
         );
     }
 
-    /// 该任务现在是否允许再试一次投递（退避窗口 / 当日上限，M637）。没有失败记录即允许。
-    fn delivery_ready(&self, task: &str, date: &str) -> bool {
+    /// 该任务在这个应触发时刻是否允许再试一次投递（退避窗口 / 单时刻上限，M637）。没有失败记录
+    /// 即允许。
+    fn delivery_ready(&self, task: &str, moment: &str) -> bool {
         match self.delivery_retry.get(task) {
-            Some(state) => state.ready(date, Instant::now()),
+            Some(state) => state.ready(moment, Instant::now()),
             None => true,
         }
     }
 
-    /// 记一次投递失败：**只**在第一次失败与当日放弃时各落一条 warning，中间的退避重试静默
+    /// 记一次投递失败：**只**在第一次失败与该时刻放弃时各落一条 warning，中间的退避重试静默
     /// （M637）。静默的是日志而不是行为——失败仍不写 `last_fired`，退避窗口结束后照常重试。
-    fn record_delivery_failure(&mut self, task: &str, date: &str, error: &str) {
+    fn record_delivery_failure(&mut self, task: &str, moment: &str, error: &str) {
         let state = self
             .delivery_retry
             .entry(task.to_string())
-            .or_insert_with(|| cron::DeliveryRetry::new(date, Instant::now()));
-        match state.record_failure(date, Instant::now()) {
+            .or_insert_with(|| cron::DeliveryRetry::new(moment, Instant::now()));
+        match state.record_failure(moment, Instant::now()) {
             cron::RetryOutcome::Retry {
                 failures: 1,
                 next_in,
@@ -2523,7 +2585,7 @@ impl CronRunner {
             cron::RetryOutcome::GivenUp { failures } => logging::config_warning(
                 "cron",
                 &format!(
-                    "任务 {task} 的通知已连续 {failures} 次投递失败，今日不再重试（次日到点窗口重新开始）：{error}"
+                    "任务 {task} 的通知已连续 {failures} 次投递失败，本应触发时刻不再重试（下一个应触发时刻重新开始）：{error}"
                 ),
             ),
         }
@@ -2626,6 +2688,7 @@ impl CronRunner {
                     cron::RunSource::Manual,
                     cron::unix_millis(),
                     retry,
+                    None,
                 );
                 self.persist_state();
                 self.inflight.insert(

@@ -27,12 +27,14 @@
 //!
 //! ## 时间口径（design §4.3）
 //!
-//! - **本地时间**：判据是「本地时钟越过 `at`」而不是「恰好等于 `at`」——tick 抖动、休眠、
-//!   晚启动都不影响正确性。
-//! - **DST 跳过的小时**：下一次 tick 即为已过点（`now >= at` 成立）。
-//! - **DST 重复的小时 / 时钟回拨**：当日去重（`last_fired == today`）挡住第二次；回拨到
-//!   昨日时既有记录**保留不删**，最多抑制当天一次触发（保守方向）。
-//! - **跨日不补**：00:00 后「今天」变成新日期，昨日错过的任务不补——提醒的意义在当天。
+//! - **应触发时刻**（change add-cron-hourly-schedule-dec21）：判据是「本地时钟已越过该任务的一个
+//!   应触发时刻、且该时刻尚未触发过」，不是「恰好等于 `at`」——tick 抖动、休眠、晚启动都不影响
+//!   正确性。时刻集合由 `at` 与 `every_hours` 派生（[`latest_due_moment`] 是唯一的派生入口）。
+//! - **DST 跳过的小时**：网格上那个本地时刻不存在，该时刻自然跳过。
+//! - **DST 重复的小时 / 时钟回拨**：`last_fired` 的高水位语义（早于等于该时刻都不再派发）把第二次
+//!   抑制掉；回拨到昨日时既有记录**保留不删**，最多抑制当天一次触发（保守方向）。
+//! - **只补最晚一个、跨日不补**：今天之内错过多个应触发时刻只补最晚一个；昨天及更早的时刻一律
+//!   不补、不计入 `missed`。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -56,7 +58,10 @@ use crate::harness::tools::{LANDING_TOOL_NAME, TOOL_NAMES};
 pub const TICK: Duration = Duration::from_secs(30);
 
 /// 触发去重状态的 schema 版本。读取时与实现不符即视为「无状态」（design §8）。
-pub const STATE_VERSION: u32 = 1;
+///
+/// 版本 2（change add-cron-hourly-schedule-dec21）：`last_fired` 由本地日期改为应触发时刻
+/// （`YYYY-MM-DD HH:MM`）。版本 1 的旧档按「version 与实现不符」处理，零迁移代码。
+pub const STATE_VERSION: u32 = 2;
 
 /// 触发去重状态文件名（配置目录根下，与 `window-state.json` / `vault-sessions/` 同级）。
 pub const STATE_FILE_NAME: &str = "cron-state.json";
@@ -108,7 +113,8 @@ impl Trigger {
 /// 注入的「本地当前时间」：判定的全部时间输入，构造与判定分离，单测因此不读系统时区。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalNow {
-    /// 本地日期 `YYYY-MM-DD`——去重状态的键，也是 `last_fired` 的写入值。
+    /// 本地日期 `YYYY-MM-DD`——通知台账与点击去重的键（`last_fired` 的键是应触发时刻，见
+    /// [`Moment`]）。
     pub date: String,
     pub weekday: CronWeekday,
     /// 本地时钟自午夜起的分钟数（0..=1439）。
@@ -181,9 +187,161 @@ pub fn parse_weekday(text: &str) -> Option<CronWeekday> {
 // 判定函数
 // ---------------------------------------------------------------------------
 
-/// 判定函数的输入（design §3）：`at` 解析值、`days`、注入的本地时间、去重状态。
+/// 应触发时刻（change add-cron-hourly-schedule-dec21）：本地日期 + 自午夜起的分钟数。判定、
+/// 去重状态（`last_fired` 的时刻键）、下一次触发与「错过次数」全部只认这一种形态。
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct Moment {
+    /// 本地日期 `YYYY-MM-DD`。
+    pub date: String,
+    /// 自午夜起的分钟数（0..=1439）。
+    pub minutes: u16,
+}
+
+impl Moment {
+    /// 时刻键（`YYYY-MM-DD HH:MM`）：`last_fired` 的写入值与 skip 去重的键。
+    pub fn key(&self) -> String {
+        moment_key(&self.date, self.minutes)
+    }
+}
+
+/// 时刻键的**唯一**写法（`YYYY-MM-DD HH:MM`；与 `LocalNow::date` 同口径的串形态，仍然不用
+/// `serde` 时间类型）。
+pub fn moment_key(date: &str, minutes: u16) -> String {
+    format!("{date} {:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// 解析时刻键；形态不对返回 `None`（调用方按「没有去重状态」处理，不抛错、不阻断）。
+pub fn parse_moment(text: &str) -> Option<Moment> {
+    let (date, time) = text.split_once(' ')?;
+    if date.len() != 10 || chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err() {
+        return None;
+    }
+    Some(Moment {
+        date: date.to_string(),
+        minutes: parse_at(time).ok()?,
+    })
+}
+
+/// `every_hours` 的解析（change add-cron-hourly-schedule-dec21）：整数 `1..=23`。
+///
+/// 装载期校验与 `cron_task_create` 共用这一条原因文案（与 [`parse_at`] 同族——频率是任务的
+/// 核心设定，非法即丢项，MUST NOT 回落到每日一次）。
+pub fn parse_every_hours(value: &serde_json::Value) -> Result<u16, &'static str> {
+    const REASON: &str = "非法（应为 1–23 的整数小时）";
+    match value.as_u64() {
+        Some(hours) if (1..=23).contains(&hours) => Ok(hours as u16),
+        _ => Err(REASON),
+    }
+}
+
+/// 网格步长（分钟）：缺省 `every_hours` = 每天只有 `at` 一个时刻（步长一天）。
+fn step_minutes(every_hours: Option<u16>) -> i64 {
+    every_hours.map_or(24 * 60, |hours| i64::from(hours) * 60)
+}
+
+/// 本地日期的序数（天）：网格相位与跨日连续性的换算基准。
+fn day_ordinal(date: &str) -> Option<i64> {
+    chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        .ok()
+        .map(|date| i64::from(date.num_days_from_ce()))
+}
+
+/// 该本地时刻是否落在以 `at` 为相位、每隔 `step` 分钟的**连续均匀网格**上
+/// （`at + k × step`，k 为整数，跨日连续）。
+fn on_grid(at_minutes: u16, step: i64, date: &str, minutes: u16) -> bool {
+    day_ordinal(date).is_some_and(|days| {
+        (days * 24 * 60 + i64::from(minutes) - i64::from(at_minutes)).rem_euclid(step) == 0
+    })
+}
+
+/// 本地日期的星期（`days` 过滤按每个应触发时刻所在本地日期判定）。
+fn weekday_of(date: chrono::NaiveDate) -> CronWeekday {
+    match date.weekday() {
+        chrono::Weekday::Mon => CronWeekday::Mon,
+        chrono::Weekday::Tue => CronWeekday::Tue,
+        chrono::Weekday::Wed => CronWeekday::Wed,
+        chrono::Weekday::Thu => CronWeekday::Thu,
+        chrono::Weekday::Fri => CronWeekday::Fri,
+        chrono::Weekday::Sat => CronWeekday::Sat,
+        chrono::Weekday::Sun => CronWeekday::Sun,
+    }
+}
+
+/// 最晚一个**可派发**的应触发时刻（change add-cron-hourly-schedule-dec21 design §2）：满足
+/// 「所在本地日期 = 今天、`last_fired < f ≤ now`、命中 `days`」的 `f` 里最晚的一个；不存在 ⇒
+/// `None`。
+///
+/// 判定函数（[`decide`]）、注册 / 恢复种子（[`plan_reload`]）与批准卡的「今天还触不触发」
+/// （[`create_preview`]）共用这一个派生入口，MUST NOT 各自再写一份调度逻辑。
+pub fn latest_due_moment(
+    at_minutes: u16,
+    every_hours: Option<u16>,
+    days: &[CronWeekday],
+    now: &LocalNow,
+    last_fired: Option<&str>,
+) -> Option<Moment> {
+    if !days.contains(&now.weekday) {
+        return None;
+    }
+    let step = step_minutes(every_hours);
+    let high_water = last_fired.and_then(parse_moment);
+    let mut minutes = now.minutes_since_midnight;
+    loop {
+        if on_grid(at_minutes, step, &now.date, minutes) {
+            let candidate = Moment {
+                date: now.date.clone(),
+                minutes,
+            };
+            // 高水位语义：早于等于 `last_fired` 的时刻都不再派发——今天更早的时刻因此也不必再看。
+            return match high_water {
+                Some(fired) if fired >= candidate => None,
+                _ => Some(candidate),
+            };
+        }
+        if minutes == 0 {
+            return None;
+        }
+        minutes -= 1;
+    }
+}
+
+/// 本次派发因「只补最晚一个」跳过的更早应触发时刻数（design §4）：严格位于 `last_fired` 与本次
+/// 触发时刻 `f` 之间（开区间）、命中 `days`、且所在本地日期 = 今天的时刻个数。昨天及更早的时刻
+/// 不补、不计入。无 `last_fired`（首次触发）时是今天在 `f` 之前的全部网格时刻。
+pub fn missed_before(
+    at_minutes: u16,
+    every_hours: Option<u16>,
+    days: &[CronWeekday],
+    now: &LocalNow,
+    last_fired: Option<&str>,
+    fired: &Moment,
+) -> u64 {
+    if fired.date != now.date || !days.contains(&now.weekday) {
+        return 0;
+    }
+    let step = step_minutes(every_hours);
+    let low = last_fired
+        .and_then(parse_moment)
+        .filter(|moment| moment.date == now.date)
+        .map(|moment| moment.minutes);
+    let mut missed = 0;
+    for minutes in 0..fired.minutes {
+        if !on_grid(at_minutes, step, &now.date, minutes) {
+            continue;
+        }
+        if low.is_some_and(|low| minutes <= low) {
+            continue;
+        }
+        missed += 1;
+    }
+    missed
+}
+
+/// 判定函数的输入（design §3）：`at` 解析值、`every_hours`、`days`、注入的本地时间、去重状态。
 pub struct CheckInput<'a> {
     pub at_minutes: u16,
+    /// 小时间隔（缺省 = 每日一次）。
+    pub every_hours: Option<u16>,
     pub days: &'a [CronWeekday],
     pub now: &'a LocalNow,
     pub last_fired: Option<&'a str>,
@@ -191,24 +349,14 @@ pub struct CheckInput<'a> {
     pub paused: bool,
 }
 
-/// 判定结果。**没有「已满足」这一档**——「今天是不是真的需要做事」由 prompt 在运行时判断，
-/// 机制只保证「当日至多触发一次」（design §3）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// 判定结果。**没有「已满足」这一档**——「这个时刻是不是真的需要做事」由 prompt 在运行时判断，
+/// 机制只保证「同一应触发时刻至多触发一次」（design §3）。
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
-    /// 未到点或今天不轮到这个任务。
+    /// 未到点、今天不轮到这个任务、或该时刻已触发过（含被种子覆盖）。
     NotDue,
-    /// 已过点且今日已触发过。
-    Done,
-    /// 已过点且今日尚未触发。
-    Fire,
-}
-
-/// 「当下是否已过点」的**唯一判据**：今天轮到这个任务，且本地时钟已越过 `at`。
-///
-/// 两个消费者共用它（同一组输入、同一个时钟口径）：① 判定函数 [`decide`] 的 `due` 分支；
-/// ② 运行期注册的**当日种子**（change add-cron-conversational-registration design §8）。
-pub fn due_now(days: &[CronWeekday], at_minutes: u16, now: &LocalNow) -> bool {
-    days.contains(&now.weekday) && now.minutes_since_midnight >= at_minutes
+    /// 有一个可派发的应触发时刻（最晚的那个）。
+    Fire(Moment),
 }
 
 /// **纯函数**：不读时钟、不碰磁盘。四个触发源都只走它。
@@ -218,13 +366,16 @@ pub fn decide(input: &CheckInput) -> Decision {
     if input.paused {
         return Decision::NotDue;
     }
-    if !due_now(input.days, input.at_minutes, input.now) {
-        return Decision::NotDue;
+    match latest_due_moment(
+        input.at_minutes,
+        input.every_hours,
+        input.days,
+        input.now,
+        input.last_fired,
+    ) {
+        Some(moment) => Decision::Fire(moment),
+        None => Decision::NotDue,
     }
-    if input.last_fired == Some(input.now.date.as_str()) {
-        return Decision::Done;
-    }
-    Decision::Fire
 }
 
 /// 下一次触发时间（列表显示用；change add-cron-task-visibility-dec20 design §1）。
@@ -232,50 +383,46 @@ pub fn decide(input: &CheckInput) -> Decision {
 pub struct NextFire {
     /// 本地日期 `YYYY-MM-DD`。
     pub date: String,
-    /// 自午夜起的分钟数（`at` 的解析值）。
+    /// 自午夜起的分钟数（网格上那个时刻；每日任务即 `at` 的解析值）。
     pub minutes: u16,
 }
 
-/// 计算下一次触发：后端用同一判定函数的输入（`at`、`days`、`last_fired`、当前本地时间）算出，
-/// 前端不重算（避免第二份调度逻辑）。`None` = 已暂停（没有下一次触发）。
+/// 计算下一次触发：在应触发时刻集合上找「> now 的最小且命中 `days` 的时刻」（change
+/// add-cron-hourly-schedule-dec21 design §5）。后端用同一份时刻集合派生算出，前端不重算
+/// （避免第二份调度逻辑）。`None` = 已暂停（没有下一次触发）。
 pub fn next_fire(
     days: &[CronWeekday],
     at_minutes: u16,
+    every_hours: Option<u16>,
     now: &LocalNow,
-    last_fired: Option<&str>,
     paused: bool,
 ) -> Option<NextFire> {
     if paused {
         return None;
     }
-    // 今天还没到点、且今天尚未触发过 ⇒ 今天 `at`。
-    if days.contains(&now.weekday)
-        && now.minutes_since_midnight < at_minutes
-        && last_fired != Some(now.date.as_str())
-    {
-        return Some(NextFire {
-            date: now.date.clone(),
-            minutes: at_minutes,
-        });
-    }
-    // 否则从明天起找下一个在 `days` 里的日子（`days` 非空，至多 7 天内必命中）。
+    let step = step_minutes(every_hours);
     let today = chrono::NaiveDate::parse_from_str(&now.date, "%Y-%m-%d").ok()?;
-    for offset in 1..=7i64 {
+    // 今天从「现在之后」找起，其后每天从零点找起；`days` 非空，至多 7 天内必命中。
+    for offset in 0..=7i64 {
         let date = today + chrono::Duration::days(offset);
-        let weekday = match date.weekday() {
-            chrono::Weekday::Mon => CronWeekday::Mon,
-            chrono::Weekday::Tue => CronWeekday::Tue,
-            chrono::Weekday::Wed => CronWeekday::Wed,
-            chrono::Weekday::Thu => CronWeekday::Thu,
-            chrono::Weekday::Fri => CronWeekday::Fri,
-            chrono::Weekday::Sat => CronWeekday::Sat,
-            chrono::Weekday::Sun => CronWeekday::Sun,
+        if !days.contains(&weekday_of(date)) {
+            continue;
+        }
+        let date_text = date.to_string();
+        let start = if offset == 0 {
+            now.minutes_since_midnight.saturating_add(1)
+        } else {
+            0
         };
-        if days.contains(&weekday) {
-            return Some(NextFire {
-                date: date.to_string(),
-                minutes: at_minutes,
-            });
+        let mut minutes = start;
+        while minutes < 24 * 60 {
+            if on_grid(at_minutes, step, &date_text, minutes) {
+                return Some(NextFire {
+                    date: date_text,
+                    minutes,
+                });
+            }
+            minutes += 1;
         }
     }
     None
@@ -306,17 +453,27 @@ impl SkipReason {
     }
 }
 
+/// 一次派发对应的应触发时刻与它跳过的更早时刻数（写去重状态与运行记录用；change
+/// add-cron-hourly-schedule-dec21）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dispatch {
+    /// 本次派发的应触发时刻（`last_fired` 写它的时刻键）。
+    pub moment: Moment,
+    /// 因「只补最晚一个」被跳过的更早时刻数（今天；无则 0）。
+    pub missed: u64,
+}
+
 /// 到点后该做什么（副作用在执行层）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Plan {
-    /// 无需动作：未到点 / 今日已触发 / 定时器遇到当日已跳过的任务。
+    /// 无需动作：未到点 / 该时刻已触发 / 定时器遇到该时刻已跳过的任务。
     Idle,
     /// `notify-then-run`：投「到点」通知；投递成功才写 `last_fired`。
-    Notify,
+    Notify(Dispatch),
     /// `run-then-notify` / `silent-run`：发起运行交接；交接被接受才写 `last_fired`。
-    Handoff,
+    Handoff(Dispatch),
     /// 不派发，落 `cron_run_skipped(reason)`。
-    Skip(SkipReason),
+    Skip(SkipReason, Moment),
 }
 
 /// [`plan`] 的输入：判定输入 + 派发所需的运行时事实（全部注入，不读任何全局状态）。
@@ -332,8 +489,9 @@ pub struct PlanInput<'a> {
     pub target_vault: &'a str,
     /// 该任务是否已有在途运行。
     pub inflight: bool,
-    /// 该任务今日是否已经落过一条 `cron_run_skipped`（当日去重，避免日志噪音）。
-    pub skipped_today: bool,
+    /// 该任务在**哪个应触发时刻**已经落过一条 `cron_run_skipped`（同一时刻内去重，避免日志噪音；
+    /// 下一个时刻是新的派发，不受上一时刻的 skip 影响）。
+    pub skipped_moment: Option<&'a str>,
     /// 前端接线层是否已就绪（`cron:run` 监听器已在场）。启动早期的交接事件会在 webview 的
     /// JS 监听器存在之前丢掉——未就绪时无人值守运行按 `not_ready` 延后，由前端就绪后的
     /// 一次 poke 重试。
@@ -347,7 +505,7 @@ pub struct PlanInput<'a> {
 ///
 /// 规则（design §5 / §5.4 / §6.5）：
 /// 1. [`decide`] 不给 `Fire` ⇒ `Idle`；
-/// 2. 定时器遇到「今日已跳过」的任务不再尝试（补跑交给下一次拉取触发）；
+/// 2. 定时器遇到「该应触发时刻已跳过」的任务不再尝试（补跑交给下一次拉取触发）；
 /// 3. `notify-then-run` 只投通知——点击以前没有任何模型调用；
 /// 4. `run-then-notify` / `silent-run` 要发起运行：前端接线层未就绪（`cron:run` 监听器不在场，
 ///    发射会被静默丢弃）⇒ `not_ready`；当前没有打开 vault ⇒ `not_ready`；目标
@@ -355,30 +513,43 @@ pub struct PlanInput<'a> {
 pub fn plan(input: &PlanInput) -> Plan {
     let decision = decide(&CheckInput {
         at_minutes: input.at_minutes,
+        every_hours: input.task.every_hours,
         days: &input.task.days,
         now: input.now,
         last_fired: input.last_fired,
         paused: input.paused,
     });
-    if decision != Decision::Fire {
+    let Decision::Fire(moment) = decision else {
+        return Plan::Idle;
+    };
+    let key = moment.key();
+    if !input.trigger.is_pull() && input.skipped_moment == Some(key.as_str()) {
         return Plan::Idle;
     }
-    if !input.trigger.is_pull() && input.skipped_today {
-        return Plan::Idle;
-    }
+    let dispatch = Dispatch {
+        missed: missed_before(
+            input.at_minutes,
+            input.task.every_hours,
+            &input.task.days,
+            input.now,
+            input.last_fired,
+            &moment,
+        ),
+        moment,
+    };
     match input.task.delivery {
-        DeliveryPolicy::NotifyThenRun => Plan::Notify,
+        DeliveryPolicy::NotifyThenRun => Plan::Notify(dispatch),
         DeliveryPolicy::RunThenNotify | DeliveryPolicy::SilentRun => {
             if !input.frontend_ready {
-                return Plan::Skip(SkipReason::NotReady);
+                return Plan::Skip(SkipReason::NotReady, dispatch.moment);
             }
             match input.current_vault {
-                None => Plan::Skip(SkipReason::NotReady),
+                None => Plan::Skip(SkipReason::NotReady, dispatch.moment),
                 Some(current) if current != input.target_vault => {
-                    Plan::Skip(SkipReason::VaultNotCurrent)
+                    Plan::Skip(SkipReason::VaultNotCurrent, dispatch.moment)
                 }
-                Some(_) if input.inflight => Plan::Skip(SkipReason::Busy),
-                Some(_) => Plan::Handoff,
+                Some(_) if input.inflight => Plan::Skip(SkipReason::Busy, dispatch.moment),
+                Some(_) => Plan::Handoff(dispatch),
             }
         }
     }
@@ -555,7 +726,9 @@ impl DeferredClick {
 // 投递失败的重试节奏（M637）
 // ---------------------------------------------------------------------------
 
-/// 当日投递失败上限：连续失败达到该次数即放弃当天剩余的重试。
+/// 单个应触发时刻的投递失败上限：连续失败达到该次数即放弃该时刻剩余的重试（change
+/// add-cron-hourly-schedule-dec21：口径由「当日」改为「同一应触发时刻」——下一个时刻是新的派发，
+/// 不被上一时刻的失败压住）。
 ///
 /// 为什么要有上限：投递失败最常见的成因是**持续的**身份 / 权限问题（未签名的安装包被通知
 /// 守护进程拒收，M636 定论），下一次 tick 重试必然同样失败。没有上限时这类失败每 30s 重试
@@ -592,43 +765,44 @@ pub fn delivery_retry_delay(failures: u32) -> Duration {
 /// 成功的那次尝试。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeliveryRetry {
-    /// 计数所属的本地日期（`LocalNow::date`）：跨日重新计数。
-    date: String,
+    /// 计数所属的应触发时刻键（`YYYY-MM-DD HH:MM`）：换时刻重新计数。
+    moment: String,
     failures: u32,
     /// 下一次允许尝试的时刻。
     next_attempt: Instant,
 }
 
-/// 一次失败后的处置：调用方据此决定落哪条日志（第一次失败与当日放弃各一条，中间静默）。
+/// 一次失败后的处置：调用方据此决定落哪条日志（第一次失败与该时刻放弃各一条，中间静默）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetryOutcome {
     /// 继续按退避重试：`failures` 是累计次数，`next_in` 是到下一次尝试的间隔。
     Retry { failures: u32, next_in: Duration },
-    /// 已达到当日上限，今天不再重试（次日到点窗口重新开始计数）。
+    /// 已达到该时刻的上限，这个应触发时刻不再重试（下一个时刻重新开始计数）。
     GivenUp { failures: u32 },
 }
 
 impl DeliveryRetry {
-    pub fn new(date: &str, now: Instant) -> Self {
+    pub fn new(moment: &str, now: Instant) -> Self {
         Self {
-            date: date.to_string(),
+            moment: moment.to_string(),
             failures: 0,
             next_attempt: now,
         }
     }
 
-    /// 当前是否该尝试投递：当日已放弃则恒 `false`；跨日则 `true`（新的一天重新计）。
-    pub fn ready(&self, date: &str, now: Instant) -> bool {
-        if self.date != date {
+    /// 当前是否该尝试投递：该时刻已放弃则恒 `false`；换了一个应触发时刻则 `true`（重新计）。
+    pub fn ready(&self, moment: &str, now: Instant) -> bool {
+        if self.moment != moment {
             return true;
         }
         self.failures < DELIVERY_RETRY_LIMIT && now >= self.next_attempt
     }
 
-    /// 记一次失败并推进退避窗口。跨日时先清空旧计数（那一天的失败不该压住今天的第一次尝试）。
-    pub fn record_failure(&mut self, date: &str, now: Instant) -> RetryOutcome {
-        if self.date != date {
-            *self = Self::new(date, now);
+    /// 记一次失败并推进退避窗口。换时刻时先清空旧计数（上一时刻的失败不该压住这一时刻的第一次
+    /// 尝试）。
+    pub fn record_failure(&mut self, moment: &str, now: Instant) -> RetryOutcome {
+        if self.moment != moment {
+            *self = Self::new(moment, now);
         }
         self.failures += 1;
         if self.failures >= DELIVERY_RETRY_LIMIT {
@@ -1123,7 +1297,9 @@ pub struct ReloadPlan {
 /// 运行期重载的**纯函数**部分（change add-cron-conversational-registration design §3.3）：
 /// 不读时钟、不碰磁盘、不做 IO——时钟由调用方注入，状态只改内存副本。
 ///
-/// 规则：只有**本次新增**的任务可能写当日种子，判据是 [`due_now`]（与判定函数同一组输入）；
+/// 规则：只有**本次新增**的任务、以及「暂停 → 恢复」的既有任务可能写种子，判据是
+/// [`latest_due_moment`]（与判定函数同一个派生入口）：种子写「最晚一个 ≤ 现在的应触发时刻」，
+/// 把现在及之前的所有应触发时刻视为已播种（change add-cron-hourly-schedule-dec21 design §3）。
 /// 启动装载引入的任务不走这里（启动补触发是既有语义，design §8）。
 pub fn plan_reload(
     previous: &[ScheduledTask],
@@ -1139,24 +1315,27 @@ pub fn plan_reload(
     let mut seeded = Vec::new();
     for scheduled in &next {
         if previous_ids.contains(scheduled.task.id.as_str()) {
-            // 既有任务只有「暂停 → 恢复」且当日已过点才写种子（spec「过点恢复不补触发」）；
-            // 其它既有任务（改 at / 不变）不写种子。
+            // 既有任务只有「暂停 → 恢复」才可能写种子（spec「过点恢复不补触发」）；其它既有任务
+            // （改 at / 不变）不写种子。
             let was_paused = previous
                 .iter()
                 .find(|prev| prev.task.id == scheduled.task.id)
                 .map(|prev| prev.task.paused)
                 .unwrap_or(false);
-            if was_paused
-                && !scheduled.task.paused
-                && due_now(&scheduled.task.days, scheduled.at_minutes, now)
-            {
-                state.mark_fired(&scheduled.task.id, &now.date);
-                seeded.push(scheduled.task.id.clone());
+            if !(was_paused && !scheduled.task.paused) {
+                continue;
             }
-            continue;
         }
-        if due_now(&scheduled.task.days, scheduled.at_minutes, now) {
-            state.mark_fired(&scheduled.task.id, &now.date);
+        // 种子 = 最晚一个 ≤ 现在的应触发时刻：已过时刻不补发，下一个未来时刻起正常派发。
+        let due = latest_due_moment(
+            scheduled.at_minutes,
+            scheduled.task.every_hours,
+            &scheduled.task.days,
+            now,
+            state.last_fired(&scheduled.task.id),
+        );
+        if let Some(moment) = due {
+            state.mark_fired(&scheduled.task.id, &moment.key());
             seeded.push(scheduled.task.id.clone());
         }
     }
@@ -1197,7 +1376,9 @@ pub fn retain_live_tasks<T>(
 /// `session_id` 只在运行终态回执带回时写。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CronTaskRecord {
-    /// 该本地日期不再派发的判据（派发成功或注册种子写入；`YYYY-MM-DD`）。
+    /// 「最近一次已派发或已播种的应触发时刻」（`YYYY-MM-DD HH:MM`，本地时间）：早于等于它的
+    /// 所有应触发时刻都不再派发（高水位）。schema 版本 2 起是时刻粒度（change
+    /// add-cron-hourly-schedule-dec21）；版本 1 的日期粒度旧档整体作废，不做迁移。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_fired: Option<String>,
     /// 最近一次运行落到的会话 id：`dedicated` 的续写与结果通知点击后的会话恢复都靠它。
@@ -1255,6 +1436,41 @@ impl RunStatus {
 /// 一条运行记录。字段只含开始时间、来源、终态、会话标识与失败归类（spec「运行记录」）——
 /// MUST NOT 记录 prompt、运行正文或 vault **绝对**路径。落地目标（可选）只含 vault **相对**路径
 /// （见 LandingReport 与「落地目标的终态快照」）。
+///
+/// 另有两个可选字段（change add-cron-hourly-schedule-dec21）：`usage`（该次运行的 token 用量）与
+/// `missed`（只补最近一次时被跳过的时刻数）；缺省不落盘，旧文件读作缺省。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunUsage {
+    /// 输入 token（非负整数）。
+    pub input_tokens: u64,
+    /// 输出 token（非负整数）。
+    pub output_tokens: u64,
+}
+
+impl RunUsage {
+    /// 合计（「今日 token 用量」按它对当日记录求和）。
+    pub fn total(&self) -> u64 {
+        self.input_tokens.saturating_add(self.output_tokens)
+    }
+
+    /// 累加一次模型调用（一轮往返或一次压缩调用）的用量：运行用量累加器的**唯一**实现。
+    /// 累加器按运行新建，因此 `dedicated` 会话跨次累计的读数不会被重复计入（每次运行只记自己
+    /// 那一段）。
+    pub fn add(&mut self, input_tokens: u64, output_tokens: u64) {
+        self.input_tokens = self.input_tokens.saturating_add(input_tokens);
+        self.output_tokens = self.output_tokens.saturating_add(output_tokens);
+    }
+}
+
+/// `missed` 的落盘判据（design §4）：只在来源为 `scheduled` 且大于 0 时在场。
+fn scheduled_missed(source: RunSource, missed: Option<u64>) -> Option<u64> {
+    if source == RunSource::Scheduled {
+        missed.filter(|count| *count > 0)
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunRecord {
     /// 开始时间（unix 毫秒）。
@@ -1273,6 +1489,13 @@ pub struct RunRecord {
     /// 落地目标快照（本次运行回报的落地位置；终态时写入，无回报为 None）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landing: Option<LandingReport>,
+    /// 该次运行的 token 用量（运行终态回执捕获；`notified` 记录、未到模型调用即失败的运行与
+    /// 未来不调模型的脚本任务缺省）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<RunUsage>,
+    /// 本次派发因「只补最近一次」跳过的更早应触发时刻数（仅 `scheduled` 来源且 > 0 时在场）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missed: Option<u64>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -1460,17 +1683,18 @@ impl Default for CronState {
 }
 
 impl CronState {
-    /// 该任务今日是否已不再派发（判定与派发共用的唯一读数：派发成功与注册种子都写它）。
+    /// 该任务最近一次已派发 / 已播种的应触发时刻（判定与派发共用的唯一读数）。
     pub fn last_fired(&self, task: &str) -> Option<&str> {
         self.tasks
             .get(task)
             .and_then(|record| record.last_fired.as_deref())
     }
 
-    /// 写 `last_fired` 的唯一入口（`date` 是本地日期，不是 UTC）：派发成功与运行期注册种子共用。
-    pub fn mark_fired(&mut self, task: &str, date: &str) {
+    /// 写 `last_fired` 的唯一入口（`moment` 是应触发时刻键 `YYYY-MM-DD HH:MM`，本地时间）：
+    /// 派发成功与运行期注册 / 恢复种子共用。
+    pub fn mark_fired(&mut self, task: &str, moment: &str) {
         let record = self.tasks.entry(task.to_string()).or_default();
-        record.last_fired = Some(date.to_string());
+        record.last_fired = Some(moment.to_string());
     }
 
     /// 运行终态回执带回的会话 id（`None` 表示该次运行没有会话，不改写既有值）。
@@ -1501,6 +1725,7 @@ impl CronState {
         source: RunSource,
         started_at: i64,
         retry: bool,
+        missed: Option<u64>,
     ) {
         let records = self.runs.entry(task.to_string()).or_default();
         records.push(RunRecord {
@@ -1511,6 +1736,8 @@ impl CronState {
             failure: None,
             retry,
             landing: None,
+            usage: None,
+            missed: scheduled_missed(source, missed),
         });
         while records.len() > RUNS_MAX {
             records.remove(0);
@@ -1520,6 +1747,7 @@ impl CronState {
     /// 运行终态：把该任务最新一条 `in_flight` 记录更新为 `completed` / `failed` 并写会话标识
     /// 与失败归类（闭集合码；成功时恒为 `None`）与落地目标快照（无回报为 `None`，与终态同一次落盘）。
     /// 同一任务同一时刻至多一个在途运行（并发互斥），「最新一条 in_flight」就是唯一的那条。
+    /// `usage` 是该次运行的 token 用量（运行终态回执捕获；没有模型调用时为 `None`）。
     pub fn record_run_finish(
         &mut self,
         task: &str,
@@ -1527,6 +1755,7 @@ impl CronState {
         session_id: Option<String>,
         failure: Option<RunFailure>,
         landing: Option<LandingReport>,
+        usage: Option<RunUsage>,
     ) {
         let Some(records) = self.runs.get_mut(task) else {
             return;
@@ -1544,6 +1773,7 @@ impl CronState {
             record.status = status;
             record.failure = if ok { None } else { failure };
             record.landing = landing;
+            record.usage = usage;
             if session_id.is_some() {
                 record.session_id = session_id;
             }
@@ -1551,7 +1781,8 @@ impl CronState {
     }
 
     /// `notify-then-run` 到点通知投递成功：追加一条 `notified` 记录（「已提醒、未点击」）。
-    pub fn record_notified(&mut self, task: &str, started_at: i64) {
+    /// 这条记录没有 `usage`（未到模型调用）；`missed` 与派发同一判据。
+    pub fn record_notified(&mut self, task: &str, started_at: i64, missed: Option<u64>) {
         let records = self.runs.entry(task.to_string()).or_default();
         records.push(RunRecord {
             started_at,
@@ -1561,10 +1792,30 @@ impl CronState {
             failure: None,
             retry: false,
             landing: None,
+            usage: None,
+            missed: scheduled_missed(RunSource::Scheduled, missed),
         });
         while records.len() > RUNS_MAX {
             records.remove(0);
         }
+    }
+
+    /// 今日 token 用量（**派生**读数，change add-cron-hourly-schedule-dec21）：对 `started_at` 落在
+    /// 今天（本地日期）的记录把 `usage` 求和。MUST NOT 另存累计字段——它是 `runs` 的投影；当天
+    /// 没有任何带用量的记录时为 `None`（无模型调用，列表显示空）。
+    pub fn today_tokens(&self, task: &str, today: &str) -> Option<u64> {
+        let mut total = 0u64;
+        let mut any = false;
+        for record in self.runs(task) {
+            if local_date_of(record.started_at) != today {
+                continue;
+            }
+            if let Some(usage) = &record.usage {
+                any = true;
+                total = total.saturating_add(usage.total());
+            }
+        }
+        any.then_some(total)
     }
 
     /// 最近一次运行记录（列表「最近一次运行」）。追加序即时间序，取末项。
@@ -2046,6 +2297,7 @@ pub struct CronTaskDraft {
     pub prompt: Option<serde_json::Value>,
     pub vault: Option<serde_json::Value>,
     pub days: Option<serde_json::Value>,
+    pub every_hours: Option<serde_json::Value>,
     pub delivery: Option<serde_json::Value>,
     pub session: Option<serde_json::Value>,
     pub model: Option<serde_json::Value>,
@@ -2065,6 +2317,7 @@ impl CronTaskDraft {
             prompt: value("prompt"),
             vault: value("vault").or_else(|| Some(serde_json::Value::String(default_vault.into()))),
             days: value("days"),
+            every_hours: value("every_hours"),
             delivery: value("delivery"),
             session: value("session"),
             model: value("model"),
@@ -2085,6 +2338,7 @@ impl CronTaskDraft {
         put("prompt", &self.prompt);
         put("vault", &self.vault);
         put("days", &self.days);
+        put("every_hours", &self.every_hours);
         put("delivery", &self.delivery);
         put("session", &self.session);
         put("model", &self.model);
@@ -2238,10 +2492,13 @@ pub struct CronTaskSummary {
     pub vault: String,
     pub at: String,
     pub days: Vec<CronWeekday>,
+    /// 小时间隔（缺省 = 每日一次）。
+    pub every_hours: Option<u16>,
     pub delivery: DeliveryPolicy,
     pub session: SessionShape,
     pub paused: bool,
-    /// `last_fired` 的语义是「该本地日期不再派发」；状态文件缺失 / 损坏时为 `None`（不报错）。
+    /// `last_fired` 的语义是「早于等于该应触发时刻都不再派发」；状态文件缺失 / 损坏时为 `None`
+    /// （不报错）。
     pub last_fired: Option<String>,
     /// 下一次触发时间；`None` = 已暂停。
     pub next_fire: Option<NextFire>,
@@ -2249,6 +2506,8 @@ pub struct CronTaskSummary {
     pub last_run: Option<RunRecord>,
     /// 该任务的完整运行记录（至多 [`RUNS_MAX`] 条；列表展开显示用）。
     pub runs: Vec<RunRecord>,
+    /// 今日 token 用量（由当日记录的 `usage` 求和**派生**；当天没有带用量的记录时为 `None`）。
+    pub today_tokens: Option<u64>,
 }
 
 /// 一条运行记录的 JSON 形态（列表行与工具回执共用的**唯一**写法）：只含开始时间、来源、终态、
@@ -2267,6 +2526,15 @@ fn run_json(run: &RunRecord) -> serde_json::Value {
     });
     if let Some(landing) = &run.landing {
         value["landing"] = landing_json(landing);
+    }
+    if let Some(usage) = &run.usage {
+        value["usage"] = serde_json::json!({
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+        });
+    }
+    if let Some(missed) = run.missed {
+        value["missed"] = serde_json::json!(missed);
     }
     value
 }
@@ -2291,6 +2559,7 @@ impl CronTaskSummary {
             "vault": self.vault,
             "at": self.at,
             "days": days_json(&self.days),
+            "every_hours": self.every_hours,
             "delivery": self.delivery.as_str(),
             "session": self.session.as_str(),
             "paused": self.paused,
@@ -2301,6 +2570,7 @@ impl CronTaskSummary {
             })),
             "last_run": self.last_run.as_ref().map(run_json),
             "runs": self.runs.iter().map(run_json).collect::<Vec<_>>(),
+            "today_tokens": self.today_tokens,
         })
     }
 }
@@ -2515,14 +2785,16 @@ pub fn cron_snapshot(config_path: &Path, state_path: &Path) -> (Vec<CronTaskSumm
             let last_fired = state.last_fired(&task.id);
             CronTaskSummary {
                 last_fired: last_fired.map(str::to_string),
-                next_fire: next_fire(&task.days, at_minutes, &now, last_fired, task.paused),
+                next_fire: next_fire(&task.days, at_minutes, task.every_hours, &now, task.paused),
                 last_run: state.last_run(&task.id).cloned(),
                 runs: state.runs(&task.id).to_vec(),
+                today_tokens: state.today_tokens(&task.id, &now.date),
                 id: task.id,
                 name: task.name,
                 vault: task.vault,
                 at: task.at,
                 days: task.days,
+                every_hours: task.every_hours,
                 delivery: task.delivery,
                 session: task.session,
                 paused: task.paused,
@@ -2552,7 +2824,7 @@ pub fn find_task_at(config_path: &Path, id: &str) -> Option<String> {
 }
 
 /// `cron_task_create` 的批准卡载荷（design §6.3）。`skip_today` 与线程用**同一个**纯判据
-/// （[`due_now`]）算一次：卡片上「今天还会不会触发」是用户批准前最需要知道的一条。
+/// （[`latest_due_moment`]）算一次：卡片上「今天还会不会触发」是用户批准前最需要知道的一条。
 pub fn create_preview(draft: &CronTaskDraft, now: &LocalNow) -> serde_json::Value {
     let days = draft_days(draft);
     let at = draft
@@ -2560,7 +2832,13 @@ pub fn create_preview(draft: &CronTaskDraft, now: &LocalNow) -> serde_json::Valu
         .as_ref()
         .and_then(serde_json::Value::as_str)
         .unwrap_or("");
-    let skip_today = parse_at(at).is_ok_and(|at_minutes| due_now(&days, at_minutes, now));
+    let every_hours = draft
+        .every_hours
+        .as_ref()
+        .and_then(|value| parse_every_hours(value).ok());
+    let skip_today = parse_at(at).is_ok_and(|at_minutes| {
+        latest_due_moment(at_minutes, every_hours, &days, now, None).is_some()
+    });
     let delivery = draft
         .delivery
         .as_ref()
@@ -2578,6 +2856,7 @@ pub fn create_preview(draft: &CronTaskDraft, now: &LocalNow) -> serde_json::Valu
         "id": draft.id.as_ref().and_then(serde_json::Value::as_str).unwrap_or(""),
         "at": at,
         "days": days_json(&days),
+        "every_hours": every_hours,
         "delivery": delivery.as_str(),
         "session": session.as_str(),
         "vault": draft.vault.as_ref().and_then(serde_json::Value::as_str).unwrap_or(""),
@@ -2632,10 +2911,36 @@ mod tests {
     ) -> CheckInput<'a> {
         CheckInput {
             at_minutes,
+            every_hours: None,
             days,
             now,
             last_fired,
             paused: false,
+        }
+    }
+
+    /// 小时级判定输入（`every_hours` 给出的版本）。
+    fn hourly_input<'a>(
+        at_minutes: u16,
+        every_hours: u16,
+        days: &'a [CronWeekday],
+        now: &'a LocalNow,
+        last_fired: Option<&'a str>,
+    ) -> CheckInput<'a> {
+        CheckInput {
+            at_minutes,
+            every_hours: Some(every_hours),
+            days,
+            now,
+            last_fired,
+            paused: false,
+        }
+    }
+
+    fn moment_of(date: &str, minutes: u16) -> Moment {
+        Moment {
+            date: date.to_string(),
+            minutes,
         }
     }
 
@@ -2790,6 +3095,7 @@ mod tests {
             vault: "/tmp/v".to_string(),
             at: "21:00".to_string(),
             days: CronWeekday::ALL.to_vec(),
+            every_hours: None,
             prompt: "p".to_string(),
             delivery: DeliveryPolicy::RunThenNotify,
             session: SessionShape::New,
@@ -2835,13 +3141,14 @@ mod tests {
     fn landing_terminal_snapshots_share_one_source_and_are_pruned_whole() {
         // 1. 两处快照逐字相同，且只含 vault 相对路径。
         let mut state = CronState::default();
-        state.record_run_start("t", RunSource::Scheduled, 1000, false);
+        state.record_run_start("t", RunSource::Scheduled, 1000, false, None);
         state.record_run_finish(
             "t",
             true,
             Some("s-1".to_string()),
             None,
             Some(landing_report()),
+            None,
         );
         let run_landing = state.last_run("t").unwrap().landing.clone().unwrap();
         let click = ClickContext::from_delivery(
@@ -2862,8 +3169,8 @@ mod tests {
 
         // 2. 无回报时两处都不带落地目标字段。
         let mut state2 = CronState::default();
-        state2.record_run_start("t", RunSource::Scheduled, 1000, false);
-        state2.record_run_finish("t", true, Some("s-1".to_string()), None, None);
+        state2.record_run_start("t", RunSource::Scheduled, 1000, false, None);
+        state2.record_run_finish("t", true, Some("s-1".to_string()), None, None, None);
         assert!(
             state2.last_run("t").unwrap().landing.is_none(),
             "无回报的运行记录不带落地目标"
@@ -2883,17 +3190,18 @@ mod tests {
 
         // 3a. 运行记录挤出整条进行：落地目标随旧记录一起消失。
         let mut state3 = CronState::default();
-        state3.record_run_start("t", RunSource::Scheduled, 1000, false);
+        state3.record_run_start("t", RunSource::Scheduled, 1000, false, None);
         state3.record_run_finish(
             "t",
             true,
             Some("s-1".to_string()),
             None,
             Some(landing_report()),
+            None,
         );
         assert!(state3.runs("t")[0].landing.is_some());
         for index in 0..RUNS_MAX {
-            state3.record_run_start("t", RunSource::Scheduled, 2000 + index as i64, false);
+            state3.record_run_start("t", RunSource::Scheduled, 2000 + index as i64, false, None);
         }
         assert_eq!(state3.runs("t").len(), RUNS_MAX);
         assert!(
@@ -2948,36 +3256,39 @@ mod tests {
         );
     }
 
-    /// 真值表四格：due × fired。
+    /// 真值表：可派发时刻 × 高水位（change add-cron-hourly-schedule-dec21：去重键是应触发时刻）。
     #[test]
     fn decide_truth_table() {
         let moment = now(SUNDAY, 21, 0);
         let all = CronWeekday::ALL;
-        // 已过点 + 今日未触发 ⇒ Fire
-        assert_eq!(decide(&input(21 * 60, &all, &moment, None)), Decision::Fire);
-        // 已过点 + 今日已触发 ⇒ Done
+        // 已过点 + 该时刻未触发 ⇒ Fire(21:00)
         assert_eq!(
-            decide(&input(21 * 60, &all, &moment, Some("2026-10-18"))),
-            Decision::Done
+            decide(&input(21 * 60, &all, &moment, None)),
+            Decision::Fire(moment_of("2026-10-18", 21 * 60))
         );
-        // 未到点 ⇒ NotDue（无论是否已触发）
+        // 已过点 + 该时刻已触发（高水位 = 21:00）⇒ NotDue
+        assert_eq!(
+            decide(&input(21 * 60, &all, &moment, Some("2026-10-18 21:00"))),
+            Decision::NotDue
+        );
+        // 未到点 ⇒ NotDue（无论高水位在哪）
         assert_eq!(
             decide(&input(21 * 60 + 1, &all, &moment, None)),
             Decision::NotDue
         );
         assert_eq!(
-            decide(&input(21 * 60 + 1, &all, &moment, Some("2026-10-18"))),
+            decide(&input(21 * 60 + 1, &all, &moment, Some("2026-10-18 21:00"))),
             Decision::NotDue
         );
     }
 
-    /// 「越过 at」而不是「恰好等于 at」：晚一分钟、晚一小时都算到点。
+    /// 「越过应触发时刻」而不是「恰好等于」：晚一分钟、晚一小时都算到点，派发的仍是那个时刻。
     #[test]
     fn decide_treats_any_later_minute_as_due() {
         let moment = now(SUNDAY, 22, 30);
         assert_eq!(
             decide(&input(21 * 60, &CronWeekday::ALL, &moment, None)),
-            Decision::Fire
+            Decision::Fire(moment_of("2026-10-18", 21 * 60))
         );
     }
 
@@ -2997,11 +3308,11 @@ mod tests {
         let wednesday = now((2026, 10, 21), 21, 0);
         assert_eq!(
             decide(&input(21 * 60, &days, &wednesday, None)),
-            Decision::Fire
+            Decision::Fire(moment_of("2026-10-21", 21 * 60))
         );
     }
 
-    /// 跨日边界：昨日 23:59 已触发 ⇒ 当日 Done；今日 00:01 已是新日期 ⇒ 重新允许。
+    /// 跨日边界：昨日 23:59 已触发 ⇒ 该时刻不再派发；今日 00:01 是新的应触发时刻 ⇒ 重新允许。
     #[test]
     fn decide_handles_the_midnight_boundary() {
         let late_night = now(SATURDAY, 23, 59);
@@ -3010,9 +3321,9 @@ mod tests {
                 23 * 60 + 59,
                 &CronWeekday::ALL,
                 &late_night,
-                Some("2026-10-17")
+                Some("2026-10-17 23:59")
             )),
-            Decision::Done
+            Decision::NotDue
         );
         let just_after_midnight = now(SUNDAY, 0, 1);
         assert_eq!(
@@ -3020,9 +3331,10 @@ mod tests {
                 1,
                 &CronWeekday::ALL,
                 &just_after_midnight,
-                Some("2026-10-17")
+                Some("2026-10-17 23:59")
             )),
-            Decision::Fire
+            Decision::Fire(moment_of("2026-10-18", 1)),
+            "下一个应触发时刻是新的派发"
         );
         // 跨日不补：今日 00:01 对 21:00 的任务仍未到点。
         assert_eq!(
@@ -3030,7 +3342,7 @@ mod tests {
                 21 * 60,
                 &CronWeekday::ALL,
                 &just_after_midnight,
-                Some("2026-10-17")
+                Some("2026-10-17 23:59")
             )),
             Decision::NotDue
         );
@@ -3042,29 +3354,34 @@ mod tests {
         let moment = now(SUNDAY, 3, 0);
         assert_eq!(
             decide(&input(2 * 60 + 30, &CronWeekday::ALL, &moment, None)),
-            Decision::Fire
+            Decision::Fire(moment_of("2026-10-18", 2 * 60 + 30))
         );
     }
 
-    /// DST 重复的小时：同一本地时刻第二次出现时，当日去重挡住第二次触发。
+    /// DST 重复的小时：同一本地时刻第二次出现时，`last_fired` 的高水位语义挡住第二次触发。
     #[test]
     fn decide_covers_a_repeated_dst_hour() {
         let moment = now(SUNDAY, 1, 30);
         assert_eq!(
             decide(&input(90, &CronWeekday::ALL, &moment, None)),
-            Decision::Fire
+            Decision::Fire(moment_of("2026-10-18", 90))
         );
         assert_eq!(
-            decide(&input(90, &CronWeekday::ALL, &moment, Some("2026-10-18"))),
-            Decision::Done
+            decide(&input(
+                90,
+                &CronWeekday::ALL,
+                &moment,
+                Some("2026-10-18 01:30")
+            )),
+            Decision::NotDue
         );
     }
 
-    /// 时钟回拨：日期倒退时既有 last_fired 保留，最多抑制当天一次触发（不删记录）。
+    /// 时钟回拨：日期倒退时既有 last_fired 保留不删；高水位语义抑制这次触发（保守方向）。
     #[test]
     fn clock_rollback_keeps_the_existing_record() {
         let mut state = CronState::default();
-        state.mark_fired("task", "2026-10-18");
+        state.mark_fired("task", "2026-10-18 21:00");
         let rolled_back = now(SATURDAY, 21, 0);
         assert_eq!(
             decide(&input(
@@ -3073,11 +3390,12 @@ mod tests {
                 &rolled_back,
                 state.last_fired("task")
             )),
-            Decision::Fire
+            Decision::NotDue,
+            "回拨后的时刻早于高水位：抑制，不重复派发"
         );
         assert_eq!(
             state.last_fired("task"),
-            Some("2026-10-18"),
+            Some("2026-10-18 21:00"),
             "回拨不删既有记录"
         );
     }
@@ -3093,6 +3411,7 @@ mod tests {
             vault: "/tmp/vault-a".to_string(),
             at: "21:00".to_string(),
             days,
+            every_hours: None,
             prompt: "synthetic prompt".to_string(),
             delivery,
             session: crate::config::SessionShape::New,
@@ -3107,7 +3426,7 @@ mod tests {
         last_fired: Option<&'a str>,
         current_vault: Option<&'a str>,
         inflight: bool,
-        skipped_today: bool,
+        skipped_moment: Option<&'a str>,
         trigger: Trigger,
     ) -> Plan {
         plan(&PlanInput {
@@ -3118,11 +3437,33 @@ mod tests {
             current_vault,
             target_vault: task.vault.as_str(),
             inflight,
-            skipped_today,
+            skipped_moment,
             frontend_ready: true,
             trigger,
             paused: task.paused,
         })
+    }
+
+    /// 计划的种类与应触发时刻键（`Dispatch` 的 `missed` 另有专测）。
+    fn notify_of(plan: &Plan) -> Option<String> {
+        match plan {
+            Plan::Notify(dispatch) => Some(dispatch.moment.key()),
+            _ => None,
+        }
+    }
+
+    fn handoff_of(plan: &Plan) -> Option<String> {
+        match plan {
+            Plan::Handoff(dispatch) => Some(dispatch.moment.key()),
+            _ => None,
+        }
+    }
+
+    fn skip_of(plan: &Plan) -> Option<(SkipReason, String)> {
+        match plan {
+            Plan::Skip(reason, moment) => Some((*reason, moment.key())),
+            _ => None,
+        }
     }
 
     #[test]
@@ -3130,8 +3471,16 @@ mod tests {
         let task = task_with(DeliveryPolicy::NotifyThenRun, CronWeekday::ALL.to_vec());
         let moment = now(SUNDAY, 21, 0);
         assert_eq!(
-            plan_for(&task, &moment, None, None, false, false, Trigger::Timer),
-            Plan::Notify,
+            notify_of(&plan_for(
+                &task,
+                &moment,
+                None,
+                None,
+                false,
+                None,
+                Trigger::Timer
+            )),
+            Some("2026-10-18 21:00".to_string()),
             "缺省档只投通知：当前没有 vault 也不影响"
         );
     }
@@ -3141,32 +3490,40 @@ mod tests {
         let task = task_with(DeliveryPolicy::RunThenNotify, CronWeekday::ALL.to_vec());
         let moment = now(SUNDAY, 21, 0);
         assert_eq!(
-            plan_for(
+            handoff_of(&plan_for(
                 &task,
                 &moment,
                 None,
                 Some("/tmp/vault-a"),
                 false,
-                false,
+                None,
                 Trigger::Timer
-            ),
-            Plan::Handoff
+            )),
+            Some("2026-10-18 21:00".to_string())
         );
         assert_eq!(
-            plan_for(
+            skip_of(&plan_for(
                 &task,
                 &moment,
                 None,
                 Some("/tmp/vault-b"),
                 false,
-                false,
+                None,
                 Trigger::Timer
-            ),
-            Plan::Skip(SkipReason::VaultNotCurrent)
+            )),
+            Some((SkipReason::VaultNotCurrent, "2026-10-18 21:00".to_string()))
         );
         assert_eq!(
-            plan_for(&task, &moment, None, None, false, false, Trigger::Timer),
-            Plan::Skip(SkipReason::NotReady)
+            skip_of(&plan_for(
+                &task,
+                &moment,
+                None,
+                None,
+                false,
+                None,
+                Trigger::Timer
+            )),
+            Some((SkipReason::NotReady, "2026-10-18 21:00".to_string()))
         );
     }
 
@@ -3182,13 +3539,16 @@ mod tests {
             current_vault: Some("/tmp/vault-a"),
             target_vault: "/tmp/vault-a",
             inflight: false,
-            skipped_today: false,
+            skipped_moment: None,
             // webview 的 `cron:run` 监听器还没装好：交接事件会被静默丢弃，因此不能派发。
             frontend_ready: false,
             trigger: Trigger::Startup,
             paused: task.paused,
         });
-        assert_eq!(plan, Plan::Skip(SkipReason::NotReady));
+        assert_eq!(
+            skip_of(&plan),
+            Some((SkipReason::NotReady, "2026-10-18 21:00".to_string()))
+        );
     }
 
     #[test]
@@ -3196,47 +3556,65 @@ mod tests {
         let task = task_with(DeliveryPolicy::SilentRun, CronWeekday::ALL.to_vec());
         let moment = now(SUNDAY, 21, 0);
         assert_eq!(
-            plan_for(
+            skip_of(&plan_for(
                 &task,
                 &moment,
                 None,
                 Some("/tmp/vault-a"),
                 true,
-                false,
+                None,
                 Trigger::Focus
-            ),
-            Plan::Skip(SkipReason::Busy)
+            )),
+            Some((SkipReason::Busy, "2026-10-18 21:00".to_string()))
         );
     }
 
-    /// 定时器不重试当日已跳过的任务；拉取兜底照旧重试（design §6.5）。
+    /// 定时器不重试**该应触发时刻**已跳过的任务；拉取兜底照旧重试（design §6.5）。换一个应触发
+    /// 时刻则是新的派发，不受上一时刻的 skip 影响。
     #[test]
     fn plan_retries_only_on_pull_triggers() {
         let task = task_with(DeliveryPolicy::SilentRun, CronWeekday::ALL.to_vec());
         let moment = now(SUNDAY, 21, 0);
-        assert_eq!(
-            plan_for(
-                &task,
-                &moment,
-                None,
-                Some("/tmp/vault-b"),
-                false,
-                true,
-                Trigger::Timer
+        assert!(
+            matches!(
+                plan_for(
+                    &task,
+                    &moment,
+                    None,
+                    Some("/tmp/vault-b"),
+                    false,
+                    Some("2026-10-18 21:00"),
+                    Trigger::Timer
+                ),
+                Plan::Idle
             ),
-            Plan::Idle
+            "同一时刻已跳过：定时器不再尝试"
         );
         assert_eq!(
-            plan_for(
+            skip_of(&plan_for(
                 &task,
                 &moment,
                 None,
                 Some("/tmp/vault-b"),
                 false,
-                true,
+                Some("2026-10-18 21:00"),
                 Trigger::VaultOpen
-            ),
-            Plan::Skip(SkipReason::VaultNotCurrent)
+            )),
+            Some((SkipReason::VaultNotCurrent, "2026-10-18 21:00".to_string())),
+            "拉取兜底照旧重试"
+        );
+        assert_eq!(
+            skip_of(&plan_for(
+                &task,
+                &moment,
+                None,
+                Some("/tmp/vault-b"),
+                false,
+                Some("2026-10-18 09:00"),
+                Trigger::Timer
+            )),
+            Some((SkipReason::VaultNotCurrent, "2026-10-18 21:00".to_string())),
+            "skip 记在别的时刻：这个时刻照常派发"
         );
     }
 
@@ -3244,36 +3622,39 @@ mod tests {
     fn plan_is_idle_when_not_due_or_already_fired() {
         let task = task_with(DeliveryPolicy::NotifyThenRun, CronWeekday::ALL.to_vec());
         let early = now(SUNDAY, 9, 0);
-        assert_eq!(
-            plan_for(&task, &early, None, None, false, false, Trigger::Timer),
+        assert!(matches!(
+            plan_for(&task, &early, None, None, false, None, Trigger::Timer),
             Plan::Idle
-        );
+        ));
         let fired = now(SUNDAY, 21, 30);
-        assert_eq!(
-            plan_for(
-                &task,
-                &fired,
-                Some("2026-10-18"),
-                None,
-                false,
-                false,
-                Trigger::Timer
+        assert!(
+            matches!(
+                plan_for(
+                    &task,
+                    &fired,
+                    Some("2026-10-18 21:00"),
+                    None,
+                    false,
+                    None,
+                    Trigger::Timer
+                ),
+                Plan::Idle
             ),
-            Plan::Idle
+            "该时刻已触发：不重复派发"
         );
         let weekend_only = task_with(DeliveryPolicy::SilentRun, vec![CronWeekday::Wed]);
-        assert_eq!(
+        assert!(matches!(
             plan_for(
                 &weekend_only,
                 &fired,
                 None,
                 Some("/tmp/vault-a"),
                 false,
-                false,
+                None,
                 Trigger::Timer
             ),
             Plan::Idle
-        );
+        ));
     }
 
     // -----------------------------------------------------------------------
@@ -3508,14 +3889,30 @@ mod tests {
         }
     }
 
+    /// 旧档（version 1，`last_fired` 只到日期粒度）按「版本不符」处理：视为无状态 + 一条 warning，
+    /// 零迁移代码（change add-cron-hourly-schedule-dec21 tasks 2.2）。
+    ///
+    /// 反向必红：把文件里的 `"version": 1` 改成当前实现版本（2）时本用例必 FAIL——那时不再有
+    /// warning，`warnings[0]` 越界 panic。
     #[test]
-    fn version_mismatch_falls_back_with_warning() {
+    fn version_1_state_is_treated_as_no_state_with_warning() {
         let dir = TempDir::new();
         let path = state_path(dir.path());
-        std::fs::write(&path, r#"{"version":2,"tasks":{}}"#).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"version":1,"tasks":{"a":{"last_fired":"2026-10-18"}}}"#,
+        )
+        .unwrap();
+        let (state, warnings) = load_state(&path);
+        assert_eq!(state, CronState::default(), "旧档视为无状态，不做迁移");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("version"), "{warnings:?}");
+        // 当前实现版本读得回（版本相符 ⇒ 无 warning）。
+        let current = format!(r#"{{"version":{STATE_VERSION},"tasks":{{}}}}"#);
+        std::fs::write(&path, current).unwrap();
         let (state, warnings) = load_state(&path);
         assert_eq!(state, CronState::default());
-        assert!(warnings[0].contains("version"), "{warnings:?}");
+        assert!(warnings.is_empty(), "{warnings:?}");
     }
 
     #[test]
@@ -3523,14 +3920,14 @@ mod tests {
         let dir = TempDir::new();
         let path = state_path(dir.path());
         let mut state = CronState::default();
-        state.mark_fired("task-a", "2026-10-18");
+        state.mark_fired("task-a", "2026-10-18 21:00");
         state.set_session("task-a", Some("session-1"));
         save_state(&path, &state).expect("写状态");
 
         let (loaded, warnings) = load_state(&path);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(loaded, state);
-        assert_eq!(loaded.last_fired("task-a"), Some("2026-10-18"));
+        assert_eq!(loaded.last_fired("task-a"), Some("2026-10-18 21:00"));
         assert_eq!(loaded.session_id("task-a"), Some("session-1"));
         assert!(
             !path.with_extension("json.tmp").exists(),
@@ -3544,7 +3941,7 @@ mod tests {
         let dir = TempDir::new();
         let path = state_path(dir.path());
         let mut state = CronState::default();
-        state.mark_fired("task-a", "2026-10-18");
+        state.mark_fired("task-a", "2026-10-18 21:00");
         save_state(&path, &state).expect("写状态");
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("session_id"), "{text}");
@@ -3574,6 +3971,7 @@ mod tests {
             vault: "/tmp/vault-a".to_string(),
             at: at.to_string(),
             days,
+            every_hours: None,
             prompt: "synthetic prompt".to_string(),
             delivery: DeliveryPolicy::NotifyThenRun,
             session: SessionShape::New,
@@ -3616,8 +4014,8 @@ mod tests {
         assert_eq!(plan.seeded, vec!["t".to_string()], "过点恢复写种子");
         assert_eq!(
             state.last_fired("t"),
-            Some("2026-10-18"),
-            "当日不再派发（不补触发）"
+            Some("2026-10-18 21:00"),
+            "种子 = 最晚一个 ≤ 现在的应触发时刻；已过时刻不补发"
         );
     }
 
@@ -3661,7 +4059,7 @@ mod tests {
         let plan = plan_reload(&previous, next, 50, &moment, &mut state);
 
         assert_eq!(plan.seeded, vec!["due".to_string()]);
-        assert_eq!(state.last_fired("due"), Some("2026-10-18"));
+        assert_eq!(state.last_fired("due"), Some("2026-10-18 20:00"));
         assert_eq!(state.last_fired("later"), None, "未到点不写种子");
         assert_eq!(state.last_fired("old"), None, "既有任务不走种子");
     }
@@ -4090,11 +4488,11 @@ mod tests {
         assert_eq!(tasks[0].last_fired, None);
 
         let mut cron_state = CronState::default();
-        cron_state.mark_fired("a", "2026-10-18");
+        cron_state.mark_fired("a", "2026-10-18 21:00");
         save_state(&state, &cron_state).unwrap();
         let before = std::fs::read(&config).unwrap();
         let tasks = list_tasks_at(&config, &state);
-        assert_eq!(tasks[0].last_fired.as_deref(), Some("2026-10-18"));
+        assert_eq!(tasks[0].last_fired.as_deref(), Some("2026-10-18 21:00"));
         assert_eq!(std::fs::read(&config).unwrap(), before, "list 不写配置文件");
 
         // 配置不可解析 ⇒ 空表（宽读，不报错）。
@@ -4140,18 +4538,20 @@ mod tests {
         assert_eq!(delivery_retry_delay(u32::MAX), DELIVERY_RETRY_MAX);
     }
 
-    /// 退避窗口内的评估不重试、窗口过后重试；达到当日上限后当天恒不重试，次日重新开始。
+    /// 退避窗口内的评估不重试、窗口过后重试；达到**该应触发时刻**的上限后本时刻恒不重试，换一个
+    /// 应触发时刻重新开始（change add-cron-hourly-schedule-dec21：口径由「当日」改为「时刻」）。
     #[test]
-    fn delivery_retry_backs_off_then_gives_up_for_the_day() {
+    fn delivery_retry_backs_off_then_gives_up_for_the_moment() {
         use super::{DeliveryRetry, RetryOutcome, DELIVERY_RETRY_LIMIT};
         use std::time::{Duration, Instant};
 
         let t0 = Instant::now();
-        let mut retry = DeliveryRetry::new("2026-10-23", t0);
-        assert!(retry.ready("2026-10-23", t0), "首次尝试立即允许");
+        let moment = "2026-10-23 09:00";
+        let mut retry = DeliveryRetry::new(moment, t0);
+        assert!(retry.ready(moment, t0), "首次尝试立即允许");
 
         // 第 1 次失败：30s 内不重试。
-        let outcome = retry.record_failure("2026-10-23", t0);
+        let outcome = retry.record_failure(moment, t0);
         assert_eq!(
             outcome,
             RetryOutcome::Retry {
@@ -4159,36 +4559,37 @@ mod tests {
                 next_in: Duration::from_secs(30)
             }
         );
-        assert!(!retry.ready("2026-10-23", t0));
-        assert!(!retry.ready("2026-10-23", t0 + Duration::from_secs(29)));
-        assert!(retry.ready("2026-10-23", t0 + Duration::from_secs(30)));
+        assert!(!retry.ready(moment, t0));
+        assert!(!retry.ready(moment, t0 + Duration::from_secs(29)));
+        assert!(retry.ready(moment, t0 + Duration::from_secs(30)));
 
-        // 连续失败到上限：最后一次返回 GivenUp，此后当天不再允许尝试。
+        // 连续失败到上限：最后一次返回 GivenUp，此后本时刻不再允许尝试。
         let mut at = t0 + Duration::from_secs(30);
         let mut last = None;
         while retry.failures() + 1 < DELIVERY_RETRY_LIMIT {
-            last = Some(retry.record_failure("2026-10-23", at));
+            last = Some(retry.record_failure(moment, at));
             at += Duration::from_secs(60 * 60);
         }
-        let outcome = retry.record_failure("2026-10-23", at);
+        let outcome = retry.record_failure(moment, at);
         assert_eq!(
             outcome,
             RetryOutcome::GivenUp {
                 failures: DELIVERY_RETRY_LIMIT
             },
-            "第 {DELIVERY_RETRY_LIMIT} 次失败即当日放弃（中间结果：{last:?}）"
+            "第 {DELIVERY_RETRY_LIMIT} 次失败即本时刻放弃（中间结果：{last:?}）"
         );
-        assert!(!retry.ready("2026-10-23", at + Duration::from_secs(24 * 60 * 60)));
+        assert!(!retry.ready(moment, at + Duration::from_secs(24 * 60 * 60)));
 
-        // 跨日：重新计数，立即允许。
-        assert!(retry.ready("2026-10-24", at));
+        // 换一个应触发时刻：重新计数，立即允许（小时级任务不会被上一时刻的失败压住）。
+        let next_moment = "2026-10-23 10:00";
+        assert!(retry.ready(next_moment, at));
         assert_eq!(
-            retry.record_failure("2026-10-24", at),
+            retry.record_failure(next_moment, at),
             RetryOutcome::Retry {
                 failures: 1,
                 next_in: Duration::from_secs(30)
             },
-            "跨日后的第一次失败按新的一天重新计数"
+            "下一个应触发时刻的第一次失败按新时刻重新计数"
         );
     }
 
@@ -4387,28 +4788,29 @@ mod tests {
     fn run_records_cap_at_ten_and_update_terminal_status() {
         let mut state = CronState::default();
         for i in 0..12 {
-            state.record_run_start("t", RunSource::Scheduled, 1000 + i, false);
+            state.record_run_start("t", RunSource::Scheduled, 1000 + i, false, None);
         }
         assert_eq!(state.runs("t").len(), RUNS_MAX);
         assert_eq!(state.runs("t")[0].started_at, 1002, "最旧两条被挤出");
-        state.record_run_finish("t", true, Some("s-9".to_string()), None, None);
+        state.record_run_finish("t", true, Some("s-9".to_string()), None, None, None);
         let last = state.runs("t").last().unwrap();
         assert_eq!(last.status, RunStatus::Completed);
         assert_eq!(last.session_id.as_deref(), Some("s-9"));
         assert!(last.failure.is_none(), "成功记录不带失败归类");
-        state.record_notified("t", 2000);
+        state.record_notified("t", 2000, None);
         assert_eq!(state.runs("t").last().unwrap().status, RunStatus::Notified);
     }
 
     #[test]
     fn failed_record_carries_closed_set_failure_and_retry_flag() {
         let mut state = CronState::default();
-        state.record_run_start("a", RunSource::Manual, 1000, true);
+        state.record_run_start("a", RunSource::Manual, 1000, true, None);
         state.record_run_finish(
             "a",
             false,
             None,
             Some(classify_failure("harness_network_failed")),
+            None,
             None,
         );
         let last = state.runs("a").last().unwrap();
@@ -4469,35 +4871,593 @@ mod tests {
         let yesterday = today_millis - 24 * 60 * 60 * 1000;
         let today = local_date_of(today_millis);
         // 昨天的失败不计入今天。
-        state.record_run_start("old", RunSource::Scheduled, yesterday, false);
-        state.record_run_finish("old", false, None, Some(classify_failure("aborted")), None);
+        state.record_run_start("old", RunSource::Scheduled, yesterday, false, None);
+        state.record_run_finish(
+            "old",
+            false,
+            None,
+            Some(classify_failure("aborted")),
+            None,
+            None,
+        );
         assert_eq!(counts(&state, &today), CronCounts::default());
         // 今天的失败：未解决 ⇒ 1。
-        state.record_run_start("a", RunSource::Scheduled, today_millis, false);
-        state.record_run_finish("a", false, None, Some(classify_failure("aborted")), None);
+        state.record_run_start("a", RunSource::Scheduled, today_millis, false, None);
+        state.record_run_finish(
+            "a",
+            false,
+            None,
+            Some(classify_failure("aborted")),
+            None,
+            None,
+        );
         assert_eq!(counts(&state, &today).failed, 1);
         // 「再试一次」成功后归零。
-        state.record_run_start("a", RunSource::Manual, today_millis + 1, true);
-        state.record_run_finish("a", true, None, None, None);
+        state.record_run_start("a", RunSource::Manual, today_millis + 1, true, None);
+        state.record_run_finish("a", true, None, None, None, None);
         assert_eq!(counts(&state, &today).failed, 0);
         // 今天的提醒：没有后续记录 ⇒ 1；点击发起运行后 ⇒ 0。
-        state.record_notified("b", today_millis);
+        state.record_notified("b", today_millis, None);
         assert_eq!(counts(&state, &today).pending, 1);
-        state.record_run_start("b", RunSource::Click, today_millis + 1, false);
+        state.record_run_start("b", RunSource::Click, today_millis + 1, false, None);
         assert_eq!(counts(&state, &today).pending, 0);
     }
 
     #[test]
     fn next_fire_is_none_when_paused_and_finds_the_next_day() {
         let sunday_2100 = now(SUNDAY, 21, 0);
-        assert!(next_fire(&CronWeekday::ALL, 21 * 60, &sunday_2100, None, true).is_none());
+        assert!(next_fire(&CronWeekday::ALL, 21 * 60, None, &sunday_2100, true).is_none());
         let sunday_0900 = now(SUNDAY, 9, 0);
-        let today = next_fire(&CronWeekday::ALL, 21 * 60, &sunday_0900, None, false).unwrap();
+        let today = next_fire(&CronWeekday::ALL, 21 * 60, None, &sunday_0900, false).unwrap();
         assert_eq!(today.date, "2026-10-18");
-        let tomorrow = next_fire(&CronWeekday::ALL, 21 * 60, &sunday_2100, None, false).unwrap();
+        assert_eq!(today.minutes, 21 * 60);
+        let tomorrow = next_fire(&CronWeekday::ALL, 21 * 60, None, &sunday_2100, false).unwrap();
         assert_eq!(tomorrow.date, "2026-10-19");
-        let wed = next_fire(&[CronWeekday::Wed], 21 * 60, &sunday_2100, None, false).unwrap();
+        let wed = next_fire(&[CronWeekday::Wed], 21 * 60, None, &sunday_2100, false).unwrap();
         assert_eq!(wed.date, "2026-10-21");
+    }
+
+    // -----------------------------------------------------------------------
+    // 应触发时刻模型（change add-cron-hourly-schedule-dec21）
+    // -----------------------------------------------------------------------
+
+    /// 每日任务退化为单时刻：网格每天只有 `at` 一个时刻。
+    #[test]
+    fn daily_task_degenerates_to_a_single_moment_per_day() {
+        let all = CronWeekday::ALL;
+        assert_eq!(
+            latest_due_moment(21 * 60, None, &all, &now(SUNDAY, 20, 59), None),
+            None,
+            "未到点：没有可派发时刻"
+        );
+        for (hour, minute) in [(21, 0), (21, 1), (23, 59)] {
+            assert_eq!(
+                latest_due_moment(21 * 60, None, &all, &now(SUNDAY, hour, minute), None),
+                Some(moment_of("2026-10-18", 21 * 60))
+            );
+        }
+        assert_eq!(
+            latest_due_moment(21 * 60, None, &all, &now((2026, 10, 19), 0, 1), None),
+            None,
+            "跨日不补：次日凌晨今天还没到点"
+        );
+    }
+
+    /// `every_hours = 1`：逐整点（分钟分量与 `at` 对齐）。
+    #[test]
+    fn hourly_grid_fires_every_hour_at_the_phase_minute() {
+        let all = CronWeekday::ALL;
+        assert_eq!(
+            latest_due_moment(9 * 60, Some(1), &all, &now(SUNDAY, 15, 10), None),
+            Some(moment_of("2026-10-18", 15 * 60))
+        );
+        assert_eq!(
+            latest_due_moment(9 * 60 + 30, Some(1), &all, &now(SUNDAY, 15, 10), None),
+            Some(moment_of("2026-10-18", 14 * 60 + 30)),
+            "at 的分钟分量是所有时刻的分钟对齐"
+        );
+        let next = next_fire(&all, 9 * 60, Some(1), &now(SUNDAY, 15, 10), false).unwrap();
+        assert_eq!(next.date, "2026-10-18");
+        assert_eq!(next.minutes, 16 * 60, "下一次触发是最近一个未过点的时刻");
+    }
+
+    /// 跨日连续的均匀网格：`at = 22:00`、`every_hours = 4` ⇒ 02:00、06:00、10:00、14:00、18:00、22:00；
+    /// `at = 09:00`、`every_hours = 4` ⇒ 01:00、05:00、09:00、13:00、17:00、21:00。
+    #[test]
+    fn cross_day_grid_is_continuous() {
+        let grid = |at_minutes: u16, every_hours: u16| -> Vec<u16> {
+            (0..(24 * 60))
+                .filter(|minutes| {
+                    on_grid(
+                        at_minutes,
+                        step_minutes(Some(every_hours)),
+                        "2026-10-18",
+                        *minutes,
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(
+            grid(22 * 60, 4),
+            vec![2 * 60, 6 * 60, 10 * 60, 14 * 60, 18 * 60, 22 * 60]
+        );
+        assert_eq!(
+            grid(9 * 60, 4),
+            vec![60, 5 * 60, 9 * 60, 13 * 60, 17 * 60, 21 * 60]
+        );
+        assert_eq!(
+            latest_due_moment(
+                9 * 60,
+                Some(4),
+                &CronWeekday::ALL,
+                &now(SUNDAY, 1, 30),
+                None
+            ),
+            Some(moment_of("2026-10-18", 60)),
+            "凌晨取今天最晚一个已过点的时刻（网格不以当日为界）"
+        );
+    }
+
+    /// `days` 过滤按应触发时刻所在本地日期的 weekday 判。
+    #[test]
+    fn days_filter_uses_the_moment_local_date() {
+        assert_eq!(
+            latest_due_moment(
+                9 * 60,
+                Some(1),
+                &[CronWeekday::Sun],
+                &now(SUNDAY, 15, 10),
+                None
+            ),
+            Some(moment_of("2026-10-18", 15 * 60))
+        );
+        assert_eq!(
+            latest_due_moment(
+                9 * 60,
+                Some(1),
+                &[CronWeekday::Mon],
+                &now(SUNDAY, 15, 10),
+                None
+            ),
+            None
+        );
+    }
+
+    /// `latest_due_moment`：未到点 / 已过点 / 高水位覆盖 / 跨日取最晚一个。
+    #[test]
+    fn latest_due_moment_respects_now_and_high_water() {
+        let all = CronWeekday::ALL;
+        assert_eq!(
+            latest_due_moment(9 * 60, Some(4), &all, &now(SUNDAY, 0, 30), None),
+            None,
+            "未到点：今天还没有任何网格时刻过点（01:00 起）"
+        );
+        assert_eq!(
+            latest_due_moment(9 * 60, Some(4), &all, &now(SUNDAY, 9, 0), None),
+            Some(moment_of("2026-10-18", 9 * 60)),
+            "恰在时刻上算到点"
+        );
+        assert_eq!(
+            latest_due_moment(
+                9 * 60,
+                Some(4),
+                &all,
+                &now(SUNDAY, 13, 5),
+                Some("2026-10-18 09:00")
+            ),
+            Some(moment_of("2026-10-18", 13 * 60))
+        );
+        assert_eq!(
+            latest_due_moment(
+                9 * 60,
+                Some(4),
+                &all,
+                &now(SUNDAY, 9, 5),
+                Some("2026-10-18 09:00")
+            ),
+            None,
+            "早于等于高水位的时刻不再派发"
+        );
+        assert_eq!(
+            latest_due_moment(
+                9 * 60,
+                Some(4),
+                &all,
+                &now(SUNDAY, 9, 5),
+                Some("2026-10-17 21:00")
+            ),
+            Some(moment_of("2026-10-18", 9 * 60)),
+            "高水位在昨天：今天已过点的时刻照常"
+        );
+        assert_eq!(
+            latest_due_moment(
+                9 * 60,
+                Some(4),
+                &all,
+                &now(SUNDAY, 9, 5),
+                Some("2026-10-18")
+            ),
+            Some(moment_of("2026-10-18", 9 * 60)),
+            "形态不对的 last_fired 按「没有去重状态」处理"
+        );
+    }
+
+    /// 时刻键的写法与解析（`last_fired` 的串形态）。
+    #[test]
+    fn moment_key_round_trips() {
+        assert_eq!(moment_key("2026-10-18", 9 * 60 + 5), "2026-10-18 09:05");
+        assert_eq!(
+            parse_moment("2026-10-18 09:05"),
+            Some(moment_of("2026-10-18", 9 * 60 + 5))
+        );
+        for bad in [
+            "2026-10-18",
+            "2026-10-18 25:00",
+            "2026-13-18 09:00",
+            "",
+            "2026-10-18 09:05:00",
+        ] {
+            assert_eq!(parse_moment(bad), None, "{bad:?} 形态不对");
+        }
+    }
+
+    /// `every_hours` 形态：只接受 1..=23 的整数（tasks 1.4）。
+    ///
+    /// 反向必红：`24` 判红、`23` 判绿——把上界放宽到 24 时本用例必 FAIL。
+    #[test]
+    fn every_hours_accepts_1_to_23_and_rejects_everything_else() {
+        for hours in 1..=23u64 {
+            assert_eq!(
+                parse_every_hours(&serde_json::json!(hours)),
+                Ok(hours as u16),
+                "{hours} 应合法"
+            );
+        }
+        for bad in [
+            serde_json::json!(0),
+            serde_json::json!(-1),
+            serde_json::json!(2.5),
+            serde_json::json!(24),
+            serde_json::json!("2"),
+            serde_json::json!(true),
+            serde_json::json!(null),
+        ] {
+            assert!(parse_every_hours(&bad).is_err(), "{bad} 应非法");
+        }
+    }
+
+    /// 装载期与 `cron_task_create` 两侧同一套校验与同一句原因文案：非法即丢项 / 拒绝写入。
+    #[test]
+    fn load_and_tool_reject_the_same_every_hours_shape() {
+        let item = |every: serde_json::Value| {
+            serde_json::json!({
+                "id": "a",
+                "name": "任务",
+                "vault": "/abs/v",
+                "at": "09:00",
+                "every_hours": every,
+                "prompt": "p"
+            })
+        };
+        let label = |id: &str| format!("cron.tasks 的 \"{id}\"");
+        for hours in [1u16, 23] {
+            let validated = crate::config::validate_cron_task(
+                &item(serde_json::json!(hours)),
+                "x",
+                &label,
+                &[],
+            );
+            assert!(validated.is_ok(), "{hours} 应通过");
+            assert_eq!(validated.unwrap().task.every_hours, Some(hours));
+        }
+        let load =
+            crate::config::validate_cron_task(&item(serde_json::json!(24)), "x", &label, &[])
+                .unwrap_err();
+        assert_eq!(load.issue.field, "every_hours");
+
+        let dir = TempDir::new();
+        let path = dir.path().join("config.json");
+        let before = "{\"cron\":{\"tasks\":[]}}";
+        std::fs::write(&path, before).unwrap();
+        let draft = CronTaskDraft::from_args(&item(serde_json::json!(24)), "/abs/v");
+        let error = create_task_at(&path, &draft).unwrap_err();
+        assert_eq!(error.code, "cron_task_invalid");
+        assert_eq!(error.field.as_deref(), Some("every_hours"));
+        assert_eq!(
+            error.reason,
+            Some(load.issue.reason),
+            "两条通道的原因文案逐字相同"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            before,
+            "非法参数不落盘"
+        );
+    }
+
+    /// 小时级注册种子：15:30 注册 `at = 09:00`、`every_hours = 1` ⇒ 种子 15:00（最晚一个 ≤ 现在的
+    /// 应触发时刻），已过时刻不补发，16:00 起正常判定（tasks 2.3）。
+    #[test]
+    fn plan_reload_seeds_hourly_task_with_the_latest_due_moment() {
+        let mut hourly = scheduled("h", "09:00", CronWeekday::ALL.to_vec());
+        hourly.task.every_hours = Some(1);
+        let moment = now((2026, 10, 18), 15, 30);
+        let mut state = CronState::default();
+        let plan = plan_reload(&[], vec![hourly], 50, &moment, &mut state);
+        assert_eq!(plan.seeded, vec!["h".to_string()]);
+        assert_eq!(state.last_fired("h"), Some("2026-10-18 15:00"));
+        assert_eq!(
+            latest_due_moment(
+                9 * 60,
+                Some(1),
+                &CronWeekday::ALL,
+                &now((2026, 10, 18), 15, 45),
+                state.last_fired("h")
+            ),
+            None,
+            "已过时刻不补发"
+        );
+        assert_eq!(
+            latest_due_moment(
+                9 * 60,
+                Some(1),
+                &CronWeekday::ALL,
+                &now((2026, 10, 18), 16, 5),
+                state.last_fired("h")
+            ),
+            Some(moment_of("2026-10-18", 16 * 60)),
+            "16:00 起按正常判定派发"
+        );
+    }
+
+    /// 只补最晚一个：错过 6 个时刻只补第 6 个（更早的不回补），跨日只补今天最晚一个（tasks 3.1）。
+    #[test]
+    fn decide_fires_only_the_latest_due_moment_and_counts_missed() {
+        let all = CronWeekday::ALL;
+        let at = 9 * 60;
+        let now_1510 = now(SUNDAY, 15, 10);
+        let fired = moment_of("2026-10-18", 15 * 60);
+        assert_eq!(
+            decide(&hourly_input(
+                at,
+                1,
+                &all,
+                &now_1510,
+                Some("2026-10-18 08:00")
+            )),
+            Decision::Fire(fired.clone()),
+            "只补最晚一个已过点的时刻"
+        );
+        assert_eq!(
+            missed_before(
+                at,
+                Some(1),
+                &all,
+                &now_1510,
+                Some("2026-10-18 08:00"),
+                &fired
+            ),
+            6,
+            "09:00–14:00 六个时刻被跳过"
+        );
+        assert_eq!(
+            decide(&hourly_input(
+                at,
+                1,
+                &all,
+                &now_1510,
+                Some("2026-10-18 15:00")
+            )),
+            Decision::NotDue,
+            "补发后该时刻不再触发，更早的也不回补"
+        );
+        // 跨日：昨天全天未运行，今日 10:00 启动 ⇒ 只补今天 10:00；昨天的时刻不补、不计入 missed。
+        let now_1000 = now(SUNDAY, 10, 0);
+        let today_fired = moment_of("2026-10-18", 10 * 60);
+        assert_eq!(
+            decide(&hourly_input(
+                at,
+                1,
+                &all,
+                &now_1000,
+                Some("2026-10-17 23:00")
+            )),
+            Decision::Fire(today_fired.clone())
+        );
+        assert_eq!(
+            missed_before(
+                at,
+                Some(1),
+                &all,
+                &now_1000,
+                Some("2026-10-17 23:00"),
+                &today_fired
+            ),
+            10,
+            "只数今天被跳过的时刻（00:00–09:00）"
+        );
+    }
+
+    /// 同一应触发时刻内不自动重试；下一个应触发时刻是新的派发（tasks 3.2）。
+    #[test]
+    fn a_failed_moment_does_not_block_the_next_moment() {
+        let all = CronWeekday::ALL;
+        let at = 9 * 60;
+        assert_eq!(
+            decide(&hourly_input(
+                at,
+                1,
+                &all,
+                &now(SUNDAY, 15, 30),
+                Some("2026-10-18 15:00")
+            )),
+            Decision::NotDue,
+            "15:00 时刻内不重试"
+        );
+        assert_eq!(
+            decide(&hourly_input(
+                at,
+                1,
+                &all,
+                &now(SUNDAY, 16, 5),
+                Some("2026-10-18 15:00")
+            )),
+            Decision::Fire(moment_of("2026-10-18", 16 * 60)),
+            "16:00 时刻照常作为一次新的派发"
+        );
+    }
+
+    /// 运行记录的 `usage`：终态写入；`notified` 记录与未到模型调用即失败的运行缺省（tasks 4.3）。
+    ///
+    /// 反向必红：把 `usage` 挪到 `notified` 记录上时本用例必 FAIL（落盘形态断言）。
+    #[test]
+    fn usage_is_written_at_terminal_and_never_on_notified_records() {
+        let mut state = CronState::default();
+        state.record_run_start("t", RunSource::Scheduled, 1000, false, None);
+        state.record_run_finish(
+            "t",
+            true,
+            Some("s-1".to_string()),
+            None,
+            None,
+            Some(RunUsage {
+                input_tokens: 100,
+                output_tokens: 40,
+            }),
+        );
+        assert_eq!(
+            state.last_run("t").unwrap().usage,
+            Some(RunUsage {
+                input_tokens: 100,
+                output_tokens: 40
+            })
+        );
+        state.record_notified("t", 2000, None);
+        let notified = state.last_run("t").unwrap();
+        assert_eq!(notified.status, RunStatus::Notified);
+        assert!(notified.usage.is_none(), "notified 记录不带 usage");
+        let value: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        let runs = value["runs"]["t"].as_array().unwrap();
+        assert!(runs[0].get("usage").is_some(), "终态记录落盘带 usage");
+        assert!(runs[1].get("usage").is_none(), "notified 记录不落 usage 键");
+
+        let mut failed = CronState::default();
+        failed.record_run_start("t", RunSource::Scheduled, 1000, false, None);
+        failed.record_run_finish(
+            "t",
+            false,
+            None,
+            Some(classify_failure("harness_busy")),
+            None,
+            None,
+        );
+        assert!(
+            failed.last_run("t").unwrap().usage.is_none(),
+            "未到模型调用即失败的运行缺省"
+        );
+    }
+
+    /// `missed` 只在来源为 `scheduled` 且大于 0 时落盘。
+    #[test]
+    fn missed_is_persisted_only_for_scheduled_and_positive() {
+        let mut state = CronState::default();
+        state.record_run_start("a", RunSource::Scheduled, 1000, false, Some(6));
+        assert_eq!(state.last_run("a").unwrap().missed, Some(6));
+        state.record_run_start("a", RunSource::Scheduled, 1001, false, Some(0));
+        assert_eq!(state.last_run("a").unwrap().missed, None, "0 不落盘");
+        state.record_run_start("a", RunSource::Scheduled, 1002, false, None);
+        assert_eq!(state.last_run("a").unwrap().missed, None);
+        state.record_run_start("a", RunSource::Manual, 1003, false, Some(6));
+        assert_eq!(
+            state.last_run("a").unwrap().missed,
+            None,
+            "手动运行不带 missed"
+        );
+        state.record_run_start("a", RunSource::Click, 1004, false, Some(6));
+        assert_eq!(
+            state.last_run("a").unwrap().missed,
+            None,
+            "点击运行不带 missed"
+        );
+        state.record_notified("a", 1005, Some(3));
+        assert_eq!(state.last_run("a").unwrap().missed, Some(3));
+    }
+
+    /// 今日 token 用量由当日记录求和派生；昨天的记录不计入；没有带用量的记录时为空。
+    #[test]
+    fn today_tokens_sums_todays_records_and_is_none_without_usage() {
+        let mut state = CronState::default();
+        let today_millis = Local::now().timestamp_millis();
+        let yesterday = today_millis - 24 * 60 * 60 * 1000;
+        let today = local_date_of(today_millis);
+        for (index, total) in [100u64, 200, 300].into_iter().enumerate() {
+            state.record_run_start(
+                "t",
+                RunSource::Scheduled,
+                today_millis + index as i64,
+                false,
+                None,
+            );
+            state.record_run_finish(
+                "t",
+                true,
+                None,
+                None,
+                None,
+                Some(RunUsage {
+                    input_tokens: total - 40,
+                    output_tokens: 40,
+                }),
+            );
+        }
+        assert_eq!(state.today_tokens("t", &today), Some(600));
+        state.record_run_start("t", RunSource::Scheduled, yesterday, false, None);
+        state.record_run_finish(
+            "t",
+            true,
+            None,
+            None,
+            None,
+            Some(RunUsage {
+                input_tokens: 1000,
+                output_tokens: 0,
+            }),
+        );
+        assert_eq!(
+            state.today_tokens("t", &today),
+            Some(600),
+            "昨天的记录不计入"
+        );
+        assert_eq!(
+            state.today_tokens("other", &today),
+            None,
+            "没有带用量的记录时为空"
+        );
+    }
+
+    /// 损坏文件读作空记录（不报错、不阻断）。
+    #[test]
+    fn corrupt_state_reads_as_empty_runs() {
+        let dir = TempDir::new();
+        let path = state_path(dir.path());
+        std::fs::write(&path, "{not json").unwrap();
+        let (state, warnings) = load_state(&path);
+        assert!(state.runs("t").is_empty());
+        assert_eq!(state.today_tokens("t", "2026-10-18"), None);
+        assert_eq!(warnings.len(), 1);
+    }
+
+    /// 运行用量累加器按运行新建：`dedicated` 会话跨次累计的读数不重复计数（每次运行只记自己那段）。
+    #[test]
+    fn per_run_usage_accumulator_does_not_double_count_dedicated_sessions() {
+        let mut first = RunUsage::default();
+        first.add(100, 40);
+        first.add(50, 10);
+        assert_eq!(first.total(), 200);
+        let mut second = RunUsage::default();
+        second.add(20, 5);
+        assert_eq!(second.total(), 25, "第二次运行不带第一次的 200");
     }
 }
 
@@ -4590,10 +5550,10 @@ mod click_tests {
     /// 台账条目写入即快照；旧文件（无 `notices` 段）读进来是空台账，不做迁移。
     #[test]
     fn notice_ledger_reads_old_state_as_empty_and_round_trips() {
-        let old = r#"{"version":1,"tasks":{"a":{"last_fired":"2026-10-27"}}}"#;
-        let state: CronState = serde_json::from_str(old).expect("旧存档仍可读");
+        let old = r#"{"version":2,"tasks":{"a":{"last_fired":"2026-10-27 21:00"}}}"#;
+        let state: CronState = serde_json::from_str(old).expect("无 notices 段的存档仍可读");
         assert!(state.notices.is_empty(), "旧文件不迁移，读成空台账");
-        assert_eq!(state.last_fired("a"), Some("2026-10-27"));
+        assert_eq!(state.last_fired("a"), Some("2026-10-27 21:00"));
 
         let mut state = state;
         state.record_notice(
@@ -4614,7 +5574,7 @@ mod click_tests {
     #[test]
     fn notice_ledger_prunes_without_touching_tasks() {
         let mut state = CronState::default();
-        state.mark_fired("a", "2026-10-28");
+        state.mark_fired("a", "2026-10-28 21:00");
         state.set_session("a", Some("s9-x"));
         state.record_notice(
             "old",
@@ -4628,7 +5588,7 @@ mod click_tests {
         );
         assert!(state.notice("old").is_none(), "早于今天 − 7 天的条目被裁掉");
         assert!(state.notice("keep").is_some());
-        assert_eq!(state.last_fired("a"), Some("2026-10-28"));
+        assert_eq!(state.last_fired("a"), Some("2026-10-28 21:00"));
         assert_eq!(state.session_id("a"), Some("s9-x"));
 
         // 条数上限：塞满后最旧的先走。

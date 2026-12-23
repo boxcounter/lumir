@@ -318,7 +318,7 @@ warning，其余条目与整份配置照常生效（与 `vault.ignore` 地图、
 |---|---|---|---|---|---|
 | `cron.tasks` | 数组（每项为对象） | `[]` | 见下表；`[]` = 守护空转、零报错 | **启动装载读一次**；运行期只经**显式注册通道**重载（agent 工具写完配置后投工作项，见 §1.8.1）；**不监听文件**——手改本文件不单独触发重读，其内容最迟在下一次启动或下一次注册通道重载时被吸收 | `config.rs` 的 `CronConfig`、`validate_cron` |
 
-任务项的字段（`{id, name, vault, at, days?, prompt, delivery?, session?, model?, paused?}`）：
+任务项的字段（`{id, name, vault, at, days?, every_hours?, prompt, delivery?, session?, model?, paused?}`）：
 
 | 字段 | 类型 | 默认 | 取值范围 | 非法处置 | 真源 |
 |---|---|---|---|---|---|
@@ -327,6 +327,7 @@ warning，其余条目与整份配置照常生效（与 `vault.ignore` 地图、
 | `vault` | string | 必填 | 绝对路径 | 丢该项 + warning（**路径是否存在不在装载期判定**：装载期 stat 会拖慢启动，且外置盘可能后挂载） | 同上 |
 | `at` | string | 必填 | `HH:MM`（`00:00`–`23:59`，两位时分） | 丢该项 + warning | `cron::parse_at` |
 | `days` | string 数组 | 全周（七项） | `mon` / `tue` / `wed` / `thu` / `fri` / `sat` / `sun` 的非空数组 | 含非法值 / 空数组 / 非数组 → 丢该项 + warning | `cron::parse_weekday` |
+| `every_hours` | 整数 | 缺席（每日一次） | `1`–`23`：以 `at` 为相位、每隔 N 小时的连续均匀网格（跨日连续；`at` 决定相位与分钟对齐） | 非整数 / `0` / 负数 / 大于 `23` → 丢该项 + warning（`field = every_hours`；MUST NOT 回落到每日一次） | `cron::parse_every_hours` |
 | `prompt` | string | 必填 | trim 后非空 | 缺失 / 空白 / 非字符串 → 丢该项 + warning（没有载荷的任务无从运行） | `validate_cron` |
 | `delivery` | string 枚举 | `"notify-then-run"` | `"notify-then-run"` \| `"run-then-notify"` \| `"silent-run"` | 闭集合外取值 → **保留任务**、回落缺省 + warning（向「不花 token」的保守方向回落） | `config.rs` 的 `DeliveryPolicy` |
 | `session` | string 枚举 | `"new"` | `"new"` \| `"dedicated"` | 闭集合外取值 → **保留任务**、回落 `new` + warning | `config.rs` 的 `SessionShape` |
@@ -336,16 +337,18 @@ warning，其余条目与整份配置照常生效（与 `vault.ignore` 地图、
 
 口径：
 
-- **一项任务只报第一处问题**：致命项按 `id` → `name` → `vault` → `at` → `days` → `prompt` 的顺序判，
+- **一项任务只报第一处问题**：致命项按 `id` → `name` → `vault` → `at` → `days` → `every_hours` → `prompt` 的顺序判，
   命中即丢弃该任务并给一条人话 warning；`delivery` / `session` / `model` 是非致命项，回落或
   丢键后任务照常生效。其余任务不受影响（ADR 0002 §5：非法配置不导致启动失败）。
 - **整节错形状 / `tasks` 非数组**（如 `"cron": "daily-log"`、`"tasks": "daily-log"`）走 §2 的
   **整文件回落**（既有解析模型，不发明逐字段类型容忍）。
 - **`days` 缺省展开成全周**：生效配置里 `days` 恒为非空数组——不存在「空数组 = 全周」的二义形态
   （空数组在装载期判非法）。
-- **判定口径**（[`cron.rs`](../../src-tauri/src/cron.rs)）：本地日期属于 `days`、本地时钟**越过**
-  `at`（不要求恰好等于）、且该任务当日尚未触发 ⇒ 触发一次；同一本地日期至多一次。判据不读
-  文件系统、不写盘。
+- **判定口径**（[`cron.rs`](../../src-tauri/src/cron.rs)）：应触发时刻集合由 `at` 与 `every_hours` 派生
+  （缺省每天只有 `at` 一个时刻；给出时是以 `at` 为相位、每隔 N 小时的连续均匀网格，跨日连续）。
+  本地时钟**越过**某个应触发时刻（不要求恰好等于）、该时刻所在本地日期属于 `days`、且该时刻尚未
+  触发 ⇒ 触发其中最晚的一个；**同一应触发时刻至多一次**，今天之内错过多个只补最晚一个，跨日不补。
+  判据不读文件系统、不写盘。
 - **三档触达策略**：`notify-then-run` 到点只投通知，点击通知才发起运行（点击即意图，无人点头
   不花 token，默认档）；`run-then-notify` 到点静默运行、终态后投结果通知；`silent-run` 静默运行、
   全程不通知。三档共用同一条运行实现。

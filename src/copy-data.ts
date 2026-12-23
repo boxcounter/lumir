@@ -3686,6 +3686,14 @@ const COPY_TABLE = {
     zh: "审查模型跟随当前 provider：删除后它会随新的当前 provider 变化，模型覆盖 harness.review.model 会一并清除。",
     en: "The review model follows the current provider: after deleting, it follows the new current provider and its model override harness.review.model is cleared.",
   },
+  // D1467–D1470：小时级调度与运行成本（change add-cron-hourly-schedule-dec21，ADR 0015 第 6 条）——
+  // 任务行的小时级调度摘要、今日 token 用量、展开记录里的「补跑，错过 N 次」与单次用量。
+  // 取号接 master 末位 D1453；其后的号段由并行在途的设置面分支（add-reviewer-selector-dec22）占用，
+  // 本批顺延到 D1467 起（改号经过由 git history 承担）。
+  D1467: { zh: "每 {n} 小时（自 {time} 起）", en: "Every {n} hours (from {time})" },
+  D1468: { zh: "今日 {tokens} tokens", en: "{tokens} tokens today" },
+  D1469: { zh: "补跑，错过 {count} 次", en: "Catch-up run, missed {count} times" },
+  D1470: { zh: "本次用量 {tokens} tokens", en: "{tokens} tokens this run" },
 
 } satisfies Record<string, CopyEntry>;
 

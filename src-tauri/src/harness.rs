@@ -3433,6 +3433,8 @@ pub fn harness_send<R: tauri::Runtime>(
         None,
         None,
         None,
+        // 交互发送不记运行用量（运行记录只服务定时任务）。
+        None,
         // 交互用户轮：失败允许登记可重试状态（design §8）。
         turn::TurnOrigin::Interactive,
     )
@@ -3511,6 +3513,7 @@ pub fn harness_steer<R: tauri::Runtime>(
         payload.parts.clone(),
         payload.context_section.clone(),
         payload.skill_names.clone(),
+        None,
         None,
         None,
         None,
@@ -3667,6 +3670,7 @@ fn start_turn<R: tauri::Runtime>(
     skill_names: Vec<String>,
     tool_policy: Option<run::ToolPolicy>,
     landing: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
+    usage_sink: Option<std::sync::Arc<std::sync::Mutex<crate::cron::RunUsage>>>,
     completion: Option<Box<dyn FnOnce() + Send>>,
     origin: turn::TurnOrigin,
 ) -> Result<(), CommandError> {
@@ -3696,6 +3700,7 @@ fn start_turn<R: tauri::Runtime>(
                 skill_names,
                 origin,
                 landing,
+                usage_sink,
             );
             if let Some(completion) = completion {
                 completion();
@@ -3960,12 +3965,24 @@ pub fn harness_cron_run(
     let completion_runtime = run_runtime.clone();
     let scope_for_turn = scope.clone();
     let app_for_turn = app.clone();
+    // 本次运行的用量累加器（change add-cron-hourly-schedule-dec21）：每轮往返与压缩调用的用量
+    // 累加在这里，终态时交给守护线程写进运行记录。`new` 会话即会话总量；`dedicated` 会话跨次
+    // 累计，这里累加的是**本次运行**的增量，天然不重复计数。
+    let usage_sink = std::sync::Arc::new(std::sync::Mutex::new(crate::cron::RunUsage::default()));
+    let usage_for_completion = usage_sink.clone();
     let completion: Box<dyn FnOnce() + Send> = Box::new(move || {
         let terminal = completion_runtime.take_terminal().unwrap_or(TurnTerminal {
             ok: false,
             error: Some("no_terminal".to_string()),
         });
         let session_id = completion_runtime.current_session_id(&scope_for_turn);
+        if let Ok(usage) = usage_for_completion.lock() {
+            if usage.total() > 0 {
+                app_for_turn
+                    .state::<crate::CronRuntime>()
+                    .record_usage(&run_id, *usage);
+            }
+        }
         let payload = serde_json::json!({
             "run_id": run_id,
             "task": task,
@@ -3999,6 +4016,7 @@ pub fn harness_cron_run(
         // 定时 / 点击两个槽位共用这一条链路（点击槽也用契约值，不回落交互全量）。
         Some(spec.tool_policy),
         Some(landing),
+        Some(usage_sink),
         Some(completion),
         // cron 运行（含交互槽）：失败按运行契约回执，不产生可重试状态（design §8）。
         turn::TurnOrigin::Cron,

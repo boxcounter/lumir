@@ -319,9 +319,15 @@ impl LogEventName {
             Self::CronTaskInvalid => &["task", "field", "reason"],
             // 注册 / 删除 / 拒绝（change add-cron-conversational-registration design §10）：
             // 只有任务身份与调度要素，**prompt 不在白名单内**——它的私密内容不该有第二条落点。
-            Self::CronTaskRegistered => {
-                &["task", "at", "days", "delivery", "session", "skip_today"]
-            }
+            Self::CronTaskRegistered => &[
+                "task",
+                "at",
+                "days",
+                "every_hours",
+                "delivery",
+                "session",
+                "skip_today",
+            ],
             Self::CronTaskRemoved => &["task", "effect"],
             Self::CronTaskRejected => &["task", "field", "code"],
             // 落地回报：只记任务 / 运行身份、是否带 heading / line、错误码——不记任何路径或内容。
@@ -1152,18 +1158,30 @@ pub fn cron_task_registered(
     task: &str,
     at: &str,
     days: &str,
+    every_hours: Option<u16>,
     delivery: &str,
     session: &str,
     skip_today: bool,
 ) {
-    cron_task_registered_to(global(), task, at, days, delivery, session, skip_today);
+    cron_task_registered_to(
+        global(),
+        task,
+        at,
+        days,
+        every_hours,
+        delivery,
+        session,
+        skip_today,
+    );
 }
 
+#[allow(clippy::too_many_arguments)] // 调度要素逐项落字段（every_hours 是新增的一项）；拆结构体只会把参数换个容器。
 fn cron_task_registered_to(
     sink: &Sink,
     task: &str,
     at: &str,
     days: &str,
+    every_hours: Option<u16>,
     delivery: &str,
     session: &str,
     skip_today: bool,
@@ -1174,6 +1192,13 @@ fn cron_task_registered_to(
             .field("task", task)
             .field("at", at)
             .field("days", days)
+            // 缺省（每日一次）落空串：调度要素在场与否如实可查（change add-cron-hourly-schedule-dec21）。
+            .field(
+                "every_hours",
+                every_hours
+                    .map(|hours| hours.to_string())
+                    .unwrap_or_default(),
+            )
             .field("delivery", delivery)
             .field("session", session)
             .field("skip_today", skip_today.to_string()),
@@ -2032,6 +2057,7 @@ mod tests {
             "daily-log",
             "21:00",
             "mon,tue,wed,thu,fri,sat,sun",
+            Some(4),
             "notify-then-run",
             "new",
             true,
@@ -2045,6 +2071,7 @@ mod tests {
         assert_eq!(lines[0]["level"], "info");
         assert_eq!(lines[0]["task"], "daily-log");
         assert_eq!(lines[0]["skip_today"], "true");
+        assert_eq!(lines[0]["every_hours"], "4");
         assert_eq!(lines[1]["event"], "cron_task_removed");
         assert_eq!(lines[1]["effect"], "active");
         assert_eq!(lines[2]["event"], "cron_task_rejected");

@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：415
-- 验收项（不同 item 编号）：346
-- 分档：core 39 / full 357 / bundle 7 / evidence 12（full 批 = 全部 415 个，含其余各档）
+- 场景：418
+- 验收项（不同 item 编号）：349
+- 分档：core 39 / full 360 / bundle 7 / evidence 12（full 批 = 全部 418 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -185,7 +185,7 @@
 | 171 | `171-cron-run-then-notify` | run-then-notify：到点静默运行、终态后投递结果通知、点击结果通知恢复会话（§7.3） | bundle |
 | 172 | `172-cron-silent-run` | silent-run：静默运行、全程零通知、会话留存可查（§7.4） | full |
 | 173 | `173-cron-invalid-task` | 配置非法项只丢弃该项：at=25:00 落 cron_task_invalid、合法任务照常触发（§7.5） | full |
-| 174 | `174-cron-daily-dedup` | 当日去重：通知一次后重启 + 多次切前台不再投递（§7.6） | full |
+| 174 | `174-cron-daily-dedup` | 应触发时刻去重：通知一次后重启 + 多次切前台不再投递（§7.6） | full |
 | 175 | `175-cron-approval-abort` | 无人值守运行遇到该问人的越界动作按拒绝回送模型、运行继续收尾，不挂起、不放行、不再中止整次运行（cron spec「运行装配与会话形态」；change replace-permission-modes-with-review-tiers-dec12） | full |
 | 207 | `207-cron-conversational-register` | 对话注册定时任务：批准卡（任务要素）→ 采纳落盘 → 注册即生效 → 过点通知、未点击零运行（tasks §8.1） | full |
 | 208 | `208-cron-register-skip-today` | 注册日不补触发：已过点注册写当日种子，切前台 / 重启都不投递（tasks §8.2） | full |
@@ -364,3 +364,6 @@
 | 1325 | `1325-cron-landing-prompt-action` | 点击到点通知发起运行 → 终态提示 → 点「打开并定位」后落地（notify-then-run；change add-cron-run-landing-dec22） | bundle |
 | 1327 | `1327-reviewer-target-stub-dec22` | 审查目标显式指向合成桩 provider → 面板读数如实、下一次审查用该目标（change add-reviewer-selector-dec22 tasks 4.5，mock 会话 + 本地 anthropic 桩） | full |
 | 1328 | `1328-reviewer-selector-dec22` | 设置面板「审查模型」区：悬空目标保留并标注、说明行常驻 AI 不能改、关闭面板不改写配置、下一次审查按回落执行（change add-reviewer-selector-dec22 tasks 4.2，mock provider） | full |
+| 1329 | `1329-cron-hourly-trigger` | 小时级到点触发：错过多个应触发时刻只补最晚一个，该时刻不重复、更早时刻不回补（change add-cron-hourly-schedule-dec21） | full |
+| 1330 | `1330-cron-hourly-register-seed` | 小时级注册种子：已过点注册写「最晚一个 ≤ 现在的应触发时刻」，切前台 / 重启都不补发（change add-cron-hourly-schedule-dec21） | full |
+| 1331 | `1331-cron-hourly-token-usage` | 运行成本：运行记录带 token 用量，任务列表显示小时级调度摘要、每次用量与今日 token 求和（change add-cron-hourly-schedule-dec21） | full |

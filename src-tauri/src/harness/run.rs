@@ -453,6 +453,9 @@ pub struct SessionContext<'a> {
     /// 落地位置回报端口（change add-cron-run-landing-dec22）：由 turn::run_turn 注入，只有
     /// cron 交接契约槽位（含无人值守）持有；交互路径与子运行缺省 None。
     landing: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
+    /// 本次运行的用量累加器（change add-cron-hourly-schedule-dec21）：只有 cron 运行注入。每轮
+    /// 往返与压缩调用的用量累加在这里，运行终态回执取走写进运行记录；交互路径与子运行缺省 None。
+    usage_sink: Option<std::sync::Arc<std::sync::Mutex<crate::cron::RunUsage>>>,
     /// 本轮持有的全局并发名额（change harness-multisession-dec16）：等待批准期间让出、批准后续跑
     /// 优先重取。单测直接构造上下文时缺省 `None`（不占额度）。
     turn_slot: Option<std::sync::Arc<super::scheduler::TurnSlot>>,
@@ -547,6 +550,7 @@ impl<'a> SessionContext<'a> {
             tool_policy,
             cron: None,
             landing: None,
+            usage_sink: None,
             turn_slot: None,
             #[cfg(feature = "acceptance-web")]
             web_port_override: None,
@@ -589,6 +593,16 @@ impl<'a> SessionContext<'a> {
         port: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
     ) -> Self {
         self.landing = port;
+        self
+    }
+
+    /// 注入本次运行的用量累加器（`turn::run_turn` 的接线点）：cron 运行持有一个，交互路径与
+    /// 子运行缺省 None。
+    pub fn with_usage_sink(
+        mut self,
+        sink: Option<std::sync::Arc<std::sync::Mutex<crate::cron::RunUsage>>>,
+    ) -> Self {
+        self.usage_sink = sink;
         self
     }
 
@@ -642,6 +656,20 @@ impl RunContext for SessionContext<'_> {
 
     fn landing_port(&self) -> Option<std::sync::Arc<dyn crate::cron::LandingPort>> {
         self.landing.clone()
+    }
+
+    fn on_round_usage(&mut self, usage: &UsageDelta) {
+        if let Some(sink) = &self.usage_sink {
+            if let Ok(mut total) = sink.lock() {
+                total.add(usage.input_tokens, usage.output_tokens);
+            }
+        }
+    }
+
+    /// 压缩调用也是本次运行的模型调用：用量同样计入运行记录（不进任何模型桶的口径只服务
+    /// 子运行的分桶读数）。
+    fn on_compact_usage(&mut self, usage: &UsageDelta) {
+        self.on_round_usage(usage);
     }
 
     fn policy_tool_enabled(&self) -> bool {
@@ -1299,6 +1327,7 @@ mod tests {
             vault: vault.display().to_string(),
             at: "21:00".to_string(),
             days: crate::config::CronWeekday::ALL.to_vec(),
+            every_hours: None,
             prompt: "synthetic prompt".to_string(),
             delivery: crate::config::DeliveryPolicy::RunThenNotify,
             session: crate::config::SessionShape::New,
@@ -1410,6 +1439,7 @@ mod tests {
             vault: vault.display().to_string(),
             at: "21:00".to_string(),
             days: crate::config::CronWeekday::ALL.to_vec(),
+            every_hours: None,
             prompt: "确认工作目录".to_string(),
             delivery: crate::config::DeliveryPolicy::RunThenNotify,
             session: crate::config::SessionShape::New,
@@ -1532,6 +1562,7 @@ mod tests {
             vault: vault.display().to_string(),
             at: "21:00".to_string(),
             days: crate::config::CronWeekday::ALL.to_vec(),
+            every_hours: None,
             prompt: "回报位置".to_string(),
             delivery: crate::config::DeliveryPolicy::RunThenNotify,
             session: crate::config::SessionShape::New,

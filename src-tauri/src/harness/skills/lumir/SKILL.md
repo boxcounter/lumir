@@ -36,7 +36,7 @@ description: Lumir 自身的功能、配置键（含哪些能由 AI 修改）、
 - attachment-display：md 里 ![[图]] / ![](路径) 内联显示图片，失败有占位。触发：文档含图片语法
 - clipboard-image-paste：粘贴剪贴板图片：压缩落盘并插入 ![[文件名]]。触发：md 里 ⌘V
 - content-width：拖正文列左右缘调阅读栏宽（ui.content_width，760–1200）。触发：拖拽手柄
-- cron：定时任务：到点唤起无人值守的 AI 运行。触发：cron_task_create / list / remove / pause；任务有 name 与暂停态
+- cron：定时任务：到点唤起无人值守的 AI 运行（每天一次，或用 every_hours 每 N 小时一次）。触发：cron_task_create / list / remove / pause；任务有 name 与暂停态
 - diagnostics：关键事件写按日滚动的 JSONL 诊断日志（log.level）。触发：自动
 - editor-live-preview：md 实时预览 + 可编辑，光标触及处显露源码；其它文件 code 模式。触发：打开文件
 - file-tree：左栏文件树：全类型、折叠、点击打开、自动刷新。触发：点击；⌘B 收起 / 展开

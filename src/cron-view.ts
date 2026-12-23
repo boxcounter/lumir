@@ -28,6 +28,10 @@ export interface CronRun {
   failure: { step: string; reason: string } | null;
   /** 落地目标快照（本次运行回报的落地位置；无回报为 null）。字段与 cron-state.json 的 runs 段同源。 */
   landing: LandingTarget | null;
+  /** 该次运行的 token 用量（运行终态捕获；无模型调用时为 null）。 */
+  usage: { input_tokens: number; output_tokens: number } | null;
+  /** 只补最近一次时被跳过的更早应触发时刻数（仅 scheduled 来源且 > 0 时在场）。 */
+  missed: number | null;
 }
 
 export interface CronTask {
@@ -36,11 +40,15 @@ export interface CronTask {
   vault: string;
   at: string;
   days: string[];
+  /** 小时间隔（缺省 = 每日一次）。 */
+  every_hours: number | null;
   delivery: string;
   paused: boolean;
   next_fire: { date: string; minutes: number } | null;
   last_run: CronRun | null;
   runs: CronRun[];
+  /** 今日 token 用量（后端由当日记录派生；无模型调用时为 null）。 */
+  today_tokens: number | null;
 }
 
 export interface CronListResponse {
@@ -129,6 +137,14 @@ export function deliveryLabel(delivery: string): string {
 
 /** 频率（`days` 缺省 / 全周 = 每天；否则星期名拼接）。 */
 export function frequencyLabel(task: CronTask): string {
+  // 小时级：以 `at` 为相位、每隔 N 小时（change add-cron-hourly-schedule-dec21）；星期子集照旧拼在后面。
+  // 后端恒给 `every_hours`（缺省为 null）；旧读数缺键时按每日口径处理，不猜。
+  if (task.every_hours !== null && task.every_hours !== undefined) {
+    const hourly = t("D1467", { n: task.every_hours, time: task.at });
+    if (task.days.length >= 7) return hourly;
+    const days = task.days.map((day) => t(WEEKDAY_BY_NAME[day] ?? "D537")).join("、"); // i18n-exempt: glyph（顿号分隔符）
+    return `${hourly} · ${days}`; // i18n-exempt: glyph（间隔号分隔符）
+  }
   if (task.days.length >= 7) return t("D1433", { time: task.at });
   const days = task.days.map((day) => t(WEEKDAY_BY_NAME[day] ?? "D537")).join("、"); // i18n-exempt: glyph（顿号分隔符）
   return t("D1434", { days, time: task.at });
@@ -207,6 +223,10 @@ export interface TimelineRow {
   kind: "ok" | "fail" | "wait" | "run";
   /** 一句人话结果（含备注）。 */
   result: string;
+  /** 运行成本与补跑标记（「补跑，错过 N 次 · 本次用量 N tokens」）；两者都不在场时为 null。 */
+  cost: string | null;
+  /** 成本读数的分段（每段内部不换行，段与段之间可换行）；无成本读数时为空数组。 */
+  costParts: readonly string[];
   action: RowAction | null;
   actionLabel: string;
   sessionId: string | null;
@@ -250,6 +270,8 @@ export interface TaskRow {
   line2: string;
   frequency: string;
   how: string;
+  /** 今日 token 用量（「今日 N tokens」；无模型调用时为 null）。 */
+  todayTokens: string | null;
   runs: TimelineRow[];
 }
 
@@ -271,6 +293,14 @@ function rowOf(flat: FlatRun): TimelineRow {
   const sessionId = run.session_id;
   // 后端无回报时省略 landing 键（读作 undefined）；这里归一成 null，下游判「无落地目标」。
   const landing = run.landing ?? null;
+  // 「补跑，错过 N 次」与单次用量（在场时才显示；两者都由后端记录派生，前端不重算）。单独成段，
+  // 不并进 `result`——那一行是单行截断的，成本读数不能被截掉。
+  const cost: string[] = [];
+  if (run.missed !== null && run.missed !== undefined) cost.push(t("D1469", { count: run.missed }));
+  if (run.usage !== null && run.usage !== undefined) {
+    cost.push(t("D1470", { tokens: run.usage.input_tokens + run.usage.output_tokens }));
+  }
+  const costText = cost.length > 0 ? cost.join(" · ") : null; // i18n-exempt: glyph（间隔号分隔符）
   if (run.status === "completed") {
     const note = run.retry ? t("D1406") : run.source === "manual" ? t("D1405") : null;
     return {
@@ -280,6 +310,8 @@ function rowOf(flat: FlatRun): TimelineRow {
       time,
       kind: "ok",
       result: note === null ? t("D1389") : `${t("D1389")} · ${note}`,
+      cost: costText,
+      costParts: cost,
       // 带落地目标的运行记录：主动作「打开并定位」，「打开会话」收进「…」菜单（spec「落地入口
       // 与点击语义分叉」）；无落地目标维持「打开」= 恢复会话。
       action: landing === null ? (sessionId === null ? null : "open") : "land",
@@ -298,6 +330,8 @@ function rowOf(flat: FlatRun): TimelineRow {
       time,
       kind: "fail",
       result: resolved ? `${t("D1384")} · ${t("D1407")}` : t("D1384"),
+      cost: costText,
+      costParts: cost,
       action: "why",
       actionLabel: t("D1409"),
       sessionId,
@@ -313,6 +347,8 @@ function rowOf(flat: FlatRun): TimelineRow {
       time,
       kind: "wait",
       result: t("D1379"),
+      cost: costText,
+      costParts: cost,
       action: "now-run",
       actionLabel: t("D1404"),
       sessionId: null,
@@ -327,6 +363,8 @@ function rowOf(flat: FlatRun): TimelineRow {
     time,
     kind: "run",
     result: t("D1376"),
+    cost: costText,
+    costParts: cost,
     action: sessionId === null ? null : "session",
     actionLabel: t("D1381"),
     sessionId,
@@ -434,11 +472,17 @@ export function taskRows(tasks: readonly CronTask[]): TaskRow[] {
   return tasks.map((task) => {
     const frequency = frequencyLabel(task);
     const how = deliveryLabel(task.delivery);
+    // 今日 token 用量（后端派生；无模型调用时不显示这一段）。
+    const todayTokens =
+      task.today_tokens === null || task.today_tokens === undefined
+        ? null
+        : t("D1468", { tokens: task.today_tokens });
     return {
       taskId: task.id,
       name: task.name,
       paused: task.paused,
       line2: `${frequency} · ${how}`,
+      todayTokens,
       frequency,
       how,
       runs: task.runs.map((run, index) => rowOf({ task, run, index })),
