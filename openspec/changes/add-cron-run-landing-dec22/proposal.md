@@ -236,7 +236,7 @@ MUST NOT 带落地目标，也 MUST NOT 被后续运行回填。
 agent 侧的**工具**归 `harness`（工具定义与注册面在 harness 的合同里），因此本 change 有两份 delta：
 `specs/cron/spec.md` 与 `specs/harness/spec.md`。
 
-## 覆盖与例外声明
+## 对现行条款的改动
 
 本 change 有三处对现行条款的改动（D6–D8），原先以「有意例外 / 覆盖」声明表达，现已全部写成对相应 requirement 的
 MODIFIED；这里只列 spec 正文里对应的位置，供 reviewer 对账：
