@@ -30,9 +30,10 @@ steps:
 
   - name: 点击前的负向控制：目标文件的正文还不在界面上（起点是空工作区）
     expect:
-      # 标记取 fixture 第 3 行的正文「昨天的内容。」，**不取标题「今天的标题」**：标题会随
+      # 标记取 fixture 里的正文串「昨天的内容。」，**不取标题「今天的标题」**：标题会随
       # run_report_landing 的工具调用参数出现在 harness 面板的 transcript 里，用它判「文件被打开」
-      # 会被会话内容冒充（正向恒绿、负向恒红）。
+      # 会被会话内容冒充（正向恒绿、负向恒红）。这个串只是「文档被打开了」的标记，与落地行号
+      # （第 5 行）无关。
       - label: 界面上没有落地目标的正文（后面「点了动作才落地」这条因此有区分度）
         ax: { not: "昨天的内容。" }
 
@@ -139,8 +140,8 @@ steps:
     do: key
     key: "alt+g"
     expect:
-      - label: 光标落在第 3 行（预填 = 光标所在行；只打开不定位会读出 1）
-        ax: { has: '/AXTextField = "3"/' }
+      - label: 光标落在第 5 行（预填 = 光标所在行；只打开不定位会读出 1）
+        ax: { has: '/AXTextField = "5"/' }
       - label: 焦点在输入框里（读数确实来自这次打开的输入条）
         ax: { focused: "AXTextField" }
       - shot: 落地后的光标行读数
@@ -165,7 +166,8 @@ steps:
           path: "env:cron-state.json"
           # cron-state.json 由 `cron::save_state` 用 `serde_json::to_string_pretty` 写出（键值之间有
           # 空格），因此判据写成容忍空白的正则，不写紧凑形态的子串（紧凑形态的负向判据恒真）。
-          count: { pattern: '/"path":\s*"/', exact: 0 }
+          # 判据是「path 的值以 `/` 开头」= 绝对路径；只写 `"path":\s*"` 会把相对路径也数进去（假红）。
+          count: { pattern: '/"path":\s*"[/]/', exact: 0 }
       - label: 落地目标在状态文件里（运行记录带相对路径）
         file: { path: "env:cron-state.json", has: '/"path":\s*"cron-landing-target\.md"/' }
       - label: 点动作不重跑（全程 cron_run_started 恰好一条）
@@ -187,29 +189,34 @@ MUST NOT 移动光标、MUST NOT 抢焦点，SHALL 给一条带动作「打开�
 1. 到点未点击 ⇒ 零运行；到点通知的台账条目不带落地目标（投递时刻的快照，不回填，spec D9）；
 2. 点击发起运行 ⇒ `cron_click(action=run)` + `cron_run_started(trigger=click)` + 回报被接受；终态提示在场
    （文案「运行完成，结果在 {path}」+ 动作「打开并定位」），且**此刻目标文件仍未被打开**；
-3. 点了动作之后才落地：目标文件被打开、光标落在第 3 行、fixture 零字节改动、不再发起第二次运行。
+3. 点了动作之后才落地：目标文件被打开、光标落在第 5 行、fixture 零字节改动、不再发起第二次运行。
 
-「文件被打开 / 还没被打开」用的标记是 fixture 第 3 行的正文「昨天的内容。」，不是标题「今天的标题」：
+「文件被打开 / 还没被打开」用的标记是 fixture 里的正文串「昨天的内容。」，不是标题「今天的标题」：
 标题会随 `run_report_landing` 的工具调用参数出现在 harness 面板的 transcript 里，用它判会被会话内容
-冒充（运行结束后 transcript 在场，负向判据恒红）。正文串只可能来自被打开的文档。
+冒充（运行结束后 transcript 在场，负向判据恒红）。正文串只可能来自被打开的文档；这个串只是「文档被
+打开了」的标记，与落地行号（第 5 行）无关。
 
-## 「定位到第 3 行」用的判据与它的可靠性
+## 「定位到第 5 行」用的判据与它的可靠性
 
 与场景 1324 同一手法：AX 读不到光标与选区（README「已知边界」的「光标/选区不可断言」条），bundle flavour
 也没有 dev-only 探针端点，因此判据取**被测功能自己产出的读数**——落地后再按一次 ⌥G，读「跳转到行」输入条
 的预填值（= 打开那一刻光标所在的行号，`src/editor.ts` 的 `gotoLinePrompt.open(...)`）。只打开不定位会读出
-`1`，按行号定位读出 `3`。
+`1`，按行号定位读出 `5`。
 
 可靠性边界：只到行、不到列（证明不了「行首」与「居中滚动」）；读的是当前活动编辑器，因此它同时要求落地后
 焦点确实交到了目标编辑器（若焦点仍在 harness composer，⌥G 打不开输入条、断言判红——这正是要抓的形态）；
 预填值是单次 AX 读，前面用 `do: settle` 吸收了打开链路的转场窗口。
 
-## fixture 与回报的口径（第 3 行不是那个标题）
+归因口径：这条判据**证到行、证不到列**。若真机跑出「⌥G 打不开输入条」（焦点没交到目标编辑器），先归因为
+**产品问题**而不是判据问题，按 FAIL 处理并报给 lead。
 
-`scripts/acceptance/fixtures/cron-landing-target.md` 的第 3 行是「昨天的内容。」，标题「今天的标题」在第 5 行；
-mock fixture 回报的是 `path=cron-landing-target.md, heading=今天的标题, line=3`。落地按三档降级判定
-（`src/cron-landing.ts` 的 `landingPlan`）：回报后文件没被改动 ⇒ 指纹一致且带 `line` ⇒ 走**第 1 档按行号 3
-定位**，`heading` 在这一档不参与。本场景不改文件，因此不会落到第 2 档（按标题重算到第 5 行）。
+## fixture 与回报的口径（line 5 就是那个标题）
+
+`scripts/acceptance/fixtures/cron-landing-target.md` 的第 5 行是 `# 今天的标题`（标题原文「今天的标题」）；
+mock fixture 回报的是 `path=cron-landing-target.md, heading=今天的标题, line=5`——行号与标题自洽，落地后
+光标落在今天那一段的标题行上。落地按三档降级判定（`src/cron-landing.ts` 的 `landingPlan`）：回报后文件
+没被改动 ⇒ 指纹一致且带 `line` ⇒ 走**第 1 档按行号 5 定位**，`heading` 在这一档不参与。本场景不改文件，
+因此不会落到第 2 档（按标题重算——那一档同样落在第 5 行，该标题在文中唯一）。
 
 ## 两次人工点击与运行命令
 

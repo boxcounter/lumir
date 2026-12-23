@@ -2,7 +2,7 @@
 id: "1324-cron-landing-click-result"
 item: 1324
 tier: bundle
-title: 点击结果通知直接落地：目标文件被打开、光标落在回报的第 3 行、零字节改动（change add-cron-run-landing-dec22）
+title: 点击结果通知直接落地：目标文件被打开、光标落在回报的第 5 行、零字节改动（change add-cron-run-landing-dec22）
 # 通知点击只能判在打包实例上：dev flavour 把通知归属写成 com.apple.Terminal，点击响应到不了本进程
 # （README「实例 flavour」）。dev 下 runner 直接标 INVALID，不产出与产品缺陷无法区分的 FAIL。
 requires: bundle
@@ -30,9 +30,10 @@ steps:
 
   - name: 点击前的负向控制：目标文件的正文还不在界面上（起点是空工作区）
     expect:
-      # 标记取 fixture 第 3 行的正文「昨天的内容。」，**不取标题「今天的标题」**：标题会随
+      # 标记取 fixture 里的正文串「昨天的内容。」，**不取标题「今天的标题」**：标题会随
       # run_report_landing 的工具调用参数出现在 harness 面板的 transcript 里，用它判「文件被打开」
-      # 会被会话内容冒充（正向恒绿、负向恒红）。
+      # 会被会话内容冒充（正向恒绿、负向恒红）。这个串只是「文档被打开了」的标记，与落地行号
+      # （第 5 行）无关。
       - label: 点击前界面上没有落地目标的正文（后面「文件被打开」这条因此有区分度）
         ax: { not: "昨天的内容。" }
 
@@ -69,8 +70,8 @@ steps:
         # cron-state.json 由 `cron::save_state` 用 `serde_json::to_string_pretty` 写出（键值之间有
         # 空格、嵌套对象换行），因此判据写成容忍空白的正则，不写紧凑形态的子串。
         file: { path: "env:cron-state.json", has: '/"path":\s*"cron-landing-target\.md"/' }
-      - label: 落地目标带回报的行号（第 3 行）
-        file: { path: "env:cron-state.json", has: '/"line":\s*3\b/' }
+      - label: 落地目标带回报的行号（第 5 行）
+        file: { path: "env:cron-state.json", has: '/"line":\s*5\b/' }
 
   - name: 等结果通知投递事件落盘（cron_notified result）
     do: waitForFile
@@ -131,8 +132,8 @@ steps:
     do: key
     key: "alt+g"
     expect:
-      - label: 光标落在第 3 行（预填 = 光标所在行；只打开不定位会读出 1）
-        ax: { has: '/AXTextField = "3"/' }
+      - label: 光标落在第 5 行（预填 = 光标所在行；只打开不定位会读出 1）
+        ax: { has: '/AXTextField = "5"/' }
       - label: 焦点在输入框里（读数确实来自这次打开的输入条）
         ax: { focused: "AXTextField" }
       - shot: 落地后的光标行读数
@@ -155,7 +156,8 @@ steps:
       - label: 状态文件里不出现任何绝对路径（落地目标只落 vault 相对路径）
         file:
           path: "env:cron-state.json"
-          count: { pattern: '/"path":\s*"/', exact: 0 }
+          # 判据是「path 的值以 `/` 开头」= 绝对路径；只写 `"path":\s*"` 会把相对路径也数进去（假红）。
+          count: { pattern: '/"path":\s*"[/]/', exact: 0 }
       - label: 落地目标仍在状态文件里（相对路径）
         file: { path: "env:cron-state.json", has: '/"path":\s*"cron-landing-target\.md"/' }
 ---
@@ -171,22 +173,23 @@ steps:
 本场景补的是 1322 没覆盖的那一段：**点击 → 打开文件并定位到那一行**。1322 只判回报被接受、诊断事件与
 终态两处同源快照（运行记录 + 结果通知台账），不点击。
 
-## 「定位到第 3 行」用的判据与它的可靠性
+## 「定位到第 5 行」用的判据与它的可靠性
 
 AX 读不到光标与选区（README「已知边界」的「光标/选区不可断言」条），`AXTextArea.value` 又只是 CodeMirror
 的**渲染窗口**——本 fixture 只有 7 行正文，整篇都在窗口里，因此「正文里出现今天的标题」这类断言对
 「有没有定位」没有区分度（只打开不定位时它照样成立）。bundle flavour 也没有 dev-only 探针端点
 （`layoutProbe` / `editorWitness` 在打包实例上直接 `InfraError`）。
 
-「文件被打开」这条判据用的标记是 fixture 第 3 行的正文「昨天的内容。」，不是标题「今天的标题」：
+「文件被打开」这条判据用的标记是 fixture 里的正文串「昨天的内容。」，不是标题「今天的标题」：
 标题会随 `run_report_landing` 的工具调用参数出现在 harness 面板的 transcript 里，用它判会被会话内容
 冒充（点击恢复会话后 transcript 在场，正向恒绿、负向恒红）。正文串只可能来自被打开的文档。
+这个串只是「文档被打开了」的标记，与落地行号（第 5 行）无关。
 
 因此判据取**被测功能自己产出的读数**：`editor.goto-line`（⌥G）打开输入条时预填的是**打开那一刻光标所在
 的行号**（`src/editor.ts` 的 `gotoLinePrompt.open(view.state.doc.lineAt(head).number, doc.lines)`）。
 落地后再开一次输入条读预填值，就是「光标现在在第几行」的正函数：
 
-- 落地只打开不定位 ⇒ 预填读出 `1`（文档首行）；落地按行号定位 ⇒ 预填读出 `3`；
+- 落地只打开不定位 ⇒ 预填读出 `1`（文档首行）；落地按行号定位 ⇒ 预填读出 `5`；
 - 读数来自产品自己的命令，不是套件造的旁路；场景 56 用同一手法判「跳到了第几行」，并已证明取消路径
   （Escape）不动光标与文档。
 
@@ -200,14 +203,17 @@ AX 读不到光标与选区（README「已知边界」的「光标/选区不可�
 - **`AXTextField` 的唯一性**：本场景不打开搜索面板 / 树内联重命名 / vault 筛选器，`AXTextField` 因此等价于
   「输入条开着」（场景 56 的同一口径）。WKWebView 不暴露这个输入框的 aria-label，所以不能按读屏名判在场。
 - **一次读数**：预填值是单次 AX 读；套件对它不做稳定读。前一步的 `do: settle` 吸收了打开链路的转场窗口。
+- **归因口径**：这条判据**证到行、证不到列**。若真机跑出「⌥G 打不开输入条」（焦点没交到目标编辑器），
+  先归因为**产品问题**而不是判据问题，按 FAIL 处理并报给 lead。
 
-## fixture 与回报的口径（第 3 行不是那个标题）
+## fixture 与回报的口径（line 5 就是那个标题）
 
-`scripts/acceptance/fixtures/cron-landing-target.md` 的第 3 行是「昨天的内容。」，标题「今天的标题」在第 5 行；
-mock fixture 回报的是 `path=cron-landing-target.md, heading=今天的标题, line=3`。两者不一致，但**不影响判据**：
-落地按三档降级判定（`src/cron-landing.ts` 的 `landingPlan`），回报后文件没被改动 ⇒ 指纹一致且带 `line` ⇒ 走
-**第 1 档：按行号 3 定位**，`heading` 在这一档不参与。若文件在回报后被改动（指纹不一致），才会走第 2 档按
-标题重算，落到第 5 行——本场景不改文件，因此不会发生。
+`scripts/acceptance/fixtures/cron-landing-target.md` 的第 5 行是 `# 今天的标题`（标题原文「今天的标题」）；
+mock fixture 回报的是 `path=cron-landing-target.md, heading=今天的标题, line=5`——行号与标题自洽，落地后
+光标落在今天那一段的标题行上。落地按三档降级判定（`src/cron-landing.ts` 的 `landingPlan`）：回报后文件
+没被改动 ⇒ 指纹一致且带 `line` ⇒ 走**第 1 档：按行号 5 定位**，`heading` 在这一档不参与。若文件在回报后
+被改动（指纹不一致），才会走第 2 档按标题重算——那一档同样落在第 5 行（该标题在文中唯一）；本场景不改
+文件，因此不会发生。
 
 ## 人工点击与运行命令
 
