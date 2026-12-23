@@ -5,7 +5,7 @@
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 - 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 4 条；落地拆分第 4 项的一半（脚本执行者）；例外口径见 [ADR 0016](../../../docs/adr/0016-script-executor-approval-dec22.md)（accepted）
 - 依据调查: 本机只读调查备忘录 `.local/reports/script-executor-landing-dec22.md`（261 行，git 外）
-- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（本 change 的 delta 正文已按归档后的 living 核对，无需重做；`add-cron-run-landing-dec22` 于 2026-12-23 归档后已按含落地内容的 living 重做一次）；跨 vault 后台运行（`add-cron-cross-vault-run-dec21`）落地后脚本任务才在目标 vault 未打开时运行
+- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（本 change 的 delta 正文已按归档后的 living 核对，无需重做；`add-cron-run-landing-dec22`（提交 f1f2bf86）与 `add-cron-hourly-schedule-dec21`（提交 cd158d82）归档后已按含落地与小时级内容的 living 重做）；跨 vault 后台运行（`add-cron-cross-vault-run-dec21`）落地后脚本任务才在目标 vault 未打开时运行
 - 裁决: Alex 2026-12-22 四项裁决已并入（脚本放 `.lumir/scripts/` + 写保护名单；批准卡改成批准能力清单、脚本全文折叠、运行时由沙箱按声明强制；脚本任务只在严格沙箱档位下运行；`.lumir/scripts/` 不在文件树里隐藏）
 
 ## 先看这里
@@ -185,14 +185,14 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 
 ## 与在途 change 的衔接
 
-- **归档顺序**：`add-cron-task-visibility-dec20` 已于 2026-12-23 归档（它 MODIFIED 了同样四条 requirement，已并入 living spec）。本 change 对 cron 七条 requirement 的 MODIFIED 以归档后的 living 现行正文为基，正文已按归档后的 living 核对；其中「运行记录」「对话式任务注册」「通知的投递与点击唤起」三条以 `add-cron-run-landing-dec22` 归档后的 living 为基（含它并入的落地目标段、10 件工具白名单段、通知点击焦点条款与对应 Scenario），正文已按该 living 重做；此后若又有 change 改这几条并归档，本 delta 需按新文本重做。
+- **归档顺序**：`add-cron-task-visibility-dec20` 已于 2026-12-23 归档（它 MODIFIED 了同样四条 requirement，已并入 living spec）。本 change 对 cron 七条 requirement 的 MODIFIED 以归档后的 living 现行正文为基，正文已按归档后的 living 核对；其中「运行记录」「对话式任务注册」「通知的投递与点击唤起」三条以 `add-cron-run-landing-dec22` 归档后的 living 为基（含它并入的落地目标段、10 件工具白名单段、通知点击焦点条款与对应 Scenario），正文已按该 living 重做；其中「通用定时任务机制」「任务定义与配置校验」「对话式任务注册」「定时任务能力告知与外部调度器禁令」「运行记录」五条另以 `add-cron-hourly-schedule-dec21` 归档后的 living 为基（含它并入的 `every_hours` 字段口径、应触发时刻判据、`usage` / `missed` 段与对应 Scenario），正文已按该 living 重做；此后若又有 change 改这几条并归档，本 delta 需按新文本重做。
 - **三处交叠已改写成 MODIFIED**：「运行记录」「立即运行」「通知的投递与点击唤起」已随该 change 归档进 living spec，`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」为红这条约束不再适用；脚本运行对「运行记录」字段的增量、对「立即运行」交互槽位的例外、对结果通知点击的例外，已按归档后的 living 改写成对这三条的 MODIFIED（正文 = 现行正文 + 本 change 的改动），不再用「增量例外」声明。
 - **harness 侧新增一条 MODIFIED**：「vault 权限策略文件」在 living 里、且没有任何在途 change 改它，本 change 对它写 MODIFIED（整条复制现行正文 + 追加 `.lumir/scripts/` 写保护与一条场景）。
 - **与跨 vault change 的关系**：目标 vault 未打开时脚本任务依赖 `add-cron-cross-vault-run-dec21` 的 vault 作用域构造与可派发性检查（该 change 仍在途）；本 change 不重复定义。该 change 的 delta 与本 change 无 requirement 交叠。
 - **另一处交叠**：`fix-cron-rejection-notice-dec21` 已于 2026-12-23 归档，只 ADDED 一条「被拒点击提示的归属与呈现」，与本 change 无 requirement 交叠。
 - **归档顺序（有序链，串行）**：add-cron-run-landing-dec22 → add-cron-hourly-schedule-dec21 → add-cron-cross-vault-run-dec21 → add-cron-script-executor-dec22；后一环归档前按前一环归档后的 living 重做底稿。本 change 是这条链的最后一环：
   `add-cron-run-landing-dec22`（第 1 环）已归档，本 change 对「运行记录」「对话式任务注册」「通知的投递与点击唤起」的 MODIFIED 已按含
-  落地内容的 living 重做；`add-cron-hourly-schedule-dec21` 与 `add-cron-cross-vault-run-dec21` 归档后仍需按它们归档后的 living 再重做。
+  落地内容的 living 重做；`add-cron-hourly-schedule-dec21`（第 2 环）已于 2026-12-23 归档（提交 cd158d82），本 change 的五条 MODIFIED 已按含小时级内容的 living 重做；`add-cron-cross-vault-run-dec21`（第 3 环）归档后仍需按它归档后的 living 再重做一次。
 
 ## 需要 Alex 裁决的点
 

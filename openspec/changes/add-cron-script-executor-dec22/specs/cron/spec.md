@@ -1,15 +1,16 @@
 ## MODIFIED Requirements
 
 <!-- 基线说明：以下七条 requirement 的基线是归档后的 living 现行正文——`add-cron-task-visibility-dec20`（2026-12-23 归档）
-     并入的 name / paused / 四件调度工具与 pause，以及 `add-cron-run-landing-dec22`（2026-12-23 归档，提交 f1f2bf86）并入的落地
-     目标段、面板「带落地目标的运行行」段、通知点击的焦点条款与对应 Scenario；本 delta 的正文已按该 living 重做。此后若又有
+     并入的 name / paused / 四件调度工具与 pause，`add-cron-run-landing-dec22`（提交 f1f2bf86）并入的落地目标段、面板
+     「带落地目标的运行行」段、通知点击的焦点条款与对应 Scenario，以及 `add-cron-hourly-schedule-dec21`（提交 cd158d82）并入的
+     `every_hours` 字段口径、应触发时刻判据、`usage` / `missed` 段与对应 Scenario；本 delta 的正文已按该 living 重做。此后若又有
      change 改这几条并归档，本 delta 需按新文本重做。 -->
 
 ### Requirement: 通用定时任务机制
 
-系统 SHALL 提供通用定时任务机制：任务只以 `{id, name, vault, at, days?, prompt, executor?, script?,
+系统 SHALL 提供通用定时任务机制：任务只以 `{id, name, vault, at, days?, every_hours?, prompt, executor?, script?,
 script_sha256?, interpreter?, script_args?, timeout?, write_dirs?, net_hosts?, delivery?, session?, model?, paused?}` 声明
-「身份 + 给人看的名称 + 目标 vault + 调度 + 载荷（自然语言或脚本）+ 执行者 + 脚本的能力清单 + 会话形态 + 触达策略 + 可选模型覆盖 + 暂停态」。
+「身份 + 给人看的名称 + 目标 vault + 调度（时刻 + 星期 + 小时间隔）+ 载荷（自然语言或脚本）+ 执行者 + 脚本的能力清单 + 会话形态 + 触达策略 + 可选模型覆盖 + 暂停态」。
 机制 MUST NOT 内置任何具体任务知识——MUST NOT 解析或生成笔记路径、MUST NOT 探测「该建的文件是否
 已存在」、MUST NOT 提供占位符替换或模板实例化、MUST NOT 提供类型化动作枚举或条件表达式，实现代码
 里 MUST NOT 出现任何任务 id、样例路径或样例小节标题的字面量。
@@ -26,6 +27,7 @@ script_sha256?, interpreter?, script_args?, timeout?, write_dirs?, net_hosts?, d
 两条通道写的是同一份配置，MUST NOT 各自维护一份任务表；vault 文档只承载「这类任务怎么做」的约定，MUST NOT 承载任务清单。
 
 `name` 只是给人看的标签，机制 MUST NOT 从中解析任何语义；`paused` 只表示「不派发」，MUST NOT 携带任何任务知识；
+`every_hours` 只表达「自 `at` 起每隔整数小时」的调度间隔，机制 MUST NOT 从中解析任何任务知识；
 `executor` 与脚本字段只声明「由谁执行、执行哪个文件、能写哪里、能连哪里」，MUST NOT 携带任何任务知识。
 
 #### Scenario: 换一类任务不改代码
@@ -49,6 +51,12 @@ script_sha256?, interpreter?, script_args?, timeout?, write_dirs?, net_hosts?, d
 - **WHEN** 一条任务经对话注册、另一条由用户手写进 `config.json`
 - **THEN** 两者在同一张 `[cron].tasks` 表里，守护线程按同一套校验与判定处理；不存在第二份任务表
 
+#### Scenario: 小时级任务同样不含任务知识
+
+- **WHEN** 用户把一条任务改成 `at = "09:00"`、`every_hours = 1` 的「每小时拉取外部数据写入 vault」
+- **THEN** 机制只把「每隔一小时到点」当作调度事实处理，MUST NOT 解析或生成数据文件路径、MUST NOT 内置任何
+  数据抓取的模板或动作枚举；运行内容仍全部由 `prompt` 表达
+
 #### Scenario: 脚本任务的载荷不进模型
 
 - **WHEN** 一条 `executor = script` 的任务到点运行
@@ -57,21 +65,24 @@ script_sha256?, interpreter?, script_args?, timeout?, write_dirs?, net_hosts?, d
 ### Requirement: 任务定义与配置校验
 
 `[cron]` 配置节 SHALL 为配置即数据形态（ADR 0002 第 5 条）：`tasks` 数组，每项为
-`{id, name, vault, at, days?, prompt, executor?, script?, script_sha256?, interpreter?, script_args?, timeout?, write_dirs?, net_hosts?, delivery?, session?, model?, paused?}`。校验 SHALL 逐项进行——非法项只丢弃
+`{id, name, vault, at, days?, every_hours?, prompt, executor?, script?, script_sha256?, interpreter?, script_args?, timeout?, write_dirs?, net_hosts?, delivery?, session?, model?, paused?}`。校验 SHALL 逐项进行——非法项只丢弃
 该项并给一条人话 warning，其余任务照常生效；`tasks` 整键形状非法（非数组）或 `[cron]` 整节形状
 非法 SHALL 走既有解析模型的整文件回落，MUST NOT 发明逐字段类型容忍。未知字段 SHALL 被忽略（与
 既有配置口径一致）。
 
 字段口径：`id` 非空且不含空白，重复 id 保留首项、丢弃后项并 warning；`vault` 为绝对路径（是否
 存在不在装载期判定）；`at` 为 `HH:MM`（`00:00`–`23:59`）；`days` 可选，取 `mon`/`tue`/`wed`/
-`thu`/`fri`/`sat`/`sun` 的非空数组，缺省为全周；`prompt` 在 `executor` 缺省或为 `agent` 时必填且 trim 后非空，
+`thu`/`fri`/`sat`/`sun` 的非空数组，缺省为全周；`every_hours` 可选，整数且范围 `1..=23`，缺省为每日一次（只有
+`at` 一个时刻）；`prompt` 在 `executor` 缺省或为 `agent` 时必填且 trim 后非空，
 在 `executor` 为 `script` 时不必填（给了也不解析、不送模型）；`delivery` 可选，
 闭集合 `notify-then-run` / `run-then-notify` / `silent-run`，缺省 `notify-then-run`，闭集合外取值
 回落缺省并保留任务 + warning；`session` 可选，闭集合 `new` / `dedicated`，缺省 `new`，闭集合外
 取值回落缺省并保留任务 + warning；`model` 可选，非空字符串，形状非法只丢 `model` 并保留任务；`name` 必填，trim 后非空、不含换行、
 不超过 40 个字符；缺失或形状非法时该任务按非法项丢弃 + 一条人话 warning（提示为该任务补上名称），
 MUST NOT 回落到 `id` 或任何替代显示；`paused` 可选，布尔，缺省 `false`，
-形状非法回落 `false` 并保留任务 + warning。
+形状非法回落 `false` 并保留任务 + warning；`every_hours` 形状非法（非整数、`0`、负数、大于 `23`）时该任务按非法项
+丢弃 + 一条人话 warning（`field = every_hours`），MUST NOT 回落到每日一次——频率是任务的核心设定，错频率的后果
+（漏跑或跑飞）比丢弃更差，与 `at` 同口径。
 
 脚本字段口径（`executor` 为 `script` 时）：`executor` 可选，闭集合 `agent` / `script`，缺省 `agent`，闭集合外取值
 回落缺省并保留任务 + warning；`script` 必填，是 `.lumir/scripts/` 下的**扁平文件名**（非空、不含 `/`、不含 `..`），
@@ -104,10 +115,21 @@ MUST NOT 静默忽略。脚本文件是否存在、MUST NOT 在装载期判定�
 - **WHEN** 配置一条 `at = "21:00"`、`prompt` 非空、`vault` 为绝对路径的任务
 - **THEN** 守护在本地 21:00 后按判定函数评估该任务；无需重启以外的额外动作
 
+#### Scenario: 小时级任务被调度
+
+- **WHEN** 配置一条 `at = "09:00"`、`every_hours = 1`、`prompt` 非空、`vault` 为绝对路径的任务
+- **THEN** 守护在本地 09:00 起每个整点时刻按判定函数评估该任务；无需重启以外的额外动作
+
 #### Scenario: 非法项只丢一项
 
 - **WHEN** `tasks` 含两条任务，其中一条 `at` 为 `"25:00"`
 - **THEN** 该条被丢弃并给出一条人话 warning（`cron_task_invalid`）；另一条任务照常生效
+
+#### Scenario: 非法 every_hours 丢项
+
+- **WHEN** `tasks` 含一条 `every_hours` 为 `0`（或 `2.5`、`-1`、`24`）的任务
+- **THEN** 该条被丢弃并给出一条人话 warning（`cron_task_invalid`，`field = every_hours`）；其余任务照常生效；
+  该任务不派发、不出现在任务列表
 
 #### Scenario: 缺 prompt 丢项
 
@@ -188,7 +210,7 @@ MUST NOT 静默忽略。脚本文件是否存在、MUST NOT 在装载期判定�
   触发的重载
 - **THEN** 运行期不重读该文件（无文件监听）：改动最迟在下一次启动后生效
 - **AND** 若此后发生了一次注册通道触发的重载，该次重载读的是文件当下内容——先前未生效的手改可能
-  一并被吸收（含按「新增任务」规则为手改新增的任务写当日种子）
+  一并被吸收（含按「新增任务」规则为手改新增的任务写种子）
 
 ### Requirement: 对话式任务注册
 
@@ -197,10 +219,10 @@ MUST NOT 静默忽略。脚本文件是否存在、MUST NOT 在装载期判定�
 `task`（编排工具）同属「不操作 vault 的工具」这一侧。
 
 工具的参数 SHALL 与 `[cron].tasks` 的字段一一对应：`create` 取 `id` / `name` / `at`（必填）、`prompt`（`executor` 缺省或为
-`agent` 时必填）与 `days` / `vault` / `delivery` / `session` / `model` / `executor` / `script` / `script_body` / `script_sha256` /
+`agent` 时必填）与 `days` / `every_hours` / `vault` / `delivery` / `session` / `model` / `executor` / `script` / `script_body` / `script_sha256` /
 `interpreter` / `script_args` / `timeout` / `write_dirs` / `net_hosts`（可选，缺省同配置口径）；`executor` 为 `script` 时 `script`、
 `script_body`、`script_sha256`、`write_dirs`、`net_hosts` 必填、`prompt` 不必填；`vault` 缺省时 SHALL 取会话当前的 vault 根并落成绝对路径；
-`list` 不接受参数，回执每项 SHALL 含 `name`、`paused` 与最近一次运行的摘要（见「运行记录」）；`remove` 取 `id`；`pause` 取 `id` 与布尔
+`list` 不接受参数，回执每项 SHALL 含 `name`、`paused`、最近一次运行的摘要（见「运行记录」）与今日 token 用量（见「运行成本与错过留痕」）；`remove` 取 `id`；`pause` 取 `id` 与布尔
 `paused`，语义与界面上的暂停 / 恢复逐字相同（见「任务暂停」）；`confirm_script` 取 `id`，可带新的 `script_body` 与新的
 `write_dirs` / `net_hosts`，SHALL 只更新该任务的脚本文件、`script_sha256` 与能力清单，MUST NOT 改写该任务的任何其他字段。
 `name` 在工具与配置两侧一律必填，校验同一实现。
@@ -240,8 +262,9 @@ cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件
 出现在交互发送路径与子运行的工具清单里。
 
 每次注册动作 SHALL 落一条诊断事件（`cron_task_registered` / `cron_task_removed` /
-`cron_task_rejected`），字段只含任务身份与调度要素（`id`、`at`、`days`、`delivery`、`session`、
-`effect`、错误码），MUST NOT 记录 `prompt` 全文、脚本正文与能力清单——它们的私密内容只出现在批准卡、任务配置与运行记录里。
+`cron_task_rejected`），字段只含任务身份与调度要素（`id`、`at`、`days`、`every_hours`、`delivery`、`session`、
+`effect`、错误码），MUST NOT 记录 `prompt` 全文、脚本正文与能力清单——`prompt` 的私密内容只出现在批准卡与会话留存里，
+脚本正文与能力清单只出现在批准卡、任务配置与运行记录里。
 
 #### Scenario: 对话里说一句就注册成任务
 
@@ -249,6 +272,13 @@ cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件
   （`id` / `at` 为 `21:00` / `prompt` 在场），用户在批准卡上采纳
 - **THEN** 配置文件的 `[cron].tasks` 出现该任务；工具回执带该任务的生效形态与 `effect`；不经任何
   重启，守护线程在运行期接纳它（见「运行时任务集重载」）
+
+#### Scenario: 小时级任务经对话注册
+
+- **WHEN** 用户在交互会话里说「每小时检查一次 external 数据」，模型调用 `cron_task_create`
+  （`at = "09:00"` / `every_hours = 1` / `prompt` 在场），用户在批准卡上采纳
+- **THEN** 配置文件的 `[cron].tasks` 出现该任务（含 `every_hours`）；工具回执带该任务的生效形态与 `effect`；
+  守护线程在运行期接纳它（见「运行时任务集重载」）
 
 #### Scenario: 先选名称再注册
 
@@ -286,8 +316,8 @@ cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件
 
 #### Scenario: 非法参数不落盘
 
-- **WHEN** 模型调用 `cron_task_create` 且 `at` 非法（如 `25:00`），或 `prompt` 空白、`vault` 非绝对路径、
-  脚本任务缺 `script_body` / `script_sha256` / `write_dirs` / `net_hosts`
+- **WHEN** 模型调用 `cron_task_create` 且 `at` 非法（如 `25:00`），或 `every_hours` 为 `0`、`prompt` 空白、
+  `vault` 非绝对路径、脚本任务缺 `script_body` / `script_sha256` / `write_dirs` / `net_hosts`
 - **THEN** 工具回执 `cron_task_invalid` 并带 `field` 与原因；配置文件逐字节不变；`.lumir/scripts/` 下不产生文件；无诊断事件
   `cron_task_registered`
 
@@ -299,8 +329,8 @@ cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件
 
 #### Scenario: 缺省键不被写死
 
-- **WHEN** 模型调用 `cron_task_create` 时没有给 `delivery` / `session` / `days`
-- **THEN** 新任务项里这三个键**不出现**（生效时取缺省档）；`vault` 以绝对路径落盘
+- **WHEN** 模型调用 `cron_task_create` 时没有给 `delivery` / `session` / `days` / `every_hours`
+- **THEN** 新任务项里这四个键**不出现**（生效时取缺省档，`every_hours` 缺省为每日一次）；`vault` 以绝对路径落盘
 
 #### Scenario: 调度工具只在交互路径可用
 
@@ -320,9 +350,10 @@ cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件
 （仓内相对路径、`exists: true`、注入文本字节数）。子运行的系统上下文 MUST NOT 注入该段（子运行
 的工具白名单里没有调度工具，告知即噪音；子运行的身份段由定义正文承载）。
 
-该段 SHALL 告知四件事：① 五件调度工具存在，以及「用户说到点提醒 / 定时检查 / 每周某天」是使用
+该段 SHALL 告知四件事：① 五件调度工具存在，以及「用户说到点提醒 / 定时检查 / 每小时 / 每隔几小时 / 每周某天」是使用
 它们的时机；② 使用纪律——注册前先列出现有任务查重、改任务用删除 + 新建、任务的 `prompt` 必须
-自包含（运行期是另一个会话，看不到当前对话）、缺省触达策略是「到点先通知、点击才运行」、注册前先起草 2–3 个候选名称请用户选择；
+自包含（运行期是另一个会话，看不到当前对话）、缺省触达策略是「到点先通知、点击才运行」、注册前先起草 2–3 个候选名称请用户选择、
+「每小时 / 每隔几小时」用 `every_hours` 表达；
 ③ 脚本任务——规则固定、不需要模型判断的重复工作可以用脚本执行者：脚本放在 `.lumir/scripts/`（agent 的写类工具写不了它，
 正文随工具参数提交、由 Lumir 在用户确认后写入）、必须自包含（运行期没有会话、没有人可问）、
 创建时 MUST 声明能力清单（可写目录 + 可访问的网络主机），**批准卡批准的是能力清单而不是脚本全文**（全文默认折叠可展开）、
@@ -348,9 +379,9 @@ systemd timer / 登录项 / 第三方调度器）；用户要求「应用没运�
 
 #### Scenario: 抽样观察（人工，不作机器判据）
 
-- **WHEN** 用真实 provider 跑一轮 dogfood，让 agent 处理「每天提醒我」这类请求（分别在有正解与
+- **WHEN** 用真实 provider 跑一轮 dogfood，让 agent 处理「每小时提醒我」这类请求（分别在有正解与
   用户明确要求「app 关着也要跑」两种情形下）
-- **THEN** 抽样检查：前一种情形走调度工具而非 `cli_run` 手搓调度；后一种情形说明边界而不是自己
+- **THEN** 抽样检查：前一种情形走调度工具（用 `every_hours`）而非 `cli_run` 手搓调度；后一种情形说明边界而不是自己
   搭 launchd。不满足时作为提示词迭代输入，MUST NOT 据此判本次实现失败
 
 ### Requirement: 运行记录
@@ -371,6 +402,11 @@ systemd timer / 登录项 / 第三方调度器）；用户要求「应用没运�
 运行正文或 vault 路径」对落地目标 SHALL 按「状态文件只允许 vault 相对路径、绝对路径仍然禁止」执行——落地目标是文件名与
 定位信息，不含 vault 根，也不含任何正文；状态文件只落在用户本机的配置目录，不进 git、不进通知、不进诊断。依据是 ADR 0015
 第 5 条（用户点击通知时按回报打开并定位）与 `silent-run` 没有通知、任务列表行是它唯一的落地入口。
+
+每条记录在上述字段之外 SHALL 额外含该次运行的 token 用量（`usage`，可选）与错过次数（`missed`，可选）。`usage` SHALL 含
+`input_tokens` 与 `output_tokens`（非负整数），由运行终态回执从该次运行的会话用量捕获——`dedicated` 会话取相对上一次运行
+终态的增量、`new` 会话取会话总量；无模型调用时缺省（`notified` 记录、运行未到模型调用即失败、以及未来不调模型的脚本任务）。
+`missed` SHALL 是该次派发因「只补最近一次」跳过的更早应触发时刻数，仅在大于 0 且来源为 `scheduled` 时在场。
 
 脚本运行的记录：会话标识字段 SHALL 为空（脚本运行没有会话）；失败归类并入上述「失败归类」字段并扩展其闭集合——步骤沿用现行
 两档闭集合 `start` / `run`（脚本语境下的人话分别是「未发起」/「脚本执行」），原因码闭集合在本 change 扩展为 living 现行五码
@@ -401,6 +437,17 @@ vault 绝对路径。
 
 - **WHEN** `notify-then-run` 任务到点投递了通知，用户整天没有点击
 - **THEN** 该任务有一条终态为 `notified` 的记录；面板的「等你处理」色块里出现这一条
+
+#### Scenario: 运行记录携带 token 用量
+
+- **WHEN** 一次运行完成，该次运行产生模型用量（`input_tokens` / `output_tokens`）
+- **THEN** 该运行记录的 `usage` 含这两个数；`notified` 记录与未到模型调用即失败的记录没有 `usage` 键
+
+#### Scenario: 只补最近一次时错过次数留痕
+
+- **WHEN** 一条 `at = "09:00"`、`every_hours = 1` 的任务（`last_fired` 为当日 08:00——08:00 时刻已触发过）因应用未运行
+  错过 09:00–14:00，15:00 的补触发被发起
+- **THEN** 该次运行的记录带 `missed = 6`；列表里该次运行显示「补跑，错过 6 次」；更早的 09:00–14:00 不各留一条记录
 
 #### Scenario: 脚本运行的记录字段
 

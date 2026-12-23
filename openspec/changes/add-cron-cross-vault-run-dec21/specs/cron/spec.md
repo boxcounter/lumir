@@ -18,21 +18,24 @@
 
 ## MODIFIED Requirements
 
-<!-- 「运行时定时守护」的基线是已归档 change `add-cron-task-visibility-dec20` 并入 living 后的现行正文（它 MODIFIED 了
-     同一条 requirement，2026-12-23 归档）；本 delta 的正文已按归档后的 living 核对。「运行记录」与「modeline cron 指示器与
-     任务面板」两条的 MODIFIED（跨 vault 的记录字段与面板行点名）以 `add-cron-run-landing-dec22` 归档后的 living 为基（含它
-     并入的落地目标段、「带落地目标的运行行」段与两条 Scenario），正文已按该 living 重做。此后若又有 change 改这几条并归档，
-     本 delta 需按新文本重做。 -->
+<!-- 「运行时定时守护」「运行记录」「modeline cron 指示器与任务面板」三条的基线是归档后的 living 现行正文——
+     `add-cron-task-visibility-dec20`（2026-12-23 归档）并入的暂停判据与 Scenario、`add-cron-run-landing-dec22`（提交 f1f2bf86）
+     并入的落地目标段与「带落地目标的运行行」段与两条 Scenario，以及 `add-cron-hourly-schedule-dec21`（提交 cd158d82）并入的
+     应触发时刻判据段、`usage` / `missed` 段与对应 Scenario；本 delta 的正文已按该 living 重做，本 change 自己的改动（可派发性
+     检查、跨 vault 的记录字段与面板行点名）保持不变。此后若又有 change 改这几条并归档，本 delta 需按新文本重做。 -->
 
 ### Requirement: 运行时定时守护
 
 系统 SHALL 在应用**进程内**运行时间触发的评估循环，按本机本地时间评估 `[cron].tasks`；MUST NOT
 安装、依赖或调用任何系统级守护（launchd / LaunchAgent / 登录项 / 系统 cron daemon）。
 
-守护 SHALL 以「任务未暂停、本地日期属于 `days`、本地时钟已越过当日 `at`、且该任务当日尚未触发过」为唯一触发
-判据，触发判定 MUST NOT 读文件系统、MUST NOT 写盘；同一任务在同一本地日期内 MUST NOT 触发多于一次。
-守护 MUST NOT 提供 cron 表达式、秒级触发、一天多次触发或任意间隔（这类需求由多条任务表达或另立
-change）。
+守护 SHALL 以「任务未暂停、本地时钟已越过该任务的一个**应触发时刻**、且该时刻尚未触发过」为唯一触发判据，
+触发判定 MUST NOT 读文件系统、MUST NOT 写盘。应触发时刻集合 SHALL 由 `at` 与 `every_hours` 派生：以 `at` 为相位、每隔
+`every_hours` 小时的**连续均匀网格**（`at + k × every_hours` 小时，k 为整数，跨日连续）；缺省 `every_hours` 时每天只有
+`at` 一个时刻。`at` 的角色是「相位与分钟对齐」（决定网格落在哪些时刻），不是当天起点；`days` 过滤按每个应触发时刻所在
+本地日期判定。同一任务在同一应触发时刻 MUST NOT 触发多于一次。守护 MUST NOT 提供 cron 表达式、
+秒级触发、分钟级触发或非整小时的任意间隔——小时级由 `at` + `every_hours` 表达（以 `at` 为相位、每隔整数小时），
+更细粒度或不规则的需求由多条任务表达或另立 change。
 
 交接前的**可派发性检查**（目标 vault 是否已登记、目标目录是否可读、目标 vault 的权限策略文件是否可读
 且合法）SHALL 是独立于触发判定的一步：它 MAY 读 vault 注册表与目标 vault 的策略文件，MUST NOT 写盘、
@@ -54,7 +57,7 @@ MUST NOT 写 `last_fired`、MUST NOT 改变任务集；判据与终态见「跨 
 #### Scenario: 到点触发一次
 
 - **WHEN** 任务 `at` 为 `21:00`，当日 21:00 已过、当日尚未触发，应用运行中
-- **THEN** 守护按该任务的触达策略触发一次；`cron-state.json` 记录今日本地日期；机制自身 MUST NOT
+- **THEN** 守护按该任务的触达策略触发一次；`cron-state.json` 记录该应触发时刻；机制自身 MUST NOT
   创建、改写或删除 vault 内任何文件
 
 #### Scenario: 未到点不触发
@@ -67,6 +70,23 @@ MUST NOT 写 `last_fired`、MUST NOT 改变任务集；判据与终态见「跨 
 - **WHEN** 任务的 `days` 为 `[wed]`，当前为周二 21:05
 - **THEN** 不触发；到周三 21:00 后按同一判据触发
 
+#### Scenario: 小时级到点触发
+
+- **WHEN** 任务 `at` 为 `09:00`、`every_hours` 为 `1`，当前为当日 15:10（应用自 08:50 起一直运行；08:50 启动时已补触发
+  08:00 时刻，09:00–15:00 的各时刻均已各自触发过）
+- **THEN** 每个整点时刻（09:00、10:00、…、15:00）各自触发一次，共 7 次；每个时刻在 `cron-state.json` 里各留一条记录
+
+#### Scenario: 应触发时刻至多一次
+
+- **WHEN** 任务 `at` 为 `09:00`、`every_hours` 为 `1`，15:00 的触发已完成，此后 15:10、15:20 多次评估
+- **THEN** 15:00 这个时刻不再重复投递通知、不再重复发起运行；下一次动作发生在 16:00 时刻
+
+#### Scenario: 跨日连续的均匀网格
+
+- **WHEN** 任务 `at` 为 `09:00`、`every_hours` 为 `4`
+- **THEN** 应触发时刻为 …01:00、05:00、09:00、13:00、17:00、21:00、次日 01:00…（跨日连续，不以当日为界）；
+  `at` 为 `22:00`、`every_hours` 为 `4` 时网格落在 02:00、06:00、10:00、14:00、18:00、22:00
+
 #### Scenario: 冷启动不被守护阻塞
 
 - **WHEN** 配置含合法任务，启动应用
@@ -75,8 +95,7 @@ MUST NOT 写 `last_fired`、MUST NOT 改变任务集；判据与终态见「跨 
 #### Scenario: 应用未运行无触达
 
 - **WHEN** 21:00 时应用进程不在运行，随后于 21:30 启动应用
-- **THEN** 21:00 不产生任何通知或运行（无进程）；21:30 启动后经拉取式兜底按同一判据补触发一次
-  （同日补，不是跨日补）
+- **THEN** 21:00 不产生任何通知或运行（无进程）；21:30 启动后经拉取式兜底按同一判据只补最晚一个已过点时刻
 
 #### Scenario: 主窗口不在场时无人值守运行照常发起
 
@@ -102,6 +121,11 @@ MUST NOT 写 `last_fired`、MUST NOT 改变任务集；判据与终态见「跨 
 定位信息，不含 vault 根，也不含任何正文；状态文件只落在用户本机的配置目录，不进 git、不进通知、不进诊断。依据是 ADR 0015
 第 5 条（用户点击通知时按回报打开并定位）与 `silent-run` 没有通知、任务列表行是它唯一的落地入口。
 
+每条记录在上述字段之外 SHALL 额外含该次运行的 token 用量（`usage`，可选）与错过次数（`missed`，可选）。`usage` SHALL 含
+`input_tokens` 与 `output_tokens`（非负整数），由运行终态回执从该次运行的会话用量捕获——`dedicated` 会话取相对上一次运行
+终态的增量、`new` 会话取会话总量；无模型调用时缺省（`notified` 记录、运行未到模型调用即失败、以及未来不调模型的脚本任务）。
+`missed` SHALL 是该次派发因「只补最近一次」跳过的更早应触发时刻数，仅在大于 0 且来源为 `scheduled` 时在场。
+
 跨 vault 运行的运行记录在上述字段之外 SHALL 额外带目标 vault 的显示名（注册表显示名，即 vault 目录名）：目标 vault 不是
 用户当前打开的 vault 时在场，是当前打开的 vault 时不带。MUST NOT 记 vault 绝对路径，显示名 MUST NOT 成为会话归属或
 派发判定的依据。
@@ -125,6 +149,17 @@ MUST NOT 写 `last_fired`、MUST NOT 改变任务集；判据与终态见「跨 
 
 - **WHEN** `notify-then-run` 任务到点投递了通知，用户整天没有点击
 - **THEN** 该任务有一条终态为 `notified` 的记录；面板的「等你处理」色块里出现这一条
+
+#### Scenario: 运行记录携带 token 用量
+
+- **WHEN** 一次运行完成，该次运行产生模型用量（`input_tokens` / `output_tokens`）
+- **THEN** 该运行记录的 `usage` 含这两个数；`notified` 记录与未到模型调用即失败的记录没有 `usage` 键
+
+#### Scenario: 只补最近一次时错过次数留痕
+
+- **WHEN** 一条 `at = "09:00"`、`every_hours = 1` 的任务（`last_fired` 为当日 08:00——08:00 时刻已触发过）因应用未运行
+  错过 09:00–14:00，15:00 的补触发被发起
+- **THEN** 该次运行的记录带 `missed = 6`；列表里该次运行显示「补跑，错过 6 次」；更早的 09:00–14:00 不各留一条记录
 
 #### Scenario: 跨 vault 运行的记录带 vault 显示名
 
@@ -165,6 +200,10 @@ SHALL 随之关闭。
 
 带落地目标的运行行：任务列表里带落地目标的运行记录，行内主动作 SHALL 是「打开并定位」，「打开会话」SHALL 收进该行的
 「…」菜单；无落地目标的运行记录维持「打开」= 恢复会话。`silent-run` 没有通知，任务列表行是它唯一的落地入口。
+
+任务列表 SHALL 显示每个任务的今日 token 用量（无模型调用时显示空）；小时级任务的调度摘要 SHALL 显示「每 N 小时（自 HH:MM
+起）」；展开一条运行记录 SHALL 显示该次的 `usage`（在场时）与「补跑，错过 N 次」（`missed` 在场时）。「今日 token 用量」的
+派生规则见「运行成本与错过留痕」。
 
 任务行与它展开的每条运行记录，当任务的目标 vault 不是用户当前打开的 vault 时 SHALL 以次要文字显示该 vault 的显示名
 （注册表显示名，即 vault 目录名）；目标 vault 是当前打开的 vault 时 MUST NOT 显示；MUST NOT 改变该行的匹配对象、游标
@@ -229,6 +268,11 @@ MUST NOT 另存一份任务表或运行记录。两个计数（今天未解决�
 
 - **WHEN** 一条运行记录没有落地目标
 - **THEN** 行内主动作是「打开」，点击后恢复该次运行的会话，不打开任何文档
+
+#### Scenario: 小时级任务的调度摘要
+
+- **WHEN** 打开任务列表，其中一条任务 `at = "09:00"`、`every_hours = 1`
+- **THEN** 该行调度摘要显示「每 1 小时（自 09:00 起）」而非只显示单个时刻；下一次触发显示为最近一个未过点的时刻
 
 #### Scenario: 面板点名非当前 vault
 
