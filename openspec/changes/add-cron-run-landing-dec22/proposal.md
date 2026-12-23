@@ -152,7 +152,7 @@ agent 经工具回报。查过现有工具：9 件 vault 工具（`vault_read` /
 相对路径，`heading` / `line` / `revision` 随之），**绝对路径仍然禁止**——含 vault 根在内的任何绝对路径 MUST NOT
 落进状态文件、通知与诊断。
 
-- 依据：在途 change `add-cron-task-visibility-dec20` 的「运行记录 MUST NOT 记录 prompt、运行正文或 vault 路径」
+- 依据：已归档 change `add-cron-task-visibility-dec20` 的「运行记录 MUST NOT 记录 prompt、运行正文或 vault 路径」
   一条，其立法本意是**绝对路径与通知外泄**（绝对路径会泄露用户目录结构，通知会把它带出应用）。本条把口径
   精确化为「只允许 vault 相对路径、绝对路径仍禁止」，是**精确化而非推翻**：落地目标是文件名与定位信息，不含
   vault 根；状态文件只落在用户本机的配置目录，不进 git、不进通知、不进诊断；ADR 0015 第 5 条要求点击后按回报
@@ -176,7 +176,7 @@ agent 经工具回报。查过现有工具：9 件 vault 工具（`vault_read` /
 ### D8 面板行用本 change 的 ADDED 条款声明覆盖
 
 带落地目标的运行记录，行内主动作改为「打开并定位」，「打开会话」收进该行「…」菜单；无落地目标的行维持
-「打开」= 恢复会话。这条覆盖关系写在**本 change 的 ADDED 条款**里，不对在途 `add-cron-task-visibility-dec20` 的
+「打开」= 恢复会话。这条覆盖关系写在**本 change 的 ADDED 条款**里，不对已归档 `add-cron-task-visibility-dec20` 的
 任务列表面板条款写 MODIFIED。
 
 - 依据：在途 change 的面板条款尚未进 living spec，对它写 MODIFIED 会在它归档前指向不存在的基线，且两份
@@ -246,9 +246,9 @@ agent 侧的**工具**归 `harness`（工具定义与注册面在 harness 的合
 1. **对现行「通知的投递与点击唤起」的焦点条款**：现行写「点击结果通知时键盘焦点 SHALL 保持在点击前的正文
    编辑器上、MUST NOT 改变正文的阅读位置」。有落地目标时改为「恢复会话 + 打开并定位 + 焦点交目标编辑器」。
    依据 ADR 0015 第 5 条。例外只在上下文带落地目标时成立。
-2. **对在途 `add-cron-task-visibility-dec20` 的「运行记录」条款**：那条写「MUST NOT 记录 prompt、运行正文或
+2. **对已归档 `add-cron-task-visibility-dec20` 的「运行记录」条款**：那条写「MUST NOT 记录 prompt、运行正文或
    vault 路径」。本 change 取「不含 vault 根的相对路径」口径，落地目标进运行记录。
-3. **对在途 `add-cron-task-visibility-dec20` 的任务列表面板条款**（尚未进 living spec）：带落地目标的运行行
+3. **对已归档 `add-cron-task-visibility-dec20` 的任务列表面板条款**（尚未进 living spec）：带落地目标的运行行
    主动作改为「打开并定位」，「打开会话」收进「…」菜单；无落地目标的行维持「打开」= 恢复会话。
 
 ## 起草期发现的事实与待评审点
@@ -272,7 +272,7 @@ agent 侧的**工具**归 `harness`（工具定义与注册面在 harness 的合
    `add-cron-task-visibility-dec20`（待合入）的实现分支 `impl-cron-visibility-v2-dec21` 已引入
    `Trigger::Manual` 与 `cron_run_now`。本 change 的运行记录快照与任务列表行入口依赖它先落地；台账条目
    带落地目标、结果通知点击落地、无人值守回报这三块只依赖已归档的既有链路。
-5. **与在途 change `fix-cron-rejection-notice-dec21` 的提示呈现交叠**。那个 change 也在改 cron 的 app 内
+5. **与已归档 change `fix-cron-rejection-notice-dec21` 的提示呈现交叠**。那个 change 也在改 cron 的 app 内
    提示（锚 modeline、8 秒、动作按钮）。本 change 的终态提示锚点沿用既有提示归属解析（`harnessPaneMount()`），
    时长沿用 `src/toast-stack.ts` 的 `LIFETIME_MS`（带动作的 neutral = 8000ms），MUST NOT 新增第二套锚点或
    时长规则。两个 change 都落地时按归档后的既有口径对齐。
@@ -327,7 +327,7 @@ agent 侧的**工具**归 `harness`（工具定义与注册面在 harness 的合
 新增一件「回报落地位置」的工具（参数 `path` / `heading` / `line`），进 cron 交接白名单，属 harness 的工具面；
 工具描述写明「运行做完了、结果在某个文件的某个位置时调用它」。实现期重新生成 `lumir` skill
 （`scripts/gen-lumir-skill.mjs`）并 `--check`。本 change **不改**「定时任务」固定段的正文（该 requirement
-已被在途 change `add-cron-task-visibility-dec20` MODIFIED，叠第二份 MODIFIED 会让归档对账失真）。
+已被已归档 change `add-cron-task-visibility-dec20` MODIFIED，叠第二份 MODIFIED 会让归档对账失真）。
 
 ## 节点 2：归档记录（实现完成后填写）
 

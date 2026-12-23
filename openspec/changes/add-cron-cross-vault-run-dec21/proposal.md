@@ -44,7 +44,7 @@
 
 - **内容**：点击 `notify-then-run` 通知、面板「现在运行」、面板「立即运行」都切到目标 vault。目标 vault 有未保存
   修改时不自动丢弃，走既有切换前置门；用户未选择继续时该次运行不落地并给人话提示。
-- **依据**：既有裁决「立即运行总落在交互会话槽位、用户看见运行过程」（在途 change `add-cron-task-visibility-dec20` 的
+- **依据**：既有裁决「立即运行总落在交互会话槽位、用户看见运行过程」（已归档 change `add-cron-task-visibility-dec20` 的
   「立即运行」条与它的 proposal「需要裁决的事项」第 1 条）；ADR 0015 第 7 条的 MUST NOT 只约束无人值守运行
   （`run-then-notify` / `silent-run` 的到点触发），后者绝不切换。
 - **被否备选**：① 面板按钮也不切、改后台跑——点按钮的人就在场，看不到过程，且与既有裁决冲突；② 只允许点击通知切、
@@ -97,9 +97,10 @@
 
 ### D7 失败上屏：跨 vault 无人值守失败不额外弹提示
 
-- **内容**：失败出现在任务面板既有的失败可见面（modeline 指示钮的「有未读失败」态与面板的待处理区）；`run-then-notify`
+- **内容**：失败出现在既有的失败可见面——modeline 指示钮的红色数字（未解决的失败次数）与任务面板「今天」时间线的失败行
+  （带「看原因」）；「等你处理」色块只放待处理提醒，失败已在时间线里时不在那里重复失败详情；`run-then-notify`
   的结果通知照旧；`silent-run` 仍静默。
-- **依据**：living spec `cron` 的三档触达策略；在途 change 的「有未读失败」可见面；不新增打扰面。
+- **依据**：living spec `cron` 的三档触达策略与已归档 change 的「modeline cron 指示器与任务面板」条（失败可见面）；不新增打扰面。
 - **被否备选**：跨 vault 失败额外弹提示——无人值守失败可能天天发生，额外提示会变噪音，且会破坏 `silent-run` 的静默语义。
 
 ## What Changes
@@ -114,10 +115,11 @@
    **可派发性检查**（目标 vault 是否已登记、目标目录是否可读、策略文件是否可读且合法），它 MAY 读注册表与策略文件，
    MUST NOT 写盘、MUST NOT 写 `last_fired`；无人值守运行的发起前提收窄为「应用进程在运行」。
 3. **`specs/cron/spec.md` · ADDED「跨 vault 无人值守后台运行」**：不切换 / 不打开当前 vault、按目标 vault 装配、可见性
-   （D3）、可派发性与未注册处置（D2）、失败收口（D7）、并发（D4）、可见面点名（D6）、用户在场发起的运行不受约束（D1）。
-   D6 的两处落点写在这一条里：跨 vault 运行的记录额外带目标 vault 的显示名（对「运行记录」条字段闭集合的增量例外，
-   仍 MUST NOT 记绝对路径）；面板任务行与它展开的运行记录在目标 vault 不是当前 vault 时以次要文字显示显示名。
-   这两处**没有**写成对在途 change 那两条 requirement 的 MODIFIED——见「与在途 change 的衔接」。
+   （D3）、可派发性与未注册处置（D2）、失败收口（D7）、并发（D4）、用户在场发起的运行不受约束（D1）。
+4. **`specs/cron/spec.md` · MODIFIED「运行记录」**（D6 的记录落点）：在归档后 living 的现行字段闭集合之上，跨 vault 运行的
+   记录额外带目标 vault 的显示名（vault 目录名，MUST NOT 记绝对路径；显示名不参与会话归属与派发判定）。
+5. **`specs/cron/spec.md` · MODIFIED「modeline cron 指示器与任务面板」**（D6 的面板落点）：任务行与它展开的每条运行记录，
+   在目标 vault 不是当前打开的 vault 时以次要文字显示该 vault 的显示名；不改变该行的匹配对象、游标空间与既有操作语义。
 6. **`specs/harness/spec.md` · MODIFIED「面板收起与跨 vault 的活动在场」**：场景「无人值守 cron 不参与跨 vault 记录」
    里「后端结构上拒绝跨 vault 派发」这句已不成立，改为「后台按目标 vault 装配并运行，隔离 runtime 不发面板事件」；
    结论（任何 vault 的行与标题栏钮都不因这次运行改变）不变。
@@ -144,7 +146,7 @@
 
 ## Impact
 
-- **影响的 specs**：`cron`（1 ADDED + 3 MODIFIED + 1 条 RENAMED/REMOVED 桥接）、`harness`（3 MODIFIED）、
+- **影响的 specs**：`cron`（2 条 ADDED + 3 条 MODIFIED，其中一条 ADDED 走 RENAMED/REMOVED 桥接）、`harness`（3 MODIFIED）、
   `vault-workspace`（2 MODIFIED）。
 - **影响的代码**（实现期，不在本 change 的起草范围）：`src-tauri/src/cron.rs`（`plan` 输入与 `SkipReason` 闭集合、可派发性
   检查）、`src-tauri/src/harness.rs`（不经 `VaultState` 的 `VaultScope` 构造点、后端起跑入口、终态回执不经前端）、
@@ -194,15 +196,13 @@
 - **归档顺序**：`add-cron-task-visibility-dec20` 已于 2026-12-23 归档，它对 cron「运行时定时守护」的 MODIFIED 已并入
   living spec。本 change 的 delta 正文已按归档后的 living 核对（现行正文 + 本 change 自己的改动）。此后若又有 change 改
   这一条并归档，本 delta 需按新文本重做。
-- **门禁约束已解除**：`add-cron-task-visibility-dec20` 的「运行记录」与「modeline cron 指示器与任务面板」已随它归档进
-  living spec，`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」为红这条约束
-  不再适用——现在有条件对它们写 MODIFIED。D6 的两处落点仍写在本 change ADDED 的「跨 vault 无人值守后台运行」条里，
-  并显式声明记录字段是对「运行记录」条闭集合的增量例外；是否改写成对那两条的 MODIFIED 待编排方裁决（改写须按归档后的
-  living 文本整条重做这两段）。
+- **门禁约束已解除，两处落点已改写成 MODIFIED**：`add-cron-task-visibility-dec20` 的「运行记录」与「modeline cron 指示器
+  与任务面板」已随它归档进 living spec，`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living
+  spec 里」为红这条约束不再适用。D6 的两处落点已按归档后的 living 改写成对这两条 requirement 的 MODIFIED（正文 = 现行
+  正文 + 本 change 的改动），不再用「增量例外」声明。
 - **v2 面板条款已进 living**：归档后的 living 已含任务面板的 v2 条款（「等你处理」色块 /「今天」时间线 /「接下来」/
-  「近 7 天」/「全部任务」/ 失败详情）。本 change 不 MODIFY 该 requirement，D6 的落点措辞（「任务行」「运行记录」）仍成立；
-  D7 括号里点名的失败可见面与归档后的 living 有出入（living 里失败出现在 modeline 指示钮的红色数字与「今天」时间线的
-  失败行，「等你处理」色块只放待处理提醒且 MUST NOT 在此重复失败详情），该处正文未改，待编排方裁决。
+  「近 7 天」/「全部任务」/ 失败详情）。D6 的面板 MODIFIED 整条复制现行正文后追加点名段落；D7 的失败可见面已按归档后的
+  living 改写为「指示钮的红色数字 +『今天』时间线的失败行（带『看原因』）」。
 - **另一处交叠**：`fix-cron-rejection-notice-dec21` 已于 2026-12-23 归档，只 ADDED 一条「被拒点击提示的归属与呈现」，
   与本 change 无 requirement 交叠。
 
