@@ -2,7 +2,7 @@
 id: "1325-cron-landing-prompt-action"
 item: 1325
 tier: bundle
-title: 点击到点通知发起运行 → 终态提示 → 点「打开并定位」后落地（notify-then-run；change add-cron-run-landing-dec22）
+title: 点击到点通知发起运行 → 终态提示 → 点「打开」后落地（notify-then-run；change add-cron-run-landing-dec22）
 # 通知点击只能判在打包实例上：dev flavour 把通知归属写成 com.apple.Terminal，点击响应到不了本进程
 # （README「实例 flavour」）。dev 下 runner 直接标 INVALID，不产出与产品缺陷无法区分的 FAIL。
 requires: bundle
@@ -106,17 +106,19 @@ steps:
           jsonl: { event: cron_landing_reported, task: acc-cron-landing-prompt-$runTag, has_heading: "true", has_line: "true" }
 
   # 终态提示是短暂 UI（带动作的 neutral 档寿命 8000ms，见 src/toast-stack.ts 的 LIFETIME_MS）：
-  # 本步在它在场时把文案与动作读出来，并同时钉住「运行结束不自动落地」。
-  - name: 等终态提示出现（文案「运行完成，结果在 {path}」+ 动作「打开并定位」）
+  # 本步在它在场时把文案与动作读出来，并同时钉住「运行结束不自动落地」。动作文案 2026-12-23 由
+  # 「打开并定位」改为「打开」（Alex 裁决；任务列表行的主动作不变），按钮按 AXButton 的可访问名判
+  # （整树里「打开」是很多串的子串，裸串没有区分度）。
+  - name: 等终态提示出现（文案「运行完成，结果在 {path}」+ 动作「打开」）
     do: waitFor
     waitFor:
-      has: ["运行完成，结果在 cron-landing-target.md", "打开并定位"]
+      has: ["运行完成，结果在 cron-landing-target.md", "/AXButton \\(打开\\)/"]
     timeoutMs: 30000
     expect:
-      - label: 提示文案在场
+      - label: 提示文案在场（路径整段在同一个节点里，没有被折行拆开）
         ax: { has: "运行完成，结果在 cron-landing-target.md" }
-      - label: 提示带动作「打开并定位」
-        ax: { has: "打开并定位" }
+      - label: 提示带动作按钮「打开」
+        ax: { has: "/AXButton \\(打开\\)/" }
       - label: 运行结束不自动落地（目标文件仍未被打开；点了动作才落地）
         ax: { not: "昨天的内容。" }
       - label: 全程只发起过一次运行
@@ -129,9 +131,9 @@ steps:
   # 包括只停留几秒的提示动作）。AXPress 与用户点按钮走同一条前端处理链路。
   # 提示寿命约 8s：本步紧跟「提示在场」那一步执行；找不到按钮即判 FAIL——那正是要抓的形态
   # （提示在场但动作钮不可点 / 文案被折行拆开读不到），不是环境项。
-  - name: 机器点击提示上的「打开并定位」
+  - name: 机器点击提示上的「打开」
     do: click
-    target: { role: AXButton, any: "打开并定位" }
+    target: { role: AXButton, any: "打开" }
 
   - name: 等落地完成（目标文件的正文出现在界面上）
     do: waitFor
@@ -191,13 +193,14 @@ steps:
 
 `notify-then-run` 任务到点只投「到点」通知；人点通知正文后运行开始，执行者用 `run_report_landing` 回报
 落地位置。按 spec「落地入口与点击语义分叉」第 2 条：点击发起的那次运行到达终态时 MUST NOT 自动打开文件、
-MUST NOT 移动光标、MUST NOT 抢焦点，SHALL 给一条带动作「打开并定位」的提示，用户点了才落地。
+MUST NOT 移动光标、MUST NOT 抢焦点，SHALL 给一条带动作「打开」的提示（动作文案 2026-12-23 由
+「打开并定位」改为「打开」），用户点了才落地。
 
 三段判据：
 
 1. 到点未点击 ⇒ 零运行；到点通知的台账条目不带落地目标（投递时刻的快照，不回填，spec D9）；
 2. 点击发起运行 ⇒ `cron_click(action=run)` + `cron_run_started(trigger=click)` + 回报被接受；终态提示在场
-   （文案「运行完成，结果在 {path}」+ 动作「打开并定位」），且**此刻目标文件仍未被打开**；
+   （文案「运行完成，结果在 {path}」+ 动作「打开」），且**此刻目标文件仍未被打开**；
 3. 点了动作之后才落地：目标文件被打开、光标落在第 5 行、fixture 零字节改动、不再发起第二次运行。
 
 「文件被打开 / 还没被打开」用的标记是 fixture 里的正文串「昨天的内容。」，不是标题「今天的标题」：
@@ -240,7 +243,7 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
   入队 / 归一化 / 处理链路**送进验收 bundle（change add-acceptance-tap-probe-dec23）。`request_id` 由套件从
   `env:cron-state.json` 台账取（任务 id + `kind: trigger`）。探针只编进 `--features acceptance-tap-probe` 的
   验收构建，正式产品构建里不存在。
-- **第 2 次点击**（提示上的「打开并定位」）：`do: click`（AXPress）——应用内控件一律机器点（README「需要人点的
+- **第 2 次点击**（提示上的「打开」）：`do: click`（AXPress）——应用内控件一律机器点（README「需要人点的
   步骤」第 1 条）。找不到按钮即判 FAIL：那正是要抓的形态（提示在场但动作钮不可点 / 文案被折行拆开读不到），
   归因按**产品问题**报给 lead，不是环境项。
 
