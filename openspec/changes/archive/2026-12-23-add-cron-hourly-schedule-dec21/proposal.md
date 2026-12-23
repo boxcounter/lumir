@@ -133,7 +133,7 @@ living 里没有的派生规则。「任务暂停」「立即运行」里的「�
 | released | 不适用 | 本批不打包 |
 | machine PASS | 是（`all` 档一项既有红灯，见归档前第 4 条） | 读数见归档前第 4 条；证据 `.local/reports/gate-all-2026-12-23/` |
 | native PASS | 是 | 1329 / 1330 / 1331 PASS（2026-12-23 12:40，机器驱动、无人工点击）；证据 `.local/acceptance/2026-12-23/` |
-| archived | 否：待归档 | 归档提交与 `--archived` 读数在归档后补 |
+| archived | 是 | 归档提交 `cd158d82` + `--archived` PASS（见归档后段） |
 
 ### 归档前 — 2026-12-23：
 
@@ -142,3 +142,12 @@ living 里没有的派生规则。「任务暂停」「立即运行」里的「�
 3. **tasks 完成**：全部勾选。5.3 的像素基线经 Alex 过目后补上；7.3 的 `gate.sh all` 一项按 Alex 2026-12-23 裁决按既有红灯处理。
 4. **门禁与真机**：machine —— `scripts/gate.sh quick` → `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`、`scripts/gate.sh visual` → `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）`（`45bad526`，退出码均为 0）。最终树 `4b341260` 上 `scripts/gate.sh all` → `GATE RESULT: 26/27 PASS（SKIP 0，沿用 1）`（退出码 1；沿用 1 = visual-regression，构建输入未变），唯一 FAIL 是 `perf-thresholds` 的 resident-memory（269.28MB vs 门禁阈值 250MB）；该失败在 master 上已存在（`917698c7` 同日实测 267.47MB；主仓 `.local/perf/gate-status.json` 2026-12-03 记录 266.91MB 已 fail）。Alex 2026-12-23 裁决按既有红灯处理（原话「1。」）。冷启动 median 142.65ms（合同 <300ms）。证据 `.local/reports/gate-all-2026-12-23/`（git 外，可 `ls`）。native —— 1329 PASS（71.5s）、1330 PASS（65.6s）、1331 PASS（54.9s），2026-12-23 12:40；证据 `.local/acceptance/2026-12-23/`。
 5. **规格对账（归档前读数）**：`bash scripts/docs-check.sh` PASS（含 `scripts/openspec-archive-check.mjs` 门禁模式）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`；归档跟踪队列有且仅有一条本 change 的条目。
+
+### 归档后 — 2026-12-23：
+
+- 归档提交：`cd158d82`；归档目录 `openspec/changes/archive/2026-12-23-add-cron-hourly-schedule-dec21/`，并入后的 living spec `openspec/specs/cron/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs add-cron-hourly-schedule-dec21`，exit 0）：`cron: update`（`+ 1 added`、`~ 11 modified`）；`Totals: + 1, ~ 11, - 0, → 0`；`Change 'add-cron-hourly-schedule-dec21' archived as '2026-12-23-add-cron-hourly-schedule-dec21'.`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 1 处（扫过 4 篇 Markdown / 1 条相对链接）`。
+- lumir skill 读数：`openspec-archive: lumir skill 无变化`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-23-add-cron-hourly-schedule-dec21：11 条 MODIFIED，对比 191 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-23）。
+- 依赖交接：链上后两环 `add-cron-cross-vault-run-dec21` → `add-cron-script-executor-dec22` 对 `cron` 的 MODIFIED（运行记录 / modeline cron 指示器与任务面板 / 对话式任务注册等）需按归档后的 living 文本重做底稿。
