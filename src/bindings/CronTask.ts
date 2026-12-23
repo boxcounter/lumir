@@ -37,6 +37,12 @@ at: string,
  */
 days: Array<CronWeekday>, 
 /**
+ * 小时间隔（change add-cron-hourly-schedule-dec21）：以 `at` 为相位、每隔整数小时的**连续
+ * 均匀网格**；缺省 = 每日一次（只有 `at` 一个时刻）。校验期保证是 `1..=23` 的整数，形状非法
+ * 按非法项丢弃（MUST NOT 回落到每日一次）。
+ */
+every_hours: number | null, 
+/**
  * 自然语言载荷：原样作为一条用户消息送入既有发送通道（机制不解析、不替换占位符、
  * 不改写）。
  */

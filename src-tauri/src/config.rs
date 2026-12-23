@@ -1684,6 +1684,10 @@ pub struct CronTask {
     pub at: String,
     /// 星期闭集合，**缺省 = 全周（七项全在场）**。
     pub days: Vec<CronWeekday>,
+    /// 小时间隔（change add-cron-hourly-schedule-dec21）：以 `at` 为相位、每隔整数小时的**连续
+    /// 均匀网格**；缺省 = 每日一次（只有 `at` 一个时刻）。校验期保证是 `1..=23` 的整数，形状非法
+    /// 按非法项丢弃（MUST NOT 回落到每日一次）。
+    pub every_hours: Option<u16>,
     /// 自然语言载荷：原样作为一条用户消息送入既有发送通道（机制不解析、不替换占位符、
     /// 不改写）。
     pub prompt: String,
@@ -2987,7 +2991,7 @@ fn validate(raw: RawConfig) -> (AppConfig, Vec<ConfigDiagnostic>, Vec<CronTaskIs
 /// 每个任务项单独判定，**一项任务只报第一处问题**（与 `vault.ignore` 先判名字的口径同族）：
 /// - 致命（丢该项 + warning + 一条 [`CronTaskIssue`]）：`id` 为空 / 含空白 / 与已生效任务
 ///   重复（重复 id 保留首项）、`vault` 不是绝对路径、`at` 不是 `HH:MM`、`days` 非法或空数组、
-///   `prompt` 缺失或 trim 后为空；
+///   `every_hours` 不是 `1..=23` 的整数、`prompt` 缺失或 trim 后为空；
 /// - 非致命（保留任务）：`delivery` / `session` 闭集合外取值回落缺省 + warning，`model`
 ///   形状非法只丢该键 + warning。
 ///
@@ -3218,6 +3222,22 @@ pub(crate) fn validate_cron_task(
         }
     };
 
+    // every_hours：可选，整数 1..=23。形状非法按**非法项丢弃**（与 `at` 同口径）：频率是任务的
+    // 核心设定，错频率的后果（漏跑或跑飞）比丢弃更差，MUST NOT 回落到每日一次。
+    let every_hours = match map.get("every_hours") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(value) => match crate::cron::parse_every_hours(value) {
+            Ok(hours) => Some(hours),
+            Err(reason) => {
+                return Err(invalid(
+                    "every_hours",
+                    &id,
+                    format!("取值 {value} {reason}"),
+                ));
+            }
+        },
+    };
+
     let prompt = match map.get("prompt").and_then(|value| value.as_str()) {
         Some(text) if !text.trim().is_empty() => text.to_string(),
         Some(_) => {
@@ -3357,6 +3377,7 @@ pub(crate) fn validate_cron_task(
             vault,
             at,
             days,
+            every_hours,
             prompt,
             delivery,
             session,

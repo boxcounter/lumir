@@ -273,6 +273,7 @@ pub fn run_turn<R: tauri::Runtime>(
     skill_names: Vec<String>,
     origin: TurnOrigin,
     landing: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
+    usage_sink: Option<std::sync::Arc<std::sync::Mutex<crate::cron::RunUsage>>>,
 ) {
     run_turn_inner(
         app,
@@ -286,6 +287,7 @@ pub fn run_turn<R: tauri::Runtime>(
         },
         origin,
         landing,
+        usage_sink,
     );
 }
 
@@ -307,6 +309,7 @@ pub fn run_turn_resume<R: tauri::Runtime>(
         TurnInput::Resume { user_text },
         TurnOrigin::Retry,
         None,
+        None,
     );
 }
 
@@ -327,10 +330,12 @@ pub fn run_turn_steer_batch<R: tauri::Runtime>(
         TurnInput::SteerBatch { items },
         TurnOrigin::Interactive,
         None,
+        None,
     );
 }
 
 /// `run_turn` 与 `run_turn_resume` 共用的线程体。
+#[allow(clippy::too_many_arguments)] // 发送与 cron 共用的线程体；用量累加器只 cron 运行注入。
 fn run_turn_inner<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     runtime: Runtime,
@@ -339,6 +344,7 @@ fn run_turn_inner<R: tauri::Runtime>(
     input: TurnInput,
     origin: TurnOrigin,
     landing: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
+    usage_sink: Option<std::sync::Arc<std::sync::Mutex<crate::cron::RunUsage>>>,
 ) {
     // 事件信封（M312）：每个 harness:event 都带 vault 根路径（= 会话标识），前端据此只渲染
     // 当前 vault 的会话。包装放在本函数——生产路径上唯一的装配点，下面十几处发射点与
@@ -430,6 +436,7 @@ fn run_turn_inner<R: tauri::Runtime>(
                     app.clone(),
                 ))))
                 .with_landing_port(landing)
+                .with_usage_sink(usage_sink)
                 .with_turn_slot(turn_slot.clone());
         let input = input_slot.take().expect("回合输入只消费一次");
         title_job = run_turn_core_with_mode(&mut ctx, &config, input, origin_slot, client.as_mut());

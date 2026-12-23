@@ -435,7 +435,7 @@ pub fn cron_definitions() -> Vec<serde_json::Value> {
         serde_json::json!({
             "type": "function",
             "name": "cron_task_create",
-            "description": "在 Lumir 里注册一条定时任务（只在 Lumir 运行时触发；不要另建系统级调度）。调用前先起草 2–3 个候选名称交给用户选择（或由用户自拟），用选定的那个作为 name；name 是通知标题，要让人第一眼看懂是什么事，不得含 vault 绝对路径。prompt 必须自包含：到点运行时是一个新会话，看不到当前这段对话。缺省触达策略 notify-then-run（到点只通知，用户点击才运行）。注册前先 cron_task_list 查重；改任务 = cron_task_remove + cron_task_create。",
+            "description": "在 Lumir 里注册一条定时任务（只在 Lumir 运行时触发；不要另建系统级调度）。调用前先起草 2–3 个候选名称交给用户选择（或由用户自拟），用选定的那个作为 name；name 是通知标题，要让人第一眼看懂是什么事，不得含 vault 绝对路径。prompt 必须自包含：到点运行时是一个新会话，看不到当前这段对话。缺省触达策略 notify-then-run（到点只通知，用户点击才运行）。「每小时 / 每隔几小时」用 every_hours 表达（at 决定相位与分钟对齐，缺省每日一次）。注册前先 cron_task_list 查重；改任务 = cron_task_remove + cron_task_create。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -444,6 +444,7 @@ pub fn cron_definitions() -> Vec<serde_json::Value> {
                     "at": {"type": "string", "description": "本地时间 HH:MM（00:00–23:59）"},
                     "prompt": {"type": "string", "description": "自包含的自然语言载荷：做什么、在哪个目录、产出放哪、不要做什么"},
                     "days": {"type": "array", "items": {"type": "string"}, "description": "可选，mon/tue/wed/thu/fri/sat/sun 的非空子集；缺省全周"},
+                    "every_hours": {"type": "integer", "description": "可选，整数 1–23：以 at 为相位、每隔 N 小时触发一次（跨日连续）；缺省每日一次"},
                     "vault": {"type": "string", "description": "可选，目标 vault 的绝对路径；缺省当前 vault"},
                     "delivery": {"type": "string", "description": "可选：notify-then-run（缺省）/ run-then-notify / silent-run"},
                     "session": {"type": "string", "description": "可选：new（缺省）/ dedicated（每任务一个专用会话，后续触发续写）"},
@@ -455,7 +456,7 @@ pub fn cron_definitions() -> Vec<serde_json::Value> {
         serde_json::json!({
             "type": "function",
             "name": "cron_task_list",
-            "description": "列出本机已注册的定时任务：每项含 name、paused、最近一次触发日（last_fired）与最近一次运行。只读，不修改任何文件。",
+            "description": "列出本机已注册的定时任务：每项含 name、paused、at、days、every_hours（缺省每日一次）、最近一次触发时刻（last_fired）、最近一次运行与今日 token 用量（today_tokens，无模型调用时为空）。只读，不修改任何文件。",
             "parameters": {"type": "object", "properties": {}}
         }),
         serde_json::json!({
@@ -473,7 +474,7 @@ pub fn cron_definitions() -> Vec<serde_json::Value> {
         serde_json::json!({
             "type": "function",
             "name": "cron_task_pause",
-            "description": "暂停 / 恢复一条定时任务：paused=true 暂停（到点不再派发），paused=false 恢复。恢复时若当日已过点，当日不补触发（次日照常）。id 不存在时返回错误。",
+            "description": "暂停 / 恢复一条定时任务：paused=true 暂停（到点不再派发），paused=false 恢复。恢复时若已有应触发时刻过点，已过时刻不补发（下一个应触发时刻照常）。id 不存在时返回错误。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1545,6 +1546,7 @@ fn cron_task_create(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
                     &outcome.task.id,
                     &outcome.task.at,
                     &cron::days_label(&outcome.task.days),
+                    outcome.task.every_hours,
                     outcome.task.delivery.as_str(),
                     outcome.task.session.as_str(),
                     outcome.skip_today,
@@ -1557,6 +1559,7 @@ fn cron_task_create(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
                     "vault": outcome.task.vault,
                     "at": outcome.task.at,
                     "days": cron::days_json(&outcome.task.days),
+                    "every_hours": outcome.task.every_hours,
                     "delivery": outcome.task.delivery.as_str(),
                     "session": outcome.task.session.as_str(),
                 },
@@ -4553,6 +4556,7 @@ mod tests {
             vault: "/tmp/vault-a".to_string(),
             at: "21:00".to_string(),
             days: crate::config::CronWeekday::ALL.to_vec(),
+            every_hours: None,
             prompt: "写今日 log".to_string(),
             delivery: crate::config::DeliveryPolicy::NotifyThenRun,
             session: crate::config::SessionShape::New,
@@ -4726,6 +4730,7 @@ mod tests {
             vault: "/tmp/v".to_string(),
             at: "21:00".to_string(),
             days: crate::config::CronWeekday::ALL.to_vec(),
+            every_hours: None,
             delivery: crate::config::DeliveryPolicy::NotifyThenRun,
             session: crate::config::SessionShape::New,
             paused: false,
@@ -4733,6 +4738,7 @@ mod tests {
             next_fire: None,
             last_run: None,
             runs: Vec::new(),
+            today_tokens: None,
         };
         let port = ListPort(vec![summary.clone()]);
         let out = execute(
