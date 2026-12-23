@@ -3,7 +3,7 @@
 - Change ID: add-cron-hourly-schedule-dec21
 - 日期: 2026-12-21
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 6 条；落地拆分第 2 项
+- 上位决策: [ADR 0015](../../../../docs/adr/0015-cron-task-delegation.md) 第 6 条；落地拆分第 2 项
 
 > **节点 1 裁决（2026-12-22 17:51，Alex）**：原话「add-cron-hourly-schedule-dec21这个提案我没有异议，采纳」。按现稿采纳，无否决项。
 
