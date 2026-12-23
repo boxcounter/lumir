@@ -65,5 +65,4 @@
 - `M455 收尾复跑`（138/140/144/145 与 hover 族 76/87/131/132/133/134）→ 下一动作：真机复跑并登记读数（145 的 `mod+z` 同族观察留给 change 属主裁）。
 ## 归档跟踪队列（oct24 批剩余；口径见 `docs/process/openspec-workflow.md`）
 
-- **`fix-cron-rejection-notice-dec21`**（2026-12-21 实现批，16/16）：节点 1 已通过（Alex 2026-12-21 授权代裁、2026-12-22「通过。」）；两轮独立评审 clean；quick / visual 全绿，`all` 档仅余既有 resident-memory 超阈（Alex 2026-12-23 裁决按既有红灯处理）；252 真机 PASS；节点 2 五要件核对后归档（无阻塞）。
 
