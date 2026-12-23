@@ -44,10 +44,10 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 〔commit hash；已合并写 merge hash〕 |
+| implemented | 是 | 分支 `fix-concurrent-write-safety-dec23`（worktree `/Users/boxcounter/Code/Boxcounter/lumir/.agents/worktrees/fix-concurrent-write-safety-dec23`）；实现提交 `8f328f6c`，读数与队列提交 `c557429b`，队列条目格式修正 `9868b38f`；未合 master、未 push |
 | released | 不适用 | 本批不打包 |
-| machine PASS | 是 | 〔GATE RESULT 原文行 + 退出码〕 |
+| machine PASS | 是 | `scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 1 = `tsc-visual`，`tests/visual` 依赖未装）；另 `node scripts/acceptance/run.mjs --check` 退出码 0（419 个场景静态校验通过）。本 change 不动 `src/**`，按门禁口径不跑 visual 档 |
 | native PASS | 不适用 | 本 change 不改用户可见行为，无真机验收场景；回归由 cargo test 内的并发 / 变异双读数承担 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数〕 |
+| archived | 否：待归档 | 待独立 reviewer 评审与编排方归档；`--archived` 读数在归档提交后补 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
