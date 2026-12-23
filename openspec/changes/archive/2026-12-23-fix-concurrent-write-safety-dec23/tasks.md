@@ -1,6 +1,6 @@
 # Tasks: fix-concurrent-write-safety-dec23
 
-> 节点 1 不送 Alex：属 [AGENTS.md](../../../AGENTS.md)「可自决清单」的确定性缺陷，由编排方直接立项（见 [proposal.md](proposal.md) 头部）。
+> 节点 1 不送 Alex：属 [AGENTS.md](../../../../AGENTS.md)「可自决清单」的确定性缺陷，由编排方直接立项（见 [proposal.md](proposal.md) 头部）。
 
 ## 1. 注册表读一致性（缺陷一）
 

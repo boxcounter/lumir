@@ -6,7 +6,7 @@
 - 依据探针：`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/cross-vault-dec23/`（git 外；读数 `out/p1.txt`、`out/p1b.txt`、`out/p4-summary.txt`、`out/p4-race-bytes.txt`，探针源码 `src/p1.rs` / `src/p1b.rs` / `src/p4.rs`）
 - 承接：已合入 master 的 change `add-cron-cross-vault-run-dec21` 的 design 第 6 节「实现期探针结论（2026-12-23 实测）」——该节把「是否加固」留给实现期裁决，本 change 就是那份裁决的落地
 
-> **节点 1 不送 Alex（2026-12-23）**：本 change 属 [AGENTS.md](../../../AGENTS.md)「可自决清单」第一条——三处都是**可复现、违背现行 spec / 模块既有保证、修法不改产品设定**的确定性缺陷，由编排方直接立项修，不作为裁决点抛给 Alex。本 change 只修缺陷：不新增能力、不改任何提示文案与界面、不改产品设定。
+> **节点 1 不送 Alex（2026-12-23）**：本 change 属 [AGENTS.md](../../../../AGENTS.md)「可自决清单」第一条——三处都是**可复现、违背现行 spec / 模块既有保证、修法不改产品设定**的确定性缺陷，由编排方直接立项修，不作为裁决点抛给 Alex。本 change 只修缺陷：不新增能力、不改任何提示文案与界面、不改产品设定。
 
 ## Why
 
@@ -40,7 +40,7 @@
 
 ## 节点 2：归档记录（实现完成后填写）
 
-口径见 [docs/process/openspec-workflow.md](../../../docs/process/openspec-workflow.md)「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
+口径见 [docs/process/openspec-workflow.md](../../../../docs/process/openspec-workflow.md)「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
@@ -51,3 +51,12 @@
 | archived | 否：待归档 | 待独立 reviewer 评审与编排方归档；`--archived` 读数在归档提交后补 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+### 归档前 — 2026-12-23：
+
+1. **方案已批准**：节点 1 按「可自决清单」第一条（确定性缺陷：可复现、违背既有保证、修法不改产品设定）不送 Alex，proposal 头部已写明。三处缺陷的实测证据见 `.local/probes/cross-vault-dec23/`（git 外）。
+2. **独立 reviewer**：非作者独立评审 clean / merge，绑定 tip `5338ede4`（实现评审一轮 clean 附 P3，P3 收口后增量确认 clean，并补跑 `cargo test --lib` 1780 passed 与四处变异判红）。合入时 rebase 到 master `82f04206`，只带入与本 change 无关的落地归档前收尾提交，本 change 文件内容与评审版本一致。
+3. **tasks 完成**：全部勾选（含评审 P3 收口一节）。
+4. **门禁与真机**：machine —— `scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 1 = `tsc-visual`，`tests/visual` 依赖未装）。native —— 不适用：本 change 不改用户可见行为，无真机验收场景；回归由 cargo test 内的并发测试与变异双读数承担。
+5. **规格对账（归档前读数）**：`bash scripts/docs-check.sh` PASS（含 `scripts/openspec-archive-check.mjs` 门禁模式）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；归档跟踪队列有且仅有一条本 change 的条目。
+

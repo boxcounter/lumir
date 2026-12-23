@@ -58,7 +58,7 @@
 
 账本键改用 `fs_io::resolve_in_vault_for_agent` 解析后的**规范化 vault 内绝对路径**。`vault_read` 的 deny 闸与 `vault_patch` 的 `gate_existing_target` 本来就调这个函数，现在把它的返回值留下来当键（`gate_existing_target` 因此返回解析结果），不重复解析。
 
-**MUST NOT 另写一份路径规范化**（[REVIEW.md](../../../REVIEW.md)「同一语义两处真源」条）：键由既有解析真源给出，`notes//a.md` / `notes/./a.md` / `Notes/A.md` 与 `notes/a.md` 因此落到同一个键（macOS 的 `canonicalize` 把大小写变体收敛到盘上的真实名字，已实测）。
+**MUST NOT 另写一份路径规范化**（[REVIEW.md](../../../../REVIEW.md)「同一语义两处真源」条）：键由既有解析真源给出，`notes//a.md` / `notes/./a.md` / `Notes/A.md` 与 `notes/a.md` 因此落到同一个键（macOS 的 `canonicalize` 把大小写变体收敛到盘上的真实名字，已实测）。
 
 ### 3.3 影响面与边界
 
