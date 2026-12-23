@@ -1805,6 +1805,39 @@ mod tests {
         assert_eq!(lines[9]["source"], "cron-state");
     }
 
+    /// 模拟 tap 的诊断标记（change add-acceptance-tap-probe-dec23）：**只在验收探针构建里**落字段。
+    /// 生产构建既不写这个字段、白名单里也没有它（两处同一个 feature 门），因此本用例不编译进普通
+    /// `cargo test`；它守的是「带 feature 时标记如实落盘、不带时不存在」。
+    #[cfg(feature = "acceptance-tap-probe")]
+    #[test]
+    fn simulated_clicks_carry_the_marker_and_real_clicks_do_not() {
+        let dir = TempDir::new();
+        let sink = sink(dir.path(), LogLevel::Info);
+        cron_click_to(
+            &sink,
+            "task-a",
+            true,
+            "run",
+            crate::cron::ClickSource::InProcess,
+            None,
+            true,
+        );
+        cron_click_to(
+            &sink,
+            "task-a",
+            true,
+            "run",
+            crate::cron::ClickSource::InProcess,
+            None,
+            false,
+        );
+        sink.flush();
+        let lines = read_lines(dir.path());
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["simulated"], "true");
+        assert!(lines[1].get("simulated").is_none(), "真实点击不带 simulated");
+    }
+
     /// 反向输入：cron 事件的字段面是机制化的白名单——塞 prompt（任务载荷属隐私边界之外）
     /// 或给终态事件再塞一个派生成功字段都会被拒，且拒绝消息不回显负载。
     #[test]
