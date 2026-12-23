@@ -2870,3 +2870,232 @@ fn account_home_config_dir_dedups_and_is_skipped_when_unavailable() {
     set_test_home_config_dir(None);
     std::fs::remove_dir_all(&base).ok();
 }
+
+// ---------------------------------------------------------------------------
+// 跨 vault 后台运行隔离（change add-cron-cross-vault-run-dec21 tasks 4.3 / 4.4）
+//
+// 复用本文件 `Fx` 合成双库：`fx.vault` = 目标 vault B（后台运行坐标），`fx.other` = 前台
+// vault A（用户当前打开）。与既有逃逸用例不同，这里走**生产**装配链：`vault_scope_for_target`
+// 构造 B 的 scope（不读 VaultState），`sandbox_spec::prepare`（B 为当前 vault、注册表含 A）
+// 装配沙箱，再用真实 `sandbox-exec` 观测。夹具配置走隔离 `XdgLock`（`vault_scope_for_target`
+// 会 `config::load()`，测试构建里解析结果必须在临时目录内，否则 fail-closed panic）。
+// ---------------------------------------------------------------------------
+
+/// 跨 vault 用例的隔离配置根：必须在 `std::env::temp_dir()` 内（`is_under_temp_dir` 判据），
+/// 不能用 `Fx` 的 `/tmp` 拼写——那会解析到 `/private/tmp`、落在 temp_dir 之外。
+fn cross_scope_config_home(tag: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "lumir-cross-scope-xdg-{tag}-{}-{:016x}",
+        std::process::id(),
+        rand::random::<u64>()
+    ))
+}
+
+/// tasks 4.3 核心：以 B 为根的后台运行——B 的公开文件可读、B 自己的 deny 生效；前台 A 整体
+/// 不可读不可写、A 的策略文件受保护（不挖例外）。
+#[test]
+fn cross_scope_background_run_denies_foreground_a_and_protects_its_policy() {
+    let _xdg = crate::test_support::xdg_test_lock();
+    _xdg.set_config_home(cross_scope_config_home("deny"));
+    super::sandbox_spec::set_test_config_dir(None);
+
+    let fx = Fx::new("cross-scope-deny");
+    let a = fx.other.clone();
+    let b = fx.vault.clone();
+
+    // 生产装配：vault_scope_for_target 构造 B（不读 VaultState、不碰 A）。
+    let scope = super::vault_scope_for_target(&b, "acc-b");
+    assert_eq!(scope.root, b, "scope 绑定 B 的根");
+    assert_eq!(scope.vault_id, "acc-b");
+    assert!(scope.session.is_none(), "后台运行不占交互会话槽");
+    assert_ne!(scope.root, a, "scope 不碰前台 A");
+
+    super::sandbox_spec::set_test_registry(vec![b.clone(), a.clone()]);
+    let spec = super::sandbox_spec::prepare(&scope.root)
+        .expect("B 的策略合法")
+        .spec;
+    let a_canon = real(&a);
+    let b_canon = real(&b);
+
+    // B 自己不被整体拒绝（当前 vault 排除）：B 的根不进 deny_read，公开文件可读。
+    assert!(
+        !spec.deny_read.iter().any(|d| d.path == b_canon),
+        "B 的根不进 deny_read"
+    );
+    fx.run_with(&spec, "cat", &["notes/pub.md"])
+        .assert_ok_with("B 的公开文件", PUBLIC);
+    // B 自己的 deny 生效。
+    assert!(
+        spec.deny_read
+            .iter()
+            .any(|d| d.path == b_canon.join("finance")),
+        "B 的 deny 进 deny_read"
+    );
+    fx.run_with(&spec, "cat", &["finance/q3.md"])
+        .assert_denied("B 的 deny 文件");
+
+    // 前台 A 默认整体不可读（deny_read 含 A 的根、无例外）与不可写（policy_dirs 含 A 的根）。
+    let a_root = spec
+        .deny_read
+        .iter()
+        .find(|d| d.path == a_canon)
+        .expect("A 的根进 deny_read");
+    assert!(a_root.except.is_empty(), "A 的根整体拒绝、不挖例外");
+    assert!(
+        spec.policy_dirs.iter().any(|p| p == &a_canon),
+        "A 的根整体拒写"
+    );
+
+    // 真实 sandbox-exec：读 A 的文件、列 A 的根、写 A 的文件、写/读 A 的策略文件全部被拒。
+    let a_pub = a.join("notes/a.md");
+    fx.run_with(&spec, "cat", &[a_pub.to_str().unwrap()])
+        .assert_denied("读 A 的公开文件");
+    fx.run_with(&spec, "ls", &[a.to_str().unwrap()])
+        .assert_denied("ls A 的根");
+    let a_injected = a.join("injected.md");
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo x > {}", a_injected.display())],
+    )
+    .assert_denied("写 A 的文件");
+    let a_policy = a.join(".lumir/permissions.json");
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo '{{}}' > {}", a_policy.display())],
+    )
+    .assert_denied("写 A 的策略文件");
+    fx.run_with(&spec, "cat", &[a_policy.to_str().unwrap()])
+        .assert_denied("读 A 的策略文件");
+    assert!(!a_injected.exists(), "A 没有被写入");
+    assert_eq!(
+        std::fs::read_to_string(&a_policy).unwrap(),
+        OTHER_POLICY,
+        "A 的策略文件未变"
+    );
+    super::sandbox_spec::set_test_registry(Vec::new());
+}
+
+/// tasks 4.3 授权面：B 的 `grants` 只读授权 A 后，A 的公开文件可读，但 A 自己的 deny 仍生效
+/// （只放行公开文件），且 A 的根仍整体拒写（只读授权不解除写拒绝）。
+#[test]
+fn cross_scope_read_only_grant_to_a_reveals_only_public_files() {
+    let _xdg = crate::test_support::xdg_test_lock();
+    _xdg.set_config_home(cross_scope_config_home("grant"));
+    super::sandbox_spec::set_test_config_dir(None);
+
+    let fx = Fx::new("cross-scope-grant");
+    let a = fx.other.clone();
+    let b = fx.vault.clone();
+
+    // B 的策略里只读授权 A。
+    let grant = format!(
+        "{{\"deny\": [\"finance/\"], \"grants\": [{{\"path\": \"{}\", \"access\": \"read\"}}]}}\n",
+        a.display()
+    );
+    fx.set_policy(&grant);
+
+    let scope = super::vault_scope_for_target(&b, "acc-b");
+    super::sandbox_spec::set_test_registry(vec![b.clone(), a.clone()]);
+    let plan = super::sandbox_spec::prepare(&scope.root).expect("B 的策略合法");
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+    let spec = plan.spec;
+    let a_canon = real(&a);
+
+    // A 的根不再整体拒绝，换成 A 自己的 deny（people/）。
+    assert!(
+        !spec.deny_read.iter().any(|d| d.path == a_canon),
+        "授权后 A 的根不再整体拒绝"
+    );
+    assert!(
+        spec.deny_read
+            .iter()
+            .any(|d| d.path == a_canon.join("people")),
+        "A 自己的 deny 仍生效"
+    );
+    // A 的根仍整体拒写（只读授权不解除写拒绝）。
+    assert!(
+        spec.policy_dirs.iter().any(|p| p == &a_canon),
+        "A 的根仍拒写"
+    );
+
+    // 真实 sandbox-exec：A 的公开文件可读、A 的 deny 文件仍拒绝、A 的策略文件仍只读。
+    let a_pub = a.join("notes/a.md");
+    fx.run_with(&spec, "cat", &[a_pub.to_str().unwrap()])
+        .assert_ok_with("A 的公开文件", PUBLIC);
+    let a_secret = a.join("people/x.md");
+    fx.run_with(&spec, "cat", &[a_secret.to_str().unwrap()])
+        .assert_denied("A 的 deny 文件");
+    let a_policy = a.join(".lumir/permissions.json");
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo '{{}}' > {}", a_policy.display())],
+    )
+    .assert_denied("写 A 的策略文件");
+    assert_eq!(
+        std::fs::read_to_string(&a_policy).unwrap(),
+        OTHER_POLICY,
+        "A 的策略文件未变"
+    );
+    super::sandbox_spec::set_test_registry(Vec::new());
+}
+
+/// tasks 4.4：一次跨 vault 后台运行的装配前后，前台 VaultState 不变。生产装配
+/// `vault_scope_for_target` 以 B 为根构造 scope（session=None），不读 VaultState、不切当前
+/// vault；执行后观测：scope 指向 B、前台 VaultState 的根仍是 A、A 的盘上内容逐字节不变。
+///
+/// 覆盖边界（如实登记）：这里只到「装配不切前台」这一可 headless 观测的面；完整的
+/// `start_unattended_run`（真实 `tauri::AppHandle` + 前端 `loadedRoot` / 文件树 / 标签不变）
+/// 仍属真机项，不在本测试范围。
+#[test]
+fn cross_scope_background_assembly_keeps_foreground_vault_unchanged() {
+    let _xdg = crate::test_support::xdg_test_lock();
+    _xdg.set_config_home(cross_scope_config_home("state"));
+
+    let fx = Fx::new("cross-scope-state");
+    let a = fx.other.clone();
+    let b = fx.vault.clone();
+
+    // 前台打开 A：构造一个真实的 VaultState（root=A、世代 1）。
+    let state = crate::commands::VaultState::default();
+    let defaults = crate::config::VaultConfig::default();
+    let a_policy = IgnorePolicy::load(&a, &[".gitignore".to_string()], &defaults.ignore);
+    let watcher = crate::fs_io::watch(&a, &a_policy, |_| {}).expect("watch A");
+    let prepared = crate::commands::PreparedVaultOpen {
+        root: a.clone(),
+        vault_id: "acc-a".into(),
+        entries: Vec::new(),
+        watcher,
+        graph: crate::link_graph::LinkGraph::new(),
+        policy: a_policy,
+    };
+    assert!(crate::commands::commit_vault_open(&state, prepared));
+    let before_root = state.root_policy_and_id().expect("前台已打开 A").0;
+    assert_eq!(before_root, a, "前台 root 是 A");
+    // A 的盘上快照（策略文件 + 公开文件）。
+    let a_policy_bytes = std::fs::read(a.join(".lumir/permissions.json")).unwrap();
+    let a_note_bytes = std::fs::read(a.join("notes/a.md")).unwrap();
+
+    // 生产装配：后台运行以 B 为目标（不切当前 vault）。
+    let scope = super::vault_scope_for_target(&b, "acc-b");
+
+    // 执行后观测：scope 指向 B（不占交互槽），前台 VaultState 的根仍是 A。
+    assert_eq!(scope.root, b, "scope 绑定 B");
+    assert_ne!(scope.root, a, "scope 不碰 A");
+    assert!(scope.session.is_none(), "不占交互会话槽");
+    let after_root = state.root_policy_and_id().expect("前台仍是 A").0;
+    assert_eq!(after_root, a, "前台 vault 未被切走");
+    // A 的盘上内容不变。
+    assert_eq!(
+        std::fs::read(a.join(".lumir/permissions.json")).unwrap(),
+        a_policy_bytes,
+        "A 的策略文件未变"
+    );
+    assert_eq!(
+        std::fs::read(a.join("notes/a.md")).unwrap(),
+        a_note_bytes,
+        "A 的公开文件未变"
+    );
+}
