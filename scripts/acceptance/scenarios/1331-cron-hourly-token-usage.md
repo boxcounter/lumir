@@ -71,12 +71,13 @@ steps:
           path: "env:logs/*.jsonl"
           count: { pattern: '"event":"cron_run_started"', exact: 2 }
 
-  - name: 再开一次面板（读数随 cron:state 重取）
-    do: click
-    target: { role: AXPopUpButton, name: "^定时任务" }
-  - name: 展开「全部任务」
-    do: click
-    target: { role: AXButton, name: "全部任务" }
+  # 点完「立即运行」后任务面板仍开着（菜单动作不关面板），「全部任务」保持展开；读数随 cron:state 重取。
+  # 2026-12-23 真机首跑：原写法「再点一次指示钮」把仍开着的面板关掉了，随后找不到「全部任务」。
+  - name: 等第二次运行的终态读数进面板（面板仍开着、「全部任务」保持展开）
+    do: waitFor
+    waitFor:
+      has: ["今日 2040 tokens"]
+    timeoutMs: 60000
     expect:
       - label: 今日 token 用量按当日记录求和（1020 + 1020）
         ax: { has: "今日 2040 tokens" }
