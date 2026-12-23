@@ -123,6 +123,18 @@ fn config_for(base: &str, wire: WireApi) -> config::HarnessConfig {
     config
 }
 
+/// Anthropic Messages 的 SSE（与 `scripts/acceptance/stubs/anthropic-stub.mjs` 的普通回答同形）。
+fn anthropic_sse() -> String {
+    let start = json!({"type": "message_start", "message": {"id": "msg_stub", "type": "message", "role": "assistant", "content": [], "model": "review-model", "stop_reason": null, "usage": {"input_tokens": 10, "output_tokens": 1}}});
+    let block_start = json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}});
+    let delta = json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": VERDICT}});
+    let block_stop = json!({"type": "content_block_stop", "index": 0});
+    let message_delta = json!({"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}, "usage": {"output_tokens": 5}});
+    format!(
+        "event: message_start\ndata: {start}\n\nevent: content_block_start\ndata: {block_start}\n\nevent: content_block_delta\ndata: {delta}\n\nevent: content_block_stop\ndata: {block_stop}\n\nevent: message_delta\ndata: {message_delta}\n\nevent: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n"
+    )
+}
+
 fn item(role: &str, text: &str) -> Value {
     let kind = if role == "assistant" {
         "output_text"
@@ -556,3 +568,71 @@ fn review_timeout_is_thirty_seconds() {
 
 #[allow(dead_code)]
 fn _assert_client_is_object_safe(_: &dyn LlmClient) {}
+
+/// 审查调用走 `anthropic_messages` 方言（真机场景 1327 用本地 anthropic 桩当审查目标）：
+/// 端点 `/v1/messages`、`x-api-key` 是审查 provider 自己的 key、**永不**发送 JSON 输出模式参数，
+/// 判定照常解析（桩的 SSE 形状与 `scripts/acceptance/stubs/anthropic-stub.mjs` 一致）。
+#[test]
+fn anthropic_messages_wire_review_round_trip_without_json_mode() {
+    let (base, recorded) = serve(anthropic_sse());
+    let mut config = config_for(&base, WireApi::AnthropicMessages);
+    // 桩模型不声明 effort（与场景 1327 同形）：不发 thinking 字段。
+    config.providers.get_mut("ds").unwrap().models[0].effort = false;
+    let outcome = run_review(&config);
+    let ReviewOutcome::Verdict(verdict) = outcome else {
+        panic!("应得到判定：{outcome:?}");
+    };
+    assert_eq!(verdict.decision, Decision::Deny);
+
+    let recorded = recorded.lock().unwrap();
+    assert_eq!(recorded.len(), 1, "审查不重试");
+    let request = &recorded[0];
+    assert_eq!(request.path, "/v1/messages");
+    let whole = request.body.to_string();
+    for sentinel in [ASSISTANT_SENTINEL, TOOL_OUTPUT_SENTINEL, REASONING_SENTINEL] {
+        assert!(!whole.contains(sentinel), "{sentinel} 出现在线上请求体里");
+    }
+    for forbidden in [
+        "function_call",
+        "function_call_output",
+        "tool_calls",
+        "\"assistant\"",
+    ] {
+        assert!(
+            !whole.contains(forbidden),
+            "请求体里不该出现 {forbidden}：{whole}"
+        );
+    }
+    assert!(whole.contains("不要发到公网"), "用户消息必须在请求体里");
+    assert!(
+        whole.contains("curl -d @notes/plan.md"),
+        "待审动作完整参数必须在请求体里"
+    );
+    let key = request
+        .headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("x-api-key"))
+        .map(|(_, v)| v.as_str())
+        .unwrap_or("");
+    assert_eq!(key, REVIEW_KEY, "x-api-key 是审查 provider 自己的 key");
+    assert!(!request
+        .headers
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("authorization")));
+    assert!(!request.headers.iter().any(|(_, v)| v.contains(SESSION_KEY)));
+    assert!(request
+        .headers
+        .iter()
+        .any(|(k, v)| k.eq_ignore_ascii_case("anthropic-version") && !v.is_empty()));
+    let messages = request.body["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 1, "只有一条 user 消息");
+    assert_eq!(messages[0]["role"], "user");
+    assert_eq!(request.body["model"], "review-model");
+    assert!(request.body.get("text").is_none() && request.body.get("response_format").is_none());
+    assert!(request.body.get("thinking").is_none());
+    let tools = request.body.get("tools");
+    assert!(
+        tools.is_none() || tools == Some(&json!([])),
+        "审查请求不带工具：{tools:?}"
+    );
+}
