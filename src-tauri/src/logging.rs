@@ -1835,7 +1835,10 @@ mod tests {
         let lines = read_lines(dir.path());
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0]["simulated"], "true");
-        assert!(lines[1].get("simulated").is_none(), "真实点击不带 simulated");
+        assert!(
+            lines[1].get("simulated").is_none(),
+            "真实点击不带 simulated"
+        );
     }
 
     /// 反向输入：cron 事件的字段面是机制化的白名单——塞 prompt（任务载荷属隐私边界之外）

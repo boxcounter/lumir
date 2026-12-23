@@ -297,7 +297,10 @@ mod tests {
         let receipt: serde_json::Value = serde_json::from_str(&text).expect("回执是 JSON");
         assert_eq!(receipt["ok"], false);
         assert!(
-            receipt["error"].as_str().unwrap_or_default().contains("合法 JSON"),
+            receipt["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("合法 JSON"),
             "坏触发要写明原因：{text}"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -312,7 +315,9 @@ mod tests {
         handle_trigger_text(&dir, r#"{"id":"p2","request_id":"  "}"#);
         let (taken, _) = crate::notify::take_responses();
         assert!(
-            !taken.iter().any(|response| response.request_id.trim().is_empty()),
+            !taken
+                .iter()
+                .any(|response| response.request_id.trim().is_empty()),
             "空 request_id 不得入队"
         );
         let text = std::fs::read_to_string(dir.join(RECEIPT_FILE_NAME)).expect("回执在场");

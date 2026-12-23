@@ -2385,7 +2385,12 @@ impl CronRunner {
     }
 
     /// 到点通知的点击：在交互会话槽位发起一次运行（同日幂等已由 [`cron::plan_click`] 判过）。
-    fn start_click_run(&mut self, task: &config::CronTask, source: cron::ClickSource, simulated: bool) {
+    fn start_click_run(
+        &mut self,
+        task: &config::CronTask,
+        source: cron::ClickSource,
+        simulated: bool,
+    ) {
         let now = cron::LocalNow::now();
         self.clicked_today.insert(
             task.id.clone(),
