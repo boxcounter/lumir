@@ -18,11 +18,11 @@
 
 ## MODIFIED Requirements
 
-<!-- 「运行时定时守护」的基线是仓内在途 change `add-cron-task-visibility-dec20` 的 delta 版本（它 MODIFIED 了同一条
-     requirement）。本 change MUST 在它归档之后归档；它若再改这一条，本 delta 需按新文本重做。
-     「运行记录」与「modeline cron 指示器与任务列表」两条由该 change 以 ADDED 定义、living 里尚无：归档对账门禁
-     不接受指向 living 之外 requirement 的 MODIFIED，故本 change 不 MODIFY 它们，跨 vault 的记录字段与面板行点名
-     写进下方 ADDED 的「跨 vault 无人值守后台运行」。 -->
+<!-- 「运行时定时守护」的基线是已归档 change `add-cron-task-visibility-dec20` 并入 living 后的现行正文（它 MODIFIED 了
+     同一条 requirement，2026-12-23 归档）；本 delta 的正文已按归档后的 living 核对。此后若又有 change 改这一条并归档，
+     本 delta 需按新文本重做。「运行记录」与「modeline cron 指示器与任务面板」两条已随该 change 归档进 living：现在对
+     它们写 MODIFIED 的门禁前提已成立，本 change 仍不 MODIFY 它们（是否改写成 MODIFIED 待编排方裁决），跨 vault 的记录
+     字段与面板行点名写进下方 ADDED 的「跨 vault 无人值守后台运行」。 -->
 
 ### Requirement: 运行时定时守护
 

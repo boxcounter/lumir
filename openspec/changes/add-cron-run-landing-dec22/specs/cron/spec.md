@@ -68,7 +68,7 @@ vault 相对路径、文件内容或 `heading` 文本。
 或任何绝对路径。台账的有界裁剪 SHALL 整条裁剪，MUST NOT 出现「条目在、落地目标丢了」或反之。运行记录
 的上限挤出 SHALL 同样整条挤出。
 
-**有意例外声明**：在途 change `add-cron-task-visibility-dec20` 的「运行记录」条款写「MUST NOT 记录 prompt、
+**有意例外声明**：已归档 change `add-cron-task-visibility-dec20`（2026-12-23 并入 living spec）的「运行记录」条款写「MUST NOT 记录 prompt、
 运行正文或 vault 路径」，其立法本意是**绝对路径与通知外泄**。本条款把口径精确化为「状态文件只允许 vault 相对
 路径、绝对路径仍然禁止」——是**精确化而非推翻**：落地目标是文件名与定位信息，不含 vault 根，也不含任何正文；
 状态文件只落在用户本机的配置目录，不进 git、不进通知、不进诊断。依据是 ADR 0015 第 5 条（用户点击通知时按
@@ -127,7 +127,7 @@ Lumir 按回报打开并定位）；例外只在上下文带落地目标时成�
 拒绝：该次运行的会话恢复照常。跨进程点击的接收判据（动作是 `tap`、request id 在台账、任务仍在、派发
 日期是今天）逐字不变；被判拒的点击（`notice_unknown` / `task_unknown` / `notice_stale`）MUST NOT 落地。
 
-**面板行的覆盖关系**（覆盖在途 change `add-cron-task-visibility-dec20` 的任务列表面板条款，该条款尚未进
+**面板行的覆盖关系**（覆盖已归档 change `add-cron-task-visibility-dec20` 的任务面板条款，该条款已随它并入
 living spec）：带落地目标的运行记录，行内主动作 SHALL 是「打开并定位」，「打开会话」SHALL 收进该行的
 「…」菜单；无落地目标的运行记录维持「打开」= 恢复会话。
 

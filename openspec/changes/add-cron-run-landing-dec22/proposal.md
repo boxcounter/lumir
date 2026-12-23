@@ -217,7 +217,7 @@ MUST NOT 带落地目标，也 MUST NOT 被后续运行回填。
    瞬态行高亮、焦点走既有 `jumpToLine`、三个入口共用同一份落地实现。
 5. **白名单**（`specs/cron/spec.md` MODIFIED「对话式任务注册」）：cron 交接的 `tool_policy.allow` 由 9 件
    改为 10 件（9 件 vault 工具 + 落地位置回报工具），仍是闭集合；四件调度工具仍只在交互发送路径注册。
-   该 requirement 的文本以在途 change `add-cron-task-visibility-dec20` 的 delta 版本为基。
+   该 requirement 的文本以已归档 change `add-cron-task-visibility-dec20` 并入 living 后的现行正文为基。
 6. **agent 侧工具**（`specs/harness/spec.md` ADDED「落地位置回报工具」）：参数只有 `path` / `heading` /
    `line`；进 cron 白名单；交互发送路径与子运行不可见；回执结构化且不泄露绝对路径与 deny 存在；工具描述
    写明调用时机。
@@ -298,7 +298,7 @@ agent 侧的**工具**归 `harness`（工具定义与注册面在 harness 的合
 ## Impact
 
 - 影响的 specs：`cron`（4 个 ADDED + 1 个 MODIFIED）、`harness`（1 个 ADDED）。MODIFIED 只落在
-  「对话式任务注册」一条，文本以在途 `add-cron-task-visibility-dec20` 的 delta 版本为基。
+  「对话式任务注册」一条，文本以已归档 `add-cron-task-visibility-dec20` 并入 living 后的现行正文为基。
 - 影响的代码（概述）：`src-tauri/src/cron.rs`（回报值、接收端、终态两处快照、点击上下文带落地目标）、
   `src-tauri/src/harness/tools.rs`（新工具的定义与执行、白名单成员）、`src-tauri/src/harness/run.rs` 与
   `src-tauri/src/harness.rs`（接收端注入、白名单 10 件）、`src-tauri/src/lib.rs`（终态快照与点击处置发事件）、
@@ -307,7 +307,7 @@ agent 侧的**工具**归 `harness`（工具定义与注册面在 harness 的合
   文案表、`src/bindings/**`（ts-rs 重导出）。
 - 关联约束：冷启动 <300ms 不受影响（回报与提示都在运行期）；不改写源文件铁律不受影响（落地零字节改动）；
   ADR 0012（只显露、不预演）与 ADR 0013 第 1、3 条（按压期间布局不动、同一判定单一实现）相容。
-- 依赖：`add-cron-task-visibility-dec20` 先落地（运行记录与任务列表行入口）。
+- 依赖：`add-cron-task-visibility-dec20` 先落地（运行记录与任务列表行入口）——它已于 2026-12-23 归档并入 master。
 
 ## 验收判据
 

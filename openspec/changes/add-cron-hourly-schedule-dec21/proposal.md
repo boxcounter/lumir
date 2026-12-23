@@ -42,25 +42,25 @@ ADR 0015 Context 的结论：机制本身通用，差距在「调度只有每天
 6. **注册 / 恢复种子改为时刻粒度**（MODIFIED「运行时任务集重载」）：注册时已过点写「最近一个已过点的应触发时刻」种子。
 7. **token 成本与错过留痕**（ADDED「运行成本与错过留痕」）：运行记录加 `usage`（input/output tokens）与 `missed`
    （只补最近一次时被跳过的时刻数）；列表每行显示「今日 token 用量」，展开记录显示每次用量与「补跑，错过 N 次」，
-   小时级任务调度摘要显示「每 N 小时」。本 requirement 是对 change 1 的「运行记录」「modeline cron 指示器与任务列表」
+   小时级任务调度摘要显示「每 N 小时」。本 requirement 是对 change 1 的「运行记录」「modeline cron 指示器与任务面板」
    的补充，见「依赖」。
 8. **能力告知**（MODIFIED「定时任务能力告知与外部调度器禁令」）：告知「每小时 / 每隔几小时」用 `every_hours` 表达，禁令不变。
 
 ## 依赖
 
-本 change 是 ADR 0015 落地拆分的**有序链第 2 环**，依赖在途 change `add-cron-task-visibility-dec20`（第 1 环）先归档。
+
+本 change 是 ADR 0015 落地拆分的**有序链第 2 环**；第 1 环 `add-cron-task-visibility-dec20` 已于 2026-12-23 归档。
 第 1 环 MODIFIED 了「通用定时任务机制」「运行时定时守护」「任务定义与配置校验」「对话式任务注册」「定时任务能力告知」，
-本 change 对它们五个的 MODIFIED 以第 1 环的增量文本为底稿；第 1 环在收尾期若再改这些 requirement，本 change 的 MODIFIED
-需按新文本重做。
+本 change 对它们五个的 MODIFIED 以归档后的 living 现行正文为底稿（正文已按归档后的 living 核对）；此后若又有 change 改
+这些 requirement 并归档，本 change 的 MODIFIED 需按新文本重做。
 
 **对第 1 环 ADDED 的 requirement 的处理**：第 1 环 ADDED 了「任务暂停」「立即运行」「运行记录」「modeline cron 指示器与
-任务列表」。本 change 的 token 成本 / 错过留痕 / 列表展示落在它们之上，但**不以 MODIFIED 形式改它们**——`docs-check.sh` 的
-归档对账门禁拒绝「MODIFIED 指向尚未并入 living 的 requirement」（本 change 与第 1 环同批在途时 living 还没有这四条），
-故以 ADDED「运行成本与错过留痕」补充（引用「运行记录」与「modeline cron 指示器与任务列表」为基底）。第 1 环归档后，
-这条 ADDED 与第 1 环的「运行记录」「modeline」并列生效，其中「运行记录」的「每条记录只含」白名单由本 ADDED 追加两字段。
-「任务暂停」「立即运行」里的「当日种子 / 当日的定时触发」字样不逐字改写，按「触发去重状态与持久化」的种子新定义
-（最近一个已过点的应触发时刻）理解。
-
+任务面板」，四条都已随它归档进 living spec。本 change 的 token 成本 / 错过留痕 / 列表展示落在它们之上，仍**不以 MODIFIED
+形式改它们**——起草时 `docs-check.sh` 的归档对账门禁拒绝「MODIFIED 指向尚未并入 living 的 requirement」，该约束现已解除，
+是否改写成 MODIFIED 待编排方裁决；现稿仍以 ADDED「运行成本与错过留痕」补充（引用「运行记录」与「modeline cron 指示器与
+任务面板」为基底）。这条 ADDED 与 living 里的「运行记录」「modeline」并列生效，其中「运行记录」的「每条记录只含」白名单
+由本 ADDED 追加两字段。「任务暂停」「立即运行」里的「当日种子 / 当日的定时触发」字样不逐字改写，按「触发去重状态与持久化」
+的种子新定义（最近一个已过点的应触发时刻）理解。
 跨 vault 后台运行（第 3 环）、脚本执行者与落地动作（第 4 环）不在本 change；本 change 的「目标 vault 未打开时延后」语义
 沿用现状，留给第 3 环改写。
 

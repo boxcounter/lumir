@@ -132,16 +132,17 @@ harness 工具今天不消费 `LinkGraph` 与文件树（`VaultState.graph` 只�
 
 ## 4. 与在途 change 的衔接
 
-- `add-cron-task-visibility-dec20` 的 delta MODIFIED 了「运行时定时守护」，并以 ADDED 定义「运行记录」与
-  「modeline cron 指示器与任务列表」。本 change 对「运行时定时守护」的 MODIFIED **以该 delta 的版本为基**，归档顺序
-  MUST 是它先、本 change 后。
-- 另外两条（它以 ADDED 定义、living 里尚不存在）**不能**被本 change MODIFY：`scripts/openspec-archive-check.mjs`
-  判「MODIFIED 指向的 requirement 不在 living spec 里」为红。因此跨 vault 的记录字段与面板行点名写进本 change ADDED 的
-  「跨 vault 无人值守后台运行」条，并在条内显式声明这是对「运行记录」条字段闭集合的增量例外。等它归档后若要改成
-  MODIFIED，需按当时的 living 文本重做这两段。
-- 该 delta 目前没有描述实现分支上的 v2 面板（「今日动态」/「等你处理」/「全部任务」/ 失败详情）。本 change 的 D6 / D7
-  按 delta 的中性措辞落点；若该 delta 后续补上 v2 条款，本 change 的 MODIFIED 需重做基线。
-- `fix-cron-rejection-notice-dec21` 只 ADDED「被拒点击提示的归属与呈现」，与本 change 无 requirement 交叠。
+- `add-cron-task-visibility-dec20` 已于 2026-12-23 归档：它对「运行时定时守护」的 MODIFIED 与它 ADDED 的「运行记录」
+  「modeline cron 指示器与任务面板」都已并入 living spec。本 change 对「运行时定时守护」的 MODIFIED **以归档后的 living
+  现行正文为基**，正文已按归档后的 living 核对；归档顺序 MUST 是它先、本 change 后（已满足）。
+- 另外两条现在已在 living 里，`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」
+  为红这条约束不再适用；是否把跨 vault 的记录字段与面板行点名改写成对那两条的 MODIFIED 待编排方裁决，现稿仍写在本
+  change ADDED 的「跨 vault 无人值守后台运行」条里，并在条内显式声明这是对「运行记录」条字段闭集合的增量例外。若改写成
+  MODIFIED，须按归档后的 living 文本整条重做这两段。
+- 归档后的 living 已含任务面板的 v2 条款（「等你处理」色块 /「今天」时间线 /「接下来」/「近 7 天」/「全部任务」/
+  失败详情）。本 change 的 D6 按 living 的任务行与运行记录落点；D7 括号里点名的失败可见面与 living 有出入，该处正文未改，
+  待编排方裁决。
+- `fix-cron-rejection-notice-dec21` 已于 2026-12-23 归档，只 ADDED「被拒点击提示的归属与呈现」，与本 change 无 requirement 交叠。
 
 ## 5. 视觉保真
 

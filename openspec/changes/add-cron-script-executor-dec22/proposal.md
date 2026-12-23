@@ -185,11 +185,11 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 
 ## 与在途 change 的衔接
 
-- **归档顺序**：本 change 对 cron 四条 requirement 的 MODIFIED 以 `add-cron-task-visibility-dec20` 的 delta 版本为基（它 MODIFIED 了同样四条）。本 change MUST 在它归档之后归档；它若再改这几条，本 delta 需按新文本重做。
-- **不对在途 ADDED 的 requirement 写 MODIFIED**：「运行记录」「立即运行」「modeline cron 指示器与任务列表」由在途 change 以 ADDED 定义，living 里尚不存在；`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」为红。脚本运行对「运行记录」字段闭集合的增量、对「立即运行」交互槽位的例外、对结果通知点击的例外，都写在本 change ADDED 的「脚本运行的记录、超时与失败收口」里，并显式声明是增量例外。
+- **归档顺序**：`add-cron-task-visibility-dec20` 已于 2026-12-23 归档（它 MODIFIED 了同样四条 requirement，已并入 living spec）。本 change 对 cron 四条 requirement 的 MODIFIED 以归档后的 living 现行正文为基，正文已按归档后的 living 核对；此后若又有 change 改这几条并归档，本 delta 需按新文本重做。
+- **三条 requirement 现已在 living 里**：「运行记录」「立即运行」「modeline cron 指示器与任务面板」已随该 change 归档进 living spec，`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」为红这条约束不再适用——现在有条件对它们写 MODIFIED。脚本运行对「运行记录」字段闭集合的增量、对「立即运行」交互槽位的例外、对结果通知点击的例外，仍写在本 change ADDED 的「脚本运行的记录、超时与失败收口」里并显式声明是增量例外；是否改写成 MODIFIED 待编排方裁决。
 - **harness 侧新增一条 MODIFIED**：「vault 权限策略文件」在 living 里、且没有任何在途 change 改它，本 change 对它写 MODIFIED（整条复制现行正文 + 追加 `.lumir/scripts/` 写保护与一条场景）。
-- **与跨 vault change 的关系**：目标 vault 未打开时脚本任务依赖 `add-cron-cross-vault-run-dec21` 的 vault 作用域构造与可派发性检查；本 change 不重复定义。该 change 的 delta 与本 change 无 requirement 交叠。
-- **另一处交叠**：在途 change `fix-cron-rejection-notice-dec21` 只 ADDED 一条「被拒点击提示的归属与呈现」，与本 change 无 requirement 交叠。
+- **与跨 vault change 的关系**：目标 vault 未打开时脚本任务依赖 `add-cron-cross-vault-run-dec21` 的 vault 作用域构造与可派发性检查（该 change 仍在途）；本 change 不重复定义。该 change 的 delta 与本 change 无 requirement 交叠。
+- **另一处交叠**：`fix-cron-rejection-notice-dec21` 已于 2026-12-23 归档，只 ADDED 一条「被拒点击提示的归属与呈现」，与本 change 无 requirement 交叠。
 
 ## 需要 Alex 裁决的点
 

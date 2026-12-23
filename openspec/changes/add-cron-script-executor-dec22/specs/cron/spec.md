@@ -1,10 +1,10 @@
 ## MODIFIED Requirements
 
-<!-- 基线说明：以下四条 requirement 的基线是仓内在途 change `add-cron-task-visibility-dec20` 的 delta 版本（它 MODIFIED 了同样四条）。
-     本 change MUST 在它归档之后归档；它若再改这几条，本 delta 需按新文本重做。
-     「运行记录」「立即运行」「modeline cron 指示器与任务列表」由该 change 以 ADDED 定义、living 里尚无：归档对账门禁
-     不接受指向 living 之外 requirement 的 MODIFIED，故本 change 不 MODIFY 它们，脚本运行的记录字段、立即运行与结果通知
-     点击的例外写进下方 ADDED 的「脚本运行的记录、超时与失败收口」，并显式声明是增量例外。 -->
+<!-- 基线说明：以下四条 requirement 的基线是已归档 change `add-cron-task-visibility-dec20` 并入 living 后的现行正文（它 MODIFIED 了
+     同样四条，2026-12-23 归档）；本 delta 的正文已按归档后的 living 核对。此后若又有 change 改这几条并归档，本 delta 需按新文本重做。
+     「运行记录」「立即运行」「modeline cron 指示器与任务面板」已随该 change 归档进 living：现在对它们写 MODIFIED 的门禁前提已成立，
+     本 change 仍不 MODIFY 它们（是否改写成 MODIFIED 待编排方裁决），脚本运行的记录字段、立即运行与结果通知点击的例外写进下方
+     ADDED 的「脚本运行的记录、超时与失败收口」，并显式声明是增量例外。 -->
 
 ### Requirement: 通用定时任务机制
 
@@ -479,8 +479,8 @@ MUST NOT 落会话留存、MUST NOT 进入任何模型上下文。
 
 **无会话的例外**：脚本运行没有会话可恢复，因此（a）`run-then-notify` 的结果通知被点击时 SHALL 只唤起窗口并打开任务列表，
 MUST NOT 尝试恢复会话、MUST NOT 重新运行；（b）面板的「立即运行」对脚本任务 SHALL 直接执行脚本（没有交互会话槽位），
-仍遵守「同一任务同一时刻不得有多个在途运行」与「不读写 `last_fired`」，并记入运行记录（来源 `manual`）——这是对在途 change
-「立即运行」条「一律在交互会话槽位」的增量例外。落地入口（点击后打开文件并定位）由 ADR 0015 拆分第 4 项的另一半另立 change。
+仍遵守「同一任务同一时刻不得有多个在途运行」与「不读写 `last_fired`」，并记入运行记录（来源 `manual`）——这是对已归档 change
+「立即运行」条（已并入 living spec）「一律在交互会话槽位」的增量例外。落地入口（点击后打开文件并定位）由 ADR 0015 拆分第 4 项的另一半另立 change。
 
 #### Scenario: 脚本运行的记录字段
 

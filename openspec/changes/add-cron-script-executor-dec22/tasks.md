@@ -1,7 +1,7 @@
 # Tasks: add-cron-script-executor-dec22
 
 > 节点 1：Alex 2026-12-22 的两项裁决已并入（脚本放 `.lumir/scripts/` + 写保护名单；批准卡改成批准能力清单、运行时由沙箱按声明强制）。
-> 依赖 `add-cron-task-visibility-dec20` 先归档（对 cron 四条 requirement 的 MODIFIED 以它的 delta 版本为基）；
+> 依赖 `add-cron-task-visibility-dec20` 先归档——它已于 2026-12-23 归档（对 cron 四条 requirement 的 MODIFIED 以归档后的 living 现行正文为基）；
 > 跨 vault 后台运行（`add-cron-cross-vault-run-dec21`）落地后脚本任务才在目标 vault 未打开时运行。本 change 不依赖它即可实现「目标 vault 已打开」的情形。
 
 ## 0. 实现前探针（两项未验证事实，探针结论决定第一版口径）

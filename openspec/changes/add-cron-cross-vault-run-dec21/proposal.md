@@ -5,7 +5,7 @@
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 - 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 7 条；落地拆分第 3 项
 - 依据调查: 本机只读调查备忘录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/cross-vault-run-dec21.md`（241 行，git 外；打开：`open /Users/boxcounter/Code/Boxcounter/lumir/.local/reports/cross-vault-run-dec21.md`）
-- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（见「与在途 change 的衔接」；本 change 的 delta 需按归档后的 living 文本重做）
+- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（见「与在途 change 的衔接」；本 change 的 delta 正文已按归档后的 living 核对）
 
 ## 先看这里
 
@@ -191,18 +191,20 @@
 
 ## 与在途 change 的衔接
 
-- **归档顺序**：本 change 对 cron「运行时定时守护」的 MODIFIED 以 `add-cron-task-visibility-dec20` 的 delta 版本为基。
-  本 change MUST 在它归档之后归档；它若再改这一条，本 delta 需按新文本重做。
-- **门禁约束改变了两处落点**：`add-cron-task-visibility-dec20` 的「运行记录」与「modeline cron 指示器与任务列表」是它
-  以 ADDED 定义的 requirement，living 里尚不存在；`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement
-  不在 living spec 里」为红，因此本 change **不能**对它们写 MODIFIED。D6 的两处落点改写进本 change ADDED 的「跨 vault
-  无人值守后台运行」条，并显式声明记录字段是对「运行记录」条闭集合的增量例外。若编排方希望它们是对那两条的 MODIFIED，
-  须等 `add-cron-task-visibility-dec20` 归档后再把这两段改写成 MODIFIED。
-- **v2 面板条款缺口**：在途 change 的 delta 目前没有描述它实现分支上的 v2 面板（「今日动态」/「等你处理」/「全部任务」
-  / 失败详情）。本 change 的 D6 / D7 按 delta 的中性措辞落点（「任务行」「面板的待处理区」）。若该 delta 后续补上 v2 条款，
-  本 change 的 MODIFIED 需重做基线。
-- **另一处交叠**：在途 change `fix-cron-rejection-notice-dec21` 只 ADDED 一条「被拒点击提示的归属与呈现」，与本 change
-  无 requirement 交叠。
+- **归档顺序**：`add-cron-task-visibility-dec20` 已于 2026-12-23 归档，它对 cron「运行时定时守护」的 MODIFIED 已并入
+  living spec。本 change 的 delta 正文已按归档后的 living 核对（现行正文 + 本 change 自己的改动）。此后若又有 change 改
+  这一条并归档，本 delta 需按新文本重做。
+- **门禁约束已解除**：`add-cron-task-visibility-dec20` 的「运行记录」与「modeline cron 指示器与任务面板」已随它归档进
+  living spec，`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」为红这条约束
+  不再适用——现在有条件对它们写 MODIFIED。D6 的两处落点仍写在本 change ADDED 的「跨 vault 无人值守后台运行」条里，
+  并显式声明记录字段是对「运行记录」条闭集合的增量例外；是否改写成对那两条的 MODIFIED 待编排方裁决（改写须按归档后的
+  living 文本整条重做这两段）。
+- **v2 面板条款已进 living**：归档后的 living 已含任务面板的 v2 条款（「等你处理」色块 /「今天」时间线 /「接下来」/
+  「近 7 天」/「全部任务」/ 失败详情）。本 change 不 MODIFY 该 requirement，D6 的落点措辞（「任务行」「运行记录」）仍成立；
+  D7 括号里点名的失败可见面与归档后的 living 有出入（living 里失败出现在 modeline 指示钮的红色数字与「今天」时间线的
+  失败行，「等你处理」色块只放待处理提醒且 MUST NOT 在此重复失败详情），该处正文未改，待编排方裁决。
+- **另一处交叠**：`fix-cron-rejection-notice-dec21` 已于 2026-12-23 归档，只 ADDED 一条「被拒点击提示的归属与呈现」，
+  与本 change 无 requirement 交叠。
 
 ## 需要 Alex 裁决的点
 

@@ -1,7 +1,7 @@
 # Tasks: add-cron-run-landing-dec22
 
 > 节点 1 待 Alex 裁决（proposal 的「已定方案（代裁）」D1–D5、「覆盖与例外声明」与「起草期发现的事实冲突与
-> 待裁决点」）。运行记录快照与任务列表行入口依赖在途 change `add-cron-task-visibility-dec20` 先落地；
+> 待裁决点」）。运行记录快照与任务列表行入口依赖 `add-cron-task-visibility-dec20` 先落地——它已于 2026-12-23 归档并入 master；
 > 台账条目带落地目标、结果通知点击落地、无人值守回报只依赖已归档的既有链路。
 
 ## 1. 回报通道（Rust）
