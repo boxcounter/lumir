@@ -4016,9 +4016,9 @@ struct CronLaunch {
     /// 无人值守运行的**完整任务配置**（过期上下文闸 [`ensure_task_current`] 用）；交互槽位为
     /// `None`（点击 / 手动运行没有 provider 许可等待窗口，发起时任务即已解析）。
     task: Option<config::CronTask>,
-    /// 无人值守运行的排队取消信号（provider 许可等待期间任务被移除 / 暂停 / 换配置时置位）；
-    /// 交互槽位为 `None`。
-    cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// 无人值守运行的准入原子分界（[`crate::cron::AdmissionGate`]）：`Waiting → Starting` 在取得
+    /// 许可、重核之后、任何会话副作用之前 CAS；交互槽位为 `None`。
+    gate: Option<std::sync::Arc<crate::cron::AdmissionGate>>,
 }
 
 fn launch_cron_run(
@@ -4037,7 +4037,7 @@ fn launch_cron_run(
         session_id,
         model,
         task: original_task,
-        cancel,
+        gate,
     } = launch;
     let (task, run_id) = validate_cron_spec(&spec)?;
     let mut base = config::load()?.config.harness;
@@ -4059,15 +4059,15 @@ fn launch_cron_run(
             config.subagents.max_concurrent,
             scheduler::RequestPriority::Child,
             Some(timeout),
-            cancel.as_deref(),
+            gate.as_deref().map(|g| g.cancel_flag()),
         ) {
             Some(permit) => Some(permit),
             None => {
                 // 超时与取消都返回 None：取消（任务被移除 / 暂停 / 换配置置位）记 `task_changed`，
                 // 超时记 `provider_queue_timeout`。两条路径都不建会话、不写 `last_fired`。
-                if cancel
+                if gate
                     .as_deref()
-                    .is_some_and(|c| c.load(std::sync::atomic::Ordering::SeqCst))
+                    .is_some_and(|g| g.cancel_flag().load(std::sync::atomic::Ordering::SeqCst))
                 {
                     return Err(CommandError::new(
                         "task_changed",
@@ -4087,6 +4087,16 @@ fn launch_cron_run(
     // session / at / 目标 vault 任一变化）不得起跑。`original_task` 只在无人值守槽位 `Some`。
     if let Some(original) = &original_task {
         ensure_task_current(&task, original, &scope.root, &scope.vault_id)?;
+    }
+    // 原子分界（change add-cron-cross-vault-run-dec21 返修）：取得许可并重核之后、任何会话副作用
+    // 之前，`Waiting → Starting` 单次 CAS。取消赢则绝不启动；启动赢则登记保留到终态 / 起跑失败。
+    if let Some(gate) = &gate {
+        if !gate.try_start() {
+            return Err(CommandError::new(
+                "task_changed",
+                "排队期间任务已取消，本次运行未发起",
+            ));
+        }
     }
     // 会话形态（design §6.3）：`new` 新建；`dedicated` 用状态里的 session_id 续写（缺少即新建）。
     // 续写失败（源文件缺失 / 损坏）回落新建——任务不因历史留存缺失而停摆。
@@ -4212,7 +4222,7 @@ pub(crate) fn start_unattended_run(
     session_id: Option<String>,
     model: Option<String>,
     task: config::CronTask,
-    cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    gate: &std::sync::Arc<crate::cron::AdmissionGate>,
 ) -> Result<(), CommandError> {
     // 入口只接受无人值守契约：会话目标与批准策略必须自洽（cron 入口不接受子运行目标）。
     if !matches!(spec.session_target, run::SessionTarget::Unattended { .. }) {
@@ -4246,7 +4256,7 @@ pub(crate) fn start_unattended_run(
             session_id,
             model,
             task: Some(task),
-            cancel: Some(std::sync::Arc::clone(cancel)),
+            gate: Some(std::sync::Arc::clone(gate)),
         },
         CronReceipt::Direct,
         Some(crate::cron::UNATTENDED_PROVIDER_WAIT),
@@ -4323,7 +4333,7 @@ pub fn harness_cron_run(
             session_id,
             model,
             task: None,
-            cancel: None,
+            gate: None,
         },
         CronReceipt::Event,
         None,

@@ -651,6 +651,68 @@ pub fn unattended_ask_hint(delivery: DeliveryPolicy, ask_tier: bool) -> bool {
     ask_tier && !matches!(delivery, DeliveryPolicy::NotifyThenRun)
 }
 
+/// 无人值守准入的**原子分界**（change add-cron-cross-vault-run-dec21 返修）：`Waiting → Starting` 由
+/// 准入线程在取得许可、重核之后、任何会话副作用之前做单次 CAS；`Waiting → Cancelled` 由守护线程
+/// （重载发现任务被移除 / 暂停 / 换配置）做。两个 CAS 只有一个能赢：
+/// - 取消赢 ⇒ 准入线程的 [`AdmissionGate::try_start`] 失败，绝不启动、无副作用；
+/// - 启动赢 ⇒ 登记保留到终态 / 起跑失败（重载不再取消它），`accept_run` / `finish` 照常收口。
+///
+/// `cancel_flag` 是取消位的投影（[`AdmissionGate::cancel`] 胜出时置位），供 provider 许可等待的
+/// 短轮询做锁无关检查；起跑边界本身只看 `phase` 的 CAS，多读一次取消位不改 CAS 的互斥语义。
+pub struct AdmissionGate {
+    phase: std::sync::atomic::AtomicU8,
+    cancel_flag: std::sync::atomic::AtomicBool,
+}
+
+const PHASE_WAITING: u8 = 0;
+const PHASE_STARTING: u8 = 1;
+const PHASE_CANCELLED: u8 = 2;
+
+impl AdmissionGate {
+    pub fn new() -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            phase: std::sync::atomic::AtomicU8::new(PHASE_WAITING),
+            cancel_flag: std::sync::atomic::AtomicBool::new(false),
+        })
+    }
+
+    /// 准入线程：`Waiting → Starting`（单次 CAS）。`true` = 启动赢；`false` = 已被取消，绝不启动。
+    pub fn try_start(&self) -> bool {
+        self.phase
+            .compare_exchange(
+                PHASE_WAITING,
+                PHASE_STARTING,
+                std::sync::atomic::Ordering::AcqRel,
+                std::sync::atomic::Ordering::Acquire,
+            )
+            .is_ok()
+    }
+
+    /// 守护线程：`Waiting → Cancelled`（单次 CAS）。`true` = 取消赢（调用方退队）；`false` = 已启动，
+    /// 不取消（登记保留）。
+    pub fn cancel(&self) -> bool {
+        let won = self
+            .phase
+            .compare_exchange(
+                PHASE_WAITING,
+                PHASE_CANCELLED,
+                std::sync::atomic::Ordering::AcqRel,
+                std::sync::atomic::Ordering::Acquire,
+            )
+            .is_ok();
+        if won {
+            self.cancel_flag
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        won
+    }
+
+    /// provider 许可等待期间轮询的取消位（锁无关）。
+    pub fn cancel_flag(&self) -> &std::sync::atomic::AtomicBool {
+        &self.cancel_flag
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 点击通知的落点（判定与副作用的分离点，M752）
 // ---------------------------------------------------------------------------
@@ -3099,6 +3161,32 @@ mod tests {
             "非 ask 档不提示"
         );
         assert!(!unattended_ask_hint(DeliveryPolicy::NotifyThenRun, false));
+    }
+
+    /// 准入原子分界（change add-cron-cross-vault-run-dec21 返修）：`Waiting → Cancelled` 与
+    /// `Waiting → Starting` 两个 CAS 只有一个能赢。先取消后尝试启动、先启动后取消、取消位投影与
+    /// 取消幂等各一条独立判据——这是「取消赢绝不启动、启动赢保留登记」的机械保证。
+    #[test]
+    fn admission_gate_is_an_atomic_boundary_between_cancel_and_start() {
+        use std::sync::atomic::Ordering;
+
+        // 先取消后尝试启动：cancel 赢，try_start 失败，绝不启动。
+        let g1 = AdmissionGate::new();
+        assert!(g1.cancel(), "取消赢");
+        assert!(!g1.try_start(), "取消后 try_start 失败，绝不启动");
+        assert!(
+            g1.cancel_flag().load(Ordering::SeqCst),
+            "取消位投影供等待轮询"
+        );
+        assert!(!g1.cancel(), "已取消再 cancel 失败（幂等）");
+        assert!(g1.cancel_flag().load(Ordering::SeqCst), "取消位保持 true");
+
+        // 先启动后取消：try_start 赢，cancel 失败（登记保留到终态 / 起跑失败）。
+        let g2 = AdmissionGate::new();
+        assert!(g2.try_start(), "启动赢");
+        assert!(!g2.cancel(), "已启动后 cancel 失败，不取消");
+        assert!(!g2.cancel_flag().load(Ordering::SeqCst), "启动赢不置取消位");
+        assert!(!g2.try_start(), "已启动再 try_start 失败（单次启动）");
     }
 
     /// 2026-10-18 是周日。

@@ -1505,10 +1505,10 @@ struct AdmittingRun {
     /// 发起时刻的**完整任务配置**（过期上下文闸的比对基准）：`apply_reload` 据此判「同 id 换配置
     /// 后取消旧请求」——与当前任务逐字段 `PartialEq`，任一变化即取消。
     task_config: config::CronTask,
-    /// 排队取消信号（change add-cron-cross-vault-run-dec21 返修）：任务在 provider 许可等待期间
-    /// 被移除 / 暂停 / 换配置时，`apply_reload` 置位；准入线程的许可等待据此**及时退队**（不等到
-    /// 拿许可再退），释放不占名额、不阻塞「立即运行」与后继新任务。
-    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// 准入原子分界（change add-cron-cross-vault-run-dec21 返修）：`Waiting → Starting` 由准入线程
+    /// 在取得许可、重核之后、任何会话副作用之前 CAS；`Waiting → Cancelled` 由守护线程在任务被
+    /// 移除 / 暂停 / 换配置时 CAS。两个 CAS 只有一个能赢，取消未启动的项及时释放。
+    gate: std::sync::Arc<cron::AdmissionGate>,
 }
 
 /// 一条准入登记是否已过期（change add-cron-cross-vault-run-dec21 返修，纯函数单测直接驱动）：
@@ -1808,15 +1808,23 @@ impl CronRunner {
             .map(|(run_id, _)| run_id.clone())
             .collect();
         for run_id in stale {
-            if let Some(run) = self.admitting.remove(&run_id) {
-                run.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
-                logging::config_warning(
-                    "cron",
-                    &format!(
-                        "任务 {} 在许可等待期间被移除 / 暂停 / 换配置，已取消本次无人值守运行",
-                        run.task
-                    ),
-                );
+            // 原子分界：只取消 Waiting 态的准入（`AdmissionGate::cancel` 的 CAS 赢才退队）；
+            // 已 `Starting` 的不取消——登记保留到终态 / 起跑失败，`accept_run` / `finish` 照常收口。
+            let won = self
+                .admitting
+                .get(&run_id)
+                .map(|run| run.gate.cancel())
+                .unwrap_or(false);
+            if won {
+                if let Some(run) = self.admitting.remove(&run_id) {
+                    logging::config_warning(
+                        "cron",
+                        &format!(
+                            "任务 {} 在许可等待期间被移除 / 暂停 / 换配置，已取消本次无人值守运行",
+                            run.task
+                        ),
+                    );
+                }
             }
         }
     }
@@ -1959,9 +1967,9 @@ impl CronRunner {
             config::SessionShape::Dedicated => self.state.session_id(&task.id).map(str::to_string),
             config::SessionShape::New => None,
         };
-        // 排队取消信号：任务在 provider 许可等待期间被移除 / 暂停 / 换配置时，`apply_reload` 置位；
-        // 准入线程据此及时退队。
-        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        // 准入原子分界：任务在 provider 许可等待期间被移除 / 暂停 / 换配置时，`apply_reload` 置
+        // `Cancelled`；准入线程在取得许可并重核后、任何会话副作用之前 CAS `Waiting → Starting`。
+        let gate = cron::AdmissionGate::new();
         self.admitting.insert(
             run_id.clone(),
             AdmittingRun {
@@ -1974,19 +1982,19 @@ impl CronRunner {
                 vault_root: scheduled.vault_root.clone(),
                 session_id,
                 task_config: task.clone(),
-                cancel: std::sync::Arc::clone(&cancel),
+                gate: std::sync::Arc::clone(&gate),
             },
         );
         let app = self.app.clone();
         let thread_run_id = run_id.clone();
-        let thread_cancel = std::sync::Arc::clone(&cancel);
+        let thread_gate = std::sync::Arc::clone(&gate);
         let spawned = std::thread::Builder::new()
             .name("lumir-cron-admit".to_string())
             .spawn(move || {
                 // 准入线程的每一条出口都回到守护线程（`Admission` 消息）：panic 也算「未发起」，
                 // 否则那次准入登记会永远留着，该任务此后再也不派发。
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    admit_unattended(&app, &payload, &thread_cancel)
+                    admit_unattended(&app, &payload, &thread_gate)
                 }))
                 .unwrap_or_else(|_| Err("admission_panic".to_string()));
                 app.state::<CronRuntime>().send(CronMessage::Admission {
@@ -2976,7 +2984,7 @@ fn current_vault_root(app: &tauri::AppHandle) -> Option<PathBuf> {
 fn admit_unattended(
     app: &tauri::AppHandle,
     payload: &cron::Handoff,
-    cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    gate: &std::sync::Arc<cron::AdmissionGate>,
 ) -> Result<(), String> {
     let root = PathBuf::from(&payload.vault);
     // 注册表**只读**查找（不注册、不 sweep、不改 `last_opened_at`）；读不到按未登记处理
@@ -3005,7 +3013,7 @@ fn admit_unattended(
         payload.session_id.clone(),
         payload.model.clone(),
         payload.task.clone(),
-        cancel,
+        gate,
     )
     .map_err(|error| error.code)
 }
@@ -3902,7 +3910,7 @@ mod cron_runtime_tests {
                 model: None,
                 paused: false,
             },
-            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            gate: super::cron::AdmissionGate::new(),
         };
 
         // —— 回执先到：run_id 仍在 admitting。settle_run_for_finish 升格 + 补记开始。
@@ -3987,7 +3995,7 @@ mod cron_runtime_tests {
             vault_root: "/tmp/v".into(),
             session_id: None,
             task_config: task.clone(),
-            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            gate: super::cron::AdmissionGate::new(),
         };
         let scheduled_of = |task: &CronTask| ScheduledTask {
             task: task.clone(),
