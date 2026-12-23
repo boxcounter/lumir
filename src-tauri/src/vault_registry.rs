@@ -37,7 +37,11 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex, MutexGuard,
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use ts_rs::TS;
 /// 注册项稳定 id 的格式校验（id 同时是注册项与会话文件的**文件名**，因此这是路径逃逸
@@ -181,20 +185,123 @@ pub(crate) fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+// ---------------------------------------------------------------------------
+// 并发写安全（change fix-concurrent-write-safety-dec23）
+//
+// 探针实测（`.local/probes/cross-vault-dec23/out/p4-summary.txt`，2026-12-23）：旧实现的 tmp 名
+// 固定为 `<id>.json.tmp`，command 通道与启动恢复线程互相截断对方的 tmp，rename 可能把**空文件
+// 或半截内容**发布到最终路径——4 写者 × 2 万次写下读者 1.12% 读到不可解析、1.06% 读成「未登记」。
+// 模块头「读到的永远是某个完整版本」这条前提因此被推翻。三层防线：
+// 1. tmp 名唯一化（pid + 进程内序号 + 随机段）——写者互不共用路径；
+// 2. 进程内写锁——「读注册项 → 改 → 落盘」整段串行，读-改-写不再丢更新；
+// 3. 读侧解析失败重试一次（短退避）——读到一个正在被替换的中间态时不把它当成「未登记」。
+// 跨进程（两个 Lumir 实例）不在本批范围：唯一 tmp 名已让两边不共用路径，但读-改-写仍可能
+// 丢更新（后写者覆盖先写者），由下次 `sweep_registry` / 重新注册自愈。
+// ---------------------------------------------------------------------------
+
+/// 进程内注册表写锁：把「读注册项 → 改 → 落盘」整段串行化。
+///
+/// 取锁方 MUST 整段持有（读与写之间不得放锁），且持有期间 MUST NOT 再取一次——锁不可重入，
+/// 持锁路径上一律调 [`write_entry_unlocked`]。锁中毒（持锁线程 panic）视为可用：注册表写是
+/// best-effort 的记账面，不该让一次 panic 拖垮后续所有写。
+static REGISTRY_WRITE_LOCK: Mutex<()> = Mutex::new(());
+
+/// 进程内 tmp 序号：与 pid、随机段一起保证并发写者各拿一条独立 tmp 路径。
+static REGISTRY_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn registry_write_guard() -> MutexGuard<'static, ()> {
+    REGISTRY_WRITE_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// 本次写入的 tmp 路径：`<目标文件名>.tmp-{pid}-{seq}-{rand}`（同目录，保证 rename 原子）。
+///
+/// 名字里带 `.tmp-` 段与 pid / 序号 / 随机段：注册项 id 只允许 `[A-Za-z0-9_-]`（[`valid_id`]），
+/// 因此 tmp 名**不可能**与任何注册项文件同名，读者枚举注册表目录时把它当解析失败的项跳过。
+/// 旧实现的固定名 `<id>.json.tmp`（`path.with_extension("json.tmp")`）不再被使用。
+fn tmp_path_for(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("entry.json");
+    path.with_file_name(format!(
+        "{name}.tmp-{}-{}-{:016x}",
+        std::process::id(),
+        REGISTRY_TMP_SEQ.fetch_add(1, Ordering::Relaxed),
+        rand::random::<u64>(),
+    ))
+}
+
 /// 注册表项落盘（tmp + rename 原子替换，与 `vault_register` 同纪律）。
 /// 直接写目标文件会在崩溃窗口留下半个 JSON；注册项即身份，不冒失真风险。
-fn write_entry(path: &Path, v: &VaultWorkspace) -> std::io::Result<()> {
-    let tmp = path.with_extension("json.tmp");
+///
+/// **调用方必须已持有 [`REGISTRY_WRITE_LOCK`]**（读-改-写的整段在锁内）；独立调用请走
+/// [`write_entry`]。
+fn write_entry_unlocked(path: &Path, v: &VaultWorkspace) -> std::io::Result<()> {
     let bytes = serde_json::to_vec_pretty(v)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, path)
+    // 独占创建 tmp：撞名只可能是**崩溃残留**（上次进程已死、pid 被回收、随机段又恰好相同）。
+    // 此时换名重试，MUST NOT 截断或删除它——它可能是别的写者（跨进程）在途的 tmp。
+    let mut last_err = None;
+    for _ in 0..16 {
+        let tmp = tmp_path_for(path);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(mut file) => {
+                use std::io::Write;
+                if let Err(e) = file.write_all(&bytes) {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(e);
+                }
+                drop(file);
+                return fs::rename(&tmp, path).inspect_err(|_| {
+                    let _ = fs::remove_file(&tmp);
+                });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                last_err = Some(e);
+                continue;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "连续 16 次生成的临时文件名都撞上了残留文件",
+        )
+    }))
+}
+
+/// [`write_entry_unlocked`] 的带锁外壳：只用于**不涉及读-改-写**的独立落盘（测试夹具等）。
+/// 读-改-写的调用方（`vault_register` / `mark_opened_at` / `sweep_registry` /
+/// `restore_entry_at` / `remove_entry_at`）自己整段持锁并直接调 unlocked 版本。
+#[cfg(test)]
+fn write_entry(path: &Path, v: &VaultWorkspace) -> std::io::Result<()> {
+    let _guard = registry_write_guard();
+    write_entry_unlocked(path, v)
 }
 
 /// 读注册表项：读失败（不存在 / 不可读）与解析失败一律得到 `None`——注册表读取的容错
 /// 口径只此一处（治理、候选、按路径查找、列表共用），调用方各自决定 `None` 的后果。
+///
+/// **解析失败重试一次（短退避）**：读到字节却解析不了时，这一份可能是「另一个写者刚写完 tmp
+/// 还没 rename」的中间态，或跨进程写者的在途 tmp；重试一次再判 `None`，避免把瞬时中间态
+/// 读成「未登记 / 已损坏」。读不到（不存在 / 不可读）不重试——那是确定态。
 fn read_entry_file(path: &Path) -> Option<VaultWorkspace> {
-    serde_json::from_str(&fs::read_to_string(path).unwrap_or_default()).ok()
+    let text = fs::read_to_string(path).ok()?;
+    match serde_json::from_str(&text) {
+        Ok(v) => Some(v),
+        Err(_) => {
+            std::thread::sleep(Duration::from_millis(1));
+            let text = fs::read_to_string(path).ok()?;
+            serde_json::from_str(&text).ok()
+        }
+    }
 }
 
 /// 注册表惰性治理（best-effort：治理失败不影响打开主流程）：
@@ -204,6 +311,9 @@ fn read_entry_file(path: &Path) -> Option<VaultWorkspace> {
 ///
 /// 幂等：只在状态跃迁时写盘，收敛后重复执行不再产生写。返回本轮改写的项数。
 fn sweep_registry(now: i64) -> usize {
+    // 整段治理在写锁内：读注册项 → 判跃迁 → 落盘是一次读-改-写，放锁会让并发的
+    // `mark_opened` / `vault_register` 与本轮治理互相覆盖对方的字段。
+    let _guard = registry_write_guard();
     let Ok(d) = registry_dir() else {
         return 0;
     };
@@ -240,7 +350,7 @@ fn sweep_registry(now: i64) -> usize {
                 },
             }
         };
-        if write_entry(&path, &next).is_ok() {
+        if write_entry_unlocked(&path, &next).is_ok() {
             changed += 1;
         }
     }
@@ -359,6 +469,9 @@ pub fn vault_register(id: String, path: String) -> Result<VaultWorkspace, Comman
     let d = registry_dir()?;
     fs::create_dir_all(&d)
         .map_err(|_| CommandError::new("workspace_write", "无法创建 vault 注册表目录"))?;
+    // 「读上一版的 last_opened_at → 写整项」是一次读-改-写：整段在写锁内，否则并发的
+    // `mark_opened` / `sweep_registry` 会把本轮写入的字段覆盖掉（或反之）。
+    let _guard = registry_write_guard();
     // 注册 / 重映射即复位失效治理标记：该 id 重新绑定到了有效路径。`last_opened_at`
     // 不是治理标记（它是打开历史），重映射后显式保留——否则一次重定位就把该 vault 的
     // 排序打回末尾，而它并没有被重新打开。
@@ -371,7 +484,7 @@ pub fn vault_register(id: String, path: String) -> Result<VaultWorkspace, Comman
         archived_at: None,
         last_opened_at,
     };
-    write_entry(&d.join(format!("{}.json", v.id)), &v)
+    write_entry_unlocked(&d.join(format!("{}.json", v.id)), &v)
         .map_err(|_| CommandError::new("workspace_write", "无法写入 vault 注册表".to_string()))?;
     Ok(v)
 }
@@ -408,11 +521,13 @@ pub fn mark_opened(id: &str) {
 fn mark_opened_at(id: &str, now: i64) -> Result<(), CommandError> {
     valid_id(id)?;
     let path = registry_dir()?.join(format!("{id}.json"));
+    // 读-改-写整段在写锁内（见 [`REGISTRY_WRITE_LOCK`]）。
+    let _guard = registry_write_guard();
     let Some(mut v) = read_entry_file(&path) else {
         return Ok(());
     };
     v.last_opened_at = Some(now);
-    write_entry(&path, &v)
+    write_entry_unlocked(&path, &v)
         .map_err(|_| CommandError::new("workspace_write", "无法写入 vault 注册表"))
 }
 
@@ -554,6 +669,9 @@ fn remove_entry_at(
     id: &str,
 ) -> Result<Option<RemovedVault>, CommandError> {
     valid_id(id)?;
+    // 「读原值 → 删文件」与并发的 `mark_opened` / `vault_register` 互斥：否则删除之后仍可能被
+    // 一个读到旧值的写者把注册项写回（用户刚移除的 vault 复活）。
+    let _guard = registry_write_guard();
     let path = registry.join(format!("{id}.json"));
     let Some(v) = read_entry_file(&path) else {
         return Ok(None);
@@ -586,6 +704,8 @@ fn remove_entry_at(
 /// 用户已经重新加过同一 id）。不刷新 `last_opened_at`、不动 `last_vault`、不触发打开。
 fn restore_entry_at(registry: &Path, entry: &RemovedVault) -> Result<(), CommandError> {
     valid_id(&entry.id)?;
+    // 「目标已存在则不覆盖 → 落盘」是一次检查-写：整段在写锁内。
+    let _guard = registry_write_guard();
     let path = registry.join(format!("{}.json", entry.id));
     if path.exists() {
         return Ok(());
@@ -599,7 +719,7 @@ fn restore_entry_at(registry: &Path, entry: &RemovedVault) -> Result<(), Command
         archived_at: entry.archived_at,
         last_opened_at: entry.last_opened_at,
     };
-    write_entry(&path, &v)
+    write_entry_unlocked(&path, &v)
         .map_err(|_| CommandError::new("workspace_write", "无法写入 vault 注册表"))
 }
 
@@ -870,6 +990,190 @@ mod tests {
     // -----------------------------------------------------------------------
     // 列表移除与撤销（M646）：内核按注册表目录注入，全程不碰真实的 `~/.config/lumir`。
     // -----------------------------------------------------------------------
+
+    // -----------------------------------------------------------------------
+    // 并发写安全（change fix-concurrent-write-safety-dec23）
+    // -----------------------------------------------------------------------
+
+    /// tmp 名唯一化：连续生成的 tmp 路径两两不同、都在目标同目录（rename 原子），且都不是旧实现的
+    /// 固定名 `<id>.json.tmp`（`path.with_extension("json.tmp")`）。
+    #[test]
+    fn tmp_paths_are_unique_per_writer_and_never_the_legacy_fixed_name() {
+        let dir = TempDir::new();
+        let entry = dir.path().join("vault-a.json");
+        let legacy = entry.with_extension("json.tmp");
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..256 {
+            let tmp = tmp_path_for(&entry);
+            assert_ne!(
+                tmp, legacy,
+                "tmp 名 MUST NOT 回落旧实现的固定名（两个写者会互相截断它）"
+            );
+            assert_eq!(
+                tmp.parent(),
+                entry.parent(),
+                "tmp 必须与目标同目录（跨目录 rename 不原子）"
+            );
+            assert!(
+                seen.insert(tmp.clone()),
+                "tmp 名必须逐次唯一：{}",
+                tmp.display()
+            );
+        }
+    }
+
+    /// 旧实现的固定 tmp 名不再被踩：崩溃残留的 `<id>.json.tmp` 原样保留（既不被截断也不被删），
+    /// 正式注册项照常更新。旧实现会截断并重写它——两个写者因此互相截断对方的 tmp。
+    #[test]
+    fn write_entry_never_reuses_the_legacy_fixed_tmp_name() {
+        let dir = TempDir::new();
+        let path = dir.path().join("vault-a.json");
+        let legacy = path.with_extension("json.tmp");
+        fs::write(&legacy, "stale residue").expect("seed stale tmp");
+        let entry = VaultWorkspace {
+            id: "vault-a".to_string(),
+            path: "/tmp/vault-a".to_string(),
+            missing_since: None,
+            archived_at: None,
+            last_opened_at: None,
+        };
+        write_entry(&path, &entry).expect("write entry");
+        assert_eq!(
+            fs::read_to_string(&legacy).expect("read stale tmp"),
+            "stale residue",
+            "残留 tmp 不得被截断 / 覆盖"
+        );
+        assert_eq!(
+            read_entry_file(&path).expect("entry readable").id,
+            "vault-a"
+        );
+    }
+
+    /// 多写者（command 通道的 `vault_register` + 启动恢复线程的 `mark_opened`）+ 多读者压力：
+    /// 读者**零不可解析**、**零「未登记」误判**、写者零失败。
+    ///
+    /// 旧实现（固定 tmp 名、无写锁）：4 写者 × 2 万次写下读者 1.12% 读到不可解析、1.06% 读成
+    /// 「未登记」（`.local/probes/cross-vault-dec23/out/p4-race-bytes.txt`）。
+    #[test]
+    fn concurrent_writers_never_publish_partial_entries_and_readers_never_miss() {
+        const WRITERS: usize = 4;
+        const ITERS: usize = 5000;
+        let _serial = crate::test_support::xdg_test_lock();
+        let dir = TempDir::new();
+        _serial.set_config_home(dir.path());
+        let vault = dir.path().join("vault-under-test");
+        fs::create_dir_all(&vault).expect("create vault");
+        let vault = vault.canonicalize().expect("canonicalize vault");
+        let path_str = vault.display().to_string();
+        let id = "vault-probe-race";
+        vault_register(id.to_string(), path_str.clone()).expect("seed entry");
+        let entry = registry_dir()
+            .expect("registry dir")
+            .join(format!("{id}.json"));
+
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let parse_fail = std::sync::atomic::AtomicU64::new(0);
+        let unregistered = std::sync::atomic::AtomicU64::new(0);
+        let missing = std::sync::atomic::AtomicU64::new(0);
+        let write_err = std::sync::atomic::AtomicU64::new(0);
+        let reads = std::sync::atomic::AtomicU64::new(0);
+
+        std::thread::scope(|scope| {
+            let writers: Vec<_> = (0..WRITERS)
+                .map(|w| {
+                    let path_str = path_str.clone();
+                    let write_err = &write_err;
+                    scope.spawn(move || {
+                        for i in 0..ITERS {
+                            // 一半写者走 command 通道（整项重写），一半走启动恢复线程（只刷
+                            // last_opened_at）——探针 ④ 的两个既有写者。
+                            let outcome = if w % 2 == 0 {
+                                vault_register(id.to_string(), path_str.clone()).map(|_| ())
+                            } else {
+                                mark_opened_at(id, 1_757_000_000_000 + i as i64)
+                            };
+                            if outcome.is_err() {
+                                write_err.fetch_add(1, Ordering::SeqCst);
+                            }
+                            if i % 64 == 0 {
+                                std::thread::yield_now();
+                            }
+                        }
+                    })
+                })
+                .collect();
+            let readers: Vec<_> = (0..2)
+                .map(|_| {
+                    let entry = entry.clone();
+                    let vault = vault.clone();
+                    let stop = &stop;
+                    let parse_fail = &parse_fail;
+                    let unregistered = &unregistered;
+                    let missing = &missing;
+                    let reads = &reads;
+                    scope.spawn(move || {
+                        while !stop.load(Ordering::SeqCst) {
+                            reads.fetch_add(1, Ordering::SeqCst);
+                            // 直接读最终路径的字节（不走 read_entry_file 的重试）：磁盘上的注册项
+                            // 任何时刻都必须是某个写者的完整版本。
+                            match fs::read(&entry) {
+                                Ok(bytes) => {
+                                    let parsed =
+                                        serde_json::from_slice::<serde_json::Value>(&bytes);
+                                    let ok =
+                                        parsed.as_ref().is_ok_and(|v| v["id"].as_str() == Some(id));
+                                    if !ok {
+                                        parse_fail.fetch_add(1, Ordering::SeqCst);
+                                    }
+                                }
+                                Err(_) => {
+                                    missing.fetch_add(1, Ordering::SeqCst);
+                                }
+                            }
+                            if let Ok(false) = is_registered(&vault) {
+                                unregistered.fetch_add(1, Ordering::SeqCst);
+                            }
+                        }
+                    })
+                })
+                .collect();
+            // 写者全部跑完再停读者（读者在写者全部退出前持续取样）。
+            for handle in writers {
+                handle.join().expect("写者线程不得 panic");
+            }
+            stop.store(true, Ordering::SeqCst);
+            for handle in readers {
+                handle.join().expect("读者线程不得 panic");
+            }
+        });
+
+        assert_eq!(
+            write_err.load(Ordering::SeqCst),
+            0,
+            "写者零失败（唯一 tmp 名 + 写锁下 rename 不会撞上别人的 tmp）"
+        );
+        assert_eq!(
+            parse_fail.load(Ordering::SeqCst),
+            0,
+            "读者零不可解析（共 {} 次读）",
+            reads.load(Ordering::SeqCst)
+        );
+        assert_eq!(
+            missing.load(Ordering::SeqCst),
+            0,
+            "注册项文件任何时刻都必须在（rename 原子替换，不存在先删后建）"
+        );
+        assert_eq!(
+            unregistered.load(Ordering::SeqCst),
+            0,
+            "零「未登记」误判（共 {} 次读）",
+            reads.load(Ordering::SeqCst)
+        );
+        assert!(reads.load(Ordering::SeqCst) > 0, "读者应至少取样一次");
+        let final_entry = read_entry_file(&entry).expect("最终注册项可解析");
+        assert_eq!(final_entry.id, id);
+        assert_eq!(final_entry.path, path_str);
+    }
 
     /// 在注册表目录里落一条注册项（治理字段可缺省）。
     fn seed_entry(dir: &Path, id: &str, vault_path: &str, last_opened_at: Option<i64>) {

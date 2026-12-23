@@ -40,7 +40,7 @@
 //! 一个 20ms 主循环。
 
 use std::io::Read;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::OnceLock;
 
@@ -83,9 +83,18 @@ pub struct ToolContext<'a> {
 /// 会话级读账本（见 [`ToolContext::reads`]）。`Arc` 因为账本随会话存亡、工具执行借它。
 pub type ReadLedger = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>;
 
-/// 账本键：去掉前导 `./`，与模型在 read / patch 里写的同一路径对得上。
-fn ledger_key(path: &str) -> String {
-    path.trim_start_matches("./").to_string()
+/// 账本键：**解析后的规范化 vault 内绝对路径**（[`fs_io::resolve_in_vault_for_agent`] 的返回值）。
+///
+/// MUST NOT 在这里另写一份路径规范化（REVIEW.md「同一语义两处真源」条）：键由既有的解析真源给出，
+/// 因此同一个文件的不同写法（`notes//a.md` / `notes/./a.md` / `notes/a.md`，以及大小写不敏感文件系统上
+/// 的 `Notes/A.md`）落到同一个键。旧实现只去掉前导 `./`，换写法即查不到账本，allow 档于是回落
+/// 「执行时刻当前值」，本会话读后被外部改写的冲突信号丢失（探针
+/// `.local/probes/cross-vault-dec23/out/p1.txt` E6：三种写法 patch 均返回 ok）。
+///
+/// 调用方 MUST 传 [`fs_io::resolve_in_vault_for_agent`] 的返回值（`vault_read` 的 deny 闸与
+/// `vault_patch` 的 [`gate_existing_target`] 已经解析过一次，不重复解析）。
+fn ledger_key(resolved: &Path) -> String {
+    resolved.display().to_string()
 }
 
 /// hash 的展示形态（`3f2a…91c`）：错误信息与冲突块用，完整值不外露。
@@ -1068,10 +1077,14 @@ impl<'a> DenyFilter<'a> {
 
 /// 写类工具的**既有目标**闸（patch 的目标、move 的源、delete 的目标）：deny 命中按不存在
 ///（`fs_not_found`），再拦策略文件自身（`policy_file_protected`）。
-fn gate_existing_target(ctx: &ToolContext, rel: &str) -> Result<(), ToolOutput> {
-    fs_io::resolve_in_vault_for_agent(ctx.root, rel)
+/// 既有目标闸 + 解析后的规范化 vault 内绝对路径（[`fs_io::resolve_in_vault_for_agent`] 的返回值，
+/// 写类工具的账本键取它，见 [`ledger_key`]）。
+fn gate_existing_target(ctx: &ToolContext, rel: &str) -> Result<PathBuf, ToolOutput> {
+    let resolved = fs_io::resolve_in_vault_for_agent(ctx.root, rel)
         .map_err(|e| ToolOutput::from_command_error(&e))?;
-    fs_io::gate_policy_file_for_agent(ctx.root, rel).map_err(|e| ToolOutput::from_command_error(&e))
+    fs_io::gate_policy_file_for_agent(ctx.root, rel)
+        .map_err(|e| ToolOutput::from_command_error(&e))?;
+    Ok(resolved)
 }
 
 /// 会带走整棵子树的写类动作（vault_move 的源、vault_delete 的目标）的**子树闸**：目录子树里
@@ -1705,9 +1718,12 @@ fn vault_read(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         Err(output) => return output,
     };
     // deny 闸（design §3）：命中与不存在同形（`fs_not_found`），正文不读。
-    if let Err(e) = fs_io::resolve_in_vault_for_agent(ctx.root, &input.path) {
-        return ToolOutput::from_command_error(&e);
-    }
+    // 解析结果同时是账本键的来源（见 [`ledger_key`]）：同一次解析既过 deny 闸、也定键，
+    // 不再按模型写的原样字符串记账。
+    let resolved = match fs_io::resolve_in_vault_for_agent(ctx.root, &input.path) {
+        Ok(resolved) => resolved,
+        Err(e) => return ToolOutput::from_command_error(&e),
+    };
     // 内容与读时 hash 取自**同一次读到的字节**（读账本的基准不能是另一次读：两次读之间文件被改，
     // 账本就会记下模型没看到的版本，之后的写入比对因此放行过期写）。
     let (content, read_revision) = match fs_io::read_text_snapshot(ctx.root, &input.path) {
@@ -1760,7 +1776,7 @@ fn vault_read(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         ledger
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(ledger_key(&input.path), read_revision);
+            .insert(ledger_key(&resolved), read_revision);
     }
     ToolOutput::ok(serde_json::json!({
         "path": input.path,
@@ -2092,10 +2108,13 @@ fn vault_patch(
         Ok(input) => input,
         Err(output) => return output,
     };
-    if let Err(output) = gate_existing_target(ctx, &input.path) {
-        return output;
-    }
-    let key = ledger_key(&input.path);
+    // 账本键取闸的解析结果（见 [`ledger_key`]）：`notes//a.md` / `notes/./a.md` / 大小写变体与
+    // `notes/a.md` 落到同一个键，读后被外部改写的冲突信号不再因写法不同而丢失。
+    let resolved = match gate_existing_target(ctx, &input.path) {
+        Ok(resolved) => resolved,
+        Err(output) => return output,
+    };
+    let key = ledger_key(&resolved);
     let read_hash = ctx.reads.as_ref().and_then(|ledger| {
         ledger
             .lock()
@@ -3430,7 +3449,9 @@ mod tests {
         let out = vault_read(&serde_json::json!({"path": "a.md"}), &c);
         assert!(out.succeeded());
         let returned = out.value["content"].as_str().unwrap();
-        let recorded = ledger.lock().unwrap().get("a.md").cloned().unwrap();
+        // 账本键是解析后的规范化 vault 内绝对路径（[`ledger_key`]），不是模型写的原样字符串。
+        let key = ledger_key(&fs_io::resolve_in_vault_for_agent(&root, "a.md").unwrap());
+        let recorded = ledger.lock().unwrap().get(&key).cloned().unwrap();
         // 内容无截断（短文件）时，去掉逐行行号前缀后的返回内容 + 结尾换行 = 文件字节；其 SHA-256
         // 必须等于账本记录（前缀只属于视图，change number-vault-read-lines-dec19）。
         let body: String = returned
@@ -3454,6 +3475,64 @@ mod tests {
         let out = execute_with_revision("vault_patch", &patch_args(), &c, Some(&stale), &|| false);
         assert!(!out.succeeded());
         assert_eq!(out.value["code"], "document_conflict");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 账本键按**解析后的规范化 vault 内路径**（[`ledger_key`]）：读 `notes/a.md` 之后文件被外部
+    /// 改写，再用三种写法 patch 同一个文件，全部必须判 `document_conflict`、一个字节都不写。
+    ///
+    /// 旧实现只去掉前导 `./`：`notes//a.md` / `notes/./a.md` / 大小写变体查不到账本，allow 档回落
+    /// 「执行时刻当前值」，本会话读后被外部改写的冲突信号丢失（探针
+    /// `.local/probes/cross-vault-dec23/out/p1.txt` E6：三种写法 patch 均返回 ok）。
+    #[test]
+    fn ledger_key_follows_the_resolved_path_across_spellings() {
+        let (root, policy) = fixture_vault("ledger-spellings");
+        std::fs::create_dir_all(root.join("notes")).unwrap();
+        std::fs::write(root.join("notes/a.md"), "旧 一\n").unwrap();
+        let ledger = ReadLedger::default();
+        let c = ledger_ctx(&root, &policy, &ledger);
+        assert!(
+            vault_read(&serde_json::json!({"path": "notes/a.md"}), &c).succeeded(),
+            "先按规范写法读一次"
+        );
+        // 另一会话 / 用户在读之后改了文件。
+        std::fs::write(root.join("notes/a.md"), "旧 一\n外部追加\n").unwrap();
+        let before = std::fs::read(root.join("notes/a.md")).unwrap();
+
+        let canonical = fs_io::resolve_in_vault_for_agent(&root, "notes/a.md").unwrap();
+        let mut variants = vec!["notes//a.md", "notes/./a.md", "./notes/a.md"];
+        // 大小写变体只在大小写不敏感的文件系统上指向同一个文件（macOS 默认 APFS）；敏感文件系统
+        // 上它根本解析不到目标，不在本判据内——按解析结果实测决定是否纳入。
+        if fs_io::resolve_in_vault_for_agent(&root, "Notes/A.md").is_ok_and(|p| p == canonical) {
+            variants.push("Notes/A.md");
+        }
+        for variant in variants {
+            let args = serde_json::json!({
+                "path": variant,
+                "edits": [{"old_string": "旧", "new_string": "新"}],
+            });
+            // allow 档（无预览基准）：判据全靠读账本命中。
+            let out = vault_patch(&args, &c, None);
+            assert!(!out.succeeded(), "{variant} 必须被拒：{out:?}");
+            assert_eq!(
+                out.value["code"], "document_conflict",
+                "{variant} 必须拿到 document_conflict：{out:?}"
+            );
+            assert_eq!(
+                std::fs::read(root.join("notes/a.md")).unwrap(),
+                before,
+                "{variant}：未写入任何内容"
+            );
+        }
+        // 账本里只有一条记录，键就是解析后的路径（三种写法共用它）。
+        let entries = ledger.lock().unwrap();
+        assert_eq!(
+            entries.len(),
+            1,
+            "账本按文件记账，不按写法记账：{entries:?}"
+        );
+        assert!(entries.contains_key(&ledger_key(&canonical)));
+        drop(entries);
         std::fs::remove_dir_all(&root).ok();
     }
 

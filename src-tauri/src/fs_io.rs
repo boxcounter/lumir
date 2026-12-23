@@ -1253,6 +1253,10 @@ pub fn rename_entry(
     rel: &str,
     new_name: &str,
 ) -> Result<String, CommandError> {
+    // 进程内写锁：「目标是否已存在」探测 → 复查 → rename 是一次检查-写。两个进程内写者把不同源
+    // 改名到同一个目标名时，锁让第二个写者必然看到目标已存在并拿到 `fs_already_exists`
+    // （与 [`CAS_WRITE_LOCK`] 同一把锁；跨进程仍是「复查 + 极窄窗口」，见函数文档）。
+    let _cas = cas_write_guard();
     let from = resolve_in_vault(root, rel)?;
     policy.validate_not_hidden(rel, &from)?;
     let parent_rel = parent_rel_of(rel).to_string();
@@ -1309,6 +1313,9 @@ pub fn fs_move_entry(
         )
         .param("rel", from_rel));
     }
+    // 进程内写锁（与 [`rename_entry`] 同一把，见 [`CAS_WRITE_LOCK`]）：目标存在性探测与 rename
+    // 之间不再有进程内的插空窗口。
+    let _cas = cas_write_guard();
     let from = resolve_in_vault(root, from_rel)?;
     policy.validate_not_hidden(from_rel, &from)?;
     let to_name = match to_rel.rsplit('/').next() {
@@ -1809,6 +1816,33 @@ enum RenameGuard<'a> {
 /// 因此这里只做「名字唯一」，不引入锁。
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
+/// **进程内 CAS 写锁**（change fix-concurrent-write-safety-dec23）。
+///
+/// 探针实测（`.local/probes/cross-vault-dec23/out/p1b.txt`，2026-12-23）：写核心的 CAS 是
+/// 「读字节 → 比 hash → 写 tmp → `sync_all` → rename 前重取 stat」，rename 前的 stat 守卫只**收窄**
+/// 窗口、不提供互斥。两个进程内写者以同一基准在同一窗口起跑时，1000 轮里 89 轮两边都返回 ok，
+/// 后写者静默覆盖先写者（落盘内容始终完整，被覆盖的写入没有任何冲突信号）。
+///
+/// 这把锁把「读当前字节 → 比对 → 落盘」的**整段**串行化：同进程内第二个写者必然看到第一个写者
+/// 造成的变化，拿到 `document_conflict`（或 `fs_already_exists`），不再静默覆盖。持有范围是
+/// [`save_document`] / [`fs_patch_file`] / [`rename_entry`] / [`fs_move_entry`] 四条「读-比-写」
+/// 路径的整个函数体（含落盘后回读 revision 那一步，保证返回值描述的是自己这次写入）。
+///
+/// 边界与取舍：
+/// - **不覆盖跨进程**（两个 Lumir 实例）：锁是进程内的，跨实例仍只有 rename 前的 stat 守卫，
+///   窗口收窄到微秒级但不为零——本批不做平台原子排他改名；
+/// - **无关文件的写入也被串行**（一把全局锁）：文档保存 / patch 是低频动作，代价可接受；
+///   `write_bytes_atomic` 本身**不取锁**（附件内容寻址写入靠 `RejectExisting` 守卫去重，
+///   没有「后写者覆盖先写者」的丢失面），因此既有的并发写测试语义不变；
+/// - 锁不可重入：持锁路径上 MUST NOT 再调用同样取锁的函数（`write_document_atomic` 与
+///   `write_bytes_atomic` 都不取锁，四条路径之间也不互相调用）。
+static CAS_WRITE_LOCK: Mutex<()> = Mutex::new(());
+
+/// 取 [`CAS_WRITE_LOCK`]（锁中毒视为可用：一次 panic 不该让后续所有写入死锁）。
+fn cas_write_guard() -> std::sync::MutexGuard<'static, ()> {
+    CAS_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// 新建本次写入独占的 tmp 文件，返回 `(路径, 已打开的句柄)`。
 ///
 /// 名字形如 `.{name}.lumir-{pid}-{seq}-{rand}`：同进程由序号分开，多实例由 pid 分开，
@@ -1986,6 +2020,10 @@ pub fn save_document(
             "不支持保存该文件类型（图片 / 二进制文件）",
         ));
     }
+    // 进程内 CAS 写锁：取快照 → 读 revision → 比对 → 落盘 → 回读 revision 整段串行（见
+    // [`CAS_WRITE_LOCK`]）。同进程内第二个写者因此必然看到第一个写者造成的变化并拿到
+    // `document_conflict`，不再静默覆盖。
+    let _cas = cas_write_guard();
     let target = resolve_in_vault(root, rel)?;
     // 快照先于读内容（见函数文档）：它描述的是「被校验的那份字节所在的那一代文件」。
     let snapshot = stat_snapshot(&target).map_err(|e| {
@@ -2072,6 +2110,9 @@ pub fn fs_patch_file(
             CommandError::new("patch_invalid", "edits 为空，没有可应用的编辑").param("rel", rel),
         );
     }
+    // 进程内 CAS 写锁：取快照 → 读字节 → 比 hash → 应用编辑 → 落盘 → 回读 revision 整段串行
+    // （见 [`CAS_WRITE_LOCK`]）。
+    let _cas = cas_write_guard();
     let target = resolve_in_vault(root, rel)?;
     policy.validate_not_hidden(rel, &target)?;
     // 快照先于读内容（见函数文档的 CAS 窗口收窄节）：它描述的是「被校验的那份字节所在的那
@@ -4433,6 +4474,153 @@ mod tests {
         PatchEdit {
             old_string: old.to_string(),
             new_string: new.to_string(),
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // 进程内 CAS 写互斥（change fix-concurrent-write-safety-dec23）
+    // -----------------------------------------------------------------------
+
+    /// 两个写者以**同一基准**同时起跑（`vault_patch` 用的 [`fs_patch_file`]）：1000 轮里必须
+    /// **恰好一方成功、零双成功**，落败方拿到 `document_conflict`，落盘内容是胜者的完整结果。
+    ///
+    /// 旧实现只有 rename 前的 stat 守卫（收窄窗口、无互斥）：探针实测 1000 轮里 89 轮两边都返回
+    /// ok，后写者静默覆盖先写者且被覆盖方拿不到任何冲突信号
+    /// （`.local/probes/cross-vault-dec23/out/p1b.txt` F2）。
+    #[test]
+    fn concurrent_patchers_with_the_same_baseline_never_both_succeed() {
+        const ROUNDS: usize = 1000;
+        let v = TempVault::new();
+        let policy = v.policy();
+        let root = v.0.clone();
+        for round in 0..ROUNDS {
+            std::fs::write(root.join("note.md"), "base\n").unwrap();
+            let baseline = file_revision(&root, "note.md").unwrap();
+            let barrier = Arc::new(std::sync::Barrier::new(2));
+            let results: Vec<Result<String, CommandError>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = ["A", "B"]
+                    .into_iter()
+                    .map(|mark| {
+                        let root = &root;
+                        let policy = &policy;
+                        let baseline = baseline.clone();
+                        let barrier = Arc::clone(&barrier);
+                        scope.spawn(move || {
+                            barrier.wait();
+                            fs_patch_file(root, policy, "note.md", &[edit("base", mark)], &baseline)
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            let ok = results.iter().filter(|r| r.is_ok()).count();
+            assert_eq!(
+                ok, 1,
+                "第 {round} 轮：必须恰好一方成功（零双成功、零双失败）：{results:?}"
+            );
+            let loser = results
+                .iter()
+                .find_map(|r| r.as_ref().err())
+                .expect("恰好一方失败");
+            assert_eq!(
+                loser.code, "document_conflict",
+                "第 {round} 轮：落败方必须拿到 document_conflict：{loser:?}"
+            );
+            let landed = std::fs::read_to_string(root.join("note.md")).unwrap();
+            assert!(
+                landed == "A\n" || landed == "B\n",
+                "第 {round} 轮：落盘内容必须是胜者的完整结果：{landed:?}"
+            );
+        }
+    }
+
+    /// 同一个判据在**编辑器保存**（[`save_document`]）上成立：两个保存者以同一 revision 同时起跑，
+    /// 恰好一方成功。保存与 patch 共用同一把进程内锁（[`CAS_WRITE_LOCK`]）。
+    #[test]
+    fn concurrent_savers_with_the_same_baseline_never_both_succeed() {
+        const ROUNDS: usize = 200;
+        let v = TempVault::new();
+        let root = v.0.clone();
+        for round in 0..ROUNDS {
+            std::fs::write(root.join("note.md"), "base\n").unwrap();
+            let baseline = file_revision(&root, "note.md").unwrap();
+            let barrier = Arc::new(std::sync::Barrier::new(2));
+            let results: Vec<Result<String, CommandError>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = ["A", "B"]
+                    .into_iter()
+                    .map(|mark| {
+                        let root = &root;
+                        let baseline = baseline.clone();
+                        let barrier = Arc::clone(&barrier);
+                        scope.spawn(move || {
+                            barrier.wait();
+                            save_document(root, "note.md", &baseline, &format!("{mark}\n"))
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            let ok = results.iter().filter(|r| r.is_ok()).count();
+            assert_eq!(
+                ok, 1,
+                "第 {round} 轮：必须恰好一方成功（零双成功、零双失败）：{results:?}"
+            );
+            let loser = results
+                .iter()
+                .find_map(|r| r.as_ref().err())
+                .expect("恰好一方失败");
+            assert_eq!(loser.code, "document_conflict", "第 {round} 轮：{loser:?}");
+        }
+    }
+
+    /// 进程内写锁同样覆盖「检查目标是否已存在 → rename」这条路径：两个写者把不同源改名到同一个
+    /// 目标名时，第二个写者必然看到目标已存在并拿到 `fs_already_exists`（旧实现是「复查 + 极窄
+    /// 窗口」，两个进程内写者可以双双通过复查、后 rename 者静默覆盖先 rename 者）。
+    #[test]
+    fn concurrent_renames_onto_the_same_target_never_overwrite_each_other() {
+        const ROUNDS: usize = 200;
+        let v = TempVault::new();
+        let policy = v.policy();
+        let root = v.0.clone();
+        for round in 0..ROUNDS {
+            std::fs::write(root.join("a.md"), "A").unwrap();
+            std::fs::write(root.join("b.md"), "B").unwrap();
+            // 上一轮的胜者已经把目标名占了：每轮从「目标不存在」起跑。
+            let _ = std::fs::remove_file(root.join("target.md"));
+            let barrier = Arc::new(std::sync::Barrier::new(2));
+            let results: Vec<Result<String, CommandError>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = ["a.md", "b.md"]
+                    .into_iter()
+                    .map(|src| {
+                        let root = &root;
+                        let policy = &policy;
+                        let barrier = Arc::clone(&barrier);
+                        scope.spawn(move || {
+                            barrier.wait();
+                            rename_entry(root, policy, src, "target.md")
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            let ok = results.iter().filter(|r| r.is_ok()).count();
+            assert_eq!(ok, 1, "第 {round} 轮：必须恰好一方改名成功：{results:?}");
+            let loser = results
+                .iter()
+                .find_map(|r| r.as_ref().err())
+                .expect("恰好一方失败");
+            assert_eq!(loser.code, "fs_already_exists", "第 {round} 轮：{loser:?}");
+            // 胜者的源文件已搬走、落败方的源文件原样保留（没有被覆盖掉）。
+            let survivors: Vec<&str> = ["a.md", "b.md"]
+                .into_iter()
+                .filter(|name| root.join(name).exists())
+                .collect();
+            assert_eq!(survivors.len(), 1, "第 {round} 轮：恰好一个源文件留在原地");
+            let landed = std::fs::read_to_string(root.join("target.md")).unwrap();
+            assert!(
+                landed == "A" || landed == "B",
+                "第 {round} 轮：目标内容必须是胜者的完整内容：{landed:?}"
+            );
         }
     }
 
