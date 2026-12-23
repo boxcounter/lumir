@@ -25,7 +25,7 @@
       闭集合；交互发送路径与子运行 MUST NOT 拿到它——实现期核对 `TOOL_NAMES` 同时是子运行白名单的界，
       补一条单测断言「子运行的工具清单里没有它」
 - [x] 2.3 工具描述写明调用时机（运行做完了、结果在某个文件的某个位置时调用它）与「它不会自己打开文件」；
-      **不改**「定时任务」固定段正文（该 requirement 已被在途 change MODIFIED）
+      **不改**「定时任务」固定段正文（该 requirement 已被已归档 change MODIFIED）
 - [x] 2.4 **AI 入口**：重新生成 `lumir` skill（`scripts/gen-lumir-skill.mjs`）并 `--check`；`src/bindings/**`
       的 ts-rs 重导出随实现提交
 - [x] 2.5 回扫既有断言：cron 交接白名单件数的测试（`src-tauri/src/cron.rs` 与

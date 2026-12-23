@@ -267,9 +267,8 @@ MODIFIED；这里只列 spec 正文里对应的位置，供 reviewer 对账：
    明确说两份实现在 frontmatter / 围栏代码 / setext 上的口径差异**未逐条对拍**。支持多级路径要么新写第三份
    下钻（撞 ADR 0013 第 3 条），要么新增一条 IPC 走 Rust 索引（引入索引新鲜度问题）。同名标题出现多次时
    按「无法确定位置」降级，不猜。
-4. **依赖已归档 change**。master 上没有 `Trigger::Manual`（`src-tauri/src/cron.rs` 第 70–82 行）；
-   `add-cron-task-visibility-dec20`（已归档）的实现分支 `impl-cron-visibility-v2-dec21` 已引入
-   `Trigger::Manual` 与 `cron_run_now`。本 change 的运行记录快照与任务列表行入口依赖它先落地；台账条目
+4. **依赖已归档 change**。`Trigger::Manual` 与 `cron_run_now` 已随 `add-cron-task-visibility-dec20`（已归档）
+   进入 master（`src-tauri/src/cron.rs`、`src-tauri/src/commands.rs`）。本 change 的运行记录快照与任务列表行入口依赖它先落地；台账条目
    带落地目标、结果通知点击落地、无人值守回报这三块只依赖已归档的既有链路。
 5. **与已归档 change `fix-cron-rejection-notice-dec21` 的提示呈现交叠**。那个 change 也在改 cron 的 app 内
    提示（锚 modeline、8 秒、动作按钮）。本 change 的终态提示锚点沿用既有提示归属解析（`harnessPaneMount()`），
