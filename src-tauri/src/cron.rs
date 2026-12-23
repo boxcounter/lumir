@@ -46,10 +46,11 @@ use crate::commands::CommandError;
 use crate::config::{
     CronTask, CronTaskIssue, CronWeekday, DeliveryPolicy, SessionShape, UiLanguage,
 };
+use crate::fs_io;
 use crate::harness::run::{
     ApprovalPolicy, RunBudget, RunOrigin, RunSpec, SessionTarget, ToolPolicy,
 };
-use crate::harness::tools::TOOL_NAMES;
+use crate::harness::tools::{LANDING_TOOL_NAME, TOOL_NAMES};
 
 /// 定时器 tick 周期：30s 一次纯内存比较（design §4.1）。任务量在几十条以内无感。
 pub const TICK: Duration = Duration::from_secs(30);
@@ -719,12 +720,17 @@ pub fn handoff(input: &HandoffInput<'_>) -> Handoff {
                     key: input.run_id.to_string(),
                 }
             },
-            // cron 运行与交互路径同权：全部 9 件 vault 操作工具（编排工具 `task` 不在
-            // `TOOL_NAMES` 里，cron 也不是委派的父回合）。这份白名单是**被执行**的契约值：
-            // `SessionContext` 构造时按它过滤工具定义（M602），`subagents.enabled` 打开也不会
-            // 把 `task` 带进无人值守运行。
+            // cron 运行的白名单 = 9 件 vault 操作工具 + 落地位置回报工具（10 件，仍是闭集合）。
+            // 落地工具**不在** `TOOL_NAMES`（`TOOL_NAMES` 同时是子运行定义白名单的界，加进去会让
+            // 子运行也拿到它），因此这里显式拼 10 件白名单——编排工具 `task` 不在 `TOOL_NAMES`
+            // 里，cron 也不是委派的父回合。这份白名单是**被执行**的契约值：`SessionContext` 构造时
+            // 按它过滤工具定义（M602），`subagents.enabled` 打开也不会把 `task` 带进无人值守运行。
             tool_policy: ToolPolicy {
-                allow: TOOL_NAMES.iter().map(|name| (*name).to_string()).collect(),
+                allow: TOOL_NAMES
+                    .iter()
+                    .map(|name| (*name).to_string())
+                    .chain(std::iter::once(LANDING_TOOL_NAME.to_string()))
+                    .collect(),
             },
             budget: RunBudget {
                 max_rounds: input.loop_max,
@@ -748,6 +754,148 @@ pub fn handoff(input: &HandoffInput<'_>) -> Handoff {
         },
         model: input.task.model.clone(),
     }
+}
+
+// ---------------------------------------------------------------------------
+// 落地位置回报（ADR 0015 第 5 条）：执行者在运行结果里回报「点击后打开哪个文件、定位到哪里」
+// ---------------------------------------------------------------------------
+
+/// 落地目标快照。状态文件与通知里只落 vault 相对 `path`（不含 vault 根），MUST NOT 落任何
+/// 绝对路径；`revision` 是回报时刻的文件内容指纹（后端计算，与 `fs_io::file_revision` 逐字相同）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LandingReport {
+    /// vault 相对路径（经 `fs_io::resolve_in_vault_for_agent` 校验，MUST NOT 是绝对路径）。
+    pub path: String,
+    /// 单段标题文本（精确匹配、区分大小写；可选）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
+    /// 1-based 行号（可选）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    /// 回报时刻的文件内容 sha256（后端在回报时读文件计算，MUST NOT 接受执行者提供的指纹）。
+    pub revision: String,
+}
+
+/// 回报校验错误（工具回执的结构化错误码 + 人话）。
+#[derive(Debug, Clone)]
+pub struct LandingError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl LandingError {
+    fn path_invalid(message: &'static str) -> Self {
+        Self {
+            code: "landing_path_invalid",
+            message: message.to_string(),
+        }
+    }
+
+    fn path_escape() -> Self {
+        Self {
+            code: "landing_path_escape",
+            message: "回报的 path 必须是目标 vault 内的相对路径".to_string(),
+        }
+    }
+
+    /// 「不存在 / deny / 非文件」三种成因共用这一条——回执与错误码逐字相同，执行者无法据此
+    /// 判断目标是否存在（spec「目标不存在与不可见同形」）。
+    fn target_unreadable() -> Self {
+        Self {
+            code: "landing_target_unreadable",
+            message: "运行结果指向的文件不存在或不可读".to_string(),
+        }
+    }
+}
+
+/// `path` 形状上限（与前端 `isWellFormedVaultPath` 的上限同口径）。
+const LANDING_PATH_MAX: usize = 1024;
+/// `heading` 单段标题文本的上限（字符数）。
+const LANDING_HEADING_MAX: usize = 200;
+
+/// 校验一笔回报并产出带 `revision` 的 `LandingReport`。校验顺序（design §2.2）：
+/// `path` 形状 → vault 边界（agent deny 闸，命中与「不存在」同形）→ 可读文件（算 revision）
+/// → `heading` / `line` 形状。任一失败整笔丢弃并返回结构化错误，MUST NOT 部分采纳。
+///
+/// `root` 是本次运行的目标 vault 根（`ToolContext::root`），MUST NOT 用执行者给的任何根。
+pub fn validate_landing(
+    root: &Path,
+    path: &str,
+    heading: Option<&str>,
+    line: Option<u32>,
+) -> Result<LandingReport, LandingError> {
+    // 1. path 形状（design §2.2 第 1 步）。
+    if path.is_empty() || path.len() > LANDING_PATH_MAX {
+        return Err(LandingError::path_invalid(
+            "path 不能为空且不能超过 1024 字符",
+        ));
+    }
+    // 2. vault 边界（agent deny 闸）：逃逸（绝对路径 / .. / 符号链接）与「不存在 / deny」分两个
+    // 错误码；deny 命中与「不存在」同形（resolve_in_vault_for_agent 返回同一 fs_not_found）。
+    let canonical = match fs_io::resolve_in_vault_for_agent(root, path) {
+        Ok(canonical) => canonical,
+        Err(error) if error.code == "fs_path_escape" => return Err(LandingError::path_escape()),
+        Err(_) => return Err(LandingError::target_unreadable()),
+    };
+    // 3. 可读文件 + revision（后端计算）。
+    let revision =
+        fs_io::file_revision(root, path).map_err(|_| LandingError::target_unreadable())?;
+    // 4. heading 形状（design §2.2 第 4 步）。
+    if let Some(heading) = heading {
+        let heading = heading.trim();
+        if heading.is_empty()
+            || heading.contains('\n')
+            || heading.chars().count() > LANDING_HEADING_MAX
+        {
+            return Err(LandingError::path_invalid(
+                "heading 若给出必须是非空、不含换行、不超过 200 字符的单段标题文本",
+            ));
+        }
+    }
+    // 5. line 形状（design §2.2 第 5 步）。
+    if let Some(line) = line {
+        if line == 0 {
+            return Err(LandingError::path_invalid("line 若给出必须是 ≥ 1 的行号"));
+        }
+    }
+    // 存规范化后的 vault 相对路径（canonical 真身折回相对形态，不是模型给的原样 path）：`./` 前缀与
+    // 符号链接组件都归一，与前端 openFile / fsReadSnapshot 的解析同一份真身。
+    let rel = vault_relative(root, &canonical).unwrap_or_else(|| path.to_string());
+    Ok(LandingReport {
+        path: rel,
+        heading: heading.map(|heading| heading.trim().to_string()),
+        line,
+        revision,
+    })
+}
+
+/// canonical 绝对路径折回 vault 相对路径（`/` 分隔）；不是 vault 内路径时为 None。
+fn vault_relative(root: &Path, canonical: &Path) -> Option<String> {
+    let canon_root = root.canonicalize().ok()?;
+    let rel = canonical.strip_prefix(&canon_root).ok()?;
+    let mut parts: Vec<&str> = Vec::new();
+    for component in rel.components() {
+        // canonicalize 之后不存在 CurDir / ParentDir / RootDir，只会有 Normal 组件；
+        // 任一组件非 UTF-8 就整条退回（filter_map 会静默少一段，拼出错的路径；P3-1）。
+        if let std::path::Component::Normal(name) = component {
+            parts.push(name.to_str()?);
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// 落地位置回报端口（tasks 1.1）：契约在 `cron.rs`，实现落 `lib.rs`，单测用替身。
+///
+/// `root` 是本次运行的目标 vault 根。实现负责：校验（`validate_landing`）、按 run_id 覆盖
+/// 存储（多次回报以最后一次为准）、落 `cron_landing_reported` / `cron_landing_rejected` 诊断。
+pub trait LandingPort: Send + Sync {
+    fn report(
+        &self,
+        root: &Path,
+        path: &str,
+        heading: Option<&str>,
+        line: Option<u32>,
+    ) -> Result<(), LandingError>;
 }
 
 // ---------------------------------------------------------------------------
@@ -1105,7 +1253,8 @@ impl RunStatus {
 }
 
 /// 一条运行记录。字段只含开始时间、来源、终态、会话标识与失败归类（spec「运行记录」）——
-/// MUST NOT 记录 prompt、运行正文或 vault 路径。
+/// MUST NOT 记录 prompt、运行正文或 vault **绝对**路径。落地目标（可选）只含 vault **相对**路径
+/// （见 LandingReport 与「落地目标的终态快照」）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunRecord {
     /// 开始时间（unix 毫秒）。
@@ -1121,6 +1270,9 @@ pub struct RunRecord {
     /// 该次运行由「再试一次」发起（时间线行据此标「重试成功」）。缺省 `false`。
     #[serde(default, skip_serializing_if = "is_false")]
     pub retry: bool,
+    /// 落地目标快照（本次运行回报的落地位置；终态时写入，无回报为 None）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing: Option<LandingReport>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -1358,6 +1510,7 @@ impl CronState {
             session_id: None,
             failure: None,
             retry,
+            landing: None,
         });
         while records.len() > RUNS_MAX {
             records.remove(0);
@@ -1365,7 +1518,7 @@ impl CronState {
     }
 
     /// 运行终态：把该任务最新一条 `in_flight` 记录更新为 `completed` / `failed` 并写会话标识
-    /// 与失败归类（闭集合码；成功时恒为 `None`）。
+    /// 与失败归类（闭集合码；成功时恒为 `None`）与落地目标快照（无回报为 `None`，与终态同一次落盘）。
     /// 同一任务同一时刻至多一个在途运行（并发互斥），「最新一条 in_flight」就是唯一的那条。
     pub fn record_run_finish(
         &mut self,
@@ -1373,6 +1526,7 @@ impl CronState {
         ok: bool,
         session_id: Option<String>,
         failure: Option<RunFailure>,
+        landing: Option<LandingReport>,
     ) {
         let Some(records) = self.runs.get_mut(task) else {
             return;
@@ -1389,6 +1543,7 @@ impl CronState {
         {
             record.status = status;
             record.failure = if ok { None } else { failure };
+            record.landing = landing;
             if session_id.is_some() {
                 record.session_id = session_id;
             }
@@ -1405,6 +1560,7 @@ impl CronState {
             session_id: None,
             failure: None,
             retry: false,
+            landing: None,
         });
         while records.len() > RUNS_MAX {
             records.remove(0);
@@ -1623,6 +1779,9 @@ pub struct NoticeRecord {
     /// 该次运行的会话标识（结果 / 失败通知在场；到点通知没有）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// 落地目标快照（结果 / 失败通知在终态时写入；到点通知投递时还没有回报，恒为 None）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing: Option<LandingReport>,
 }
 
 /// 已校验的点击上下文（§5.2）：两个入口交出**同一形状**，处置层只按它分叉。
@@ -1639,6 +1798,8 @@ pub struct ClickContext {
     pub kind: NoticeKind,
     /// 该条通知的**快照**会话标识（到点通知为 `None`）。
     pub session_id: Option<String>,
+    /// 该条通知的**快照**落地目标（结果 / 失败通知在终态时写入；到点通知为 None）。
+    pub landing: Option<LandingReport>,
     /// 派发本地日期（跨进程通道已校验等于今天）。
     pub date: String,
 }
@@ -1651,6 +1812,7 @@ impl ClickContext {
             task: notice.task.clone(),
             kind: notice.kind,
             session_id: notice.session_id.clone(),
+            landing: notice.landing.clone(),
             date: notice.date.clone(),
         }
     }
@@ -1662,6 +1824,7 @@ impl ClickContext {
         task: &str,
         kind: NoticeKind,
         session_id: Option<&str>,
+        landing: Option<LandingReport>,
         date: &str,
     ) -> Self {
         Self {
@@ -1669,6 +1832,7 @@ impl ClickContext {
             task: task.to_string(),
             kind,
             session_id: session_id.map(str::to_string),
+            landing,
             date: date.to_string(),
         }
     }
@@ -1680,6 +1844,7 @@ impl ClickContext {
             kind: self.kind,
             date: self.date.clone(),
             session_id: self.session_id.clone(),
+            landing: self.landing.clone(),
         }
     }
 }
@@ -2087,9 +2252,9 @@ pub struct CronTaskSummary {
 }
 
 /// 一条运行记录的 JSON 形态（列表行与工具回执共用的**唯一**写法）：只含开始时间、来源、终态、
-/// 会话标识、失败归类与重试标记——MUST NOT 带 prompt、运行正文或 vault 路径。
+/// 会话标识、失败归类、重试标记与落地目标——MUST NOT 带 prompt、运行正文或 vault **绝对**路径。
 fn run_json(run: &RunRecord) -> serde_json::Value {
-    serde_json::json!({
+    let mut value = serde_json::json!({
         "started_at": run.started_at,
         "source": run.source.as_str(),
         "status": run.status.as_str(),
@@ -2099,6 +2264,21 @@ fn run_json(run: &RunRecord) -> serde_json::Value {
             "step": failure.step.as_str(),
             "reason": failure.reason.as_str(),
         })),
+    });
+    if let Some(landing) = &run.landing {
+        value["landing"] = landing_json(landing);
+    }
+    value
+}
+
+/// 落地目标的 JSON 形态：只含 vault 相对 path / 可选 heading / 可选 line / revision——
+/// MUST NOT 落 vault 绝对路径或任何绝对路径。
+fn landing_json(landing: &LandingReport) -> serde_json::Value {
+    serde_json::json!({
+        "path": landing.path,
+        "heading": landing.heading,
+        "line": landing.line,
+        "revision": landing.revision,
     })
 }
 
@@ -2481,6 +2661,291 @@ mod tests {
             assert!(parse_at(text).is_err(), "{text:?} 应判非法");
         }
         assert!(parse_at("2１:00").is_err(), "全角数字应判非法");
+    }
+
+    // ---- 落地位置回报校验（change add-cron-run-landing-dec22）----
+
+    /// 临时 vault：建目录 + 一个文件，返回根与相对路径。
+    fn landing_fixture(name: &str) -> (PathBuf, String) {
+        let root =
+            std::env::temp_dir().join(format!("lumir-landing-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let rel = "日志/2026-12-22.md".to_string();
+        let file = root.join(&rel);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "# 2026-12-22\n\n内容\n").unwrap();
+        (root, rel)
+    }
+
+    #[test]
+    fn validate_landing_accepts_and_computes_revision() {
+        let (root, rel) = landing_fixture("ok");
+        let report = validate_landing(&root, &rel, Some("2026-12-22"), Some(12)).unwrap();
+        assert_eq!(report.path, rel);
+        assert_eq!(report.heading.as_deref(), Some("2026-12-22"));
+        assert_eq!(report.line, Some(12));
+        // revision 与 fs_io::file_revision 逐字相同（tasks 1.5）。
+        assert_eq!(report.revision, fs_io::file_revision(&root, &rel).unwrap());
+    }
+
+    #[test]
+    fn validate_landing_rejects_each_failure_shape() {
+        let (root, rel) = landing_fixture("bad");
+        // path 空 / 超长 → landing_path_invalid
+        assert_eq!(
+            validate_landing(&root, "", None, None).unwrap_err().code,
+            "landing_path_invalid"
+        );
+        let long = "a".repeat(1025);
+        assert_eq!(
+            validate_landing(&root, &long, None, None).unwrap_err().code,
+            "landing_path_invalid"
+        );
+        // 绝对路径 / .. 逃逸 → landing_path_escape
+        assert_eq!(
+            validate_landing(&root, "/etc/passwd", None, None)
+                .unwrap_err()
+                .code,
+            "landing_path_escape"
+        );
+        assert_eq!(
+            validate_landing(&root, "../x.md", None, None)
+                .unwrap_err()
+                .code,
+            "landing_path_escape"
+        );
+        // 不存在 → landing_target_unreadable
+        assert_eq!(
+            validate_landing(&root, "missing.md", None, None)
+                .unwrap_err()
+                .code,
+            "landing_target_unreadable"
+        );
+        // heading 含换行 → landing_path_invalid
+        assert_eq!(
+            validate_landing(&root, &rel, Some("a\nb"), None)
+                .unwrap_err()
+                .code,
+            "landing_path_invalid"
+        );
+        // line = 0 → landing_path_invalid
+        assert_eq!(
+            validate_landing(&root, &rel, None, Some(0))
+                .unwrap_err()
+                .code,
+            "landing_path_invalid"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// P3-3（change add-cron-run-landing-dec22）：命中 agent 侧 deny 闸的路径与「不存在」回执逐字同形
+    /// （spec「目标不存在与不可见同形」），执行者无法据此判断该路径是否存在。
+    #[test]
+    fn validate_landing_deny_is_same_shape_as_missing() {
+        let (root, rel) = landing_fixture("deny");
+        // 写 deny 规则挡住存在的路径（日志/）。
+        std::fs::create_dir_all(root.join(".lumir")).unwrap();
+        std::fs::write(
+            root.join(".lumir/permissions.json"),
+            r#"{"deny": ["日志/"]}"#,
+        )
+        .unwrap();
+        let denied = validate_landing(&root, &rel, None, None).unwrap_err();
+        let missing = validate_landing(&root, "missing.md", None, None).unwrap_err();
+        assert_eq!(denied.code, "landing_target_unreadable");
+        assert_eq!(missing.code, "landing_target_unreadable");
+        assert_eq!(
+            denied.message, missing.message,
+            "deny 命中与不存在必须逐字同形"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// P3-1（change add-cron-run-landing-dec22）：canonical 路径含非 UTF-8 组件时，vault_relative 必须
+    /// 返回 None（走退回原样 path 的分支），MUST NOT 静默丢掉该组件拼出少一段的路径。
+    #[cfg(unix)]
+    #[test]
+    fn vault_relative_returns_none_on_non_utf8_component() {
+        use std::os::unix::ffi::OsStrExt;
+        let root =
+            std::env::temp_dir().join(format!("lumir-landing-nonutf8-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let canon_root = root.canonicalize().unwrap();
+        // 合成一条含非 UTF-8 组件的 canonical 路径（不落盘——macOS 文件系统不接受 \xff 文件名）。
+        let bad_name = std::ffi::OsStr::from_bytes(b"bad-\xff-name.md");
+        let canonical = canon_root.join(bad_name);
+        assert!(vault_relative(&root, &canonical).is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn landing_handoff_whitelist_is_ten_and_excludes_subrun_boundary() {
+        // TOOL_NAMES 保持 9 件不变——它是子运行定义白名单的界（tasks 2.2）。
+        assert_eq!(TOOL_NAMES.len(), 9);
+        assert!(!TOOL_NAMES.contains(&LANDING_TOOL_NAME));
+        let task = crate::config::CronTask {
+            id: "t".to_string(),
+            name: "任务".to_string(),
+            vault: "/tmp/v".to_string(),
+            at: "21:00".to_string(),
+            days: CronWeekday::ALL.to_vec(),
+            prompt: "p".to_string(),
+            delivery: DeliveryPolicy::RunThenNotify,
+            session: SessionShape::New,
+            model: None,
+            paused: false,
+        };
+        let handoff = handoff(&HandoffInput {
+            task: &task,
+            run_id: "r1",
+            trigger: Trigger::Timer,
+            vault: &task.vault,
+            loop_max: 3,
+            session_id: None,
+        });
+        // 10 件白名单 = 9 件 vault 工具 + 落地回报工具。
+        assert_eq!(handoff.spec.tool_policy.allow.len(), 10);
+        assert!(handoff
+            .spec
+            .tool_policy
+            .allow
+            .iter()
+            .any(|name| name == LANDING_TOOL_NAME));
+        assert!(handoff
+            .spec
+            .tool_policy
+            .allow
+            .iter()
+            .all(|name| TOOL_NAMES.contains(&name.as_str()) || name == LANDING_TOOL_NAME));
+    }
+
+    fn landing_report() -> LandingReport {
+        LandingReport {
+            path: "日志/2026-12-22.md".to_string(),
+            heading: Some("2026-12-22".to_string()),
+            line: Some(12),
+            revision: "abc123".to_string(),
+        }
+    }
+
+    /// tasks 3.4（change add-cron-run-landing-dec22）：终态把同一份落地目标写成两处快照——逐字相同、
+    /// 只含 vault 相对路径；无回报时两处都不带落地目标；裁剪 / 挤出整条进行；到点通知条目不被回填。
+    #[test]
+    fn landing_terminal_snapshots_share_one_source_and_are_pruned_whole() {
+        // 1. 两处快照逐字相同，且只含 vault 相对路径。
+        let mut state = CronState::default();
+        state.record_run_start("t", RunSource::Scheduled, 1000, false);
+        state.record_run_finish(
+            "t",
+            true,
+            Some("s-1".to_string()),
+            None,
+            Some(landing_report()),
+        );
+        let run_landing = state.last_run("t").unwrap().landing.clone().unwrap();
+        let click = ClickContext::from_delivery(
+            "req-1",
+            "t",
+            NoticeKind::Result,
+            Some("s-1"),
+            Some(landing_report()),
+            "2026-12-22",
+        );
+        let click_landing = click.notice().landing.clone().unwrap();
+        assert_eq!(run_landing, click_landing, "两处快照逐字相同");
+        assert_eq!(run_landing.path, "日志/2026-12-22.md");
+        assert!(
+            !run_landing.path.starts_with('/'),
+            "只落 vault 相对路径，不落绝对路径"
+        );
+
+        // 2. 无回报时两处都不带落地目标字段。
+        let mut state2 = CronState::default();
+        state2.record_run_start("t", RunSource::Scheduled, 1000, false);
+        state2.record_run_finish("t", true, Some("s-1".to_string()), None, None);
+        assert!(
+            state2.last_run("t").unwrap().landing.is_none(),
+            "无回报的运行记录不带落地目标"
+        );
+        let click2 = ClickContext::from_delivery(
+            "req-2",
+            "t",
+            NoticeKind::Result,
+            Some("s-1"),
+            None,
+            "2026-12-22",
+        );
+        assert!(
+            click2.notice().landing.is_none(),
+            "无回报的点击上下文不带落地目标"
+        );
+
+        // 3a. 运行记录挤出整条进行：落地目标随旧记录一起消失。
+        let mut state3 = CronState::default();
+        state3.record_run_start("t", RunSource::Scheduled, 1000, false);
+        state3.record_run_finish(
+            "t",
+            true,
+            Some("s-1".to_string()),
+            None,
+            Some(landing_report()),
+        );
+        assert!(state3.runs("t")[0].landing.is_some());
+        for index in 0..RUNS_MAX {
+            state3.record_run_start("t", RunSource::Scheduled, 2000 + index as i64, false);
+        }
+        assert_eq!(state3.runs("t").len(), RUNS_MAX);
+        assert!(
+            !state3
+                .runs("t")
+                .iter()
+                .any(|record| record.landing.is_some()),
+            "带落地目标的旧记录被整条挤出"
+        );
+
+        // 3b. 台账裁剪整条进行：超上限时最旧条目连同落地目标一起消失。
+        let mut state4 = CronState::default();
+        let first = ClickContext::from_delivery(
+            "req-00",
+            "t",
+            NoticeKind::Result,
+            Some("s-1"),
+            Some(landing_report()),
+            "2026-12-22",
+        );
+        state4.record_notice("req-00", first.notice(), "2026-12-22");
+        assert!(state4.notice("req-00").unwrap().landing.is_some());
+        for index in 1..(NOTICE_LEDGER_MAX + 1) {
+            let context = ClickContext::from_delivery(
+                &format!("req-{index:02}"),
+                "t",
+                NoticeKind::Result,
+                Some("s-1"),
+                None,
+                "2026-12-22",
+            );
+            state4.record_notice(&format!("req-{index:02}"), context.notice(), "2026-12-22");
+        }
+        assert_eq!(state4.notices.len(), NOTICE_LEDGER_MAX);
+        assert!(
+            state4.notice("req-00").is_none(),
+            "带落地目标的旧台账条目被整条裁掉"
+        );
+
+        // 4. 到点通知条目不被回填：投递时还没有回报，台账条目是投递时刻的快照。
+        let trigger = ClickContext::from_delivery(
+            "req-t",
+            "t",
+            NoticeKind::Trigger,
+            None,
+            None,
+            "2026-12-22",
+        );
+        assert!(
+            trigger.notice().landing.is_none(),
+            "到点通知条目不带落地目标、也不被回填"
+        );
     }
 
     /// 真值表四格：due × fired。
@@ -2913,9 +3378,9 @@ mod tests {
             value["approval_policy"]["kind"], "reject_unavailable",
             "无人值守运行不得把批准策略写成交互：{value}"
         );
-        // 9 件 vault 操作工具（change add-harness-vault-workspace-list 起含 `vault_list`）：
-        // 交接契约把整套 vault 工具授予 cron 运行，且 MUST NOT 含 `task`。
-        assert_eq!(value["tool_policy"]["allow"].as_array().unwrap().len(), 9);
+        // 10 件 = 9 件 vault 操作工具（change add-harness-vault-workspace-list 起含 `vault_list`）
+        // + 落地位置回报工具；交接契约把整套工具授予 cron 运行，且 MUST NOT 含 `task`。
+        assert_eq!(value["tool_policy"]["allow"].as_array().unwrap().len(), 10);
         assert!(
             !value["tool_policy"]["allow"]
                 .as_array()
@@ -3854,6 +4319,7 @@ mod tests {
             task: "task-a".to_string(),
             kind: NoticeKind::Trigger,
             session_id: None,
+            landing: None,
             date: "2026-10-28".to_string(),
         };
         let second = crate::cron::ClickContext {
@@ -3892,6 +4358,7 @@ mod tests {
             task: "task-a".to_string(),
             kind: NoticeKind::Result,
             session_id: Some("sess-snapshot".to_string()),
+            landing: None,
             date: "2026-10-28".to_string(),
         };
         deferred.defer(context.clone(), ClickSource::Relaunch);
@@ -3924,7 +4391,7 @@ mod tests {
         }
         assert_eq!(state.runs("t").len(), RUNS_MAX);
         assert_eq!(state.runs("t")[0].started_at, 1002, "最旧两条被挤出");
-        state.record_run_finish("t", true, Some("s-9".to_string()), None);
+        state.record_run_finish("t", true, Some("s-9".to_string()), None, None);
         let last = state.runs("t").last().unwrap();
         assert_eq!(last.status, RunStatus::Completed);
         assert_eq!(last.session_id.as_deref(), Some("s-9"));
@@ -3942,6 +4409,7 @@ mod tests {
             false,
             None,
             Some(classify_failure("harness_network_failed")),
+            None,
         );
         let last = state.runs("a").last().unwrap();
         assert_eq!(last.status, RunStatus::Failed);
@@ -4002,15 +4470,15 @@ mod tests {
         let today = local_date_of(today_millis);
         // 昨天的失败不计入今天。
         state.record_run_start("old", RunSource::Scheduled, yesterday, false);
-        state.record_run_finish("old", false, None, Some(classify_failure("aborted")));
+        state.record_run_finish("old", false, None, Some(classify_failure("aborted")), None);
         assert_eq!(counts(&state, &today), CronCounts::default());
         // 今天的失败：未解决 ⇒ 1。
         state.record_run_start("a", RunSource::Scheduled, today_millis, false);
-        state.record_run_finish("a", false, None, Some(classify_failure("aborted")));
+        state.record_run_finish("a", false, None, Some(classify_failure("aborted")), None);
         assert_eq!(counts(&state, &today).failed, 1);
         // 「再试一次」成功后归零。
         state.record_run_start("a", RunSource::Manual, today_millis + 1, true);
-        state.record_run_finish("a", true, None, None);
+        state.record_run_finish("a", true, None, None, None);
         assert_eq!(counts(&state, &today).failed, 0);
         // 今天的提醒：没有后续记录 ⇒ 1；点击发起运行后 ⇒ 0。
         state.record_notified("b", today_millis);
@@ -4104,6 +4572,7 @@ mod click_tests {
             kind,
             date: date.to_string(),
             session_id: session.map(str::to_string),
+            landing: None,
         }
     }
 
@@ -4113,7 +4582,7 @@ mod click_tests {
         kind: NoticeKind,
         session: Option<&str>,
     ) -> ClickContext {
-        ClickContext::from_delivery(request_id, task, kind, session, "2026-10-28")
+        ClickContext::from_delivery(request_id, task, kind, session, None, "2026-10-28")
     }
 
     // ---- 台账 ----
@@ -4402,6 +4871,7 @@ mod click_tests {
             "task-a",
             NoticeKind::Failure,
             Some("sess-5"),
+            None,
             "2026-10-28",
         );
         let from_ledger = ClickContext::from_notice("req-5", &ctx.notice());

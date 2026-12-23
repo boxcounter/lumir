@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：410
-- 验收项（不同 item 编号）：341
-- 分档：core 39 / full 354 / bundle 5 / evidence 12（full 批 = 全部 410 个，含其余各档）
+- 场景：411
+- 验收项（不同 item 编号）：342
+- 分档：core 39 / full 355 / bundle 5 / evidence 12（full 批 = 全部 411 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -358,4 +358,5 @@
 | 1318 | `1318-pinned-tabs-dec19` | pin 标签——固定在最左、菜单 Pin/Unpin、批量关闭跳过 pin、单击树文件不替换 pin、⌘1 按显示顺序、重启恢复 pin 顺序（change add-pinned-tabs-dec19） | full |
 | 1320 | `1320-readonly-click-after-image-probe-dec20` | 回归守卫：徽章图片行之后的点击落点（vault 内可编辑 + vault 外只读对照） | full |
 | 1321 | `1321-cron-list-panel` | modeline cron 指示钮与任务面板 v2：面板结构、全部任务行内菜单的暂停 / 恢复写配置（change add-cron-task-visibility-dec20） | full |
+| 1322 | `1322-cron-run-landing-report` | 运行结果回报落地位置：run_report_landing 进终态两处同源快照（运行记录 + 结果通知台账） | full |
 | 1323 | `1323-review-output-invalid-dec21` | 审查模型输出不合格 → 批准卡明说「输出不合格」、留痕 failure=not_json_object 且不泄露原文、拒绝后笔记仍在（change harden-review-output-dec21 tasks 3.2，mock provider） | full |

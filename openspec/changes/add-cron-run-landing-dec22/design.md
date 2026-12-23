@@ -242,3 +242,8 @@ MUST NOT 新写第三份标题解析（ADR 0013 第 3 条）。已知边界：Ru
   形态对齐。
 - 提示锚点与时长依赖既有 toast 归属解析；与在途 change `fix-cron-rejection-notice-dec21` 都动 cron 的
   app 内提示，两者都落地时按归档后的既有口径对齐，MUST NOT 各写一套。
+- 落地接收端的生产注入点（src-tauri/src/harness.rs 的 harness_cron_run）没有用例直接覆盖：单测走
+  手工注入的替身（run_turn_for_with_landing），生产装配的注入路径由代码审查与整体回归兜底。
+- 落地进程内表的清理只在终态取走与 stale-inflight 回收两处：被回收的运行若之后迟到回报，条目仍会留下
+  （终态取走因该 run_id 已不在册而早退）；只有 run_id 被新运行复用时旧条目才会被覆盖。6 小时阈值下
+  这两种情况实际不可达，属防御性边界。

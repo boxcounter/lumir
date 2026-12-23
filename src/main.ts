@@ -144,6 +144,14 @@ import {
 import type { ContentWidthControls } from "./content-width";
 import { createContentWidthPopover } from "./content-width-popover";
 import { createCronUi } from "./cron-panel";
+import {
+  landingDirtyDecision,
+  landingModeIsPrompt,
+  landingPlan,
+  landingUnavailableMessage,
+  resolveLandingHeading,
+} from "./cron-landing";
+import type { LandingTarget } from "./cron-landing";
 import { createCronIcon } from "./cron-icon";
 import { CronIndicatorGate, cronRejectionPlan, isCronClickRejection } from "./cron-rejection";
 import {
@@ -1930,6 +1938,7 @@ const cronUi = createCronUi({
   openSession: (vault, sessionId) => {
     void handleCronOpenSession({ vault, session_id: sessionId });
   },
+  landAt: (vault, target) => void landAt(vault, target),
   onIndicatorChange: () => {
     // 首次状态已应用：唤醒等待它的被拒提示（冷启动重放早于首次 cron:state 的场景）。
     cronIndicatorGate.markKnown();
@@ -4176,10 +4185,14 @@ function jumpPlanFor(
   line: number | undefined,
   open: (target: string) => Promise<boolean> = (target) =>
     openFile(target, openKind(target), "new"),
+  focus = false,
 ): PathJumpPlan {
   return {
     open,
-    reveal: (at) => handle.revealLine(at),
+    // 落地位置回报（change add-cron-run-landing-dec22）：落地是用户动作的结果，落点后焦点交给
+    // 目标编辑器——focus=true 时走 jumpToLine（先交还焦点再落点，复用 revealLineAt 的算式），
+    // MUST NOT 另写第二个装配点。缺省 false（快速打开 / 面板路径点击只落点不抢焦点）。
+    reveal: (at) => (focus ? handle.jumpToLine(at) : handle.revealLine(at)),
     // 瞬态行高亮（change add-path-line-target-highlight-nov02）：只有把 `lineEnd` 交给
     // `openPathAtLine` 的入口才会走到这里——面板正文路径链接。快速打开 / 外部只读打开 / 工具
     // 卡片都不传 `lineEnd`，行为逐字不变。
@@ -4445,6 +4458,86 @@ async function handleCronOpenSession(payload: { vault: string; session_id: strin
 }
 
 // ---------------------------------------------------------------------------
+// 落地位置（change add-cron-run-landing-dec22）：三个入口共用同一份落地实现
+// ---------------------------------------------------------------------------
+
+/** cron:landing 事件载荷：mode = prompt（终态提示动作）/ immediate（结果通知点击直接落地）。 */
+type CronLandingPayload = {
+  mode: "prompt" | "immediate";
+  task: string;
+  vault: string;
+  path: string;
+  heading?: string | null;
+  line?: number | null;
+  revision: string;
+};
+
+/** 落地（三个入口共用）：vault 就绪 → 读快照 → 三档降级 → 打开 + 落点。落地只移动光标与视口，
+ *  MUST NOT 改写文件内容、不产生撤销步、不产生瞬态行高亮（spec「落地定位的三档降级与收口」）。 */
+async function landAt(vault: string, target: LandingTarget): Promise<void> {
+  const landingError = (text: string): void => {
+    void showToast(harnessPaneMount(), text, [], false, "error");
+  };
+  // 1. vault 就绪（沿用既有切换前置门；当前有未保存修改时它抛错 → 提示、不落地）。
+  try {
+    await ensureCronVault(vault);
+  } catch (error) {
+    landingError(errorText(error));
+    return;
+  }
+  // 2. 读当前盘上 revision（逃逸 / 不可读 → 收口，不做模糊匹配）。
+  let snapshot: { content: string; revision: string };
+  try {
+    snapshot = await fsReadSnapshot(target.path);
+  } catch (error) {
+    // 读失败一律给一句人话：逃逸 / 不存在 / deny 收口成 D1440（不暴露 deny 目标是否存在）；其它读失败
+    // （目标是目录、超限、非 UTF-8、IO）走既有错误文案，MUST NOT 静默返回。
+    const message = landingUnavailableMessage(isCommandError(error) ? error.code : null);
+    landingError(message !== null ? t(message) : errorText(error));
+    return;
+  }
+  // 3. 目标会话已打开且 dirty → 只打开不定位，不碰未保存内容。
+  const existing = editor.sessionForPath(target.path);
+  const dirty = landingDirtyDecision(existing !== undefined && existing.dirty);
+  if (dirty.openOnly) {
+    const opened = await openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path);
+    if (opened && dirty.message !== null) landingError(t(dirty.message));
+    return;
+  }
+  // 三档降级判定（唯一实现，见 src/cron-landing.ts）：只判定、不打开。
+  const plan = landingPlan({
+    revisionMatch: snapshot.revision === target.revision,
+    line: target.line,
+    heading: target.heading,
+    totalLines: snapshot.content.split("\n").length,
+  });
+  if (plan.kind === "line") {
+    const handle = activeEditor();
+    const jump = jumpPlanFor(handle, target.path, plan.line, undefined, true);
+    await openPathAtLine(jump, target.path, plan.line);
+    return;
+  }
+  if (plan.kind === "heading") {
+    const opened = await openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path);
+    if (!opened) return;
+    const handle = activeEditor();
+    const resolution = resolveLandingHeading(
+      extractHeadings(handle.view.state, true).map((heading) => ({ text: heading.text, line: heading.line })),
+      target.heading as string,
+    );
+    if (resolution.kind === "line") {
+      handle.jumpToLine(resolution.line);
+    } else {
+      landingError(t(resolution.message));
+    }
+    return;
+  }
+  // 只打开：带一句人话（message 为 null 时不提示）。
+  const opened = await openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path);
+  if (opened && plan.message !== null) landingError(t(plan.message));
+}
+
+// ---------------------------------------------------------------------------
 // cron 被拒点击提示（change fix-cron-rejection-notice-dec21）：两条点击被拒 code 换 cron 锚点，
 // 归属定时任务（图标 + 「定时任务：」前缀），收口按「有无有效任务」分两档。
 // ---------------------------------------------------------------------------
@@ -4615,6 +4708,29 @@ async function installCronBridge(): Promise<void> {
         return;
       }
       void showToast(harnessPaneMount(), text, [], false, cronNoticeTone(event.payload));
+    }).catch(() => {}),
+    // 落地位置（change add-cron-run-landing-dec22）：mode=prompt 给带动作的提示（用户点了才落地，
+    // 不自动打开、不抢焦点）；mode=immediate 直接落地（结果通知点击本身是用户动作）。
+    listen<CronLandingPayload>("cron:landing", (event) => {
+      const payload = event.payload;
+      const target: LandingTarget = {
+        path: payload.path,
+        heading: payload.heading ?? null,
+        line: payload.line ?? null,
+        revision: payload.revision,
+      };
+      if (landingModeIsPrompt(payload.mode)) {
+        void showToast(
+          harnessPaneMount(),
+          t("D1439", { path: payload.path }),
+          [{ label: t("D1438"), run: () => void landAt(payload.vault, target) }],
+          false,
+          "neutral",
+        );
+        return;
+      }
+      // immediate：结果通知点击本身就是用户动作，直接落地、不再提示。
+      void landAt(payload.vault, target);
     }).catch(() => {}),
   ]);
 }

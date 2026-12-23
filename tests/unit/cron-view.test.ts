@@ -35,6 +35,7 @@ function run(overrides: Partial<CronRun> = {}): CronRun {
     session_id: "s-1",
     retry: false,
     failure: null,
+    landing: null,
     ...overrides,
   };
 }

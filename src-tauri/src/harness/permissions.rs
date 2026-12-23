@@ -150,7 +150,7 @@ impl Verdict {
 ///
 /// `vault_list`：目录 / 路径发现是读操作，无副作用。`cron_task_list` 读的是配置与去重状态、不是 vault——
 /// 「读类默认放行」依赖的是「没有副作用」，不依赖被读对象的类型。
-const READ_TOOLS: [&str; 7] = [
+const READ_TOOLS: [&str; 8] = [
     "update_plan",
     "settings_read",
     "vault_read",
@@ -158,6 +158,8 @@ const READ_TOOLS: [&str; 7] = [
     "vault_list",
     "skill_load",
     "cron_task_list",
+    // 落地位置回报（change add-cron-run-landing-dec22）：读文件算 revision 并回报，无副作用。
+    super::tools::LANDING_TOOL_NAME,
 ];
 
 /// 本次判定要读到的 vault 策略部分（每次判定读最新的策略文件）。

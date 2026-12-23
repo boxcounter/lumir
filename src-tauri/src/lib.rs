@@ -1091,6 +1091,10 @@ const CRON_NOTICE_EVENT: &str = "cron:notice";
 /// `has_tasks` 与三态字面量，不带任务表 / 记录（前端每次打开列表另行拉全量）。
 const CRON_STATE_EVENT: &str = "cron:state";
 
+/// 落地位置事件（change add-cron-run-landing-dec22）：`mode: prompt` = 点击发起 / 立即运行到达
+/// 终态，前端给带动作的提示（用户点了才落地）；`mode: immediate` = 结果通知点击，前端直接落地。
+const CRON_LANDING_EVENT: &str = "cron:landing";
+
 /// 焦点 poke 的去抖窗口（design §4.2）：切换前台的连续事件在 200ms 内只投一次。
 const FOCUS_POKE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(200);
 
@@ -1108,6 +1112,10 @@ pub struct CronRuntime {
     /// 前端接线层已就绪（main.ts 的 `cron:run` 监听器已在场）：未就绪时无人值守运行按
     /// `not_ready` 延后——启动早期的交接事件会在 webview JS 订阅之前被静默丢弃。
     bridge_ready: std::sync::atomic::AtomicBool,
+    /// 落地回报的进程内表（`run_id` → 最近一次回报）：工具线程在运行期写入，守护线程在终态
+    /// （`finish`）取走。与在途运行同生命周期——每次运行注入一个接收端（tasks 1.4）。
+    landings:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>>,
 }
 
 struct CronRuntimeInner {
@@ -1162,7 +1170,16 @@ impl CronRuntime {
                 last_focus_poke: None,
             }),
             bridge_ready: std::sync::atomic::AtomicBool::new(false),
+            landings: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         }
+    }
+
+    /// 落地回报进程内表的共享句柄（工具线程写、守护线程读）。
+    pub(crate) fn landings(
+        &self,
+    ) -> std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>>
+    {
+        std::sync::Arc::clone(&self.landings)
     }
 
     /// 前端接线层就绪（`cron_bridge_ready` 命令）：置位并投一次 `BridgeReady`（重放保留的点击
@@ -1319,6 +1336,69 @@ impl<R: tauri::Runtime> cron::CronPort for CronToolPort<R> {
             effect,
             skip_today: seeded.iter().any(|seeded_id| seeded_id == id),
         })
+    }
+}
+
+/// 落地位置回报端口的 tauri 实现（tasks 1.1 / 2.1）：校验（`cron::validate_landing`）与
+/// 诊断在 `cron.rs` / `logging.rs`，本结构只补两件接线层才有的事——任务 / 运行身份（诊断
+/// 与进程内表键）与共享落地表（工具线程写、守护线程终态取走）。
+pub struct LandingToolPort {
+    task: String,
+    run_id: String,
+    landings:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>>,
+}
+
+impl LandingToolPort {
+    pub fn new(
+        task: String,
+        run_id: String,
+        landings: std::sync::Arc<
+            std::sync::Mutex<std::collections::HashMap<String, cron::LandingReport>>,
+        >,
+    ) -> Self {
+        Self {
+            task,
+            run_id,
+            landings,
+        }
+    }
+}
+
+impl cron::LandingPort for LandingToolPort {
+    fn report(
+        &self,
+        root: &std::path::Path,
+        path: &str,
+        heading: Option<&str>,
+        line: Option<u32>,
+    ) -> Result<(), cron::LandingError> {
+        match cron::validate_landing(root, path, heading, line) {
+            Ok(report) => {
+                // 多次回报以最后一次为准（覆盖）。
+                self.landings
+                    .lock()
+                    .expect("landing reports poisoned")
+                    .insert(self.run_id.clone(), report);
+                logging::cron_landing_reported(
+                    &self.task,
+                    &self.run_id,
+                    heading.is_some(),
+                    line.is_some(),
+                );
+                Ok(())
+            }
+            Err(error) => {
+                logging::cron_landing_rejected(
+                    &self.task,
+                    &self.run_id,
+                    error.code,
+                    heading.is_some(),
+                    line.is_some(),
+                );
+                Err(error)
+            }
+        }
     }
 }
 
@@ -1667,6 +1747,8 @@ impl CronRunner {
                     "cron",
                     &format!("任务 {} 的运行回执超时未到，已按运行丢失处理", run.task),
                 );
+                // 回执丢失的运行若已回报落地位置，进程内表的条目也要清掉（否则永不清理）。
+                self.drop_landing(&run_id);
                 // 回执丢失的点击运行可能从未真正发起（webview 监听器不在场时 emit 返回 Ok
                 // 但事件被丢弃）——它的 clicked_today 条目 session_id 仍是 None，不撤掉的话
                 // 当日再点只会落进「只聚焦、不运行」分支。保留有 session_id 的条目（那次运行
@@ -1735,6 +1817,7 @@ impl CronRunner {
                             &request_id,
                             &task.id,
                             cron::NoticeKind::Trigger,
+                            None,
                             None,
                             &now.date,
                         );
@@ -1835,6 +1918,9 @@ impl CronRunner {
             self.state
                 .set_session(&run.task, result.session_id.as_deref());
         }
+        // 终态取走该次运行的落地回报（没有即什么都不写）。同一份回报派生运行记录快照、点击快照
+        // 与提示事件三处，MUST NOT 各自重新推导。
+        let landing = self.take_landing(&result.run_id);
         // 运行记录终态（change add-cron-task-visibility-dec20）：最新一条 in_flight →
         // completed / failed，并写会话标识与失败归类（闭集合码；错误码原文不进状态文件）。
         let failure = if result.ok {
@@ -1844,10 +1930,22 @@ impl CronRunner {
                 result.error.as_deref().unwrap_or_default(),
             ))
         };
-        self.state
-            .record_run_finish(&run.task, result.ok, session_id.clone(), failure);
+        self.state.record_run_finish(
+            &run.task,
+            result.ok,
+            session_id.clone(),
+            failure,
+            landing.clone(),
+        );
         // 终态的唯一产出点（design §6.1 / §11）：成功与否只来自这次回执。
         logging::cron_run_finished(&run.task, result.ok, result.error.as_deref());
+        // 提示事件（design §4 第 4 步）：触发源是点击发起或「立即运行」时，给一条带动作的提示；
+        // 无人值守运行不发——它的入口是结果通知点击与任务列表行。
+        if let Some(landing) = &landing {
+            if matches!(run.trigger, cron::Trigger::Click | cron::Trigger::Manual) {
+                self.emit_landing_prompt(&run.task, &result.run_id, landing);
+            }
+        }
         // `run-then-notify` 的结果通知在终态之后（design §5.2）；通知通道未就绪时这次投递
         // 失败，但不改变终态判定，也不触发重跑（当日已写 last_fired）。
         let mut persisted = false;
@@ -1870,6 +1968,7 @@ impl CronRunner {
                         &run.task,
                         kind,
                         result.session_id.as_deref(),
+                        landing.clone(),
                         &now.date,
                     );
                     self.persist_state();
@@ -1889,6 +1988,75 @@ impl CronRunner {
         self.emit_indicator();
     }
 
+    /// 取走该次运行的落地回报（多次回报以最后一次为准；没有即 None）。
+    fn take_landing(&self, run_id: &str) -> Option<cron::LandingReport> {
+        self.app
+            .state::<CronRuntime>()
+            .landings()
+            .lock()
+            .expect("landing reports poisoned")
+            .remove(run_id)
+    }
+
+    /// 丢弃该次运行的落地回报（回执丢失 / 交接失败时清理，避免进程内表留下永不清理的条目）。
+    fn drop_landing(&self, run_id: &str) {
+        self.app
+            .state::<CronRuntime>()
+            .landings()
+            .lock()
+            .expect("landing reports poisoned")
+            .remove(run_id);
+    }
+
+    /// 终态提示事件（mode: prompt）：点击发起 / 立即运行的运行完成后给一条带动作的提示。
+    /// 无人值守运行不调这里（见 `finish` 的触发源判据）。
+    fn emit_landing_prompt(&self, task_id: &str, run_id: &str, landing: &cron::LandingReport) {
+        let Some(vault) = self
+            .tasks
+            .iter()
+            .find(|scheduled| scheduled.task.id == task_id)
+            .map(|scheduled| scheduled.task.vault.clone())
+        else {
+            return;
+        };
+        let mut payload = serde_json::Map::new();
+        payload.insert("mode".to_string(), serde_json::json!("prompt"));
+        payload.insert("run_id".to_string(), serde_json::json!(run_id));
+        payload.insert("task".to_string(), serde_json::json!(task_id));
+        payload.insert("vault".to_string(), serde_json::json!(vault));
+        payload.insert("path".to_string(), serde_json::json!(landing.path));
+        payload.insert("revision".to_string(), serde_json::json!(landing.revision));
+        if let Some(heading) = &landing.heading {
+            payload.insert("heading".to_string(), serde_json::json!(heading));
+        }
+        if let Some(line) = landing.line {
+            payload.insert("line".to_string(), serde_json::json!(line));
+        }
+        let _ = self
+            .app
+            .emit(CRON_LANDING_EVENT, serde_json::Value::Object(payload));
+    }
+
+    /// 结果 / 失败通知点击的立即落地事件（mode: immediate）：恢复会话之外，前端直接落地
+    /// （design §5.1 / §6.1）。落地失败不把已接受的点击变成拒绝（前端只给一句人话）。
+    fn emit_landing_immediate(&self, task: &config::CronTask, landing: &cron::LandingReport) {
+        let mut payload = serde_json::Map::new();
+        payload.insert("mode".to_string(), serde_json::json!("immediate"));
+        payload.insert("task".to_string(), serde_json::json!(task.id));
+        payload.insert("vault".to_string(), serde_json::json!(task.vault));
+        payload.insert("path".to_string(), serde_json::json!(landing.path));
+        payload.insert("revision".to_string(), serde_json::json!(landing.revision));
+        if let Some(heading) = &landing.heading {
+            payload.insert("heading".to_string(), serde_json::json!(heading));
+        }
+        if let Some(line) = landing.line {
+            payload.insert("line".to_string(), serde_json::json!(line));
+        }
+        let _ = self
+            .app
+            .emit(CRON_LANDING_EVENT, serde_json::Value::Object(payload));
+    }
+
     /// 投递点登记的**唯一**构造函数（§5.2）：一份上下文同时进进程内上下文表与台账。
     ///
     /// 两处 MUST NOT 各自重新推导——两处不一致就等于两个真源。台账只在 macOS 打包实例写入
@@ -1899,9 +2067,11 @@ impl CronRunner {
         task: &str,
         kind: cron::NoticeKind,
         session_id: Option<&str>,
+        landing: Option<cron::LandingReport>,
         date: &str,
     ) {
-        let context = cron::ClickContext::from_delivery(request_id, task, kind, session_id, date);
+        let context =
+            cron::ClickContext::from_delivery(request_id, task, kind, session_id, landing, date);
         while self.in_process.len() >= IN_PROCESS_CLICKS {
             self.in_process.pop_front();
         }
@@ -2094,6 +2264,11 @@ impl CronRunner {
                     );
                 }
                 self.open_session(&task, &session_id, source, action);
+                // 结果 / 失败通知点击，上下文带落地目标：恢复会话之外发 cron:landing
+                // （mode: immediate），前端直接落地。被判拒的点击不会走到这里（接收判据已挡）。
+                if let Some(landing) = &context.landing {
+                    self.emit_landing_immediate(&task, landing);
+                }
             }
             cron::ClickPlan::Reject(reason) => {
                 logging::cron_click(&task.id, false, action, source, Some(reason));
@@ -2418,6 +2593,7 @@ impl CronRunner {
             &format!("ui-{}", cron::unix_millis()),
             task_id,
             cron::NoticeKind::Trigger,
+            None,
             None,
             &now.date,
         );
@@ -2978,6 +3154,35 @@ mod tests {
         edit_items_are_predefined_undo_redo, is_close_item_text, is_quit_item_text,
         is_select_all_item_text, menu_command_of,
     };
+
+    #[test]
+    fn landing_port_keeps_only_the_last_report() {
+        // tasks 1.5：多次回报以最后一次为准；无人值守运行同样有接收端（端口是每 run 注入的同一
+        // 个接收端，不按触发源分支）。
+        let landings = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::<
+            String,
+            super::cron::LandingReport,
+        >::new()));
+        let port = super::LandingToolPort::new(
+            "task-a".to_string(),
+            "run-1".to_string(),
+            landings.clone(),
+        );
+        let root = std::env::temp_dir().join(format!("lumir-landing-port-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.md"), "# 标题\n正文").unwrap();
+        // 第一次回报（无 heading / line），第二次覆盖（带 heading + line）。
+        super::cron::LandingPort::report(&port, &root, "a.md", None, None).unwrap();
+        super::cron::LandingPort::report(&port, &root, "a.md", Some("标题"), Some(3)).unwrap();
+        let map = landings.lock().unwrap();
+        assert_eq!(map.len(), 1, "同 run_id 多次回报以最后一次为准");
+        let report = map.get("run-1").unwrap();
+        assert_eq!(report.path, "a.md");
+        assert_eq!(report.heading.as_deref(), Some("标题"));
+        assert_eq!(report.line, Some(3));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn quit_item_text_matches_muda_default_forms() {

@@ -353,6 +353,12 @@ pub trait RunContext {
         None
     }
 
+    /// 落地位置回报端口（change add-cron-run-landing-dec22）：只有 cron 运行（含无人值守）返回
+    /// Some；交互会话与子运行恒 None——那些运行的注册表里本来就没有该工具。
+    fn landing_port(&self) -> Option<std::sync::Arc<dyn crate::cron::LandingPort>> {
+        None
+    }
+
     fn web_port(&self) -> Option<std::sync::Arc<dyn super::web::WebToolPort>> {
         None
     }
@@ -444,6 +450,9 @@ pub struct SessionContext<'a> {
     /// **只在交互路径**（`tool_policy = None`）对模型可见 / 可执行（[`Self::cron_port`] 的判据）。
     /// 单测直接构造上下文时缺省 `None`。
     cron: Option<std::sync::Arc<dyn crate::cron::CronPort>>,
+    /// 落地位置回报端口（change add-cron-run-landing-dec22）：由 turn::run_turn 注入，只有
+    /// cron 交接契约槽位（含无人值守）持有；交互路径与子运行缺省 None。
+    landing: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
     /// 本轮持有的全局并发名额（change harness-multisession-dec16）：等待批准期间让出、批准后续跑
     /// 优先重取。单测直接构造上下文时缺省 `None`（不占额度）。
     turn_slot: Option<std::sync::Arc<super::scheduler::TurnSlot>>,
@@ -537,6 +546,7 @@ impl<'a> SessionContext<'a> {
             hub,
             tool_policy,
             cron: None,
+            landing: None,
             turn_slot: None,
             #[cfg(feature = "acceptance-web")]
             web_port_override: None,
@@ -569,6 +579,16 @@ impl<'a> SessionContext<'a> {
         port: Option<std::sync::Arc<dyn crate::cron::CronPort>>,
     ) -> Self {
         self.cron = port;
+        self
+    }
+
+    /// 注入落地位置回报端口（`turn::run_turn` 的接线点）：cron 交接契约槽位持有一个，
+    /// 交互路径与子运行缺省 None。
+    pub fn with_landing_port(
+        mut self,
+        port: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
+    ) -> Self {
+        self.landing = port;
         self
     }
 
@@ -605,6 +625,10 @@ impl RunContext for SessionContext<'_> {
             if self.config.web_access.is_valid_and_enabled() {
                 definitions.extend(super::web::definitions());
             }
+        } else {
+            // 落地位置回报工具只在 cron 交接契约槽位注册（change add-cron-run-landing-dec22
+            // design §3.3）：交互路径与子运行不进这里，白名单过滤后只有 cron 看得见它。
+            definitions.push(tools::landing_definition());
         }
         filter_tool_definitions(definitions, self.tool_policy.as_ref())
     }
@@ -614,6 +638,10 @@ impl RunContext for SessionContext<'_> {
             return None;
         }
         self.cron.clone()
+    }
+
+    fn landing_port(&self) -> Option<std::sync::Arc<dyn crate::cron::LandingPort>> {
+        self.landing.clone()
     }
 
     fn policy_tool_enabled(&self) -> bool {
@@ -1292,10 +1320,17 @@ mod tests {
         let sink = NullSink;
         let ctx = SessionContext::new(&sink, &runtime, &scope, &config);
         let definitions = ctx.tool_definitions();
+        let mut expected = tools::definitions();
+        expected.push(tools::landing_definition());
         assert_eq!(
-            definitions,
-            tools::definitions(),
-            "cron 契约的 9 件白名单必须与既有 vault 工具清单深度相等"
+            definitions, expected,
+            "cron 契约的 10 件白名单 = 9 件 vault 工具 + 落地回报工具"
+        );
+        assert!(
+            definitions
+                .iter()
+                .any(|defined| defined["name"] == tools::LANDING_TOOL_NAME),
+            "落地回报工具对 cron 运行可见：{definitions:?}"
         );
         assert!(
             !definitions.iter().any(|defined| defined["name"] == "task"),
@@ -1442,6 +1477,134 @@ mod tests {
 
         runtime.release_turn(&scope);
         let _ = events;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// P1-1 回归（change add-cron-run-landing-dec22）：落地位置回报工具的可见面与可执行面由同一个
+    /// 判据控制（spec harness「落地位置回报工具」）。cron 交接契约槽位（注入 landing 端口）里脚本化
+    /// 调用 run_report_landing 必须走到执行臂、回报落盘；交互槽位（无 landing 端口）里同名调用回
+    /// tool_unknown。走真实 turn 循环（run_turn_for_with_landing / run_turn_for），不是直接构造 ToolContext。
+    #[test]
+    fn landing_tool_executes_in_cron_slot_and_is_unknown_outside_it() {
+        struct CollectPort(std::sync::Arc<std::sync::Mutex<Vec<crate::cron::LandingReport>>>);
+        impl crate::cron::LandingPort for CollectPort {
+            fn report(
+                &self,
+                root: &std::path::Path,
+                path: &str,
+                heading: Option<&str>,
+                line: Option<u32>,
+            ) -> Result<(), crate::cron::LandingError> {
+                match crate::cron::validate_landing(root, path, heading, line) {
+                    Ok(report) => {
+                        self.0.lock().unwrap().push(report);
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+        }
+
+        let root = std::env::temp_dir().join(format!("lumir-landing-turn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("日志.md"), "# 标题\n正文").unwrap();
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
+
+        let vault = root.join("vault");
+        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::write(vault.join("日志.md"), "# 标题\n正文").unwrap();
+        let scope = VaultScope {
+            root: vault.clone(),
+            policy: {
+                let defaults = crate::config::VaultConfig::default();
+                IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
+            },
+            vault_id: "vault-landing".to_string(),
+            session: None,
+        };
+        let config = crate::config::test_mock(Some("/tmp/fixture.json"));
+
+        let task = crate::config::CronTask {
+            id: "task-land".to_string(),
+            name: "落地任务".to_string(),
+            vault: vault.display().to_string(),
+            at: "21:00".to_string(),
+            days: crate::config::CronWeekday::ALL.to_vec(),
+            prompt: "回报位置".to_string(),
+            delivery: crate::config::DeliveryPolicy::RunThenNotify,
+            session: crate::config::SessionShape::New,
+            model: None,
+            paused: false,
+        };
+        let handoff = crate::cron::handoff(&crate::cron::HandoffInput {
+            task: &task,
+            run_id: "run-land",
+            trigger: crate::cron::Trigger::Timer,
+            vault: &task.vault,
+            loop_max: 3,
+            session_id: None,
+        });
+
+        // cron 槽位：注入 landing 端口 + 10 件白名单 → 脚本化调用被接受、回报落盘。
+        let runtime = Runtime::isolated();
+        runtime.acquire_turn(&scope, &config).unwrap();
+        runtime.set_tool_policy(&scope, handoff.spec.tool_policy);
+        let reports = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let port: std::sync::Arc<dyn crate::cron::LandingPort> =
+            std::sync::Arc::new(CollectPort(reports.clone()));
+        let script = r#"{"responses":[
+            {"text":"运行完成。","tool_calls":[{"id":"land-1","name":"run_report_landing","arguments":"{\"path\":\"日志.md\",\"line\":3}"}]},
+            {"text":"回报完成。"}
+        ]}"#;
+        let mut client = crate::harness::llm::MockClient::from_str(script, "landing-cron").unwrap();
+        crate::harness::turn::run_turn_for_with_landing(
+            &NullSink,
+            &runtime,
+            &scope,
+            &config,
+            "跑一次".to_string(),
+            None,
+            port,
+            &mut client,
+        );
+        let accepted = reports.lock().unwrap();
+        assert_eq!(
+            accepted.len(),
+            1,
+            "cron 槽位里 run_report_landing 必须走到执行臂"
+        );
+        assert_eq!(accepted[0].path, "日志.md");
+        runtime.release_turn(&scope);
+
+        // 交互槽位：无 landing 端口 → 同名调用回 tool_unknown（走 run_turn_for，不注入端口）。
+        let runtime2 = Runtime::isolated();
+        runtime2.acquire_turn(&scope, &config).unwrap();
+        let mut client2 =
+            crate::harness::llm::MockClient::from_str(script, "landing-interactive").unwrap();
+        crate::harness::turn::run_turn_for(
+            &NullSink,
+            &runtime2,
+            &scope,
+            &config,
+            "跑一次".to_string(),
+            None,
+            &mut client2,
+        );
+        let snapshot = runtime2.snapshot(&scope, &config);
+        let tool_unknown = snapshot.messages.iter().any(|message| {
+            message.role == "tool"
+                && message
+                    .text
+                    .as_deref()
+                    .is_some_and(|text| text.contains("tool_unknown"))
+        });
+        assert!(
+            tool_unknown,
+            "交互槽位里 run_report_landing 必须回 tool_unknown：{snapshot:?}"
+        );
+        runtime2.release_turn(&scope);
         let _ = std::fs::remove_dir_all(&root);
     }
 

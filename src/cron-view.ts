@@ -12,6 +12,9 @@
 
 import { t } from "./copy";
 import type { CopyKey } from "./copy";
+import type { LandingTarget } from "./cron-landing";
+
+export type { LandingTarget };
 
 /** 一条运行记录（后端 `cron_list` 的形状；字段与 `cron-state.json` 的 `runs` 段同源）。 */
 export interface CronRun {
@@ -23,6 +26,8 @@ export interface CronRun {
   retry: boolean;
   /** 失败归类（闭集合码）；成功 / 未终态记录为 null。 */
   failure: { step: string; reason: string } | null;
+  /** 落地目标快照（本次运行回报的落地位置；无回报为 null）。字段与 cron-state.json 的 runs 段同源。 */
+  landing: LandingTarget | null;
 }
 
 export interface CronTask {
@@ -191,7 +196,7 @@ export function failureDetail(task: CronTask, index: number): FailureDetail {
 // 面板模型
 // ---------------------------------------------------------------------------
 
-export type RowAction = "open" | "why" | "now-run" | "session";
+export type RowAction = "open" | "why" | "now-run" | "session" | "land";
 
 export interface TimelineRow {
   /** 行键（任务 id + 记录下标；同一次运行在时间线与按天展开里共用）。 */
@@ -205,6 +210,8 @@ export interface TimelineRow {
   action: RowAction | null;
   actionLabel: string;
   sessionId: string | null;
+  /** 落地目标（带落地目标的运行记录主动作「打开并定位」；无回报为 null）。 */
+  landing: LandingTarget | null;
   detail: FailureDetail | null;
 }
 
@@ -262,6 +269,8 @@ function rowOf(flat: FlatRun): TimelineRow {
   const key = `${task.id}:${index}`;
   const time = clock(run.started_at);
   const sessionId = run.session_id;
+  // 后端无回报时省略 landing 键（读作 undefined）；这里归一成 null，下游判「无落地目标」。
+  const landing = run.landing ?? null;
   if (run.status === "completed") {
     const note = run.retry ? t("D1406") : run.source === "manual" ? t("D1405") : null;
     return {
@@ -271,9 +280,12 @@ function rowOf(flat: FlatRun): TimelineRow {
       time,
       kind: "ok",
       result: note === null ? t("D1389") : `${t("D1389")} · ${note}`,
-      action: sessionId === null ? null : "open",
-      actionLabel: t("D1408"),
+      // 带落地目标的运行记录：主动作「打开并定位」，「打开会话」收进「…」菜单（spec「落地入口
+      // 与点击语义分叉」）；无落地目标维持「打开」= 恢复会话。
+      action: landing === null ? (sessionId === null ? null : "open") : "land",
+      actionLabel: landing === null ? t("D1408") : t("D1438"),
       sessionId,
+      landing,
       detail: null,
     };
   }
@@ -289,6 +301,7 @@ function rowOf(flat: FlatRun): TimelineRow {
       action: "why",
       actionLabel: t("D1409"),
       sessionId,
+      landing: null,
       detail: failureDetail(task, index),
     };
   }
@@ -303,6 +316,7 @@ function rowOf(flat: FlatRun): TimelineRow {
       action: "now-run",
       actionLabel: t("D1404"),
       sessionId: null,
+      landing: null,
       detail: null,
     };
   }
@@ -316,6 +330,7 @@ function rowOf(flat: FlatRun): TimelineRow {
     action: sessionId === null ? null : "session",
     actionLabel: t("D1381"),
     sessionId,
+    landing: null,
     detail: null,
   };
 }

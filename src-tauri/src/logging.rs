@@ -150,6 +150,11 @@ pub enum LogEventName {
     CronTaskRemoved,
     /// 调度工具拒绝（校验失败 / 重名 / 不存在 / 落盘失败）：`task`（可空）、`field`、`code`。
     CronTaskRejected,
+    /// 落地位置回报被接受（change add-cron-run-landing-dec22）：字段只有任务 id、run id 与
+    /// 「是否带 heading / line」的布尔。**不记路径（相对或绝对）、文件内容、heading 文本**。
+    CronLandingReported,
+    /// 落地位置回报被丢弃（校验失败）：字段同上，另带分类后的错误码。**不记路径 / 内容 / 文本**。
+    CronLandingRejected,
     /// 子代理清单容量告警（change add-harness-subagents design §4.4 / tasks §2.6）：所有生效
     /// 定义的描述合计估算超过 15,000 token 时产一条。**只告警、不截断**——清单本体照常完整
     /// 注入（截断会让定义静默消失）。字段只有估算值与定义数。
@@ -230,6 +235,8 @@ impl LogEventName {
             Self::CronTaskRegistered => "cron_task_registered",
             Self::CronTaskRemoved => "cron_task_removed",
             Self::CronTaskRejected => "cron_task_rejected",
+            Self::CronLandingReported => "cron_landing_reported",
+            Self::CronLandingRejected => "cron_landing_rejected",
             Self::SubagentCatalogLarge => "subagent_catalog_large",
             Self::SubagentStarted => "subagent_started",
             Self::SubagentProgress => "subagent_progress",
@@ -254,6 +261,7 @@ impl LogEventName {
             | Self::CronRunSkipped
             | Self::CronTaskInvalid
             | Self::CronTaskRejected
+            | Self::CronLandingRejected
             | Self::SubagentCatalogLarge
             | Self::SubagentRejected
             | Self::PersistenceWriteFailed
@@ -316,6 +324,9 @@ impl LogEventName {
             }
             Self::CronTaskRemoved => &["task", "effect"],
             Self::CronTaskRejected => &["task", "field", "code"],
+            // 落地回报：只记任务 / 运行身份、是否带 heading / line、错误码——不记任何路径或内容。
+            Self::CronLandingReported => &["task", "run_id", "has_heading", "has_line"],
+            Self::CronLandingRejected => &["task", "run_id", "code", "has_heading", "has_line"],
             // 只有估算值与定义数（都是数字，不含定义名 / 描述正文——清单正文属用户内容）。
             Self::SubagentCatalogLarge => &["estimated_tokens", "definition_count"],
             // 子运行七事件（design §13）：字段与面板事件同名同源，`tools` 落成逗号分隔串。
@@ -1196,6 +1207,60 @@ fn cron_task_rejected_to(sink: &Sink, task: &str, field: &str, code: &str) {
             .field("task", task)
             .field("field", field)
             .field("code", code),
+    );
+}
+
+/// Rust 侧埋点：落地位置回报被接受（change add-cron-run-landing-dec22）。只记任务 id、run id 与
+/// 「是否带 heading / line」的布尔，MUST NOT 记路径（相对或绝对）、文件内容或 heading 文本。
+pub fn cron_landing_reported(task: &str, run_id: &str, has_heading: bool, has_line: bool) {
+    cron_landing_reported_to(global(), task, run_id, has_heading, has_line);
+}
+
+fn cron_landing_reported_to(
+    sink: &Sink,
+    task: &str,
+    run_id: &str,
+    has_heading: bool,
+    has_line: bool,
+) {
+    emit(
+        sink,
+        Event::new(LogEventName::CronLandingReported)
+            .field("task", task)
+            .field("run_id", run_id)
+            .field("has_heading", has_heading.to_string())
+            .field("has_line", has_line.to_string()),
+    );
+}
+
+/// Rust 侧埋点：落地位置回报被丢弃（校验失败）。字段同 `cron_landing_reported`，另带分类后的
+/// 错误码；MUST NOT 记路径或内容。
+pub fn cron_landing_rejected(
+    task: &str,
+    run_id: &str,
+    code: &str,
+    has_heading: bool,
+    has_line: bool,
+) {
+    cron_landing_rejected_to(global(), task, run_id, code, has_heading, has_line);
+}
+
+fn cron_landing_rejected_to(
+    sink: &Sink,
+    task: &str,
+    run_id: &str,
+    code: &str,
+    has_heading: bool,
+    has_line: bool,
+) {
+    emit(
+        sink,
+        Event::new(LogEventName::CronLandingRejected)
+            .field("task", task)
+            .field("run_id", run_id)
+            .field("code", code)
+            .field("has_heading", has_heading.to_string())
+            .field("has_line", has_line.to_string()),
     );
 }
 

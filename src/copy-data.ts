@@ -3621,6 +3621,17 @@ const COPY_TABLE = {
   // 任务时（cron 指示钮在场）被拒提示带这个动作按钮，点击打开 cron 任务面板（src/cron-panel.ts
   // 的 CronUi.open）。无有效任务时（指示钮隐藏）不带该动作按钮。
   D1437: { zh: "打开定时任务", en: "Open scheduled tasks" },
+  // D1438–D1445：落地位置回报（change add-cron-run-landing-dec22，ADR 0015 第 5 条）：运行结果
+  // 回报「点击后打开哪个文件、定位到哪里」，三处入口（结果通知点击 / 终态提示动作 / 任务列表行）
+  // 共用同一份落地实现。D1438 是动作标签与按钮；D1439 是终态提示正文；D1440–D1445 是各收口人话。
+  D1438: { zh: "打开并定位", en: "Open and locate" },
+  D1439: { zh: "运行完成，结果在 {path}", en: "Run finished; result at {path}" },
+  D1440: { zh: "运行结果指向的文件已不存在", en: "The file the run pointed to no longer exists" },
+  D1441: { zh: "目标文件有未保存修改，已只打开不定位", en: "The target file has unsaved changes; opened without locating" },
+  D1442: { zh: "文件在运行后被改动，无法定位到原位置", en: "The file changed after the run; cannot locate the original position" },
+  D1443: { zh: "标题未找到", en: "Heading not found" },
+  D1444: { zh: "有多个同名标题，无法确定位置", en: "Multiple headings share the name; cannot determine the position" },
+  D1445: { zh: "行号越界，已只打开文件", en: "Line number out of range; opened without locating" },
   D1446: {
     zh: "{cause}。审查模型超时，转交你确认",
     en: "{cause}. The review model timed out, so it is handed to you",

@@ -1,7 +1,8 @@
 import { ChangeSet, Compartment, EditorSelection, EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
-import type { Extension, SelectionRange, Text } from "@codemirror/state";
+import type { Extension, SelectionRange, Text, TransactionSpec } from "@codemirror/state";
 import { EditorView, ViewPlugin, drawSelection, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from "@codemirror/view";
 import type { ViewUpdate } from "@codemirror/view";
+import { revealLineSpec } from "./landing-reveal";
 
 /** 滚动位置快照的类型（`view.scrollSnapshot()` 的产物）。CM 不导出 ScrollTarget 类型，
  *  所以取方法的返回类型而不是手写泛型参数——类型随 CM 版本走，不会漂。 */
@@ -3871,13 +3872,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
    *  视口，滚动事件落在视口动作的中间态上，不得被阅读位置的捕获侧记录。窗口在下一帧关闭
    *  （边界由写回落地定义，不用时长量）——与 `focusPreservingReadingPosition` 同一开窗器。 */
   function revealLineAt(line: number): void {
-    const n = Math.max(1, Math.min(line, view.state.doc.lines));
-    const pos = view.state.doc.line(n).from;
     duringViewportTransition(() => {
-      view.dispatch({
-        selection: { anchor: pos },
-        effects: EditorView.scrollIntoView(pos, { y: "center" }),
-      });
+      view.dispatch(revealLineSpec(line, view.state.doc));
     });
   }
 

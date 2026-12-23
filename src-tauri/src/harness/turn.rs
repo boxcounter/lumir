@@ -272,6 +272,7 @@ pub fn run_turn<R: tauri::Runtime>(
     context_section: Option<String>,
     skill_names: Vec<String>,
     origin: TurnOrigin,
+    landing: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
 ) {
     run_turn_inner(
         app,
@@ -284,6 +285,7 @@ pub fn run_turn<R: tauri::Runtime>(
             skill_names,
         },
         origin,
+        landing,
     );
 }
 
@@ -304,6 +306,7 @@ pub fn run_turn_resume<R: tauri::Runtime>(
         config,
         TurnInput::Resume { user_text },
         TurnOrigin::Retry,
+        None,
     );
 }
 
@@ -323,6 +326,7 @@ pub fn run_turn_steer_batch<R: tauri::Runtime>(
         config,
         TurnInput::SteerBatch { items },
         TurnOrigin::Interactive,
+        None,
     );
 }
 
@@ -334,6 +338,7 @@ fn run_turn_inner<R: tauri::Runtime>(
     config: HarnessConfig,
     input: TurnInput,
     origin: TurnOrigin,
+    landing: Option<std::sync::Arc<dyn crate::cron::LandingPort>>,
 ) {
     // 事件信封（M312）：每个 harness:event 都带 vault 根路径（= 会话标识），前端据此只渲染
     // 当前 vault 的会话。包装放在本函数——生产路径上唯一的装配点，下面十几处发射点与
@@ -424,6 +429,7 @@ fn run_turn_inner<R: tauri::Runtime>(
                 .with_cron_port(Some(std::sync::Arc::new(crate::CronToolPort::new(
                     app.clone(),
                 ))))
+                .with_landing_port(landing)
                 .with_turn_slot(turn_slot.clone());
         let input = input_slot.take().expect("回合输入只消费一次");
         title_job = run_turn_core_with_mode(&mut ctx, &config, input, origin_slot, client.as_mut());
@@ -547,6 +553,35 @@ pub fn run_turn_for_with_skills(
             skill_names,
         },
         TurnOrigin::Interactive,
+        client,
+    );
+}
+
+/// 单测入口：与 run_turn_for_with_skills 同一条循环，但注入落地位置回报端口（cron 交接契约槽位
+/// 的形态，change add-cron-run-landing-dec22）。生产装配走 run_turn_inner，这里只为单测。
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub fn run_turn_for_with_landing(
+    sink: &dyn EventSink,
+    runtime: &Runtime,
+    scope: &VaultScope,
+    config: &HarnessConfig,
+    parts: impl Into<DeliveryInput>,
+    context_section: Option<String>,
+    landing: std::sync::Arc<dyn crate::cron::LandingPort>,
+    client: &mut dyn LlmClient,
+) {
+    let mut ctx =
+        SessionContext::new(sink, runtime, scope, config).with_landing_port(Some(landing));
+    let _ = run_turn_core_with_mode(
+        &mut ctx,
+        config,
+        TurnInput::User {
+            parts: parts.into(),
+            context_section,
+            skill_names: Vec::new(),
+        },
+        TurnOrigin::Cron,
         client,
     );
 }
@@ -1299,12 +1334,14 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
     // 调度工具端口在回合开始时取一次（与工具定义快照同刻）：交互路径有、交接契约槽位与
     // 子运行没有。`Arc` 由这里持有，`ToolContext` 只借它的 trait object。
     let cron_port = ctx.cron_port();
+    let landing_port = ctx.landing_port();
     let web_port = ctx.web_port();
     let tctx = ToolContext {
         root: &root,
         policy: &policy,
         skills: &skills,
         cron: cron_port.as_deref(),
+        landing: landing_port.as_deref(),
         web: web_port.as_deref(),
         web_access: config.web_access.clone(),
         web_abort: ctx.web_abort(),
@@ -2308,6 +2345,10 @@ fn handle_call<C: RunContext>(
         || ((call.name == tools::POLICY_TOOL_NAME
             || tools::SETTINGS_TOOL_NAMES.contains(&call.name.as_str()))
             && tctx.policy_tool)
+        // 落地位置回报工具：可见面（cron 白名单）与可执行面（tctx.landing）由同一个判据控制
+        // （change add-cron-run-landing-dec22）。交互会话 / 子运行里 tctx.landing 为 None，同名调用
+        // 仍是清单外的工具名。
+        || (call.name == tools::LANDING_TOOL_NAME && tctx.landing.is_some())
         || (is_web && (tctx.web.is_some() || !ctx.tool_allowed(&call.name)));
 
     // 批准闸决定（面板 decision 字段的数据源，M413）：只有 ask 档批准闸产出
@@ -6977,6 +7018,7 @@ mod tests {
                     policy: &fixture.scope.policy,
                     skills: &[],
                     cron: None,
+                    landing: None,
                     web: None,
                     web_access: Default::default(),
                     web_abort: std::sync::Arc::new(|| false),

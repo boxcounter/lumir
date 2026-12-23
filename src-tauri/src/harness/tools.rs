@@ -62,6 +62,10 @@ pub struct ToolContext<'a> {
     /// （`SessionContext::cron_port` 在交接契约槽位返回 `None`）。`None` 时三件调度工具对这个
     /// 运行而言就是清单外的工具名——可见面与可执行面由同一个判据控制。
     pub cron: Option<&'a dyn cron::CronPort>,
+    /// 落地位置回报端口（change add-cron-run-landing-dec22）：**只有 cron 运行**注入（含无人值守）。
+    /// None 时该工具名对本次运行就是清单外的工具（回执 tool_unknown）——可见面与可执行面
+    /// 由同一个判据控制（与 Self::cron 同口径）。
+    pub landing: Option<&'a dyn cron::LandingPort>,
     pub web: Option<&'a dyn super::web::WebToolPort>,
     pub web_access: super::web::config::WebAccessConfig,
     pub web_abort: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
@@ -176,6 +180,11 @@ pub const TOOL_NAMES: [&str; 9] = [
     "skill_load",
     "cli_run",
 ];
+
+/// 落地位置回报工具的名字（change add-cron-run-landing-dec22）：**不在** TOOL_NAMES——
+/// TOOL_NAMES 同时是子运行定义白名单的界（agents.rs 按它校验子代理声明），加进去会让子运行
+/// 也拿到它。cron 交接白名单显式拼「9 件 vault 工具 + 本工具」共 10 件（见 cron::handoff）。
+pub const LANDING_TOOL_NAME: &str = "run_report_landing";
 
 /// 3 件调度工具的名字表（change add-cron-conversational-registration design §2.1）：**只在交互
 /// 发送路径注册**（`run::SessionContext::tool_definitions`）。`TOOL_NAMES` 保持 9 件不变——cron
@@ -477,6 +486,29 @@ pub fn cron_definitions() -> Vec<serde_json::Value> {
     ]
 }
 
+/// 落地位置回报工具的定义（change add-cron-run-landing-dec22）：**只在 cron 交接白名单里注册**
+/// （不进 `definitions_with_subagents` 的交互注册表，交互会话与子运行因此拿不到它）。
+///
+/// 参数只有 `path` / `heading` / `line`——MUST NOT 接受执行者提供的文件指纹、绝对路径或
+/// vault 根；`revision` 由应用在回报时读文件计算。描述写明调用时机（一次运行做完了、结果落在
+/// 某个文件的某个位置时调用）与「它不会自己打开文件」。
+pub fn landing_definition() -> serde_json::Value {
+    serde_json::json!({
+        "type": "function",
+        "name": LANDING_TOOL_NAME,
+        "description": "回报本次运行的结果落在哪个文件、哪个位置：用户点击通知后 Lumir 会打开并定位到那里。只有在这次运行已经做完、结果已经写进某个文件时调用；它不会自己打开文件，也不会现在移动任何窗口。path 是目标 vault 内的相对路径（不是绝对路径）；heading 是文件里某一段标题的原文（可选，用于行号漂移后按标题重新定位）；line 是 1-based 行号（可选）。文件指纹由 Lumir 自己读取，不要提供。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "结果所在文件的 vault 相对路径"},
+                "heading": {"type": "string", "description": "可选：文件里某段标题的原文（精确匹配、区分大小写）"},
+                "line": {"type": "integer", "minimum": 1, "description": "可选：1-based 行号"}
+            },
+            "required": ["path"]
+        }
+    })
+}
+
 /// `task` 描述的第一段（能力说明）：沿用 change add-harness-subagents 的现文，语义 MUST NOT 变更
 /// （change add-proactive-subagent-delegation「委派的触发时机」条）。
 pub const TASK_CAPABILITY_SUMMARY: &str = "把任务委派给一个子代理：子代理有独立上下文，只把摘要返回；不能再次委派；需要批准的调用会弹给用户。";
@@ -752,6 +784,7 @@ pub fn execute_with_revision(
         "cron_task_list" => cron_task_list(ctx),
         "cron_task_remove" => cron_task_remove(args, ctx),
         "cron_task_pause" => cron_task_pause(args, ctx),
+        LANDING_TOOL_NAME => landing(args, ctx),
         PLAN_TOOL_NAME if ctx.policy_tool => match super::plan::parse(args) {
             Ok(items) => ToolOutput::ok(serde_json::json!({"count": items.len()})),
             Err(message) => ToolOutput::err("plan_invalid", message),
@@ -1599,6 +1632,47 @@ fn cron_task_remove(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
             }))
         }
         Err(error) => cron_rejected(error),
+    }
+}
+
+/// 落地位置回报工具（change add-cron-run-landing-dec22）：只有 cron 运行注入接收端，交互会话与
+/// 子运行拿到的是清单外的工具名（回执 tool_unknown，运行继续、不挂起）。
+///
+/// 校验（vault 边界 + deny 闸 + 可读文件 + 形状）与诊断都在 `cron::validate_landing` 与端口的
+/// `report` 实现里，这里只做参数映射与回执整形。
+fn landing(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
+    let port = match ctx.landing {
+        Some(port) => port,
+        None => {
+            return ToolOutput::err(
+                "tool_unknown",
+                "回报落地位置只在定时任务运行里可用（交互会话与子代理不能回报）",
+            );
+        }
+    };
+    // path 必填且必须是字符串（类型不对就整笔拒绝，MUST NOT 静默当空串）。
+    let Some(path) = args.get("path").and_then(|value| value.as_str()) else {
+        return ToolOutput::err("landing_path_invalid", "path 必须是字符串");
+    };
+    // heading 可选，给出时必须是字符串（类型不对就整笔拒绝，MUST NOT 静默当 None）。
+    let heading = match args.get("heading") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(value) => match value.as_str() {
+            Some(heading) => Some(heading),
+            None => return ToolOutput::err("landing_path_invalid", "heading 若给出必须是字符串"),
+        },
+    };
+    // line 可选，给出时必须是 ≥1 且不超 u32 的整数（超范围或类型不对就整笔拒绝，MUST NOT 截断）。
+    let line = match args.get("line") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(value) => match value.as_u64() {
+            Some(line) if line >= 1 && line <= u32::MAX as u64 => Some(line as u32),
+            _ => return ToolOutput::err("landing_path_invalid", "line 若给出必须是 ≥1 的整数"),
+        },
+    };
+    match port.report(ctx.root, path, heading, line) {
+        Ok(()) => ToolOutput::ok(serde_json::json!({ "reported": true })),
+        Err(error) => ToolOutput::err(error.code, error.message),
     }
 }
 
@@ -3141,6 +3215,7 @@ mod tests {
             policy,
             skills,
             cron: None,
+            landing: None,
             web: None,
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
@@ -3237,6 +3312,7 @@ mod tests {
             policy: &policy,
             skills: &skills,
             cron: None,
+            landing: None,
             web: Some(&port),
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(move || {
@@ -4496,6 +4572,7 @@ mod tests {
             policy,
             skills,
             cron: Some(port),
+            landing: None,
             web: None,
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
@@ -5848,6 +5925,7 @@ mod tests {
             policy: &policy,
             skills: &skills,
             cron: None,
+            landing: None,
             web: None,
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
