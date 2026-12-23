@@ -48,7 +48,7 @@
 | released | 不适用 | 本批不打包 |
 | machine PASS | 是 | `scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 1 = `tsc-visual`，`tests/visual` 依赖未装）；另 `node scripts/acceptance/run.mjs --check` 退出码 0（419 个场景静态校验通过）。本 change 不动 `src/**`，按门禁口径不跑 visual 档。P3 收口后复跑同一条 quick，读数相同 |
 | native PASS | 不适用 | 本 change 不改用户可见行为，无真机验收场景；回归由 cargo test 内的并发 / 变异双读数承担 |
-| archived | 否：待归档 | 待独立 reviewer 评审与编排方归档；`--archived` 读数在归档提交后补 |
+| archived | 是 | 归档提交 `71354ca7` + `--archived` PASS（见归档后段） |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
@@ -60,3 +60,10 @@
 4. **门禁与真机**：machine —— `scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 1 = `tsc-visual`，`tests/visual` 依赖未装）。native —— 不适用：本 change 不改用户可见行为，无真机验收场景；回归由 cargo test 内的并发测试与变异双读数承担。
 5. **规格对账（归档前读数）**：`bash scripts/docs-check.sh` PASS（含 `scripts/openspec-archive-check.mjs` 门禁模式）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；归档跟踪队列有且仅有一条本 change 的条目。
 
+### 归档后 — 2026-12-23：
+
+- 归档提交：`71354ca7`；归档目录 `openspec/changes/archive/2026-12-23-fix-concurrent-write-safety-dec23/`，并入后的 living spec `openspec/specs/fs-io/spec.md`、`openspec/specs/harness/spec.md`、`openspec/specs/vault-workspace/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-concurrent-write-safety-dec23`，exit 0）：`Totals: + 2, ~ 1, - 0, → 0`；`Change 'fix-concurrent-write-safety-dec23' archived as '2026-12-23-fix-concurrent-write-safety-dec23'.`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 4 处（扫过 6 篇 Markdown / 9 条相对链接）`。
+- lumir skill 读数：`openspec-archive: lumir skill 无变化`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-23-fix-concurrent-write-safety-dec23：1 条 MODIFIED，对比 12 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-23）。
