@@ -102,6 +102,16 @@ pub fn take_responses() -> (Vec<RawResponse>, Vec<String>) {
     )
 }
 
+/// 测试串行化锁（change add-acceptance-tap-probe-dec23 的 P2 修复）：`pending()` 是进程内
+/// 全局缓冲（含 waker），`notify` 与 `acceptance_tap_probe` 的测试共享它。测试并行跑时，
+/// 一条测试的 `take_responses` 会 drain 掉另一条刚注入的响应，`set_waker` 的唤醒计数也会被
+/// 并发的 `report_response` 污染——凡触碰缓冲 / 唤醒计数的测试都要先持这把锁。
+#[cfg(test)]
+pub(crate) fn test_buffer_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
 /// delegate 安装（macOS 打包实例；其余环境是恒成功的空操作）。
 ///
 /// **必须在应用完成启动之前调用**（Apple 合同：否则「导致应用被启动的通知」响应会丢），
@@ -126,6 +136,9 @@ mod tests {
     fn pending_buffer_is_fifo_bounded_and_wakes() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
+
+        // 与验收探针测试共享同一份全局缓冲 / 唤醒计数：先持锁再触碰（见 test_buffer_lock）。
+        let _guard = test_buffer_lock().lock().expect("test buffer lock poisoned");
 
         let calls = Arc::new(AtomicUsize::new(0));
         let counter = calls.clone();

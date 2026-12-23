@@ -66,7 +66,9 @@ test("构建命令：debug + 只出 .app + 带 acceptance-bundle feature + 构�
   assert.equal(bin, "pnpm");
   assert.deepEqual(args.slice(0, 5), ["tauri", "build", "--debug", "--bundles", "app"]);
   const f = args.indexOf("--features");
-  assert.ok(f > 0 && args[f + 1] === "acceptance-bundle", "漏了 feature 的产物没有隔离入口");
+  const features = (args[f + 1] ?? "").split(",");
+  assert.ok(f > 0 && features.includes("acceptance-bundle"), "漏了 feature 的产物没有隔离入口");
+  assert.ok(features.includes("acceptance-tap-probe"), "漏了模拟 tap 探针 feature：simulateNotificationTap 场景会判 INVALID");
   assert.ok(!args.includes("--release"), "release 带该 feature 会编译失败，也不是验收构建");
   assert.equal(args[args.indexOf("--config") + 1], JSON.stringify({ identifier: "com.lumir.app.acceptance" }));
 });
@@ -146,4 +148,46 @@ test("K2 源码级：acceptance-bundle 与非 debug 同时出现即 compile_erro
   assert.match(cargo, /^acceptance-bundle = \[\]$/m);
   const defaults = /^default = \[(.*)\]$/m.exec(cargo)?.[1] ?? "";
   assert.ok(!defaults.includes("acceptance-bundle"), "不得进 default features");
+});
+
+// ── 模拟 tap 探针的源码级防线（change add-acceptance-tap-probe-dec23）──────────────────────
+// 产物级读数（不带 feature 的构建里检索不到触发文件名 / 回执文件名 / `simulated` 字面量、
+// release 带该 feature 即编译失败）是分钟级重构建，由 `scripts/acceptance/check-tap-probe-feature.sh`
+// 手跑，不进 quick；这里钉源码级的同一批判据。
+
+test("探针源码级：模块 / 调用点 / 日志字段都挂在 acceptance-tap-probe feature 下，且不进 default features", () => {
+  const lib = readFileSync(path.join(srcDir, "lib.rs"), "utf8");
+  assert.match(lib, /#\[cfg\(feature = "acceptance-tap-probe"\)\]\nmod acceptance_tap_probe;/, "模块必须整体挂在 feature 下");
+  assert.match(lib, /#\[cfg\(feature = "acceptance-tap-probe"\)\]\n\s*acceptance_tap_probe::spawn\(\);/, "spawn 调用点必须在 feature 下");
+  assert.match(
+    lib,
+    /#\[cfg\(not\(feature = "acceptance-tap-probe"\)\)\]\n\s*\{\n\s*let _ = request_id;\n\s*false\n\s*\}/,
+    "生产构建里 click_is_simulated 恒 false",
+  );
+  const logging = readFileSync(path.join(srcDir, "logging.rs"), "utf8");
+  // 白名单与写点由同一个 feature 门：不会出现「写了却不在白名单」而整条事件被丢弃的组合。
+  assert.match(logging, /#\[cfg\(feature = "acceptance-tap-probe"\)\]\nfn cron_click_fields\(\) -> &'static \[&'static str\] \{\n\s*&\["task", "ok", "action", "error", "source", "simulated"\]/);
+  assert.match(logging, /#\[cfg\(not\(feature = "acceptance-tap-probe"\)\)\]\nfn cron_click_fields\(\) -> &'static \[&'static str\] \{\n\s*&\["task", "ok", "action", "error", "source"\]/);
+  const main = readFileSync(path.join(srcDir, "main.rs"), "utf8");
+  assert.match(main, /#\[cfg\(all\(feature = "acceptance-tap-probe", not\(debug_assertions\)\)\)\]\ncompile_error!\(\s*"[^"]*acceptance-tap-probe[^"]*"\s*\);/);
+  const cargo = readFileSync(path.join(repoRoot(), "src-tauri", "Cargo.toml"), "utf8");
+  assert.match(cargo, /^acceptance-tap-probe = \[\]$/m);
+  const defaults = /^default = \[(.*)\]$/m.exec(cargo)?.[1] ?? "";
+  assert.ok(!defaults.includes("acceptance-tap-probe"), "不得进 default features");
+});
+
+test("探针走的是平台层同一个入队函数：归一化 + report_response，且源码里不出现 handle_click", () => {
+  const probe = readFileSync(path.join(srcDir, "acceptance_tap_probe.rs"), "utf8");
+  assert.match(probe, /crate::cron::normalize_action\(raw_action\)/, "动作归一化必须在链路里");
+  assert.match(probe, /crate::notify::report_response\(request_id\.to_string\(\), action\.clone\(\)\)/, "入队必须走平台层同一个函数");
+  const code = probe.replace(/\/\/.*$/gm, "");
+  assert.ok(!/handle_click/.test(code), "探针不得绕过链路直接调 handle_click");
+});
+
+test("平台层入队函数的调用点只有三处（macOS delegate / 非 macOS 逐条等待 / 验收探针）——没有第二条注入路径", () => {
+  const count = (file, pattern) =>
+    readFileSync(path.join(srcDir, file), "utf8").split(pattern).length - 1;
+  assert.equal(count("notify/macos.rs", "crate::notify::report_response("), 1, "delegate 一处");
+  assert.equal(count("lib.rs", "notify::report_response("), 2, "非 macOS 逐条等待线程两处（tap / 自定义动作）");
+  assert.equal(count("acceptance_tap_probe.rs", "crate::notify::report_response("), 1, "探针一处");
 });

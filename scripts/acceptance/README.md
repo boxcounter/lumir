@@ -269,7 +269,9 @@ LUMIR_ACCEPTANCE_BUNDLE="$PWD/src-tauri/target/debug/bundle/macos/Lumir.app/Cont
 构建脚本结尾会打印本机的绝对路径与现成的 `LUMIR_ACCEPTANCE_BUNDLE=…` 命令行，直接用它即可；
 上面的 `$PWD/src-tauri/target/...` 是缺省 target dir 的形态。
 
-构建脚本做这几件事：`tauri build --debug --bundles app --features acceptance-bundle --config '{"identifier":"com.lumir.app.acceptance"}'`
+构建脚本做这几件事：`tauri build --debug --bundles app --features acceptance-bundle,acceptance-tap-probe --config '{"identifier":"com.lumir.app.acceptance"}'`
+（`acceptance-tap-probe` 是「模拟 tap」探针，见下文「模拟点击探针」小节：生产构建不带它，漏了它只有用到
+模拟 tap 的场景会判 INVALID，其余场景一字不变）
 （构建期覆盖 identifier，`src-tauri/tauri.conf.json` 本体一字不动；`beforeBuildCommand` 会先跑
 `pnpm build`；本次 id 同时以 `LUMIR_ACCEPTANCE_BUNDLE_ID` 传给 cargo，二进制只认这个 id）、整包 ad-hoc
 签名（`codesign --force --sign - <…/Lumir.app>`）、`lsregister -f <…/Lumir.app>` 登记 LaunchServices、回读产物
@@ -818,6 +820,50 @@ node scripts/acceptance/run.mjs --lane all          # 缺省：先后台、再�
 
 驱动只负责「按指定方式投递」与「如实报告是否生效」，不替调度层抢前台。套件对驱动的调用在后台跑道里带 `delivery: "background"`；驱动回执带 `delivery` 与 `verified`（驱动自己验过落地为 true，只能报「已发送」为 false）。前台投递由调度层负责：先 `tryForeground`，再调驱动。各驱动自己的翻译细节与已知边界见 `scripts/acceptance/drivers/<驱动>/README.md`。
 
+### 模拟点击探针（`do: simulateNotificationTap`，change add-acceptance-tap-probe-dec23）
+
+macOS 27.3 上套件点不到通知中心里的条目（见「已知边界」的 M752 条），「点系统通知」这一步此前只能人点。
+探针把这一步机器化：**把一条模拟响应送进与真实 tap 完全相同的入队 / 归一化 / 处理链路**，因此
+「点击 → 应用内后果」整条链路可以由机器驱动；人工只留给 OS 级那一小段。
+
+**链路（一步都不绕过）**：套件原子写触发文件 `<隔离配置>/lumir/acceptance-tap-probe.json` → Rust 侧
+`acceptance_tap_probe` 线程读到 → `cron::normalize_action(系统默认动作标识)` →
+`notify::report_response(request_id, action)`（**与 macOS delegate 同一个入队函数**）→ 平台层缓冲与唤醒 →
+`drain_platform_responses` → `handle_click_request` → `accept_click` → `handle_click`。探针源码里不出现
+`handle_click`（`build-bundle.test.mjs` 的源码级判据钉住这一点）。
+
+**隔离**：只在 `--features acceptance-tap-probe` 的验收构建里编译（唯一打开点是 `build-bundle.mjs`），
+且与非 debug 构建同时出现即 `compile_error!`。不带该 feature 时：模块不存在、触发文件无人读、
+`notify::report_response` 的调用点仍只有 macOS delegate 与非 macOS 的逐条等待线程两处、`cron_click`
+既不写 `simulated` 字段、白名单里也没有它。产物级读数：`bash scripts/acceptance/check-tap-probe-feature.sh`
+（分钟级重构建，不进 quick）。
+
+**诊断**：`cron_click` 多一个 `simulated=true` 字段，标明这条响应是模拟注入的。它只进诊断，判定与处置
+一律不看它——场景据此区分「模拟点击」与「真实点击」，不会把探针读数冒充成用户点击。
+
+**request_id 的来源**：`env:cron-state.json` 的通知台账（`notices` 段）。可靠的理由：条目在投递成功的同一
+tick 随 `mark_fired` / `persist_state` 原子落盘（结果 / 失败通知同理），也就是「系统确认送达之后、任何点击
+可能发生之前」磁盘上就有；它同时是产品跨进程通道自己读的那份真源（`resolve_context` 的
+`state.notice(request_id)`），套件读的是同一个文件，不是另造一份映射。台账里等不到目标条目判 FAIL
+（那说明通知没投递成功）；需要绝对确定时用 `requestId` 显式给。
+
+**跨进程段落**（应用已退出）：套件自己重新拉起应用，再向**新进程**注入模拟 tap。新进程的进程内上下文表
+是空的，`accept_click` 因此走台账、来源由链路自己判成 `relaunch`；`source` 键只把期望值写进回执与证据，
+探针**不伪造来源**。
+
+**不覆盖的一段**：OS 级的「用户在通知中心点这条通知 → usernoted 把响应投给本进程 / 按 bundle id 拉起
+进程」。这一小段仍只能由真实点击覆盖。
+
+**跑道**：`simulateNotificationTap` 归「需要前台」——它不经系统输入，但注入的响应会走产品自己的点击处置
+（含 `focus_main_window`），后台跑道「被测实例不得成为前台」的不变量不成立。
+
+**探针缺席的判据**：等不到回执 ⇒ `InfraError`（该场 INVALID、整轮退出码 2），不是产品 FAIL；重建验收副本
+（`node scripts/acceptance/build-bundle.mjs`）即可。
+
+**已用它替换人工点击的场景**：1324 / 1325 的通知点击；1332 是它的最小验证场景（到点通知 → 模拟 tap →
+`cron_click(ok=true, action=run, simulated=true)` + `cron_run_started(trigger=click)`，全自动）。
+252（应用退出后点击）尚未迁移：见该场景文件与本小节的「跨进程段落」。
+
 ## 场景格式
 
 一个验收项一个 markdown，YAML front-matter 声明机器可执行部分，正文写人读说明。
@@ -1032,6 +1078,7 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 | `snapshotNotification` | `title`（必填）、`body`（可选）、`as`（必填，基线名） | **预取通知新鲜度基线**：读一次通知中心 AX 树，把当前匹配 title/body 的条目多重集合记为 `as`（条数与原文落证据），不等待。须放在任务触发之前（`$nextMinute` 场景放在步骤表开头），供后续 `waitForNotification` 的 `baseline:` 引用 |
 | `clickNotification` | `title`（必填）、`body`（可选）、`timeoutMs`（缺省 20000） | **点通知横幅本体**：同一套定位口径找到条目后，对它发 `AXPress`——与用户点横幅是同一条系统默认动作（会激活通知所属 app）。给「点击通知 → 应用内可断言后果」的链路用（场景 170 的 `cron_click(action=run)`、171 的 `action=open-session`）。**点到哪一条**：紧跟同一 title/body 的 `waitForNotification` 时，沿用它的新鲜度基线，**只点那之后新出现的条目**（点旧通知会被系统路由到已退出的实例，`cron_click` 日志不出现 ⇒ 归因会误指向「点击链路坏掉」）；前面没有对应的等待时按当前在场的匹配条目点（新旧不可辨——同签名条目在 AX 里逐字相同，证据里会记明本次用的是哪种口径）。同一任务的 trigger / result 两档通知标题相同，用 `body`（到点 / 已完成 / 运行失败）区分 |
 | `openNotificationCenter` / `closeNotificationCenter` | 无参数（`expect` 可用） | **切换通知中心面板**（M620）：点菜单栏时钟 `AXMenuBarItem (Clock)`（宿主按序试 `MenuBarAgent` → `ControlCenter`：macOS 27.3 起菜单栏 extras 挂在 MenuBarAgent 上，ControlCenter 的 AX 树只剩 `AXApplication`，2026-12-20 只读探查；找不到判 INVALID 并列出已试宿主），幂等——**先只读判定**目标态是否已成立，成立就不点；点完 5s 内用同一只读判定核实，等不到判 INVALID（环境项）。**开合判据（2026-12-20 改）**：`lib/ax-nc-panel.swift` 只读读 NC 窗口，以 `widgets-overlay-view` 的尺寸为准（非零 = 打开，0×0 = 关闭）；不再用「有没有 `AXWindow`」——macOS 27.3 面板收起后 NC 仍常驻一扇全屏 `AXWindow "Notification Center"`，里面还可能挂着在屏的提醒条目（2026-12-20 关闭态只读探查），旧判据把收起态当成「仍打开」，场景 170 人工模式点完横幅后的收起步骤因此点两次时钟判 INVALID。macOS 27.3 点横幅不会打开面板，人工模式下 `clickNotification` 之后的 `closeNotificationCenter` 通常只读判定为已关闭、不点时钟。打开态 overlay 铺开是推断（只探查过关闭态），首次真机跑 `openNotificationCenter` 时核对证据里的「只读判定」读数；没有 overlay 元素的旧系统形态沿用 `AXWindow` 判据，swift 读不到时也退回它。**开关态竞态（M622）**：面板的开态可能在「读状态」与「点击」之间被别的动作改掉（前一场景的 `clickNotification` 会把面板留在打开态，随后前台切换又可能把它收掉），那一次点击恰好在相反方向上生效——因此最多点两次（每次后 5s 验证、重读状态），收起方向再以 **Escape** 兜底（面板的默认收起键，2026-10-21 实测有效）；两条兜底都写进证据。**为什么需要它**：`NotificationCenter.app` 的 AX 树只在面板打开时才有条目（面板关着只剩菜单栏）。冷启动投递的条目早就在通知中心里、但场景开始时读不到，必须先打开面板再 `waitForNotification`；读完收起，避免遮住后续场景的前台 / 横幅判定 |
+| `simulateNotificationTap` | `task`（cron 任务 id；与 `requestId` 至少给一项）、`kind`（`trigger` / `result` / `failure`，缺省 `trigger`）、`requestId`（显式给 request id，跳过台账查询）、`source`（期望的 `cron_click.source`，只进回执与证据，**不参与判定**）、`timeoutMs`（缺省 20000） | **模拟点击系统通知**（change add-acceptance-tap-probe-dec23）：不经 OS 通知中心，把一条模拟响应按**与真实 tap 完全相同的入队 / 归一化 / 处理链路**送进验收 bundle（触发文件 → `cron::normalize_action` → `notify::report_response` → 平台层缓冲 → `drain_platform_responses` → `handle_click_request` → `accept_click` → `handle_click`）。`request_id` 默认从 `env:cron-state.json` 的通知台账取（任务 id + `kind`；同任务同种类多条时取尾部毫秒最大的一条），也可显式给 `requestId`。等不到探针回执（验收构建没带 `--features acceptance-tap-probe`）或回执 `ok=false` 一律判 **INVALID**（环境项）；台账里等不到目标条目判 FAIL。只适用于 bundle flavour。详见「模拟点击探针」小节 |
 | `open` | `file`、`marker` | 点左栏文件名打开，等编辑器出现 marker |
 | `click` | `target: {role,name\|help\|any,nth,count,modifiers}` 或 `{x,y,count}`，两者都可带 `button`（`left`（默认）/`right`/`middle`）与 `dx`/`dy` | 节点按 AX 索引点（走 AXPress）；`{x,y}` 走真实鼠标坐标，坐标是**窗口局部点**（与 `drag` / `doubleClick` / `clickEditor` 的 dx/dy 同一空间，**不是**截图像素）。无修饰键的 `{x,y}` 由 runner 自己取一份 mode=full 快照，按 `截图尺寸 ÷ 窗口矩形` 折成驱动要的截图像素（`pointToShotPx` 一处换算，与 `scroll` / `clickEditor` 共用）——**不要求前一步先有 shot**；快照读不到窗口矩形 / 截图尺寸时运行期抛 `InfraError` 报出明确错因，不退回未换算坐标。`count` 原样透传给 KimiCU，那四条通道**产生不出 DOM 的 `dblclick`**（判据与修正见「已知边界」）——要双击类交互请用 `doubleClick`。**`button` 给非左键时改走坐标路径**（M244）：AX 索引路径发的是 AXPress（「按下这个元素」），产不出鼠标右键，而 DOM 的 `contextmenu` 靠真实指针事件；此时套件取该节点 bbox 的中心（`dx`/`dy` 按宽高比例偏移，默认 0.5）注入真实鼠标事件（**cursor-safe，不移动用户指针**）。因此**目标行必须落在窗口可视区内**——树/列表里靠下的条目 AX 报的是内容坐标（实测 40 个 fixture 时 y≈1300 而窗口高 800），出视口时套件按错因报错（「右键目标不在可视区内…请先用 open / 滚动把它带进视口」），不静默；另外该路径要求快照带截图，取不到时同样报错不静默。**`modifiers`（M379）**：给 `["meta"]`（或 `cmd`/`control`/`ctrl`/`shift`/`alt`/`option`）时改走 swift + CGEvent 通道投递**带修饰键 flags 的鼠标点击**（DOM 侧 `metaKey` 等为真，⌘-Click 跟随链接这类路径因此可在真机验）——KimiCU 的 click 没有修饰键参数。该路径与 `doubleClick` 同代价：**会移动真实光标、要求目标窗口在前台**，坐标用 `target` 的**窗口局部点**（`{x,y}` 也按这个空间给），并支持 `settleMs`（缺省 600）。**节点在窗口外时先自动滚入视口**（节点形态；最多 6 次 CGEvent 滚轮，见「已知边界」的「滚入视口」条）。**该通道恒为左键**（swift 侧的点击事件写死 `.left`）：`modifiers` 与 `button` **不能同写**，`--check` 会挡；要右键就单独写 `button: right` |
 | `clickMenuItem` | `menu`、`item`、`settleMs` | **原生菜单点击**（880 / 880b）：KimiCU 的 AX 文本把整条菜单栏折叠成一个 `AXMenuBar` 节点（子项只以 `[6] File` 这类内联索引出现），`AXMenuBarItem` 不是可点节点——按 role/name 点菜单项结构性做不到。本动作按 **pid** 走 Swift Accessibility helper（`lib/ax-menu.swift`）读真实菜单层级、打开 `menu` 并按下 `item`；找不到菜单 / 项即非零退出，把现有标题带进 FAIL。需要辅助功能权限（与 `resizeWindow` 同一前提）。菜单项在场与否由**动作成功**证明，MUST NOT 用一个结构性读不到的 AX 节点断言代替。安装版暂停的保存屏障（`triggerSaveAllMenuItem`，File → Save All）复用同一 helper，两处不各写一套。 |
@@ -1567,6 +1614,9 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
   「未点击前零运行」、点击前 app 停在非目标 vault）仍由套件自动判定。判据不得为此放宽——把
   「点不到」写成 PASS 等于放弃「click = intent」这条唯一判据。要恢复自动化，先确认系统侧能给出
   「条目常驻 + 可点坐标」或「AXPress = 打开」，再改 `clickNotification` 的实现，而不是改断言。
+  **2026-12-23 起（change add-acceptance-tap-probe-dec23）**：点击段不再靠 `clickNotification` 的 AXPress——
+  `do: simulateNotificationTap` 把一条模拟响应送进**与真实 tap 同一条链路**，1324 / 1325 / 1332 已改用它；
+  OS 级的「点通知 → usernoted 投递响应 / 拉起进程」那一小段仍只能人工（见「模拟点击探针」小节）。
 
 - **跑批环境会在场景中段整页重载（M359 已闭环）**：同机别的 agent 在自己的 worktree 里 checkout /
   构建时写 `.html` / `tsconfig.json`，验收实例的前端会在**同一个 Rust 进程**里整页重启，把正在跑的

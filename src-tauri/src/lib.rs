@@ -9,6 +9,10 @@
 // 验收构建的配置隔离（change fix-acceptance-bundle-main-binary-dec20）：生产构建不编译此模块。
 #[cfg(any(test, feature = "acceptance-bundle"))]
 pub mod acceptance_isolation;
+// 验收专用「模拟 tap」探针（change add-acceptance-tap-probe-dec23）：只在
+// `--features acceptance-tap-probe` 的验收构建里编译，生产构建没有这个模块、也没有它的调用点。
+#[cfg(feature = "acceptance-tap-probe")]
+mod acceptance_tap_probe;
 pub mod attachment_naming;
 pub mod commands;
 // 只在测试构建里存在：批次 1 的 IPC 响应性闸门与判据（不引入生产分支）。
@@ -111,6 +115,11 @@ pub fn run() {
         // 先把话存起来，由 `lumir-cron` 线程在 `logging::init()` 之后补落。
         defer_startup_warning(format!("通知 delegate 未能安装，点击接收不可用：{error}"));
     }
+    // 验收专用「模拟 tap」探针（change add-acceptance-tap-probe-dec23）：只在带该 feature 的验收
+    // 构建里存在这个调用点。它把套件写下的模拟响应送进**与真实 tap 同一条**入队路径
+    // （`notify::report_response`），不绕过任何一环；生产构建既无此调用也无该模块。
+    #[cfg(feature = "acceptance-tap-probe")]
+    acceptance_tap_probe::spawn();
     // 平台层收到响应后的唤醒通道：只做一次 mpsc 发送（`didReceive` 跑在主线程 run loop 上，
     // 那里不能做 IO 或等待）。注册在这里而不是线程里，覆盖「响应早于守护线程启动」的窗口。
     {
@@ -2183,6 +2192,9 @@ impl CronRunner {
 
     /// 一条响应 → 已校验点击上下文 → 处置。两条通道只在这里分叉一次。
     fn handle_click_request(&mut self, request_id: &str) {
+        // 诊断标记：这条响应是不是验收探针注入的（生产构建恒 false——没有那张表，也没有
+        // `simulated` 字段）。它只影响 `cron_click` 的诊断，不影响任何判定。
+        let simulated = click_is_simulated(request_id);
         let now = cron::LocalNow::now();
         let live: Vec<String> = self
             .tasks
@@ -2205,7 +2217,9 @@ impl CronRunner {
         // 诊断需要「拒绝时能拿到什么」：命中来源时的任务与种类，缺失时只有 request id。
         let resolved = cron::resolve_context(&input);
         match cron::accept_click(&input) {
-            Ok((context, source)) => self.handle_click(&context, source, not_ready_policy()),
+            Ok((context, source)) => {
+                self.handle_click(&context, source, not_ready_policy(), simulated)
+            }
             Err(rejection) => {
                 let (task, action, source) = match &resolved {
                     Some((context, source)) => {
@@ -2213,7 +2227,14 @@ impl CronRunner {
                     }
                     None => (String::new(), "none", cron::ClickSource::Relaunch),
                 };
-                logging::cron_click(&task, false, action, source, Some(rejection.as_str()));
+                logging::cron_click(
+                    &task,
+                    false,
+                    action,
+                    source,
+                    Some(rejection.as_str()),
+                    simulated,
+                );
                 // `notice_unknown` 不上屏（旧版本遗留 / 被裁剪的通知属正常噪声）。
                 if let Some(code) = rejection.notice_code() {
                     self.reject_notice(code);
@@ -2239,11 +2260,14 @@ impl CronRunner {
     /// `notify-then-run` 点击发起运行（同日重复点击只打开已有会话）；`run-then-notify` 点击恢复
     /// **上下文快照里那条**运行的会话、不重跑。任一步失败落 `cron_click(ok=false)` 并给人话提示
     /// （MUST NOT 静默）。
+    ///
+    /// `simulated` 只进诊断（`cron_click.simulated`，仅验收探针构建会写出）：判定与处置一律不看它。
     fn handle_click(
         &mut self,
         context: &cron::ClickContext,
         source: cron::ClickSource,
         policy: cron::NotReadyPolicy,
+        simulated: bool,
     ) {
         let action = action_label_of(context.kind);
         let Some(scheduled) = self
@@ -2253,7 +2277,14 @@ impl CronRunner {
             .cloned()
         else {
             // 判据 3 已在接收时挡过一次；这里防的是「接受之后任务被删」（重放 / 重载竞态）。
-            logging::cron_click(&context.task, false, action, source, Some("task_unknown"));
+            logging::cron_click(
+                &context.task,
+                false,
+                action,
+                source,
+                Some("task_unknown"),
+                simulated,
+            );
             self.reject_notice("cron_click_task_deleted");
             return;
         };
@@ -2270,14 +2301,28 @@ impl CronRunner {
                     self.defer_click(context.clone(), source);
                 }
                 cron::NotReadyPolicy::Reject => {
-                    logging::cron_click(&task.id, false, action, source, Some("not_ready"));
+                    logging::cron_click(
+                        &task.id,
+                        false,
+                        action,
+                        source,
+                        Some("not_ready"),
+                        simulated,
+                    );
                     notice(&self.app, "界面尚未就绪，请稍后重试");
                 }
             }
             return;
         }
         if !focus_main_window(&self.app) {
-            logging::cron_click(&task.id, false, action, source, Some("focus_failed"));
+            logging::cron_click(
+                &task.id,
+                false,
+                action,
+                source,
+                Some("focus_failed"),
+                simulated,
+            );
             notice(&self.app, "无法唤起 Lumir 窗口，请从程序坞打开后重试");
             return;
         }
@@ -2307,7 +2352,7 @@ impl CronRunner {
             cron::ClickPlan::Defer => self.defer_click(context.clone(), source),
             cron::ClickPlan::FocusOnly => {
                 // 首次点击的运行还没有回执 / 并发点击的后到者：只聚焦，不产生第二次运行。
-                logging::cron_click(&task.id, true, action, source, None);
+                logging::cron_click(&task.id, true, action, source, None, simulated);
             }
             cron::ClickPlan::OpenSession(session_id) => {
                 // 同日再点只打开已有会话（design §4.6）。到点通知顺手把点击去重记成「今日已点击
@@ -2322,7 +2367,7 @@ impl CronRunner {
                         },
                     );
                 }
-                self.open_session(&task, &session_id, source, action);
+                self.open_session(&task, &session_id, source, action, simulated);
                 // 结果 / 失败通知点击，上下文带落地目标：恢复会话之外发 cron:landing
                 // （mode: immediate），前端直接落地。被判拒的点击不会走到这里（接收判据已挡）。
                 if let Some(landing) = &context.landing {
@@ -2330,17 +2375,22 @@ impl CronRunner {
                 }
             }
             cron::ClickPlan::Reject(reason) => {
-                logging::cron_click(&task.id, false, action, source, Some(reason));
+                logging::cron_click(&task.id, false, action, source, Some(reason), simulated);
                 if reason == "session_missing" {
                     notice(&self.app, &format!("任务 {} 还没有可恢复的会话", task.id));
                 }
             }
-            cron::ClickPlan::Run => self.start_click_run(&task, source),
+            cron::ClickPlan::Run => self.start_click_run(&task, source, simulated),
         }
     }
 
     /// 到点通知的点击：在交互会话槽位发起一次运行（同日幂等已由 [`cron::plan_click`] 判过）。
-    fn start_click_run(&mut self, task: &config::CronTask, source: cron::ClickSource) {
+    fn start_click_run(
+        &mut self,
+        task: &config::CronTask,
+        source: cron::ClickSource,
+        simulated: bool,
+    ) {
         let now = cron::LocalNow::now();
         self.clicked_today.insert(
             task.id.clone(),
@@ -2392,13 +2442,20 @@ impl CronRunner {
                 );
                 self.persist_state();
                 self.emit_indicator();
-                logging::cron_click(&task.id, true, "run", source, None);
+                logging::cron_click(&task.id, true, "run", source, None, simulated);
             }
             Err(error) => {
                 // emit 本身失败（窗口 / 事件系统不可用）：刚插入的点击去重必须撤回，
                 // 否则当日再点会命中「session_id = None ⇒ 只聚焦」分支，永远无法重试。
                 self.clicked_today.remove(&task.id);
-                logging::cron_click(&task.id, false, "run", source, Some("emit_failed"));
+                logging::cron_click(
+                    &task.id,
+                    false,
+                    "run",
+                    source,
+                    Some("emit_failed"),
+                    simulated,
+                );
                 notice(
                     &self.app,
                     &format!("任务 {} 的运行未能发起（{error}），请手动打开会话", task.id),
@@ -2410,6 +2467,9 @@ impl CronRunner {
     /// 界面未就绪时保留整份上下文（§6）：同任务后到者覆盖前者、总数有上限
     /// （[`cron::DeferredClick`]）；被覆盖 / 被顶出的那条补一条
     /// `cron_click(ok=false, error=not_ready)`（它的点击确实没能落地，不该静默消失）。
+    ///
+    /// 被顶出的那条按**它自己的 request id** 查模拟标记（`simulated` 只进诊断）：保留态里不额外
+    /// 存这个标记，重放 / 收尾时同样按 request id 现查——生产构建里那张表不存在，恒 false。
     fn defer_click(&mut self, context: cron::ClickContext, source: cron::ClickSource) {
         logging::cron_click_deferred(
             &context.task,
@@ -2424,6 +2484,7 @@ impl CronRunner {
                 action_label_of(dropped.kind),
                 dropped_source,
                 Some("not_ready"),
+                click_is_simulated(&dropped.request_id),
             );
         }
     }
@@ -2452,13 +2513,15 @@ impl CronRunner {
                     action_label_of(context.kind),
                     source,
                     Some("not_ready"),
+                    click_is_simulated(&context.request_id),
                 );
             }
             notice(&self.app, "界面尚未就绪，请稍后重试");
             return;
         }
         for (context, source) in pending {
-            self.handle_click(&context, source, cron::NotReadyPolicy::Reject);
+            let simulated = click_is_simulated(&context.request_id);
+            self.handle_click(&context, source, cron::NotReadyPolicy::Reject, simulated);
         }
     }
 
@@ -2472,6 +2535,7 @@ impl CronRunner {
                 action_label_of(context.kind),
                 source,
                 Some("not_ready"),
+                click_is_simulated(&context.request_id),
             );
         }
     }
@@ -2486,6 +2550,7 @@ impl CronRunner {
         session_id: &str,
         source: cron::ClickSource,
         action: &str,
+        simulated: bool,
     ) {
         let payload = serde_json::json!({
             "task": task.id,
@@ -2493,9 +2558,16 @@ impl CronRunner {
             "session_id": session_id,
         });
         match self.app.emit(CRON_OPEN_SESSION_EVENT, payload) {
-            Ok(()) => logging::cron_click(&task.id, true, action, source, None),
+            Ok(()) => logging::cron_click(&task.id, true, action, source, None, simulated),
             Err(error) => {
-                logging::cron_click(&task.id, false, action, source, Some("emit_failed"));
+                logging::cron_click(
+                    &task.id,
+                    false,
+                    action,
+                    source,
+                    Some("emit_failed"),
+                    simulated,
+                );
                 notice(
                     &self.app,
                     &format!("无法打开任务 {} 的会话（{error}）", task.id),
@@ -2630,6 +2702,7 @@ impl CronRunner {
                 &session_id,
                 cron::ClickSource::InProcess,
                 "open-session",
+                false,
             ),
             cron::RunNowPlan::InFlightUnknown => notice(
                 &self.app,
@@ -2663,6 +2736,7 @@ impl CronRunner {
             &context,
             cron::ClickSource::InProcess,
             cron::NotReadyPolicy::Reject,
+            false,
         );
     }
 
@@ -2978,6 +3052,23 @@ fn not_ready_policy() -> cron::NotReadyPolicy {
     #[cfg(not(target_os = "macos"))]
     {
         cron::NotReadyPolicy::Reject
+    }
+}
+
+/// 这条点击响应是不是验收探针注入的模拟 tap（change add-acceptance-tap-probe-dec23）。
+///
+/// **只在 `--features acceptance-tap-probe` 的验收构建里**才有那张「模拟 request id 表」；生产构建
+/// 恒 `false`，`cron_click` 因此既不写 `simulated` 字段、白名单里也没有它。它只影响诊断，不参与
+/// 任何判定——点击的接受 / 拒绝 / 处置一律不看这个值。
+fn click_is_simulated(request_id: &str) -> bool {
+    #[cfg(feature = "acceptance-tap-probe")]
+    {
+        acceptance_tap_probe::is_simulated(request_id)
+    }
+    #[cfg(not(feature = "acceptance-tap-probe"))]
+    {
+        let _ = request_id;
+        false
     }
 }
 

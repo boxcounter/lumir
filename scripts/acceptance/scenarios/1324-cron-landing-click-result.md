@@ -37,7 +37,7 @@ steps:
       - label: 点击前界面上没有落地目标的正文（后面「文件被打开」这条因此有区分度）
         ax: { not: "昨天的内容。" }
 
-  - name: 打开通知中心面板（条目成为列表项；横幅只停几秒，人工点击需要稳定目标）
+  - name: 打开通知中心面板（条目成为列表项；横幅只停几秒，等待需要稳定目标）
     do: openNotificationCenter
 
   - name: 等结果通知出现（run-then-notify 后台运行完成后的「已完成」；未点击前零点击）
@@ -89,13 +89,16 @@ steps:
           path: "env:logs/*.jsonl"
           count: { pattern: '"event":"cron_click"', exact: 0 }
 
-  # 人工点击模式（LUMIR_ACCEPTANCE_MANUAL_CLICK=1）：本步不发 AXPress，终端打印要点的通知标题与正文，
-  # 等人点完通知正文后 touch 标记文件（README「暂停等人点击模式」）。判据不放宽：点完之后的 cron_click
-  # 与落地断言原样执行。
-  - name: 人工点击结果通知的正文（终端会打印要点的通知标题与正文）
-    do: clickNotification
-    title: "acc-cron-landing-result-$runTag"
-    body: "已完成"
+  # 模拟 tap（change add-acceptance-tap-probe-dec23）：把一条模拟响应按**与真实 tap 完全相同的入队 /
+  # 归一化 / 处理链路**送进验收 bundle（触发文件 → `notify::report_response` → 平台层缓冲 →
+  # `drain_platform_responses` → `handle_click_request` → `accept_click` → `handle_click`），不经 OS 通知
+  # 中心——macOS 27.3 上套件点不到通知中心里的条目。request_id 由套件从 `cron-state.json` 台账取
+  # （任务 id + kind=result），不手写；判据不放宽，点完之后的 cron_click 与落地断言原样执行。
+  - name: 模拟点击结果通知（探针注入；链路与真实 tap 同一条）
+    do: simulateNotificationTap
+    task: "acc-cron-landing-result-$runTag"
+    kind: result
+    timeoutMs: 30000
 
   - name: 收起通知中心面板（幂等；别让面板盖住 Lumir 窗口）
     do: closeNotificationCenter
@@ -109,7 +112,9 @@ steps:
       - label: 点击链路被处理（cron_click ok=true、action=open-session、source=in-process）
         file:
           path: "env:logs/*.jsonl"
-          jsonl: { event: cron_click, task: acc-cron-landing-result-$runTag, ok: "true", action: open-session, source: in-process }
+          # `simulated=true` 是探针注入的诊断标记（change add-acceptance-tap-probe-dec23）：证明这条点击
+          # 走的是模拟注入而不是人点；判定与处置不看这个字段。
+          jsonl: { event: cron_click, task: acc-cron-landing-result-$runTag, ok: "true", action: open-session, source: in-process, simulated: "true" }
       - label: 目标文件被打开（它的正文在界面上；点击前不在，见上面的负向控制）
         ax: { has: "昨天的内容。" }
       - label: 该次运行的会话被恢复（面板出现任务 prompt）
@@ -215,27 +220,32 @@ mock fixture 回报的是 `path=cron-landing-target.md, heading=今天的标题,
 被改动（指纹不一致），才会走第 2 档按标题重算——那一档同样落在第 5 行（该标题在文中唯一）；本场景不改
 文件，因此不会发生。
 
-## 人工点击与运行命令
+## 模拟点击与运行命令
 
-本场景的点击段按 README「暂停等人点击模式」跑（`clickNotification` 不发 AXPress，终端打印要点的通知标题与
-正文，等人点完 `touch` 标记文件）：
+本场景的点击段用验收专用探针（change add-acceptance-tap-probe-dec23）：`do: simulateNotificationTap` 把一条
+模拟响应按**与真实 tap 完全相同的入队 / 归一化 / 处理链路**送进验收 bundle，全程无人工点击。探针只编进
+`--features acceptance-tap-probe` 的验收构建（`build-bundle.mjs` 已打开），正式产品构建里不存在。
+
+**不覆盖的一段**：OS 级的「用户在通知中心点这条通知 → usernoted 把响应投给本进程」。这一小段仍只能由
+真实点击覆盖（README「已知边界」）；本场景验的是它之后的那条链路。
 
 ```bash
-node scripts/acceptance/build-bundle.mjs   # 先按当前源码重建带验收 bundle id 的副本
-LUMIR_ACCEPTANCE_MANUAL_CLICK=1 \
+node scripts/acceptance/build-bundle.mjs   # 先按当前源码重建带验收 bundle id + 探针 feature 的副本
 LUMIR_ACCEPTANCE_BUNDLE="<build-bundle.mjs 结尾打印的 .app 内二进制路径>" \
 LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
   node scripts/acceptance/run.mjs 1324
 ```
 
-人工模式不做通知新鲜度校验（标记文件只证明「有人说点过了」）：跑之前先清掉通知中心里 Lumir 的旧通知，
-点之前核对条目是本次投递。任务 id 带 `$runTag`，旧通知的标题对不上，但仍建议清一次。
+`request_id` 由套件从 `env:cron-state.json` 的通知台账取（任务 id + `kind: result`），不手写：台账条目在
+投递成功的同一 tick 落盘，与产品跨进程通道读的是同一份真源（见 README 的探针小节）。上面的
+`waitForNotification` 仍然保留——它证明**通知真的上了屏**（探针不覆盖投递，只覆盖点击之后的链路）。
 
 ## 已知边界
 
 - **首次通知授权是人肉 checkpoint**：验收 bundle id 的通知权限为空时，横幅不出现、场景在
   `waitForNotification` 就红，形态与「点击链路坏掉」无法区分——先起一次验收副本确认授权。
 - **DND**：专注模式抑制横幅时 `waitForNotification` 超时；先按环境项排查。
-- **通知中心面板**：等待与人工点击都依赖面板里的列表项（横幅只停几秒）；点完由
+ - **通知中心面板**：等待依赖面板里的列表项（横幅只停几秒）；本场景的点击走探针、不读面板，
+   读完由
   `closeNotificationCenter` 幂等收起，避免盖住 Lumir 窗口。
 - **打包实例**：本场景在 bundle flavour 下跑；前端取编译期嵌入的 `dist`，改过 `src/` 必须先 `pnpm build`。

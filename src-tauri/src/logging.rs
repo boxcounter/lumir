@@ -307,7 +307,7 @@ impl LogEventName {
             // 小词表；通知正文（通用文案）与 prompt / 路径都不进日志。
             Self::CronNotified => &["task", "kind", "trigger"],
             // 点击只记结局（动作 + 成功与否 + 分类后的错误码），不记点击坐标或通知内容。
-            Self::CronClick => &["task", "ok", "action", "error", "source"],
+            Self::CronClick => cron_click_fields(),
             Self::CronClickDeferred => &["task", "request_id", "source", "reason"],
             // 运行交接：会话形态与可选的模型覆盖（模型 id 是配置值，不是文档内容）。
             Self::CronRunStarted => &["task", "trigger", "session", "model"],
@@ -1040,14 +1040,19 @@ fn cron_notified_to(sink: &Sink, task: &str, kind: &str, trigger: &str) {
 
 /// Rust 侧埋点：通知点击的处理完成（含失败）。`action` = `run` / `open-session`，
 /// `source` = `in-process` / `relaunch`，`error` 只在失败时在场（分类后的错误码）。
+///
+/// `simulated`（change add-acceptance-tap-probe-dec23）：这条响应是不是验收探针注入的模拟 tap。
+/// **只在 `--features acceptance-tap-probe` 的验收构建里**才可能为真并落 `simulated` 字段；生产构建
+/// 恒 false，字段既不写也不在白名单里（两处由同一个 feature 门）。它只进诊断，不参与任何判定。
 pub fn cron_click(
     task: &str,
     ok: bool,
     action: &str,
     source: crate::cron::ClickSource,
     error: Option<&str>,
+    simulated: bool,
 ) {
-    cron_click_to(global(), task, ok, action, source, error);
+    cron_click_to(global(), task, ok, action, source, error, simulated);
 }
 
 fn cron_click_to(
@@ -1057,6 +1062,7 @@ fn cron_click_to(
     action: &str,
     source: crate::cron::ClickSource,
     error: Option<&str>,
+    simulated: bool,
 ) {
     let mut event = Event::new(LogEventName::CronClick)
         .field("task", task)
@@ -1066,7 +1072,30 @@ fn cron_click_to(
     if let Some(error) = error {
         event = event.field("error", error);
     }
+    // 写字段与白名单由**同一个** feature 门（见 `cron_click_fields`）：不会出现「写了却不在白名单」
+    // 的组合（那样整条事件会被 `emit` 丢弃）。
+    #[cfg(feature = "acceptance-tap-probe")]
+    {
+        if simulated {
+            event = event.field("simulated", "true");
+        }
+    }
+    #[cfg(not(feature = "acceptance-tap-probe"))]
+    {
+        let _ = simulated;
+    }
     emit(sink, event);
+}
+
+/// `cron_click` 的字段白名单：验收探针构建多一个 `simulated`（写点与白名单同一个 feature 门）。
+#[cfg(feature = "acceptance-tap-probe")]
+fn cron_click_fields() -> &'static [&'static str] {
+    &["task", "ok", "action", "error", "source", "simulated"]
+}
+
+#[cfg(not(feature = "acceptance-tap-probe"))]
+fn cron_click_fields() -> &'static [&'static str] {
+    &["task", "ok", "action", "error", "source"]
 }
 
 /// Rust 侧埋点：恢复的点击被保留待重放（界面未就绪）。`reason` 目前只有 `not_ready`
@@ -1717,6 +1746,7 @@ mod tests {
             "run",
             crate::cron::ClickSource::InProcess,
             None,
+            false,
         );
         cron_click_to(
             &sink,
@@ -1725,6 +1755,7 @@ mod tests {
             "open-session",
             crate::cron::ClickSource::Relaunch,
             Some("session_gone"),
+            false,
         );
         cron_click_deferred_to(&sink, "task-a", "req-1", "relaunch", "not_ready");
         cron_run_started_to(&sink, "task-a", "focus", "dedicated", Some("model-1"));
@@ -1772,6 +1803,42 @@ mod tests {
         assert_eq!(lines[8]["field"], "at");
         assert_eq!(lines[9]["event"], "config_warning");
         assert_eq!(lines[9]["source"], "cron-state");
+    }
+
+    /// 模拟 tap 的诊断标记（change add-acceptance-tap-probe-dec23）：**只在验收探针构建里**落字段。
+    /// 生产构建既不写这个字段、白名单里也没有它（两处同一个 feature 门），因此本用例不编译进普通
+    /// `cargo test`；它守的是「带 feature 时标记如实落盘、不带时不存在」。
+    #[cfg(feature = "acceptance-tap-probe")]
+    #[test]
+    fn simulated_clicks_carry_the_marker_and_real_clicks_do_not() {
+        let dir = TempDir::new();
+        let sink = sink(dir.path(), LogLevel::Info);
+        cron_click_to(
+            &sink,
+            "task-a",
+            true,
+            "run",
+            crate::cron::ClickSource::InProcess,
+            None,
+            true,
+        );
+        cron_click_to(
+            &sink,
+            "task-a",
+            true,
+            "run",
+            crate::cron::ClickSource::InProcess,
+            None,
+            false,
+        );
+        sink.flush();
+        let lines = read_lines(dir.path());
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["simulated"], "true");
+        assert!(
+            lines[1].get("simulated").is_none(),
+            "真实点击不带 simulated"
+        );
     }
 
     /// 反向输入：cron 事件的字段面是机制化的白名单——塞 prompt（任务载荷属隐私边界之外）
