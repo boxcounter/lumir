@@ -37,7 +37,7 @@ steps:
       - label: 点击前界面上没有落地目标的正文（后面「文件被打开」这条因此有区分度）
         ax: { not: "昨天的内容。" }
 
-  - name: 打开通知中心面板（条目成为列表项；横幅只停几秒，人工点击需要稳定目标）
+  - name: 打开通知中心面板（条目成为列表项；横幅只停几秒，等待需要稳定目标）
     do: openNotificationCenter
 
   - name: 等结果通知出现（run-then-notify 后台运行完成后的「已完成」；未点击前零点击）
@@ -245,6 +245,7 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 - **首次通知授权是人肉 checkpoint**：验收 bundle id 的通知权限为空时，横幅不出现、场景在
   `waitForNotification` 就红，形态与「点击链路坏掉」无法区分——先起一次验收副本确认授权。
 - **DND**：专注模式抑制横幅时 `waitForNotification` 超时；先按环境项排查。
-- **通知中心面板**：等待与人工点击都依赖面板里的列表项（横幅只停几秒）；点完由
+ - **通知中心面板**：等待依赖面板里的列表项（横幅只停几秒）；本场景的点击走探针、不读面板，
+   读完由
   `closeNotificationCenter` 幂等收起，避免盖住 Lumir 窗口。
 - **打包实例**：本场景在 bundle flavour 下跑；前端取编译期嵌入的 `dist`，改过 `src/` 必须先 `pnpm build`。

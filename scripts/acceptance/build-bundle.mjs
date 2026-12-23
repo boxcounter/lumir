@@ -7,7 +7,8 @@
 // 把 identifier 覆盖成 ACCEPTANCE_BUNDLE_ID——`src-tauri/tauri.conf.json` 本体一字不动。
 //
 // 三步：
-//   1. `pnpm tauri build --debug --bundles app --features acceptance-bundle --config '{"identifier":"com.lumir.app.acceptance"}'`
+//   1. `pnpm tauri build --debug --bundles app --features acceptance-bundle,acceptance-tap-probe --config '{"identifier":"com.lumir.app.acceptance"}'`
+//      （`acceptance-tap-probe` = 「模拟 tap」探针，change add-acceptance-tap-probe-dec23；生产构建不带它）
 //      （beforeBuildCommand 会先跑 `pnpm build`，不必手动构建前端）；
 //   2. ad-hoc 签名（M608 / M612：只有 linker-signed 的 debug bundle 会被 UN 通知授权直接拒，
 //      启动日志 `通知权限被拒绝`、横幅根本不出现）；
