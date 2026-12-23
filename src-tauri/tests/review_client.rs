@@ -577,7 +577,10 @@ fn anthropic_messages_wire_review_round_trip_without_json_mode() {
     let (base, recorded) = serve(anthropic_sse());
     let mut config = config_for(&base, WireApi::AnthropicMessages);
     // 桩模型不声明 effort（与场景 1327 同形）：不发 thinking 字段。
-    config.providers.get_mut("ds").unwrap().models[0].effort = false;
+    // 声明 `json_object: true`：`anthropic_messages` 没有该参数的实现，**仍然不发**（wire 判据优先）。
+    let model = &mut config.providers.get_mut("ds").unwrap().models[0];
+    model.effort = false;
+    model.json_object = true;
     let outcome = run_review(&config);
     let ReviewOutcome::Verdict(verdict) = outcome else {
         panic!("应得到判定：{outcome:?}");

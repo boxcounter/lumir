@@ -27,6 +27,6 @@
 
 - [ ] 4.1 `scripts/gate.sh quick` 与 `visual` 全绿；新区域基线经 Alex 过目后更新
 - [x] 4.2 真机读路径（场景 `1328-reviewer-selector-dec22`，后台跑道）：审查模型区读数、悬空目标保留并标注、说明行不误报失败、关闭面板不改写配置、下一次审查按回落执行
-- [ ] 4.5 真机写路径（场景 `1327-reviewer-target-stub-dec22`）：面板把目标 provider 改成合成桩并保存 → `config.json` 落下 `harness.review.provider` → 下一次审查用该目标（review 记录 `provider=stub` / `model=claude-synthetic`）。model 覆盖的写入 / 删键 / 换 provider 清除由前端单测、`settings.rs` 单测与 `tests/visual` 的「改审查目标并保存」用例覆盖
+- [ ] 4.5 真机写路径（场景 `1327-reviewer-target-stub-dec22`）：面板把目标 provider 改成合成桩并保存 → `config.json` 落下 `harness.review.provider` → 下一次审查用该目标（review 记录 `provider=stub` / `model=claude-synthetic`）。model 覆盖的写入 / 删键 / 换 provider 清除由前端单测与 `settings.rs` 单测覆盖；`tests/visual` 的「改审查目标并保存」用例只断言前端发出的 patch 形状（IPC 被桩替换），不验落盘
 - [x] 4.3 AI 入口：豁免（审查目标选择是用户操作）
 - [ ] 4.6 `942` 前台场景（受保护键拒绝并说明）本批未跑：需 `--pause-installed` 暂停安装版（按既有裁决不恢复），待 Alex 决定；入口文案由 `settings_guard` 单测逐字钉住

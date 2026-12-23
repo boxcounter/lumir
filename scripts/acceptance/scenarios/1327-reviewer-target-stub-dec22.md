@@ -2,7 +2,7 @@
 id: "1327-reviewer-target-stub-dec22"
 item: 1327
 tier: full
-title: 面板把审查目标改成合成桩 provider 并保存 → 下一次审查用该目标（change add-reviewer-selector-dec22 tasks 4.2，mock 会话 + 本地 anthropic 桩）
+title: 面板把审查目标改成合成桩 provider 并保存 → 下一次审查用该目标（change add-reviewer-selector-dec22 tasks 4.5，mock 会话 + 本地 anthropic 桩）
 open: harness-note.md
 marker: "HNL-ALPHA"
 # 前置：先起桩端点（不需要真实 Key）：node scripts/acceptance/stubs/anthropic-stub.mjs --port 4651
@@ -73,6 +73,8 @@ steps:
     expect:
       - label: 审查目标写进配置（只写 provider；model 跟随该 provider 的生效模型）
         file: { path: "env:config.json", has: '/"review":\s*\{[^}]*"provider":\s*"stub"/' }
+      - label: 审查目标只写 provider，没有写 model 覆盖（model 跟随该 provider 的生效模型）
+        file: { path: "env:config.json", not: '/"review":\s*\{[^}]*"model"/' }
       - label: 保存后状态行给出「已保存」
         ax: { has: /已保存/ }
       - label: 说明行写当前协议不支持 JSON 对象输出（桩是 anthropic_messages）
@@ -137,7 +139,7 @@ steps:
 
 ## 本场景在验什么
 
-change `add-reviewer-selector-dec22` task 4.2 的写路径：在设置面板的「审查模型」区把目标 provider 选成
+change `add-reviewer-selector-dec22` task 4.5 的写路径：在设置面板的「审查模型」区把目标 provider 选成
 一个非 mock 的合成桩 provider 并保存，`config.json` 落下 `harness.review.provider`；随后发起的越界动作
 （`vault_delete`，review 档）交给**该目标**审查。桩是 `anthropic_messages` 方言，回的是普通文本，
 严格解析判 `not_json_object`，交互会话转人的批准卡。
