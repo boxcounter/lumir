@@ -19,10 +19,10 @@
 ## MODIFIED Requirements
 
 <!-- 「运行时定时守护」的基线是已归档 change `add-cron-task-visibility-dec20` 并入 living 后的现行正文（它 MODIFIED 了
-     同一条 requirement，2026-12-23 归档）；本 delta 的正文已按归档后的 living 核对。此后若又有 change 改这一条并归档，
-     本 delta 需按新文本重做。「运行记录」与「modeline cron 指示器与任务面板」两条已随该 change 归档进 living：现在对
-     它们写 MODIFIED 的门禁前提已成立，本 change 仍不 MODIFY 它们（是否改写成 MODIFIED 待编排方裁决），跨 vault 的记录
-     字段与面板行点名写进下方 ADDED 的「跨 vault 无人值守后台运行」。 -->
+     同一条 requirement，2026-12-23 归档）；本 delta 的正文已按归档后的 living 核对。「运行记录」与「modeline cron 指示器与
+     任务面板」两条的 MODIFIED（跨 vault 的记录字段与面板行点名）以 `add-cron-run-landing-dec22` 归档后的 living 为基（含它
+     并入的落地目标段、「带落地目标的运行行」段与两条 Scenario），正文已按该 living 重做。此后若又有 change 改这几条并归档，
+     本 delta 需按新文本重做。 -->
 
 ### Requirement: 运行时定时守护
 
@@ -95,6 +95,13 @@ MUST NOT 写 `last_fired`、MUST NOT 改变任务集；判据与终态见「跨 
 写者 SHALL 仍只有守护线程一处；任务面板与 `cron_task_list` 只读。`runs` 的读取纪律与该文件其余字段相同：缺失或
 损坏时读作空记录，MUST NOT 报错、MUST NOT 阻断启动。任务从配置删除后其记录惰性残留，面板 MUST NOT 显示已删除任务。
 
+落地目标：运行到达终态时，若该次运行有回报，该条运行记录 SHALL 带这份落地目标，与该条记录的终态在同一次落盘里写出；
+快照内容 SHALL 只有 vault 相对 `path`、可选 `heading`、可选 `line` 与 `revision`，MUST NOT 落 vault 绝对路径或任何绝对
+路径；运行记录的上限挤出 SHALL 整条挤出，MUST NOT 出现「记录在、落地目标丢了」或反之。本条「MUST NOT 记录 prompt、
+运行正文或 vault 路径」对落地目标 SHALL 按「状态文件只允许 vault 相对路径、绝对路径仍然禁止」执行——落地目标是文件名与
+定位信息，不含 vault 根，也不含任何正文；状态文件只落在用户本机的配置目录，不进 git、不进通知、不进诊断。依据是 ADR 0015
+第 5 条（用户点击通知时按回报打开并定位）与 `silent-run` 没有通知、任务列表行是它唯一的落地入口。
+
 跨 vault 运行的运行记录在上述字段之外 SHALL 额外带目标 vault 的显示名（注册表显示名，即 vault 目录名）：目标 vault 不是
 用户当前打开的 vault 时在场，是当前打开的 vault 时不带。MUST NOT 记 vault 绝对路径，显示名 MUST NOT 成为会话归属或
 派发判定的依据。
@@ -156,6 +163,9 @@ SHALL 随之关闭。
 6. 「全部任务」：每任务一行——名称、「频率 · 做法」、行尾「…」菜单（暂停 / 恢复、立即运行、打开会话），可再展开看
    频率、做法与最近几次。
 
+带落地目标的运行行：任务列表里带落地目标的运行记录，行内主动作 SHALL 是「打开并定位」，「打开会话」SHALL 收进该行的
+「…」菜单；无落地目标的运行记录维持「打开」= 恢复会话。`silent-run` 没有通知，任务列表行是它唯一的落地入口。
+
 任务行与它展开的每条运行记录，当任务的目标 vault 不是用户当前打开的 vault 时 SHALL 以次要文字显示该 vault 的显示名
 （注册表显示名，即 vault 目录名）；目标 vault 是当前打开的 vault 时 MUST NOT 显示；MUST NOT 改变该行的匹配对象、游标
 空间与既有操作的语义。
@@ -209,6 +219,16 @@ MUST NOT 另存一份任务表或运行记录。两个计数（今天未解决�
 
 - **WHEN** 在 1200、700 与 560 CSS px 窗口下读取 modeline
 - **THEN** cron 指示钮在场且可点面积不小于 24×24、读屏名完整；栏宽入口、行号钮、主题钮仍在；modeline 无横向溢出
+
+#### Scenario: 面板行落地
+
+- **WHEN** 一条 `silent-run` 运行回报了位置，用户在任务列表里找到该次运行并点行内主动作
+- **THEN** 主动作是「打开并定位」；目标文件被打开并定位；「打开会话」在该行的「…」菜单里
+
+#### Scenario: 无目标的运行行维持打开
+
+- **WHEN** 一条运行记录没有落地目标
+- **THEN** 行内主动作是「打开」，点击后恢复该次运行的会话，不打开任何文档
 
 #### Scenario: 面板点名非当前 vault
 

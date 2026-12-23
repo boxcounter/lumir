@@ -1,10 +1,9 @@
 ## MODIFIED Requirements
 
-<!-- 基线说明：以下四条 requirement 的基线是已归档 change `add-cron-task-visibility-dec20` 并入 living 后的现行正文（它 MODIFIED 了
-     同样四条，2026-12-23 归档）；本 delta 的正文已按归档后的 living 核对。此后若又有 change 改这几条并归档，本 delta 需按新文本重做。
-     「运行记录」「立即运行」「modeline cron 指示器与任务面板」已随该 change 归档进 living：现在对它们写 MODIFIED 的门禁前提已成立，
-     本 change 仍不 MODIFY 它们（是否改写成 MODIFIED 待编排方裁决），脚本运行的记录字段、立即运行与结果通知点击的例外写进下方
-     ADDED 的「脚本运行的记录、超时与失败收口」，并显式声明是增量例外。 -->
+<!-- 基线说明：以下七条 requirement 的基线是归档后的 living 现行正文——`add-cron-task-visibility-dec20`（2026-12-23 归档）
+     并入的 name / paused / 四件调度工具与 pause，以及 `add-cron-run-landing-dec22`（2026-12-23 归档，提交 f1f2bf86）并入的落地
+     目标段、面板「带落地目标的运行行」段、通知点击的焦点条款与对应 Scenario；本 delta 的正文已按该 living 重做。此后若又有
+     change 改这几条并归档，本 delta 需按新文本重做。 -->
 
 ### Requirement: 通用定时任务机制
 
@@ -235,6 +234,11 @@ SHALL 以结构化错误回执模型（错误码 `cron_task_invalid`，并给出
 SHALL 不需要改机制代码；`remove` + `create` 即「改一条任务」的唯一通道（本 capability 不提供
 `update` 操作），`confirm_script` 只更新脚本文件、指纹与能力清单，不构成第二条改任务的通道。
 
+cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件**：9 件 vault 操作工具加落地位置
+回报工具（见「运行结果的落地位置回报」与 harness 的「落地位置回报工具」）。该白名单 SHALL 仍是闭集合——
+模型只看得见其中声明的工具。落地位置回报工具因此对**每一次 cron 运行**可见（含无人值守运行），MUST NOT
+出现在交互发送路径与子运行的工具清单里。
+
 每次注册动作 SHALL 落一条诊断事件（`cron_task_registered` / `cron_task_removed` /
 `cron_task_rejected`），字段只含任务身份与调度要素（`id`、`at`、`days`、`delivery`、`session`、
 `effect`、错误码），MUST NOT 记录 `prompt` 全文、脚本正文与能力清单——它们的私密内容只出现在批准卡、任务配置与运行记录里。
@@ -242,7 +246,7 @@ SHALL 不需要改机制代码；`remove` + `create` 即「改一条任务」的
 #### Scenario: 对话里说一句就注册成任务
 
 - **WHEN** 用户在交互会话里说「每天 21:00 提醒我写今日 log」，模型调用 `cron_task_create`
-  （`id` / `at = "21:00"` / `prompt` 在场），用户在批准卡上采纳
+  （`id` / `at` 为 `21:00` / `prompt` 在场），用户在批准卡上采纳
 - **THEN** 配置文件的 `[cron].tasks` 出现该任务；工具回执带该任务的生效形态与 `effect`；不经任何
   重启，守护线程在运行期接纳它（见「运行时任务集重载」）
 
@@ -282,9 +286,10 @@ SHALL 不需要改机制代码；`remove` + `create` 即「改一条任务」的
 
 #### Scenario: 非法参数不落盘
 
-- **WHEN** 模型调用 `cron_task_create` 且 `at` 为 `"25:00"`（或 `prompt` 空白、`vault` 非绝对路径、
+- **WHEN** 模型调用 `cron_task_create` 且 `at` 非法（如 `25:00`），或 `prompt` 空白、`vault` 非绝对路径、
   脚本任务缺 `script_body` / `script_sha256` / `write_dirs` / `net_hosts`）
 - **THEN** 工具回执 `cron_task_invalid` 并带 `field` 与原因；配置文件逐字节不变；`.lumir/scripts/` 下不产生文件；无诊断事件
+  `cron_task_registered`
   `cron_task_registered`
 
 #### Scenario: 重名不覆盖
@@ -300,9 +305,14 @@ SHALL 不需要改机制代码；`remove` + `create` 即「改一条任务」的
 
 #### Scenario: 调度工具只在交互路径可用
 
-- **WHEN** 无人值守运行（cron 交接的 `tool_policy` 只含 9 件 vault 工具）或子运行请求模型工具定义，
-  且交互会话同时存在
-- **THEN** 前两者的模型请求里 MUST NOT 出现这五件工具；交互发送路径的请求里有它们
+- **WHEN** 无人值守运行（cron 交接的 `tool_policy` 是 10 件：9 件 vault 工具加落地位置回报工具）或子运行
+  请求模型工具定义，且交互会话同时存在
+- **THEN** 前两者的模型请求里 MUST NOT 出现这五件调度工具；交互发送路径的请求里有它们
+
+#### Scenario: 落地位置回报工具对 cron 运行可见
+
+- **WHEN** 一次 cron 运行（含无人值守运行）请求模型工具定义
+- **THEN** 清单里有落地位置回报工具；交互发送路径与子运行的清单里没有它
 
 ### Requirement: 定时任务能力告知与外部调度器禁令
 
@@ -355,6 +365,13 @@ systemd timer / 登录项 / 第三方调度器）；用户要求「应用没运�
 
 写者 SHALL 仍只有守护线程一处；任务面板与 `cron_task_list` 只读。`runs` 的读取纪律与该文件其余字段相同：缺失或
 损坏时读作空记录，MUST NOT 报错、MUST NOT 阻断启动。任务从配置删除后其记录惰性残留，面板 MUST NOT 显示已删除任务。
+
+落地目标：运行到达终态时，若该次运行有回报，该条运行记录 SHALL 带这份落地目标，与该条记录的终态在同一次落盘里写出；
+快照内容 SHALL 只有 vault 相对 `path`、可选 `heading`、可选 `line` 与 `revision`，MUST NOT 落 vault 绝对路径或任何绝对
+路径；运行记录的上限挤出 SHALL 整条挤出，MUST NOT 出现「记录在、落地目标丢了」或反之。本条「MUST NOT 记录 prompt、
+运行正文或 vault 路径」对落地目标 SHALL 按「状态文件只允许 vault 相对路径、绝对路径仍然禁止」执行——落地目标是文件名与
+定位信息，不含 vault 根，也不含任何正文；状态文件只落在用户本机的配置目录，不进 git、不进通知、不进诊断。依据是 ADR 0015
+第 5 条（用户点击通知时按回报打开并定位）与 `silent-run` 没有通知、任务列表行是它唯一的落地入口。
 
 脚本运行的记录：会话标识字段 SHALL 为空（脚本运行没有会话）；失败归类并入上述「失败归类」字段并扩展其闭集合——步骤沿用现行
 两档闭集合 `start` / `run`（脚本语境下的人话分别是「未发起」/「脚本执行」），原因码闭集合在本 change 扩展为 living 现行五码
@@ -478,6 +495,16 @@ vault 绝对路径。
 确保可见与内容恢复），但 MUST NOT 把焦点移到 harness composer，MUST NOT 改变正文的阅读位置。显式
 打开 / 切换 harness（`harness.toggle` 等用户主动动作）的 composer 聚焦行为 MUST NOT 受此条影响。
 
+落地目标与点击结果通知：上下文带落地目标时，系统 SHALL 展开 harness pane 并恢复该次运行的会话，同时打开目标文件
+并定位，落地后键盘焦点 SHALL 交给目标编辑器（走既有「先交还焦点再落点」的实现），harness pane MUST NOT 抢焦点；
+上下文不带落地目标时 MUST 维持现行行为——键盘焦点留在点击前的正文编辑器、正文的阅读位置不变。本条「点击结果通知时
+的键盘焦点 SHALL 保持在点击前的正文编辑器上、MUST NOT 改变正文的阅读位置」因此只在上下文不带落地目标时逐字成立；
+依据是 ADR 0015 第 5 条（用户点击通知时 Lumir 按回报打开并定位）。
+
+落地失败（目标文件不存在、目标 vault 切换被拒等）SHALL 给一句人话，MUST NOT 因此把一次已接受的点击变成拒绝：该次
+运行的会话恢复照常。跨进程点击的接收判据（动作是 `tap`、request id 在台账、任务仍在、派发日期是今天）逐字不变；
+被判拒的点击（`notice_unknown` / `task_unknown` / `notice_stale`）MUST NOT 落地。
+
 脚本运行没有会话可恢复：`run-then-notify` 的结果通知被点击时 SHALL 只唤起窗口并打开任务列表，MUST NOT 尝试恢复会话、
 MUST NOT 重新运行（脚本运行的会话标识为空）。
 
@@ -542,6 +569,27 @@ MUST NOT 重新运行（脚本运行的会话标识为空）。
 
 - **WHEN** 同一 `notify-then-run` 通知被连续点击两次，第一次已发起运行
 - **THEN** 第二次只聚焦并打开已有运行会话；不新建第二个会话、不产生第二次模型请求
+
+#### Scenario: 结果通知点击带目标时恢复会话并落地
+
+- **WHEN** 用户点击一条 `run-then-notify` 的结果通知，该次运行回报过落地位置
+- **THEN** 窗口被唤起，harness pane 展开并恢复该次运行的会话；目标文件被打开并按三档降级定位；键盘焦点
+  落在目标编辑器上，harness composer 不持焦；不产生第二次运行
+
+#### Scenario: 结果通知点击无目标时维持现行行为
+
+- **WHEN** 用户点击一条结果通知，该次运行没有回报落地位置
+- **THEN** 行为与现行逐字相同：窗口被唤起、会话恢复、键盘焦点仍在正文编辑器、正文阅读位置不变
+
+#### Scenario: 跨进程点击结果通知同样落地
+
+- **WHEN** 应用已退出，用户点击一条结果通知，新进程按台账校验通过，且台账条目带落地目标
+- **THEN** 与进程内点击走同一段处置：会话恢复加打开目标文件并定位；诊断里只以 `cron_click.source` 区分来源
+
+#### Scenario: 落地失败不连累会话恢复
+
+- **WHEN** 用户点击一条带落地目标的结果通知，而目标文件已被删除
+- **THEN** 该次运行的会话照常恢复；给一句人话说明运行结果指向的文件已不存在；不出现拒绝语义
 
 #### Scenario: 结果通知点击不恢复会话
 
@@ -714,4 +762,3 @@ MUST NOT 在那里重复失败详情。运行器识别不出被拒路径时 SHAL
 - **WHEN** 一次运行因 `fingerprint_mismatch` / `script_missing` / `forbidden` / `sandbox_unavailable` / `policy_invalid` /
   `sandbox_level_unsupported` 未被发起
 - **THEN** 记录终态为 `failed`、步骤为 `start`「未发起」、带对应原因码；`cron-state.json` 的 `last_fired` 不写；当日下一次拉取触发会重新评估
-

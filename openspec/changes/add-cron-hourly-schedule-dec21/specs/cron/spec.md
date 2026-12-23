@@ -11,7 +11,6 @@
 - **WHEN** 一条小时级任务当日已运行 3 次，各次 `usage` 的 `input_tokens + output_tokens` 分别为 100、200、300
 - **THEN** 列表与 `cron_task_list` 显示该任务今日 token 用量为 600；该数由当日记录派生，不单独落盘
 
-
 ## MODIFIED Requirements
 
 ### Requirement: 运行记录
@@ -25,6 +24,13 @@
 
 写者 SHALL 仍只有守护线程一处；任务面板与 `cron_task_list` 只读。`runs` 的读取纪律与该文件其余字段相同：缺失或
 损坏时读作空记录，MUST NOT 报错、MUST NOT 阻断启动。任务从配置删除后其记录惰性残留，面板 MUST NOT 显示已删除任务。
+
+落地目标：运行到达终态时，若该次运行有回报，该条运行记录 SHALL 带这份落地目标，与该条记录的终态在同一次落盘里写出；
+快照内容 SHALL 只有 vault 相对 `path`、可选 `heading`、可选 `line` 与 `revision`，MUST NOT 落 vault 绝对路径或任何绝对
+路径；运行记录的上限挤出 SHALL 整条挤出，MUST NOT 出现「记录在、落地目标丢了」或反之。本条「MUST NOT 记录 prompt、
+运行正文或 vault 路径」对落地目标 SHALL 按「状态文件只允许 vault 相对路径、绝对路径仍然禁止」执行——落地目标是文件名与
+定位信息，不含 vault 根，也不含任何正文；状态文件只落在用户本机的配置目录，不进 git、不进通知、不进诊断。依据是 ADR 0015
+第 5 条（用户点击通知时按回报打开并定位）与 `silent-run` 没有通知、任务列表行是它唯一的落地入口。
 
 每条记录在上述字段之外 SHALL 额外含该次运行的 token 用量（`usage`，可选）与错过次数（`missed`，可选）。`usage` SHALL 含
 `input_tokens` 与 `output_tokens`（非负整数），由运行终态回执从该次运行的会话用量捕获——`dedicated` 会话取相对上一次运行
@@ -93,6 +99,9 @@ SHALL 随之关闭。
 6. 「全部任务」：每任务一行——名称、「频率 · 做法」、行尾「…」菜单（暂停 / 恢复、立即运行、打开会话），可再展开看
    频率、做法与最近几次。
 
+带落地目标的运行行：任务列表里带落地目标的运行记录，行内主动作 SHALL 是「打开并定位」，「打开会话」SHALL 收进该行的
+「…」菜单；无落地目标的运行记录维持「打开」= 恢复会话。`silent-run` 没有通知，任务列表行是它唯一的落地入口。
+
 任务列表 SHALL 显示每个任务的今日 token 用量（无模型调用时显示空）；小时级任务的调度摘要 SHALL 显示「每 N 小时（自 HH:MM
 起）」；展开一条运行记录 SHALL 显示该次的 `usage`（在场时）与「补跑，错过 N 次」（`missed` 在场时）。「今日 token 用量」的
 派生规则见「运行成本与错过留痕」。
@@ -147,11 +156,20 @@ MUST NOT 另存一份任务表或运行记录。两个计数（今天未解决�
 - **WHEN** 在 1200、700 与 560 CSS px 窗口下读取 modeline
 - **THEN** cron 指示钮在场且可点面积不小于 24×24、读屏名完整；栏宽入口、行号钮、主题钮仍在；modeline 无横向溢出
 
+#### Scenario: 面板行落地
+
+- **WHEN** 一条 `silent-run` 运行回报了位置，用户在任务列表里找到该次运行并点行内主动作
+- **THEN** 主动作是「打开并定位」；目标文件被打开并定位；「打开会话」在该行的「…」菜单里
+
+#### Scenario: 无目标的运行行维持打开
+
+- **WHEN** 一条运行记录没有落地目标
+- **THEN** 行内主动作是「打开」，点击后恢复该次运行的会话，不打开任何文档
+
 #### Scenario: 小时级任务的调度摘要
 
 - **WHEN** 打开任务列表，其中一条任务 `at = "09:00"`、`every_hours = 1`
 - **THEN** 该行调度摘要显示「每 1 小时（自 09:00 起）」而非只显示单个时刻；下一次触发显示为最近一个未过点的时刻
-
 
 ### Requirement: 通用定时任务机制
 
@@ -604,6 +622,11 @@ SHALL 以结构化错误回执模型（错误码 `cron_task_invalid`，并给出
 SHALL 不需要改机制代码；`remove` + `create` 即「改一条任务」的唯一通道（本 capability 不提供
 `update` 操作）。
 
+cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件**：9 件 vault 操作工具加落地位置
+回报工具（见「运行结果的落地位置回报」与 harness 的「落地位置回报工具」）。该白名单 SHALL 仍是闭集合——
+模型只看得见其中声明的工具。落地位置回报工具因此对**每一次 cron 运行**可见（含无人值守运行），MUST NOT
+出现在交互发送路径与子运行的工具清单里。
+
 每次注册动作 SHALL 落一条诊断事件（`cron_task_registered` / `cron_task_removed` /
 `cron_task_rejected`），字段只含任务身份与调度要素（`id`、`at`、`days`、`every_hours`、`delivery`、`session`、
 `effect`、错误码），MUST NOT 记录 `prompt` 全文——`prompt` 的私密内容只出现在批准卡与会话留存里。
@@ -611,7 +634,7 @@ SHALL 不需要改机制代码；`remove` + `create` 即「改一条任务」的
 #### Scenario: 对话里说一句就注册成任务
 
 - **WHEN** 用户在交互会话里说「每天 21:00 提醒我写今日 log」，模型调用 `cron_task_create`
-  （`id` / `at = "21:00"` / `prompt` 在场），用户在批准卡上采纳
+  （`id` / `at` 为 `21:00` / `prompt` 在场），用户在批准卡上采纳
 - **THEN** 配置文件的 `[cron].tasks` 出现该任务；工具回执带该任务的生效形态与 `effect`；不经任何
   重启，守护线程在运行期接纳它（见「运行时任务集重载」）
 
@@ -630,8 +653,10 @@ SHALL 不需要改机制代码；`remove` + `create` 即「改一条任务」的
 
 #### Scenario: 非法参数不落盘
 
-- **WHEN** 模型调用 `cron_task_create` 且 `at` 为 `"25:00"`（或 `every_hours` 为 `0`、`prompt` 空白、
-  `vault` 非绝对路径）
+- **WHEN** 模型调用 `cron_task_create` 且 `at` 非法（如 `25:00`），或 `every_hours` 为 `0`、`prompt` 空白、
+  `vault` 非绝对路径
+- **THEN** 工具回执 `cron_task_invalid` 并带 `field` 与原因；配置文件逐字节不变；无诊断事件
+  `cron_task_registered`
 - **THEN** 工具回执 `cron_task_invalid` 并带 `field` 与原因；配置文件逐字节不变；无诊断事件
   `cron_task_registered`
 
@@ -648,9 +673,14 @@ SHALL 不需要改机制代码；`remove` + `create` 即「改一条任务」的
 
 #### Scenario: 调度工具只在交互路径可用
 
-- **WHEN** 无人值守运行（cron 交接的 `tool_policy` 只含 9 件 vault 工具）或子运行请求模型工具定义，
-  且交互会话同时存在
-- **THEN** 前两者的模型请求里 MUST NOT 出现这四件工具；交互发送路径的请求里有它们
+- **WHEN** 无人值守运行（cron 交接的 `tool_policy` 是 10 件：9 件 vault 工具加落地位置回报工具）或子运行
+  请求模型工具定义，且交互会话同时存在
+- **THEN** 前两者的模型请求里 MUST NOT 出现这四件调度工具；交互发送路径的请求里有它们
+
+#### Scenario: 落地位置回报工具对 cron 运行可见
+
+- **WHEN** 一次 cron 运行（含无人值守运行）请求模型工具定义
+- **THEN** 清单里有落地位置回报工具；交互发送路径与子运行的清单里没有它
 
 ### Requirement: 运行时任务集重载
 

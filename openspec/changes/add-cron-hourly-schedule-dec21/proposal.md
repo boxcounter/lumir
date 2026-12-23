@@ -52,8 +52,10 @@ ADR 0015 Context 的结论：机制本身通用，差距在「调度只有每天
 
 本 change 是 ADR 0015 落地拆分的**第 2 项**；第 1 项 `add-cron-task-visibility-dec20` 已于 2026-12-23 归档。
 第 1 项 MODIFIED 了「通用定时任务机制」「运行时定时守护」「任务定义与配置校验」「对话式任务注册」「定时任务能力告知」，
-本 change 对它们五个的 MODIFIED 以归档后的 living 现行正文为底稿（正文已按归档后的 living 核对）；此后若又有 change 改
-这些 requirement 并归档，本 change 的 MODIFIED 需按新文本重做。
+本 change 对它们五个的 MODIFIED 以归档后的 living 现行正文为底稿（正文已按归档后的 living 核对）；对「运行记录」与
+「modeline cron 指示器与任务面板」的两条 MODIFIED 以 `add-cron-run-landing-dec22` 归档后的 living 为基（含它并入的落地目标段、
+「带落地目标的运行行」段与两条 Scenario），正文已按该 living 重做。此后若又有 change 改这些 requirement 并归档，本 change 的
+MODIFIED 需按新文本重做。
 
 **对第 1 项 ADDED 的 requirement 的处理**：第 1 项 ADDED 了「任务暂停」「立即运行」「运行记录」「modeline cron 指示器与
 任务面板」，四条都已随它归档进 living spec。起草时的门禁约束（`docs-check.sh` 的归档对账门禁拒绝「MODIFIED 指向尚未并入
@@ -65,8 +67,8 @@ living 里没有的派生规则。「任务暂停」「立即运行」里的「�
 沿用现状，留给第 3 项改写。
 
 **归档顺序（有序链，串行）**：add-cron-run-landing-dec22 → add-cron-hourly-schedule-dec21 → add-cron-cross-vault-run-dec21 → add-cron-script-executor-dec22；后一环归档前按前一环归档后的 living 重做底稿。本 change 在这条链里排第 2：
-`add-cron-run-landing-dec22` 归档后，本 change 对「运行记录」与「modeline cron 指示器与任务面板」的 MODIFIED 需按它归档后的
-living 重做底稿。
+`add-cron-run-landing-dec22` 已于 2026-12-23 归档（提交 f1f2bf86），本 change 对「运行记录」「modeline cron 指示器与任务面板」
+「对话式任务注册」的 MODIFIED 已按含落地内容的 living 重做底稿。
 
 ## Non-goals
 

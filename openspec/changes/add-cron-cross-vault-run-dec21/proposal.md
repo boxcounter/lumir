@@ -5,7 +5,7 @@
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 - 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 7 条；落地拆分第 3 项
 - 依据调查: 本机只读调查备忘录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/cross-vault-run-dec21.md`（241 行，git 外；打开：`open /Users/boxcounter/Code/Boxcounter/lumir/.local/reports/cross-vault-run-dec21.md`）
-- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（见「与在途 change 的衔接」；本 change 的 delta 正文已按归档后的 living 核对）
+- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（见「与在途 change 的衔接」；本 change 的 delta 正文已按归档后的 living 核对）；`add-cron-run-landing-dec22` 亦已于 2026-12-23 归档，本 change 的 MODIFIED 底稿含它并入的内容
 
 ## 先看这里
 
@@ -194,8 +194,9 @@
 ## 与在途 change 的衔接
 
 - **归档顺序**：`add-cron-task-visibility-dec20` 已于 2026-12-23 归档，它对 cron「运行时定时守护」的 MODIFIED 已并入
-  living spec。本 change 的 delta 正文已按归档后的 living 核对（现行正文 + 本 change 自己的改动）。此后若又有 change 改
-  这一条并归档，本 delta 需按新文本重做。
+  living spec。本 change 的 delta 正文已按归档后的 living 核对（现行正文 + 本 change 自己的改动）。对「运行记录」与
+  「modeline cron 指示器与任务面板」的两条 MODIFIED 以 `add-cron-run-landing-dec22` 归档后的 living 为基（含它并入的落地目标段、
+  「带落地目标的运行行」段与两条 Scenario），正文已按该 living 重做。此后若又有 change 改这一条并归档，本 delta 需按新文本重做。
 - **门禁约束已解除，两处落点已改写成 MODIFIED**：`add-cron-task-visibility-dec20` 的「运行记录」与「modeline cron 指示器
   与任务面板」已随它归档进 living spec，`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living
   spec 里」为红这条约束不再适用。D6 的两处落点已按归档后的 living 改写成对这两条 requirement 的 MODIFIED（正文 = 现行
@@ -206,7 +207,8 @@
 - **另一处交叠**：`fix-cron-rejection-notice-dec21` 已于 2026-12-23 归档，只 ADDED 一条「被拒点击提示的归属与呈现」，
   与本 change 无 requirement 交叠。
 - **归档顺序（有序链，串行）**：add-cron-run-landing-dec22 → add-cron-hourly-schedule-dec21 → add-cron-cross-vault-run-dec21 → add-cron-script-executor-dec22；后一环归档前按前一环归档后的 living 重做底稿。本 change 在这条链里排第 3：
-  前两环归档后，本 change 对「运行记录」与「modeline cron 指示器与任务面板」的 MODIFIED 需按它们归档后的 living 重做底稿。
+  `add-cron-run-landing-dec22`（第 1 环）已归档，本 change 对「运行记录」与「modeline cron 指示器与任务面板」的 MODIFIED 已按含
+  落地内容的 living 重做；`add-cron-hourly-schedule-dec21`（第 2 环）归档后仍需按它归档后的 living 再重做一次。
 
 ## 需要 Alex 裁决的点
 

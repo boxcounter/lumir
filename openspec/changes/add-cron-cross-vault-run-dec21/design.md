@@ -135,7 +135,9 @@ harness 工具今天不消费 `LinkGraph` 与文件树（`VaultState.graph` 只�
 
 - `add-cron-task-visibility-dec20` 已于 2026-12-23 归档：它对「运行时定时守护」的 MODIFIED 与它 ADDED 的「运行记录」
   「modeline cron 指示器与任务面板」都已并入 living spec。本 change 对「运行时定时守护」的 MODIFIED **以归档后的 living
-  现行正文为基**，正文已按归档后的 living 核对；归档顺序 MUST 是它先、本 change 后（已满足）。
+  现行正文为基**，正文已按归档后的 living 核对；归档顺序 MUST 是它先、本 change 后（已满足）。对「运行记录」与「modeline cron
+  指示器与任务面板」的两条 MODIFIED 以 `add-cron-run-landing-dec22` 归档后的 living 为基（含它并入的落地目标段与「带落地目标的运行行」
+  段与两条 Scenario），正文已按该 living 重做。
 - 另外两条现在已在 living 里，`scripts/openspec-archive-check.mjs` 判「MODIFIED 指向的 requirement 不在 living spec 里」
   为红这条约束不再适用；跨 vault 的记录字段与面板行点名已按归档后的 living 改写成对那两条的 MODIFIED（正文 = 现行正文 +
   本 change 的改动），不再用「增量例外」声明。

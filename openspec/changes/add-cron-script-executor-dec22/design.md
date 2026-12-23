@@ -96,7 +96,7 @@
 
 ## 9. 与在途 change 的衔接
 
-- **归档顺序**：`add-cron-task-visibility-dec20` 已于 2026-12-23 归档；对 cron 四条 requirement 的 MODIFIED 以归档后的 living 现行正文为基，正文已按归档后的 living 核对。
+- **归档顺序**：`add-cron-task-visibility-dec20` 与 `add-cron-run-landing-dec22`（提交 f1f2bf86）均已于 2026-12-23 归档；对 cron 七条 requirement 的 MODIFIED 以归档后的 living 现行正文为基，正文已按该 living 重做。
 - **三处交叠已改写成 MODIFIED**：「运行记录」「立即运行」「通知的投递与点击唤起」已随该 change 归档进 living spec；脚本运行的记录字段、立即运行的无会话例外、结果通知点击的无会话例外已按归档后的 living 改写成对这三条的 MODIFIED（正文 = 现行正文 + 本 change 的改动），不再用「增量例外」声明。
 - **harness 侧一条 MODIFIED**：「vault 权限策略文件」在 living 里且无在途 change 改动，本 change 整条复制现行正文后追加 `.lumir/scripts/` 写保护与一条场景。
 - **与跨 vault change 的关系**：目标 vault 未打开时依赖它的 vault 作用域构造与可派发性检查；本 change 不重复定义，也不改它碰的任何 requirement。脚本执行者与它**共用同一个 vault 作用域构造点**（否则撞 REVIEW.md「同一语义两处真源」条）——实现期硬约束。
