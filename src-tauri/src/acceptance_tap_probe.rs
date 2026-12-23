@@ -245,6 +245,8 @@ mod tests {
     /// （cargo test 并行跑），数条数会被别的测试的响应干扰成假红。
     #[test]
     fn injection_lands_in_the_platform_buffer_and_is_marked_simulated() {
+        // 与 notify::tests 共享同一份全局缓冲：先持锁，防并行测试 drain 掉刚注入的响应。
+        let _guard = crate::notify::test_buffer_lock().lock().expect("test buffer lock poisoned");
         let _ = crate::notify::take_responses();
         let action = inject("req-probe-1", crate::cron::UN_DEFAULT_ACTION_IDENTIFIER);
         assert_eq!(action, crate::cron::NoticeAction::Tap);
@@ -262,6 +264,7 @@ mod tests {
     /// 非默认动作标识照常归一化（`dismiss` 不是 tap，链路里会被丢弃——探针不绕过归一化）。
     #[test]
     fn non_default_actions_are_normalized_not_forced_to_tap() {
+        let _guard = crate::notify::test_buffer_lock().lock().expect("test buffer lock poisoned");
         let _ = crate::notify::take_responses();
         let action = inject("req-probe-2", crate::cron::UN_DISMISS_ACTION_IDENTIFIER);
         assert_eq!(action, crate::cron::NoticeAction::Dismiss);
@@ -276,6 +279,7 @@ mod tests {
     /// 触发文件形状：缺 `action` / `expect_source` 可省；未知键不影响；坏 JSON 走回执 `ok=false`。
     #[test]
     fn trigger_parsing_and_receipt() {
+        let _guard = crate::notify::test_buffer_lock().lock().expect("test buffer lock poisoned");
         let dir = std::env::temp_dir().join(format!("lumir-tap-probe-test-{}", now_millis()));
         std::fs::create_dir_all(&dir).expect("建临时目录");
         let _ = crate::notify::take_responses();
@@ -309,6 +313,7 @@ mod tests {
     /// 空 request_id 不注入（否则是一条永远匹配不到台账的噪声响应）。
     #[test]
     fn empty_request_id_is_refused() {
+        let _guard = crate::notify::test_buffer_lock().lock().expect("test buffer lock poisoned");
         let dir = std::env::temp_dir().join(format!("lumir-tap-probe-test-empty-{}", now_millis()));
         std::fs::create_dir_all(&dir).expect("建临时目录");
         let _ = crate::notify::take_responses();
