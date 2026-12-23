@@ -41,9 +41,15 @@
 
 - [x] 4.1 同一任务至多一个在途（不变）；不同任务可同时在途；不新增后台运行总数上限。**机器**：单测。
 - [x] 4.2 后台运行不占交互 `TurnSlot`、不发 `harness:event`、不参与 steer 收口。**机器**：单测（交互仍可并发 2 轮）。
-- [x] 4.3 沙箱逃逸用例进 `cargo test`（macOS 真实 `sandbox-exec`）：以 B 为根的后台运行读 A 的文件、写 A 的文件、
+- [ ] 4.3 沙箱逃逸用例进 `cargo test`（macOS 真实 `sandbox-exec`）：以 B 为根的后台运行读 A 的文件、写 A 的文件、
       写 A 的 `.lumir/` 全部以权限错误失败；B 的 deny 路径读不到（错误与「不存在」同形）；B 的 `grants` 授权 A 时才可读
       （A 自己的 deny 仍生效）。**机器**。
+      **未做，如实登记**：真实的 `sandbox-exec` 逃逸用例需要起 `cli_run` 走 OS 沙箱 + 一份 `tauri::AppHandle`（
+      与 `CronRunner` 的 `AppHandle<Wry>` 类型不匹配的 mock 换不掉），本实现未补。已覆盖的是**权限层**：
+      `vault_scope_for_target_binds_b_and_never_touches_a`（scope 绑定 B、不碰 A）、既有的
+      `matrix_layers_one_to_five_do_not_depend_on_tier_or_sandbox` 与 `unattended_ask_tier_call_is_rejected_and_the_run_continues`
+      （ask 档 vault_patch/create/move 免审照常执行、需要确认的操作按拒绝回送）。跨 vault 的「A 落进其他已登记 vault 整体
+      拒读拒写」这条 OS 沙箱规则待真机 / 后续补。不勾选，避免把未做的机器项当已做。
 - [ ] 4.4 绝不切换当前 vault：一次跨 vault 后台运行前后，`VaultState` 的 root / 世代号 / watcher / graph 不变。
       **机器**（后端断言）+ **真机**（前端 `loadedRoot`、A 的文件树与标签不变）。
 

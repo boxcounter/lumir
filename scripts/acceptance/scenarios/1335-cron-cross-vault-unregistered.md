@@ -20,6 +20,10 @@ seed:
   registry:
     # 只预置 A；B（$vault2）不在注册表里 —— 从未在 Lumir 里打开过，没有稳定 id。
     - { id: acc-a, path: $vault, lastOpenedAt: 1757000002000 }
+  # 受控 seed：预置空 cron-state.json，让「不写 last_fired」的 count:0 判据有真实文件可比
+  # （file.count 对缺文件会 FAIL 而非 0）。可派发性检查被拒本就不写该文件。
+  envFiles:
+    - { path: "cron-state.json", from: "$fixtures/cron-state-empty.json" }
 steps:
   - name: 等到点的可派发性检查落诊断（未登记跳过，不发起运行）
     do: waitForFile
@@ -36,12 +40,12 @@ steps:
         file:
           path: "env:logs/*.jsonl"
           count: { pattern: '"event":"cron_run_started"', exact: 0 }
-      - label: 不写 last_fired（可派发性检查 MUST NOT 写 last_fired）
+      - label: 不写 last_fired（cron-state.json 由受控 seed 预置为空，仍无 last_fired）
         file:
           path: "env:cron-state.json"
           count: { pattern: '"last_fired"', exact: 0 }
 
-  - name: 打开定时任务面板，看未登记的那句人话
+  - name: 打开定时任务面板（未登记提示只在「全部任务」展开后可见）
     do: waitFor
     waitFor:
       has: ["定时任务"]
@@ -49,6 +53,12 @@ steps:
   - name: 点击指示钮打开任务面板
     do: click
     target: { role: AXPopUpButton, name: "^定时任务" }
+    expect:
+      - label: 面板有「全部任务」折叠头
+        ax: { has: "全部任务" }
+  - name: 展开「全部任务」（未登记人话在任务行上，收起时不可见）
+    do: click
+    target: { role: AXButton, name: "全部任务" }
     expect:
       - label: 面板任务行给未登记的人话
         ax: { has: "这个 vault 还没在 Lumir 里打开过，打开一次后任务才会运行" }
@@ -61,10 +71,14 @@ steps:
 
 change add-cron-cross-vault-run-dec21 D2：任务的目标 vault 在注册表里没有稳定 id（从未在 Lumir 里
 打开过）时，交接前的可派发性检查判 vault_unregistered——跳过、落诊断、不发起运行、不写 last_fired、
-不写注册表；面板给一句人话让用户知道打开一次即可。该 vault 之后被用户打开一次即获得稳定 id，
-同日内的下一次拉取触发重新评估并照常运行（单测钉死，本场景不覆盖跨天）。
+不写注册表；面板给一句人话让用户知道打开一次即可。
+
+## 为什么面板提示要先展开「全部任务」
+
+未登记 / 需要确认的人话只渲染在「全部任务」的**任务行**上（cron-panel.ts 任务行渲染），面板打开时该
+折叠段是收起的——只开面板读不到那句人话。故本场景先点指示钮、再点「全部任务」折叠头，再判任务行文本。
 
 ## 已知边界
-- 「未登记不写注册表」的逐字节不变判据在 Rust 单测（tasks 1.3 / 1.2：注册表目录逐字节不变），
+- 「未登记不写注册表」的逐字节不变判据在 Rust 单测（find_registered_in_is_read_only_and_hits_by_canonical_path），
   本场景判日志与面板可见面，不重复逐字节比对。
-- 面板提示的「打开一次后任务才会运行」只在任务行上屏；不打开面板则不可见（spec D2）。
+- 「该 vault 之后被打开一次后同日的下一次拉取触发重新评估」由 cron.rs 单测钉死，本场景不覆盖跨天。
