@@ -25,7 +25,7 @@
 
 - Alex 2026-12-21 真机反馈（见上方留痕）：位置误读为正文出错、3.5 秒不够看清。
 - 诊断 `.local/reports/diag-toast-dec21.md`（git 外）（2026-12-21）确认：这两条提示现在是中性语气（3500 ms），挂在 `harnessPaneMount()`（冷启动无 harness pane 时回落到正文区右下角的 `.editor-pane`），所以「浮在正文区底部」是现状；时长映射在 `src/toast-stack.ts` 的 `LIFETIME_MS` 唯一表里，neutral 带动作按钮才是 8000 ms。
-- 真机验收场景 [`scripts/acceptance/scenarios/252-cron-click-after-exit.md`](../../../scripts/acceptance/scenarios/252-cron-click-after-exit.md) 已用 `ax.has "这条提醒对应的任务已删除"` / `ax.not "这条提醒已过期"` 锁住现有文案，改动措辞须同步回扫。
+- 真机验收场景 [`scripts/acceptance/scenarios/252-cron-click-after-exit.md`](../../../../scripts/acceptance/scenarios/252-cron-click-after-exit.md) 已用 `ax.has "这条提醒对应的任务已删除"` / `ax.not "这条提醒已过期"` 锁住现有文案，改动措辞须同步回扫。
 
 （诊断里的「冷启动提示丢失」主因已由 `add-cron-notification-relaunch` 的 `reject_notice` + `pending_notices.route` 修掉——拒绝提示与放行点击同样受 `bridge_ready` 约束、就绪前暂存、就绪后补发。本 change 不碰这一机制，只改提示的**归属 / 位置 / 时长 / 措辞**。）
 
@@ -73,8 +73,25 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | （待实现） |
+| implemented | 是 | 分支 `impl-rejection-notice-dec22` 合入 master `a7333512`；真机发现的档位缺陷修复合入 `d5c4eeae` |
 | released | 否：本批不打包 | |
-| machine PASS | 否 | （待门禁读数） |
-| native PASS | 否 | （待场景 252） |
-| archived | 否：待归档 | |
+| machine PASS | 是（`all` 档一项既有红灯，见下） | `scripts/gate.sh quick` → `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`；`scripts/gate.sh visual` → `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）`；最终树 `7d2a873e` 上 `scripts/gate.sh all` → `GATE RESULT: 26/27 PASS（SKIP 0，沿用 0）`，唯一 FAIL 是 `perf-thresholds` 的 resident-memory（既有超阈，Alex 2026-12-23 裁决按既有红灯处理）；证据 `.local/reports/gate-all-2026-12-23/` |
+| native PASS | 是 | 252 PASS（2026-12-22 21:43，599.9s，33 断言，含两条档位断言）；证据 `.local/acceptance/2026-12-22/252-cron-click-after-exit/` |
+| archived | 是 | 归档提交 `6fce6078` + `--archived` PASS（见归档后段） |
+
+### 归档前 — 2026-12-23：
+
+1. **方案已批准**：Alex 2026-12-21 原话「我没有其他的意见。请你安排」授权编排方代裁位置、措辞、时长；2026-12-22 过目原型截图后回复「通过。」（两条视觉基线据此入库）。实现期没有静默扩 scope。
+2. **独立 reviewer**：非作者独立评审两轮——首轮 revise（5 条：文案编号撞号、位置同步、互遮、live region 懒建、制品不符），全部修复并 rebase 后第二轮 clean / merge，绑定 tip `e4f8d344`（合入 master 为 `a7333512`）。真机验收发现档位缺陷后，修复分支由另一位非作者独立评审 clean / merge，绑定 tip `4fd7a56a`（合入 master 为 `d5c4eeae`）。
+3. **tasks 完成**：16 项全勾。4.3 的 `gate.sh all` 一项按 Alex 2026-12-23 裁决按既有红灯处理；4.4 即本块。
+4. **门禁与真机**：见上表 machine / native 两行。
+5. **规格对账（归档前读数）**：`bash scripts/docs-check.sh` PASS（含 `scripts/openspec-archive-check.mjs` 门禁模式）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 37 passed, 0 failed (37 items)`；归档跟踪队列有且仅有一条本 change 的条目。
+
+### 归档后 — 2026-12-23：
+
+- 归档提交：`6fce6078`；归档目录 `openspec/changes/archive/2026-12-23-fix-cron-rejection-notice-dec21/`，并入后的 living spec `openspec/specs/cron/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-cron-rejection-notice-dec21`，exit 0）：`Task status: ✓ Complete`；`cron: update`（`+ 1 added`）；`Totals: + 1, ~ 0, - 0, → 0`；`Change 'fix-cron-rejection-notice-dec21' archived as '2026-12-23-fix-cron-rejection-notice-dec21'.`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 1 处（扫过 4 篇 Markdown / 1 条相对链接）`。
+- lumir skill 读数：`openspec-archive: lumir skill 无变化`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-23-fix-cron-rejection-notice-dec21：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-23）。
+- 新建 capability Purpose 核对：不适用（只改既有 `cron`，无新建 living spec）。

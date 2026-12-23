@@ -1,0 +1,114 @@
+# Design: add-cron-script-executor-dec22
+
+## 1. 数据形状
+
+任务配置（`[cron].tasks[]`）新增八个字段，只在 `executor = script` 时有意义：
+
+| 字段 | 形状 | 缺省 | 说明 |
+|---|---|---|---|
+| `executor` | `"agent"` / `"script"` | `agent` | 执行者；闭集合外回落缺省 + warning |
+| `script` | 文件名（扁平） | 无（`script` 时必填） | 落在 `.lumir/scripts/` 下；不含 `/`、不含 `..`；任务表内唯一 |
+| `script_sha256` | 64 位小写十六进制 | 无（`script` 时必填） | 确认时的脚本内容指纹 |
+| `interpreter` | `bash` / `sh` / `zsh` / `python3` / `node` | `bash` | 闭集合外回落缺省 + warning |
+| `script_args` | 字符串数组 | `[]` | 传给脚本的参数 |
+| `timeout` | 整数秒，1–1800 | `60` | 整次调用截止时间 |
+| `write_dirs` | vault 相对路径数组 | 无（`script` 时必填，可为空数组） | 能力清单：可写目录，必须在目标 vault 内 |
+| `net_hosts` | 主机名数组 | 无（`script` 时必填，可为空数组） | 能力清单：可访问的网络主机 |
+
+`prompt` 在 `executor = script` 时不必填（给了也不解析、不送模型）。脚本正文**不进配置**：它随工具参数 `script_body` 提交，采纳后由 Lumir 写到 `.lumir/scripts/<script>`。
+
+校验仍只有一处实现：装载期与 `cron_task_create` 共用同一套单条任务校验与同一套原因文案（living spec `cron`「任务定义与配置校验」既有口径）。
+
+## 2. 脚本的存放与写入通道
+
+- 位置：`<目标 vault>/.lumir/scripts/<script>`。`.lumir` 不在缺省忽略名单里（`src-tauri/src/config.rs:238-253`），脚本文件会出现在文件树与 `vault_list` / `vault_search` 结果里。**按 Alex 2026-12-22 17:39 裁决：照常可见、不隐藏**——MUST NOT 为 `.lumir/scripts/` 新增缺省忽略规则或隐藏开关；隐藏开关不列入本 change（也不进 backlog）。
+- **写入通道只有一条**：用户采纳批准卡后，由 Lumir 进程以「读—改—写 + 临时文件原子替换」写入（与 `permissions_update` 同一类人确认通道）。
+- **agent 写类工具 MUST NOT 写它**：`policy::is_policy_file_or_ancestor`（`src-tauri/src/policy.rs:1107`）今天只匹配 `POLICY_REL`（`.lumir/permissions.json`）与 `POLICY_DIR_REL`（`.lumir`），`.lumir/agents/**` 仍可写；本 change 把 `.lumir/scripts/` 追加进写保护名单（判定复用同一个 `policy_file_protected` 错误码），覆盖 `vault_patch` / `vault_create` / `vault_move` / `vault_delete` 的目标与目的地。
+- **沙箱内命令对整个 `.lumir/` 只读**（`sandbox_spec.rs:325` 把 `.lumir` 放进 `policy_dirs`；`review.rs:204` 的写边界文案同源）⇒ 解释器可读可执行，脚本不能改写自己或别的脚本。
+- **读取不受限**：agent 读类工具与沙箱内命令都可读 `.lumir/scripts/**`（命中 `deny` 时除外）。
+- 删除：`cron_task_remove` 删除任务时一并删除 `.lumir/scripts/<script>`（一个脚本文件只被一条任务引用，见 proposal D9）。
+
+## 3. 运行通道：复用 `cli_run` 的同一 spawn 点
+
+脚本运行 MUST NOT 另起一套执行实现。现状（`src-tauri/src/harness/tools.rs`）：
+
+- `cli_run_sandboxed`（`pub(crate)`）是唯一 spawn 点：argv 直传不经 shell 字符串、cwd = 本次运行的 vault 根、进程组清理、单侧 10,000 字符截断；
+- `cli_run_within(args, ctx, timeout_ms, aborted)` 的 `timeout_ms` 已参数化（生产恒为 `CLI_TIMEOUT_MS`，注释写明不对模型暴露）——脚本执行者从这里传任务声明的 `timeout`，不改工具面。
+
+脚本执行者因此是「构造一个运行上下文（目标 vault 根）+ argv `[interpreter, .lumir/scripts/<script>, ...script_args]` + 一个 `timeout` + **一份按能力清单收窄过的沙箱 spec**，直接调 `cli_run_sandboxed`」的薄封装，**不经过 turn 的工具调度**（`run.rs` 的批准闸与审查都挂在 turn 上）。
+
+## 4. 判定入口：运行器在判定之前短路
+
+今天判定入口是 `permissions::decide_layers(tool, subject, judge)`（`src-tauri/src/harness/permissions.rs:226-328`），六层：1 命令规则 `forbid`；2 路径策略；3 vault 内写硬重定向；4 必问人的工具；5 免审直接执行；6 越界动作按档位分路。
+
+脚本执行者**不走第 3、4、6 层**：它不是模型工具调用。落法是运行器先做一次 `command_rules::evaluate(argv, commands)`，命中 `Forbid` 即拒绝（保留第 1 层），其余一律直接执行——**不调用 `decide_layers`，也就不可能顺带触发审查或批准闸**。deny 与沙箱在执行处（`sandbox_spec::prepare` / `fs_io` 的 agent 专用闸 / Seatbelt 规则）照常生效。
+
+选「运行器短路」而不是「给 `Judge` 加一个已确认字段」的理由：后者会让第 6 层多一条分支，判定语义要在同一个函数里同时表达「模型调用」与「脚本运行」两种主体；前者把例外挡在判定管线之外，判定管线本身一行不改。
+
+## 5. 能力清单与运行时强制
+
+### 5.1 写入范围
+
+- 目标：脚本运行时的可写根 = 任务的 `write_dirs`（vault 相对路径，canonicalize 后落在目标 vault 内）。
+- 现状机制：`SandboxSpec.write_roots` 是 per-spec 的（`src-tauri/src/harness/sandbox.rs:77-98`），`render_strict` 把每个根渲染成 `(allow file-write* (subpath (param "WRITE_ROOT")))`；`cli_run_sandboxed` 接受调用方传入的 spec ⇒ 运行器可以构造只含声明目录的 spec。
+- **必须改渲染器**：`render_strict` 无条件把 `/tmp`、`/var/tmp`、`std::env::temp_dir()` 追加进可写根（`sandbox.rs:483-489`）。要真正做到「只写声明目录」，必须给 spec 加一个「不放开临时目录」的开关（或把临时目录也纳入声明——但声明必须是目标 vault 内的路径，所以只能是前者）。
+- **只在 `strict` 下可行**：`permissive` 忽略 `write_roots`（`sandbox_spec.rs:326-336` 只在 strict 时装配可写根）、`off` 不进沙箱 ⇒ 非 `strict` 级别无法强制，脚本任务在这两级下不运行（proposal D8）。
+- `.git` 只读规则按 `write_roots` 逐根生成（`sandbox.rs:503-511`），收窄后覆盖面随之收窄；`.lumir/` 只读与 deny 块照常盖过可写根。
+- **越界写入**：由沙箱拒绝（命令以权限错误失败）。运行器采集结果里已有的「被拒路径」提示，识别到时把该次运行归类为 `write_out_of_scope` 并在面板「等你处理」区显示被拒路径（vault 内显示相对路径，vault 外只显示「目标 vault 之外」，MUST NOT 落绝对路径）；识别不出时按退出码收口。
+
+### 5.2 网络
+
+- 目标：按 `net_hosts` 放行。
+- 现状：profile 里是 `(allow network-outbound)` / `(allow network-inbound)` 全开（`sandbox.rs:455-469`），基础策略（Codex 底稿）里没有任何 `remote` 过滤 ⇒ 按主机放行需要新的规则形态，**未实测**。
+- **做不到时的第一版口径**：只强制写入范围；批准卡 MUST 如实标注网络「不受限制」，MUST NOT 把主机列表呈现为已强制的边界；`net_hosts` 声明仍要写（留痕，供后续版本启用）。
+
+### 5.3 读不收窄
+
+能力清单只管写与网络。读仍按 ADR 0011 的沙箱边界：全盘可读，扣除当前 vault 的 `deny`、其他已登记 vault 的根（被 `grants` 授权者除外）、Lumir 配置目录。⇒ 脚本仍能读到目标 vault 里非 deny 的全部内容，并把它发到声明的主机。
+
+## 6. 批准卡
+
+批准卡由 harness 渲染，内容四项见 `specs/harness/spec.md` 的「脚本任务的批准卡呈现」。实现要点：
+
+- 能力清单、agent 的人话说明、静态扫描结果与脚本全文随批准请求事件与 `harness_state` 快照**同源**下发（与既有预览载荷同一条通道），前端不自己读盘；
+- 能力清单逐项标注「运行时是否被强制」（写入范围：强制；网络主机：按 §5.2 的实际情况标注）；
+- agent 的人话说明旁 MUST 带固定标注「仅供理解，不是保证」；
+- 静态扫描复用 `command_rules` 的切段与匹配，对脚本正文跑一次，标出命中的命令；仅提示，不阻断确认、不改判定；扫描不出结果或脚本无法切段时照常出卡、照常可确认；
+- 脚本全文默认折叠、可展开；决策后卡片按既有口径收敛为一行终态记录（预览默认折叠、可展开回看）；
+- 无次级动作；判定依据行用既有 `DecisionReason::CronChange`，并写明「批准的是能力清单」；
+- 重新确认时：能力清单不变 ⇒ 批准对象是内容变更；能力清单变了 ⇒ 批准对象是**新增的能力**；只收窄不需要重新批准。
+
+## 7. 指纹兜底
+
+- 计算：`fs_io::file_revision(root, ".lumir/scripts/<script>")`（`src-tauri/src/fs_io.rs:1459-1463`）——读文件字节并返回 sha256 十六进制。
+- 比对：与任务配置里的 `script_sha256` 逐字相等即通过。
+- 不通过：按「运行被跳过」处理（不写 `last_fired`），落 `cron_run_skipped`（原因 `fingerprint_mismatch`），面板与通知面给一句人话「脚本已改动，确认后才会再运行」。
+- 重新确认：`cron_task_confirm_script` 带新的 `script_body` 与能力清单，采纳后由 Lumir 原子替换脚本文件并更新 `script_sha256` 与能力清单。
+- 边界：指纹只覆盖脚本文件本身；文件超过 `ATTACHMENT_MAX_BYTES`（`fs_io.rs:466`，50 MB）时读不出，按 `script_unreadable` 跳过。
+- 定位：agent 写类工具与沙箱内命令都改不了 `.lumir/scripts/`，改动来源只剩「用户在编辑器里手改」与「Lumir 经确认通道写」⇒ 指纹是兜底，不是主要防线。
+
+## 8. 运行记录与失败收口
+
+- 记录写进在途 change 的同一 `runs` 段（写者仍只有守护线程）；脚本运行的会话标识为空，额外记退出码、耗时、失败归类码、脚本指纹与当次生效的能力清单（vault 相对路径，不含绝对路径）。
+- 失败归类闭集合与 `last_fired` 口径见 `specs/cron/spec.md` 的「脚本运行的记录、超时与失败收口」。
+- 输出只进诊断通道：MUST NOT 落 `cron-state.json`、MUST NOT 落会话留存、MUST NOT 进模型上下文。
+
+## 9. 与在途 change 的衔接
+
+- **归档顺序**：对 cron 四条 requirement 的 MODIFIED 以 `add-cron-task-visibility-dec20` 的 delta 版本为基；本 change MUST 在它归档之后归档。
+- **不对在途 ADDED 的 requirement 写 MODIFIED**：「运行记录」与「立即运行」由在途 change 以 ADDED 定义，脚本运行的记录字段、立即运行的无会话例外、结果通知点击的无会话例外全部写在本 change ADDED 的「脚本运行的记录、超时与失败收口」里，并显式声明是增量例外。
+- **harness 侧一条 MODIFIED**：「vault 权限策略文件」在 living 里且无在途 change 改动，本 change 整条复制现行正文后追加 `.lumir/scripts/` 写保护与一条场景。
+- **与跨 vault change 的关系**：目标 vault 未打开时依赖它的 vault 作用域构造与可派发性检查；本 change 不重复定义，也不改它碰的任何 requirement。脚本执行者与它**共用同一个 vault 作用域构造点**（否则撞 REVIEW.md「同一语义两处真源」条）——实现期硬约束。
+- **与小时级调度的关系**：脚本任务是小时级调度的主要受益者；本 change 不改调度粒度。
+
+## 10. 视觉
+
+本 change 不新增界面元素：任务面板的既有行与运行记录展示由在途 change 定义，脚本运行只在既有行上多出「脚本」标记与归类文案；批准卡是在既有卡片上多出能力清单与折叠的脚本全文。若实现改变了卡片或任务行的排版（行高、换行、溢出），按仓内纪律须补视觉场景，且没有原型核对过的视觉变化在 `--update` 前须 Alex 过目。
+
+## 11. 未验证项（实现前必须探针）
+
+1. **沙箱按任务收窄可写根**：`write_roots` 是 per-spec 的（结构上可复用），但 `render_strict` 无条件追加临时目录（`sandbox.rs:483-489`）；探针必须实测「声明目录之外的写入（含 `/tmp`）是否真的失败」，并确认 `.git` 只读、`.lumir/` 只读与 deny 块在收窄后仍然盖过可写根。
+2. **按主机限制联网**：当前 profile 全开（`sandbox.rs:455-469`），基础策略无 `remote` 过滤；探针必须实测 Seatbelt 能否按主机名放行（含 DNS 与 TLS 校验所需的 mach 服务是否仍要放行）。做不到时按 §5.2 的第一版口径。
+3. **批准卡载荷**：能力清单 + agent 说明 + 扫描结果 + 脚本全文的载荷大小上限与面板渲染性能（脚本可能很大）。
+4. **`fs_io::file_revision` 读 `.lumir/scripts/...`**：它按 `root` + `rel` 读文件、不依赖 `VaultState`；但要确认它不走 agent 专用闸（脚本指纹是运行器算的，不是 agent 工具调用）。
+5. **越界写入的识别**：从 `cli_run` 结果里已有的「被拒路径」提示可靠识别「写越界」并归类，未实测；识别不出时按退出码收口。
