@@ -129,8 +129,16 @@ living 里没有的派生规则。「任务暂停」「立即运行」里的「�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 实现分支 `impl-cron-hourly-dec22`；tasks 1–8 除 5.3（像素基线待 Alex 过目）与 7.3（本批不跑 `all` / 真机）外全部完成，未勾项在 `tasks.md` 就地写了理由 |
-| released | 否 | 本批不打包 |
-| machine PASS | 是 | `scripts/gate.sh quick` 与 `scripts/gate.sh visual` 的 `GATE RESULT` 原文与日志路径见实现报告；`node scripts/acceptance/run.mjs --check` 通过；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 37 passed / 0 failed |
-| native PASS | 否 | 真机验收场景已新增（1329 / 1330 / 1331）并回扫（169 / 174 / 207 / 208），本批不跑真机、不起 app，故未取真机读数 |
-| archived | 否 | 待归档；四份在途 cron change 的归档顺序为串行：run-landing → hourly → cross-vault → script-executor |
+| implemented | 是 | 实现分支 `impl-cron-hourly-dec22` 合入 master `dd83780f`（像素基线 `7b7ac1b7`）；tasks 全部勾选 |
+| released | 不适用 | 本批不打包 |
+| machine PASS | 是（`all` 档一项既有红灯，见归档前第 4 条） | 读数见归档前第 4 条；证据 `.local/reports/gate-all-2026-12-23/` |
+| native PASS | 是 | 1329 / 1330 / 1331 PASS（2026-12-23 12:40，机器驱动、无人工点击）；证据 `.local/acceptance/2026-12-23/` |
+| archived | 否：待归档 | 归档提交与 `--archived` 读数在归档后补 |
+
+### 归档前 — 2026-12-23：
+
+1. **方案已批准**：Alex 2026-12-22 原话「add-cron-hourly-schedule-dec21这个提案我没有异议，采纳」。实现期没有静默扩 scope：验收场景 1331 的真机首跑修正（点完「立即运行」面板仍开着）是场景缺陷修正。
+2. **独立 reviewer**：非作者独立评审两轮——首轮 revise（文案 D1465 / D1466 与验收项 1327 / 1328 与并行分支撞号、规格两处 Scenario 前提没写全），修复后第二轮 merge（绑定 `45bad526`）；评审之后的两个提交经同一评审终核 clean（绑定 `7b7ac1b7`：规格措辞一行按评审自己的 P3 建议、6 张新增像素基线且既有 11 张逐字节未动）。落地归档后的 delta 底稿重做另由独立文档层评审核对（见该轮评审记录）。
+3. **tasks 完成**：全部勾选。5.3 的像素基线经 Alex 过目后补上；7.3 的 `gate.sh all` 一项按 Alex 2026-12-23 裁决按既有红灯处理。
+4. **门禁与真机**：machine —— `scripts/gate.sh quick` → `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`、`scripts/gate.sh visual` → `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）`（`45bad526`，退出码均为 0）。最终树 `4b341260` 上 `scripts/gate.sh all` → `GATE RESULT: 26/27 PASS（SKIP 0，沿用 1）`（退出码 1；沿用 1 = visual-regression，构建输入未变），唯一 FAIL 是 `perf-thresholds` 的 resident-memory（269.28MB vs 门禁阈值 250MB）；该失败在 master 上已存在（`917698c7` 同日实测 267.47MB；主仓 `.local/perf/gate-status.json` 2026-12-03 记录 266.91MB 已 fail）。Alex 2026-12-23 裁决按既有红灯处理（原话「1。」）。冷启动 median 142.65ms（合同 <300ms）。证据 `.local/reports/gate-all-2026-12-23/`（git 外，可 `ls`）。native —— 1329 PASS（71.5s）、1330 PASS（65.6s）、1331 PASS（54.9s），2026-12-23 12:40；证据 `.local/acceptance/2026-12-23/`。
+5. **规格对账（归档前读数）**：`bash scripts/docs-check.sh` PASS（含 `scripts/openspec-archive-check.mjs` 门禁模式）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`；归档跟踪队列有且仅有一条本 change 的条目。

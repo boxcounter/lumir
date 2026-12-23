@@ -44,11 +44,11 @@
 
 - [x] 5.1 任务列表行：小时级调度摘要「每 N 小时（自 HH:MM 起）」、今日 token 用量列、展开记录的每次用量与「补跑，错过 N 次」
 - [x] 5.2 文案表新增（中 / 英）：调度摘要、今日 token 用量、「补跑，错过 N 次」（D1467–D1470，另加单次用量 D1470）
-- [ ] 5.3 视觉场景（断言先行）：小时级摘要、今日 token 列、补跑标记、560 / 700 / 1200 宽 modeline 无溢出；基线 `--update`
+- [x] 5.3 视觉场景（断言先行）：小时级摘要、今日 token 列、补跑标记、560 / 700 / 1200 宽 modeline 无溢出；基线 `--update`
       前截图交 Alex 过目
-      —— **未勾（部分完成）**：结构断言已写进 `tests/visual/scenes/cron-modeline.spec.ts`（小时级调度摘要、今日 token 用量、
-      补跑标记与单次用量、三种宽度下 modeline 与面板均无横向溢出）；**像素基线未生成**——这批视觉变化没有在前的已裁决
-      原型，按 AGENTS.md「基线更新分两种」不得自行 `--update`；现状截图已交编排方，转 Alex 过目后再补基线
+      —— 2026-12-23 完成：结构断言在 `tests/visual/scenes/cron-modeline.spec.ts`（小时级调度摘要、今日 token 用量、补跑标记与
+      单次用量、三种宽度下 modeline 与面板均无横向溢出、成本读数分段不换行）；Alex 过目重拍截图后回复「基线通过。」，像素基线
+      已补（三种宽度 × modeline / 面板共 6 张，提交 `7b7ac1b7`；既有 11 张逐字节未动，评审终核 clean）
 
 ## 6. AI 入口
 
@@ -63,9 +63,9 @@
       场景文件随实现同 PR
       —— 新增 1329 / 1330 / 1331 三条；「含跨日」只在单测层钉死（真机上跨日要等一天），场景正文已写明这条边界
 - [x] 7.2 回扫既有「当日去重」相关场景的期望（当日 → 应触发时刻），逐条改准（169 / 174 / 207 / 208）
-- [ ] 7.3 `scripts/gate.sh all` 全绿；`node scripts/acceptance/run.mjs` 新场景 PASS；冷启动读数对照 <300ms 未退化
-      —— **未勾**：本批按编排方口径只跑 `quick` 与 `visual` 两档（`all` 的 perf 档有一项既有 resident-memory 超阈，按既有
-      红灯处理）；真机验收只过静态校验 `node scripts/acceptance/run.mjs --check`（本任务不跑真机、不起 app），冷启动读数未测
+- [x] 7.3 `scripts/gate.sh all` 全绿；`node scripts/acceptance/run.mjs` 新场景 PASS；冷启动读数对照 <300ms 未退化
+      —— 2026-12-23：`gate.sh all` → `GATE RESULT: 26/27 PASS（SKIP 0，沿用 1）`（退出码 1），唯一 FAIL 是既有 resident-memory
+      超阈（269.28MB vs 门禁阈值 250MB），Alex 裁决按既有红灯处理；真机 1329 / 1330 / 1331 PASS（12:40）；冷启动 median 142.65ms
 - [x] 7.4 在 `proposal.md` 节点 2 块记录归档前五要件读数
 
 ## 8. 验证
