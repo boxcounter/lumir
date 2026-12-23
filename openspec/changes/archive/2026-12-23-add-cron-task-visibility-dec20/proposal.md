@@ -3,7 +3,7 @@
 - Change ID: add-cron-task-visibility-dec20
 - 日期: 2026-12-20
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 8、9 条；落地拆分第 1 项
+- 上位决策: [ADR 0015](../../../../docs/adr/0015-cron-task-delegation.md) 第 8、9 条；落地拆分第 1 项
 
 > **裁决留痕（2026-12-20，Alex 逐字）**
 >
@@ -83,3 +83,13 @@ ADR 0015 的诊断：cron 的触发机制合格，缺的是任务与运行记录
 - 影响的代码：`src-tauri/src/cron.rs`（`name` / `paused` 校验、判定加暂停条件、`runs` 写入、立即运行入口、列表读出）、`src-tauri/src/config.rs`、`src-tauri/src/harness/tools.rs`（`name` 参数、`cron_task_pause`、`list` 回执扩展）、`src-tauri/src/lib.rs`（列表与操作的 IPC 命令）、前端 modeline 与新浮层、`src/bindings/**`（ts-rs 重导出）、文案表、`lumir` skill 重新生成。
 - 验收面：视觉门禁新增 modeline 指示钮与列表浮层场景；真机验收新增列表操作场景；既有 169 / 170 / 171 / 213 回扫通知标题期望。
 - 关联约束：冷启动 <300ms（列表数据懒读，不进启动路径）；不改写源文件铁律不受影响（本 change 不碰 vault）。
+
+## 节点 2：归档记录（实现完成后填写）
+
+### 归档前 — 2026-12-23：
+
+1. **方案已批准**：节点 1 两条裁决留痕见本文开头（2026-12-20 Alex 逐字「1到6按推荐，第7同意改为直接切断」；2026-12-21 确认 v2 面板方向 A「今日动态」）。实现期没有静默扩 scope：v2 改版是 Alex 确认原型后的照章落地，其余取舍按「可自决清单」记在 design §5。
+2. **独立 reviewer**：非作者独立评审结论 clean / merge，绑定 tip `f1203efc`（合入 master 为 `1680614b`）；首轮 4 条 P3 全部修复，增量复评 clean。该 tip 之后，本 change 的实现文件被后续各自独立评审过的 change 改动过：`113c5e2b`（「近 7 天」口径）、`a7333512`（被拒提示）、`d5c4eeae`（被拒提示档位修复）。
+3. **tasks 完成**：28 项全勾。6.3 的 `gate.sh all` 一项按 Alex 2026-12-23 裁决按既有红灯处理（见第 4 条），冷启动读数未退化；6.4 即本块。
+4. **门禁与真机**：machine —— 评审在 tip 上复跑 `scripts/gate.sh quick` → `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`、`scripts/gate.sh visual` → `GATE RESULT: 20/20 PASS（SKIP 0，沿用 0）`（退出码均为 0）。最终树 `7d2a873e` 上 `scripts/gate.sh all` → `GATE RESULT: 26/27 PASS（SKIP 0，沿用 0）`，唯一 FAIL 是 `perf-thresholds` 的 resident-memory（269.27MB vs 门禁阈值 250MB）；该失败在 master 上已存在（`917698c7` 同日实测 267.47MB；主仓 `.local/perf/gate-status.json` 2026-12-03 记录 266.91MB 已 fail），机器空闲时测得。Alex 2026-12-23 裁决按既有红灯处理（原话「1。」）。冷启动 median 150.00ms（合同 <300ms）。证据 `.local/reports/gate-all-2026-12-23/`（git 外，可 `ls`）。native —— 验收场景 1321 PASS（2026-12-22 11:32，10.5s），证据 `.local/acceptance/2026-12-22/1321-cron-list-panel/`。
+5. **规格对账（归档前读数）**：`bash scripts/docs-check.sh` PASS（含 `scripts/openspec-archive-check.mjs` 门禁模式）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 38 passed, 0 failed (38 items)`；归档跟踪队列有且仅有一条本 change 的条目。

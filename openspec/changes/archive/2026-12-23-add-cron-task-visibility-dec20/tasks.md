@@ -39,8 +39,8 @@
 
 - [x] 6.1 新增或更新验收场景：列表打开与内容、暂停 / 恢复写配置、立即运行出现在交互槽位且 `last_fired` 不变、打开会话；场景文件随实现同 PR
 - [x] 6.2 回扫既有通知场景 169 / 170 / 171 / 213 的标题期望
-- [ ] 6.3 `scripts/gate.sh all` 全绿；`node scripts/acceptance/run.mjs` 新场景 PASS；冷启动读数对照 <300ms 未退化
-- [ ] 6.4 在 `proposal.md` 节点 2 块记录归档前五要件读数
+- [x] 6.3 `scripts/gate.sh all` 全绿；`node scripts/acceptance/run.mjs` 新场景 PASS；冷启动读数对照 <300ms 未退化（2026-12-23：`gate.sh all` 26/27，唯一 FAIL 是既有 resident-memory 超阈，Alex 裁决按既有红灯处理；新场景 1321 真机 PASS；冷启动 median 150ms 未退化）
+- [x] 6.4 在 `proposal.md` 节点 2 块记录归档前五要件读数（即该块）
 
 ## 7. 面板 v2「今日动态」（Alex 2026-12-21 确认方向 A）
 

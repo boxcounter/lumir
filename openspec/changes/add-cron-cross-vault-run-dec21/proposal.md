@@ -5,7 +5,7 @@
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 - 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 7 条；落地拆分第 3 项
 - 依据调查: 本机只读调查备忘录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/cross-vault-run-dec21.md`（241 行，git 外；打开：`open /Users/boxcounter/Code/Boxcounter/lumir/.local/reports/cross-vault-run-dec21.md`）
-- 依赖: 在途 change [add-cron-task-visibility-dec20](../add-cron-task-visibility-dec20/proposal.md) 必须先归档（见「与在途 change 的衔接」）
+- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（见「与在途 change 的衔接」；本 change 的 delta 需按归档后的 living 文本重做）
 
 ## 先看这里
 
