@@ -214,6 +214,14 @@ acceptance-bundle = []
 # no-skill 对照臂用的内置 lumir 抑制开关（harness::context::EVAL_SUPPRESS_BUILTIN_LUMIR）。默认关，
 # 普通 dev / release / 单测构建不含它；真实 provider 评测本身不进 gate / CI。
 skill-eval = []
+# 验收专用「模拟 tap」探针（change add-acceptance-tap-probe-dec23）：只有
+# scripts/acceptance/build-bundle.mjs 的验收构建打开它（`--features acceptance-bundle,acceptance-tap-probe`）。
+# 打开后进程里多一个触发文件监听线程，把套件写下的「模拟 tap」按**与真实 tap 同一条入队路径**送进
+# 平台层（`cron::normalize_action` → `notify::report_response`），并在 `cron_click` 诊断里标 `simulated=true`。
+# 生产构建不得带：与非 debug 构建同时出现即 compile_error!（src-tauri/src/main.rs）。
+# 不带该 feature 时本仓**没有**任何把模拟响应送进平台层的入口（`notify::report_response` 的调用点仍只有
+# macOS delegate 与非 macOS 的逐条等待线程），`simulated` 字段既不写也不在日志白名单里。
+acceptance-tap-probe = []
 
 [[test]]
 # lumir skill 评测运行器：mock 管线用例 + #[ignore] 的真 provider 用例，都依赖评测开关，默认 cargo test 不编译。

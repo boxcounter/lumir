@@ -84,11 +84,24 @@ export function registerCommand(appPath) {
 /**
  * tauri 构建命令（参数数组）。`--features acceptance-bundle` 让二进制带上隔离入口；漏了它产物
  * 被系统拉起时会读写真实配置——装后自检（`assertBuiltBundle`）按「含隔离入口标记」判红。
+  * `acceptance-tap-probe`（change add-acceptance-tap-probe-dec23）让二进制带上「模拟 tap」探针：
+  * 套件的 `do: simulateNotificationTap` 靠它把模拟响应送进与真实 tap 同一条链路。漏了它本步不判红
+  * （产物形状判据只认隔离入口），但用到模拟 tap 的场景会在等回执时判 INVALID——探针缺席是环境项。
  */
 export function buildCommand(bundleId) {
   return [
     "pnpm",
-    ["tauri", "build", "--debug", "--bundles", "app", "--features", "acceptance-bundle", "--config", JSON.stringify({ identifier: bundleId })],
+    [
+      "tauri",
+      "build",
+      "--debug",
+      "--bundles",
+      "app",
+      "--features",
+      "acceptance-bundle,acceptance-tap-probe",
+      "--config",
+      JSON.stringify({ identifier: bundleId }),
+    ],
   ];
 }
 

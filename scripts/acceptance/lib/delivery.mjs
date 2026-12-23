@@ -37,7 +37,12 @@ const NO_INPUT_ACTIONS = new Set([
 /** 无输入需求、但会重启 / 重开实例或换 vault，编辑器焦点随之丢失的动作。 */
 const FOCUS_MOVING_NO_INPUT = new Set(["restart", "configWrite", "open", "vaultOpenPath", "imeDrive"]);
 
-/** 套件自带的系统级输入通道（CGEvent / 系统事件 / 原生菜单 helper）：与工具无关，一律需要前台。 */
+/**
+ * 套件自带的系统级输入通道（CGEvent / 系统事件 / 原生菜单 helper），以及**会经产品链路把窗口置前**的
+ * 动作：与工具无关，一律需要前台。后者目前只有 `simulateNotificationTap`——它不走系统输入，但注入的
+ * 模拟响应会走产品自己的点击处置（含 `focus_main_window`），后台跑道「被测实例不得成为前台」的不变量
+ * 因此不成立。
+ */
 const SYSTEM_CHANNEL_ACTIONS = new Map([
   ["modifier", { classes: [], why: "系统键盘事件通道" }],
   ["doubleClick", { classes: ["pointer-click"], why: "系统指针事件通道（CGEvent）" }],
@@ -53,6 +58,7 @@ const SYSTEM_CHANNEL_ACTIONS = new Map([
   ["snapshotNotification", { classes: [], why: "系统通知中心" }],
   ["waitForNotification", { classes: [], why: "系统通知中心" }],
   ["clickNotification", { classes: [], why: "系统通知中心" }],
+  ["simulateNotificationTap", { classes: [], why: "模拟 tap 走产品点击链路（含置前窗口），后台跑道的前台不变量不成立" }],
   ["quitApp", { classes: [], why: "原生退出通道" }],
   ["attachRelaunched", { classes: [], why: "原生重新附着通道" }],
 ]);

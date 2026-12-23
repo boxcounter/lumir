@@ -66,7 +66,9 @@ test("构建命令：debug + 只出 .app + 带 acceptance-bundle feature + 构�
   assert.equal(bin, "pnpm");
   assert.deepEqual(args.slice(0, 5), ["tauri", "build", "--debug", "--bundles", "app"]);
   const f = args.indexOf("--features");
-  assert.ok(f > 0 && args[f + 1] === "acceptance-bundle", "漏了 feature 的产物没有隔离入口");
+  const features = (args[f + 1] ?? "").split(",");
+  assert.ok(f > 0 && features.includes("acceptance-bundle"), "漏了 feature 的产物没有隔离入口");
+  assert.ok(features.includes("acceptance-tap-probe"), "漏了模拟 tap 探针 feature：simulateNotificationTap 场景会判 INVALID");
   assert.ok(!args.includes("--release"), "release 带该 feature 会编译失败，也不是验收构建");
   assert.equal(args[args.indexOf("--config") + 1], JSON.stringify({ identifier: "com.lumir.app.acceptance" }));
 });

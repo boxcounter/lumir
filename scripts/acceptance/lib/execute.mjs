@@ -7,7 +7,7 @@ import { foregroundGuardViolation } from "./delivery.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { appendFile, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import os, { tmpdir } from "node:os";
 import path from "node:path";
 import yaml from "js-yaml";
@@ -173,6 +173,10 @@ export const ACTIONS = new Set([
   "vaultWrite", "vaultAppend", "vaultRm", "vaultSparse", "resizeWindow", "clipboardRead",
   "clipboardImage", "clipboardText", "note", "migrateHarnessSessions", "invalidate", "envWrite", "envChmod", "mockFill",
   "waitForNotification", "clickNotification", "openNotificationCenter", "closeNotificationCenter",
+  // 验收专用「模拟 tap」探针（change add-acceptance-tap-probe-dec23）：把一条模拟响应按**与真实 tap
+  // 同一条入队 / 归一化 / 处理链路**送进验收 bundle（触发文件 → `notify::report_response`），
+  // 不经 OS 通知中心，因此不需要人点。探针只编进 `--features acceptance-tap-probe` 的验收构建。
+  "simulateNotificationTap",
   // 预取通知新鲜度基线（2026-12-20 场景 252 现场）：同一 tick 触发的两条通知相隔约 0.25s 投递，
   // 第二条等待若在第一条等完（~90s）之后才取基线，就把本次投递当成旧条目、永远等不到。
   "snapshotNotification",
@@ -1513,6 +1517,12 @@ export function checkScenario(scenario) {
         if (!["do", "name", "title", "body", "as", "expect"].includes(k))
           push(`${at} do=snapshotNotification 未知键 ${k}（允许：do / name / title / body / as / expect）`);
       }
+    }
+    // `do: simulateNotificationTap`（change add-acceptance-tap-probe-dec23）：模拟 tap 的形状判据与
+    // 运行期共用 `simulateTapProblem` 一份——两处各判一遍必然漂移（REVIEW.md「同一语义两处真源」条）。
+    if (step.do === "simulateNotificationTap") {
+      const problem = simulateTapProblem(step);
+      if (problem) push(`${at} do=simulateNotificationTap ${problem}`);
     }
     // `do: waitForFile`（M616）：轮询磁盘事实。形状写错会静默等到超时（或恒真）——按本套件
     // 「拼错即静默」的同一口径在这里挡：path 必填、至少一个判据、jsonl 值为标量、count 形状。
@@ -5026,6 +5036,145 @@ async function findNotificationNode(
 }
 
 /** `do: waitForNotification` 的入参校验（运行期 fail-loud，与 `--check` 同口径）。 */
+// ── 验收专用「模拟 tap」探针（change add-acceptance-tap-probe-dec23）─────────────────────────
+//
+// 探针把一条模拟响应按**与真实 tap 完全相同的入队 / 归一化 / 处理链路**送进验收 bundle：套件写触发
+// 文件 → Rust 侧 `acceptance_tap_probe` 线程读它 → `cron::normalize_action(系统动作标识)` →
+// `notify::report_response(request_id, action)` → 平台层缓冲 → `drain_platform_responses` →
+// `handle_click_request` → `accept_click` → `handle_click`。**不绕过任何一环**（探针 MUST NOT 直接调
+// `handle_click`），因此「点通知 → 应用内后果」这条链路可以被机器驱动，不依赖人点。
+//
+// 不覆盖的一段：OS 级的「用户在通知中心点这条通知 → usernoted 把响应投给本进程 / 按 bundle id 拉起
+// 进程」。跨进程段落的做法是套件自己重新拉起应用，再向**新进程**注入模拟 tap（新进程的进程内上下文表
+// 是空的，来源因此由链路自己判成 `relaunch`）。
+
+/** 触发文件名（相对 `<隔离配置>/lumir`；与 `src-tauri/src/acceptance_tap_probe.rs` 逐字同名）。 */
+export const TAP_PROBE_TRIGGER_FILE = "acceptance-tap-probe.json";
+/** 回执文件名（相对 `<隔离配置>/lumir`）。 */
+export const TAP_PROBE_RECEIPT_FILE = "acceptance-tap-probe.receipt.json";
+/** 系统默认动作标识（点通知本体）：探针按**原始系统标识**交给 `cron::normalize_action`。 */
+export const UN_DEFAULT_ACTION_IDENTIFIER = "com.apple.UNNotificationDefaultActionIdentifier";
+/** 台账里 `kind` 的闭集合（`cron::NoticeKind` 的 serde 形态）。 */
+export const TAP_PROBE_KINDS = new Set(["trigger", "result", "failure"]);
+/** `cron_click.source` 的闭集合（`cron::ClickSource`）。 */
+export const TAP_PROBE_SOURCES = new Set(["in-process", "relaunch"]);
+/** 模拟 tap 步骤允许的键（拼错即静默不生效，按本套件同一口径静态挡掉）。 */
+const TAP_PROBE_KEYS = ["do", "name", "task", "kind", "requestId", "source", "timeoutMs", "expect"];
+
+/** `do: simulateNotificationTap` 的形状问题（`null` = 合法）。静态校验与运行期共用这一份判据。 */
+export function simulateTapProblem(step) {
+  const hasTask = typeof step.task === "string" && step.task.trim() !== "";
+  const hasRequestId = typeof step.requestId === "string" && step.requestId.trim() !== "";
+  if (!hasTask && !hasRequestId)
+    return "需要 task（cron 任务 id，从台账取 request_id）或 requestId（显式给出）至少一项";
+  if (step.task !== undefined && !hasTask) return "task 需要非空字符串（cron 任务 id）";
+  if (step.requestId !== undefined && !hasRequestId) return "requestId 需要非空字符串";
+  if (step.kind !== undefined && !TAP_PROBE_KINDS.has(step.kind))
+    return `kind 只能是 ${[...TAP_PROBE_KINDS].join(" / ")}，实际 ${JSON.stringify(step.kind)}`;
+  if (step.source !== undefined && !TAP_PROBE_SOURCES.has(step.source))
+    return `source 只能是 ${[...TAP_PROBE_SOURCES].join(" / ")}，实际 ${JSON.stringify(step.source)}`;
+  if (step.timeoutMs !== undefined && (!Number.isInteger(step.timeoutMs) || step.timeoutMs <= 0))
+    return `timeoutMs 需要正整数，实际 ${JSON.stringify(step.timeoutMs)}`;
+  for (const key of Object.keys(step)) {
+    if (!TAP_PROBE_KEYS.includes(key))
+      return `未知键 ${key}（拼错即静默不生效，允许：${TAP_PROBE_KEYS.join(" / ")}）`;
+  }
+  return null;
+}
+
+/** 运行期规格（`simulateTapProblem` 已判过形状）。 */
+export function simulateTapSpec(step) {
+  const problem = simulateTapProblem(step);
+  if (problem) throw new Error(`do=simulateNotificationTap ${problem}`);
+  return {
+    task: step.task ?? null,
+    kind: step.kind ?? "trigger",
+    requestId: step.requestId ?? null,
+    source: step.source ?? null,
+    timeoutMs: step.timeoutMs ?? 20_000,
+  };
+}
+
+/**
+ * 从 `cron-state.json` 的通知台账里挑目标通知的 request_id。
+ *
+ * **为什么台账可靠**：`register_notice` 在投递成功的同一 tick 把条目写进内存台账，紧接着的
+ * `mark_fired` / `persist_state` 把它原子落盘（结果 / 失败通知同理）——也就是「系统确认送达」之后、
+ * 任何点击可能发生之前，磁盘上就有这条 request_id；它同时是产品跨进程通道自己读的那份真源
+ * （`resolve_context` 的 `state.notice(request_id)`），套件读的是同一个文件，不是另造一份映射。
+ *
+ * 同任务同种类可能有多条（多次投递）：取 request_id 尾部毫秒段最大的一条；尾部解析不出来时按
+ * 字符串序取最大（方向安全：取到的不是本次那条时，随后的 `cron_click` 断言会判红，不会假绿）。
+ */
+export function pickNoticeRequestId(state, { task, kind } = {}) {
+  const notices = state?.notices ?? {};
+  const candidates = Object.entries(notices)
+    .filter(([, record]) => record?.task === task && (kind === undefined || record?.kind === kind))
+    .map(([requestId]) => requestId);
+  if (candidates.length === 0) return { requestId: null, candidates: [] };
+  const millisOf = (id) => {
+    const hit = /-(\d+)$/.exec(id);
+    return hit ? Number(hit[1]) : Number.NaN;
+  };
+  const sorted = [...candidates].sort((a, b) => {
+    const ma = millisOf(a);
+    const mb = millisOf(b);
+    if (Number.isFinite(ma) && Number.isFinite(mb) && ma !== mb) return mb - ma;
+    return b.localeCompare(a);
+  });
+  return { requestId: sorted[0], candidates: sorted };
+}
+
+/**
+ * 等探针回执。三种结局各有各的归类：
+ *   - 回执 `ok=true` 且 id 相符 ⇒ 注入已进平台层缓冲；
+ *   - 回执 `ok=false` / id 不符 ⇒ 探针在（构建带了 feature），是触发内容或残留回执的问题 ⇒ `InfraError`；
+ *   - 超时没有回执 ⇒ 探针不在场（验收构建没带 `--features acceptance-tap-probe`）⇒ `InfraError`。
+ * 两者都是环境 / 基建项（INVALID，退出码 2），不是产品判红。
+ */
+export async function waitForTapProbeReceipt({
+  receiptPath,
+  id,
+  timeoutMs = 20_000,
+  sleepFn = sleep,
+  readTextFn = readText,
+}) {
+  const deadline = Date.now() + timeoutMs;
+  for (let attempt = 1; ; attempt += 1) {
+    let text = null;
+    try {
+      text = await readTextFn(receiptPath);
+    } catch {
+      text = null;
+    }
+    if (text !== null) {
+      let receipt = null;
+      try {
+        receipt = JSON.parse(text);
+      } catch {
+        throw new InfraError(`模拟 tap 回执不是合法 JSON（${receiptPath}）：${text.slice(0, 200)}`);
+      }
+      if (receipt?.ok === true && receipt.id === id) return receipt;
+      if (receipt?.ok !== true) {
+        throw new InfraError(
+          `模拟 tap 探针拒绝了触发：${receipt?.error ?? "回执没有 ok=true"}（回执 ${receiptPath}）`,
+        );
+      }
+      throw new InfraError(
+        `模拟 tap 回执 id 不符（期望 ${id}，实际 ${receipt?.id}）：上一次注入的回执没清干净（${receiptPath}）`,
+      );
+    }
+    if (Date.now() >= deadline) {
+      throw new InfraError(
+        `模拟 tap 探针在 ${timeoutMs}ms 内没有回执（${receiptPath}，第 ${attempt} 次读取）：` +
+          "验收构建必须带 `--features acceptance-tap-probe`（node scripts/acceptance/build-bundle.mjs 已打开）；" +
+          "探针缺席是环境项，不是产品缺陷",
+      );
+    }
+    await sleepFn(200);
+  }
+}
+
 function notificationSpec(step, action) {
   if (typeof step.title !== "string" || step.title.trim() === "") {
     throw new Error(`do=${action} 需要非空的 title（通知标题 = cron 任务 id）`);
@@ -6286,6 +6435,72 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
           `selection [${report.from},${report.to}] head=${report.head}，报告 ${path.relative(ctx.repoRoot, file)}`,
       });
       return;
+    }
+    // 验收专用「模拟 tap」（change add-acceptance-tap-probe-dec23）：不经 OS 通知中心，把一条模拟
+    // 响应按**与真实 tap 同一条链路**送进验收 bundle——macOS 27.3 上套件点不到通知中心里的条目，
+    // 「点通知」类场景因此不再需要人点。request_id 默认从 `cron-state.json` 台账取（见
+    // `pickNoticeRequestId` 的可靠性说明），也可显式给 `requestId`。
+    case "simulateNotificationTap": {
+      if (!bundleBinary()) {
+        throw new InfraError(
+          "do=simulateNotificationTap 只适用于打包实例：探针编在 `--features acceptance-tap-probe` 的验收构建里" +
+            "（node scripts/acceptance/build-bundle.mjs 已打开），dev flavour 没有它。",
+        );
+      }
+      const spec = simulateTapSpec(step);
+      const dir = path.join(envHome(), "lumir");
+      const triggerPath = path.join(dir, TAP_PROBE_TRIGGER_FILE);
+      const receiptPath = path.join(dir, TAP_PROBE_RECEIPT_FILE);
+      await mkdirp(dir);
+      let requestId = spec.requestId;
+      let candidates = [];
+      if (!requestId) {
+        // 台账条目在投递成功的同一 tick 落盘（见 pickNoticeRequestId）：等它出现再注入，
+        // 而不是拿一个「也许还没写」的 id 去点。
+        const deadline = Date.now() + spec.timeoutMs;
+        for (let attempt = 1; ; attempt += 1) {
+          let state = null;
+          try {
+            state = JSON.parse(await readText(path.join(dir, "cron-state.json")));
+          } catch (error) {
+            if (error?.code !== "ENOENT") {
+              throw new StepError(`读不到可解析的 cron-state.json（${dir}）：${error?.message ?? error}`);
+            }
+          }
+          const picked = state ? pickNoticeRequestId(state, { task: spec.task, kind: spec.kind }) : { requestId: null, candidates: [] };
+          if (picked.requestId) {
+            requestId = picked.requestId;
+            candidates = picked.candidates;
+            break;
+          }
+          if (Date.now() >= deadline) {
+            throw new StepError(
+              `台账里 ${spec.timeoutMs}ms 内没有 task=${JSON.stringify(spec.task)} kind=${JSON.stringify(spec.kind)} 的通知条目` +
+                `（${path.join(dir, "cron-state.json")}，第 ${attempt} 次读取）：通知没投递成功或还没落盘`,
+            );
+          }
+          await sleep(300);
+        }
+      }
+      const id = `tap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      // 上一次的回执先清掉：本次等的是**这一份**触发对应的回执。
+      await rm(receiptPath, { force: true });
+      const trigger = { id, request_id: requestId, action: UN_DEFAULT_ACTION_IDENTIFIER };
+      if (spec.source) trigger.expect_source = spec.source;
+      // 原子写：先写 .tmp 再 rename，探针不会读到半截 JSON。
+      const temp = `${triggerPath}.tmp`;
+      await writeFile(temp, `${JSON.stringify(trigger)}\n`, "utf8");
+      await rename(temp, triggerPath);
+      const receipt = await waitForTapProbeReceipt({ receiptPath, id, timeoutMs: spec.timeoutMs });
+      evidence.record({
+        kind: "note",
+        text:
+          `模拟 tap 已注入：request_id=${requestId}（` +
+          `${spec.requestId ? "显式给出" : `台账候选 ${candidates.length} 条，取最新一条`}）；` +
+          `${spec.source ? `期望 source=${spec.source}（来源由链路自己判，探针不伪造）；` : ""}` +
+          `回执 ${JSON.stringify(receipt)}`,
+      });
+      return requestId;
     }
     case "quitApp": {
       if (!bundleBinary()) {
