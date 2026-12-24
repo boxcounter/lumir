@@ -807,6 +807,52 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn runner_protects_the_config_directory_and_requires_a_working_sandbox() {
+        use crate::harness::sandbox::UnavailableBackend;
+        let fx = Fx::new("config-and-sandbox");
+        let task = fx.task("probe.sh", &["logs"], &[]);
+        let target = ScriptTarget {
+            root: &fx.vault,
+            stable_id: "stable-1",
+        };
+        // 有效脚本首尾各写一次允许目录，用作进程是否真正执行的正向对照。
+        fx.script("probe.sh", "echo begin > logs/start\necho changed > ../cfg/marker 2>/dev/null && exit 8\necho end > logs/end\n");
+        fx.approve(&task);
+        let marker = fx.base.join("cfg/marker");
+        std::fs::write(&marker, "intact").unwrap();
+        let env = RunEnv {
+            backend: &UnavailableBackend,
+            registry: Ok(vec![fx.other.clone()]),
+            config_dirs: vec![fx.base.join("cfg")],
+            skip_interpreter_check: false,
+        };
+        let refused = run_script_in(
+            &task,
+            &target,
+            &fx.approvals,
+            &|| false,
+            &|_, _, _| true,
+            &|| panic!("未装配沙箱必须拒绝启动"),
+            &env,
+        );
+        assert_eq!(code(&refused), Some(ScriptFailureCode::SandboxUnavailable));
+        assert!(!refused.started);
+        assert!(!fx.vault.join("logs/start").exists());
+        let normal = fx.run(&task);
+        assert!(normal.succeeded(), "{normal:?}");
+        assert_eq!(
+            std::fs::read_to_string(fx.vault.join("logs/start")).unwrap(),
+            "begin\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(fx.vault.join("logs/end")).unwrap(),
+            "end\n"
+        );
+        assert_eq!(std::fs::read_to_string(marker).unwrap(), "intact");
+    }
+
     #[test]
     fn approved_script_runs_in_declared_scope_without_leaking_output_or_paths() {
         let fx = Fx::new("ok");

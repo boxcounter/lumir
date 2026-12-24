@@ -11,8 +11,8 @@
 - [x] 0.3 两项探针结论已写回 `design.md` §5 / §11、ADR 0016 第 6 节与本 tasks；第一版口径取「网络两档」（见 3.3），不取「按主机白名单」
 
 > **2026-12-24 本地整合读数（非归档）**：实现与单测勾选不代表已发布或原生场景通过。证据在主仓 `.local/missions/cron-rejoin-dec24/`。
-> `approval-final-quick.log`：`GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0。`ui-integrated-recheck.log`：28 条 headless 行为检查通过。
-> `turn-approval-replay.log` 另验真实批准流程转交 revision（替身端口）；`script-folder-green.log` 含真实沙箱下脚本创建、回环联网、改为离线和重载后重新扩权拒发。未以回环代替公网或真实用户数据。
+> 合入主线补验前（`9169cadc`）的 `approval-final-quick.log`：`GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0。`ui-integrated-recheck.log`：28 条 headless 行为检查通过。
+> `turn-approval-replay.log` 另验真实批准流程转交 revision（替身端口）；`script-loopback.log` 与 `script-folder-green.log` 含真实沙箱下脚本创建、回环联网、改为离线和重载后重新扩权拒发。未以回环代替公网或真实用户数据。
 > 启动器成功创建时登记在途，定时运行写入去重水位；若启动器明确报告脚本未能发起，则恢复该次运行之前的水位。未发起时只在后续拉取重新评估，同一时刻不反复发相同拒绝通知。
 > 新增验收场景已通过静态检查，仍待真机；视觉变化仍待人工确认，未写像素基线。
 
@@ -38,7 +38,8 @@
 - [x] 3.3 能力清单强制：可写根 = `write_dirs`（canonicalize 后必须在目标 vault 内，越界声明按非法项已在装载期丢弃）；网络两档——非空 `net_hosts` 按最小权限发射 `(allow network-outbound)`（仅主动出站、不受限制、仅声明用途，不发射 `(allow network-inbound)`），空 `net_hosts` 不发射网络放行规则、网络关闭；离线 loopback 与仅出站已在实现分支实测（见 0.2），真实网站外联 / TLS / 入站仍未实测；网络关闭时 MUST NOT 静默放行，无法强制时复用 `sandbox_unavailable` 并给清晰原因；授权凭据落在独立授权记录 `cron-script-approvals.json`（`script_sha256` 由 Lumir 从确认的 `script_body` 计算），仅由宿主确认通道写入，`net_hosts` 非空但无有效确认不得发起、禁止据主机名自动加权；沙箱级别非 `strict` 时不发起运行（跳过 + 归类 `sandbox_level_unsupported` + 人话）
 - [x] 3.4 运行时授权校验：先按任务 id 取授权记录并与当前配置意图逐项比对——授权记录缺失 / 损坏 / 当前意图相对授权记录扩或混合扩缩（vault 稳定 id / 脚本文件名 / 解释器 / 参数 / 写根 / 网络档任一扩或变更）⇒ `approval_required_for_script`；纯收窄（同任务 id、同脚本、解释器与参数不变，写目录按真实规范化子目录覆盖、网络按 `offline` ⊂ `outbound_unrestricted`）在加载 / 重载时由宿主先在写锁内原子收窄授权记录并持久化，持久化失败 ⇒ 不运行、重启不可恢复更宽权限；正文变化用 `fs_io::file_revision` 与授权记录里的确认指纹比对 ⇒ `fingerprint_mismatch`（两者分开）。不一致 ⇒ 不发起、不写 `last_fired`；脚本不存在 / 不可读各一条归类
 - [x] 3.5 单测（`cargo test`）：三档下脚本运行零审查调用、零批准请求；`forbid` 命中拒绝；指纹不符跳过且不写 `last_fired`；重新确认后恢复运行；非 `strict` 级别跳过
-- [ ] 3.6 沙箱用例（macOS 真实 `sandbox-exec`，进 `cargo test`）：脚本读 deny 路径、写 `.lumir/`（含写自己的脚本文件）、写其他已登记 vault、写 Lumir 配置目录、写 `write_dirs` 之外的 vault 目录、写临时目录，全部以权限错误失败；沙箱不可用时命令不执行
+- [x] 3.6 沙箱用例（macOS 真实 `sandbox-exec`，进 `cargo test`）：脚本读 deny 路径、写 `.lumir/`（含写自己的脚本文件）、写其他已登记 vault、写 Lumir 配置目录、写 `write_dirs` 之外的 vault 目录、写临时目录，全部以权限错误失败；沙箱不可用时命令不执行
+      → 沙箱真实用例 `script_sandbox_writes_only_declared_dirs_and_keeps_protections`、运行器 `runner_protects_the_config_directory_and_requires_a_working_sandbox` 等。配置拒写 / 未装配时禁止启动的反例与恢复读数：`script-config-control.log`、`script-launch-control.log`、`sandbox-config-post-control.log`。
 
 ## 4. 记录、超时与失败收口
 
@@ -71,5 +72,6 @@
 - [ ] 7.1 新增或更新验收场景：脚本任务 `run-then-notify` 一条（含结果通知点击只开任务列表）、`silent-run` 一条、指纹不符一条（含重新确认后恢复）、越界写入一条（失败出现在「今天」时间线的失败行）、授权不符一条（手改配置 `[]` → `[x]` 或改解释器 / 参数 / 写目录，`approval_required_for_script`）、纯收窄一条（缩目录 / 缩网络 → 宿主原子收窄授权记录并持久化、无需重新确认）、缩后再放大一条（已撤回范围不可借旧值恢复、`approval_required_for_script`）、收窄持久化失败一条（不运行）；场景文件随实现同 PR
 - [x] 7.2 **全量回扫既有验收场景里对权限闸与档位的期望**：本 change 让脚本执行者绕过越界动作的档位分路，凡断言「命中必审规则的命令在 `ask` / `review` 档进闸或被拒」的场景逐条核对——模型发起的 `cli_run` 行为不变，脚本运行的场景期望按新口径改准；不得只新增场景
 - [x] 7.3 回扫既有 cron 场景（通知标题、运行记录字段闭集合、立即运行落交互槽位）与既有「写工具不能改策略文件」类场景（`.lumir/scripts/` 的新保护不得让既有断言假绿或假红）
+      → 7.2 / 7.3 逐类判据与保留旧期望的原因见 `scripts/acceptance/README.md`「脚本任务场景」的「既有场景回扫」。这是静态核对，并非原生复跑。
 - [ ] 7.4 `scripts/gate.sh all` 全绿；`node scripts/acceptance/run.mjs` 新场景 PASS；冷启动读数对照 <300ms 未退化
 - [ ] 7.5 在 `proposal.md` 节点 2 块记录归档前五要件读数
