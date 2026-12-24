@@ -1298,11 +1298,11 @@
   flex-wrap: wrap;
 }
 .lumir-hp-approval[data-cron-script] .lumir-hp-approval-actions button {
-  white-space: nowrap;
-}
-.lumir-hp-approval-actions button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
+  /* 窄栏（约 118px）下「Review and approve」须能折行，否则撑出横向溢出。 */
+  max-width: 100%;
+  padding-inline: var(--sp-3);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .lumir-hp-script-caps,
 .lumir-hp-script-subject,
@@ -1391,6 +1391,61 @@
   .lumir-hp-approval[data-cron-script] .lumir-hp-cron-kv dt {
     text-align: left;
   }
+}
+/* 卡内紧凑摘要与「查看并确认」（返修：窄栏 118px 时完整清单不可读）。卡上没有采纳钮；完整授权
+   事项在原生模态 <dialog> 宽预览里（顶层渲染，宽度跟视口走、不受面板宽度限制）。 */
+.lumir-hp-script-compact {
+  margin: 0 0 var(--sp-2);
+  font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
+  overflow-wrap: anywhere;
+}
+.lumir-hp-script-compact-net.is-risk {
+  color: var(--danger);
+  font-weight: var(--fw-semibold);
+}
+.lumir-hp-script-compact-hint {
+  color: var(--text-3);
+}
+.lumir-hp-script-dialog:modal {
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r6);
+  background: var(--content-bg);
+  color: inherit;
+  overscroll-behavior: contain;
+}
+.lumir-hp-script-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.lumir-hp-script-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgb(0 0 0 / 0.35);
+}
+.lumir-hp-script-dialog-title {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-ui);
+  font-weight: var(--fw-semibold);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.lumir-hp-script-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-3) var(--sp-4);
+  overflow-wrap: anywhere;
+}
+.lumir-hp-script-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--border);
 }
 /* 策略变更批准卡（change add-vault-permission-policy-dec12 design §5.2）：判定依据行之后的逐条
    「变更 + 效果」列表。一条一行（模式原样等宽，长模式软换行不撑出横向滚动）；零匹配的拼写提示
@@ -1517,12 +1572,14 @@
   cursor: pointer;
   transition: background var(--dur-ui) var(--ease-standard);
 }
-.lumir-hp-approval-actions button[data-act="approve"] {
+.lumir-hp-approval-actions button[data-act="approve"],
+.lumir-hp-approval-actions button[data-act="review"] {
   border: none;
   background: var(--accent-fill);
   color: var(--accent-fill-text);
 }
-.lumir-hp-approval-actions button[data-act="reject"] {
+.lumir-hp-approval-actions button[data-act="reject"],
+.lumir-hp-approval-actions button[data-act="back"] {
   border: 1px solid var(--border);
   background: none;
   color: var(--text-2);

@@ -81,6 +81,7 @@ const REGISTRY: RegistryEntry[] = [
   {
     tier: "native-overlay",
     selectors: [
+      ".lumir-hp-script-dialog-body",
       ".tree-pane",
       ".pane",
       ".lumir-bindings-body",
@@ -387,7 +388,7 @@ test("滚动条注册表与源码双向对齐，且各档声明实际成立", ()
   );
 });
 
-test("注册表覆盖盘点出的全部滚动容器（25 个面 = 26 个选择器）", () => {
+test("注册表覆盖盘点出的全部滚动容器（26 个面 = 27 个选择器）", () => {
   const scanned = scrollContainers(realWorld());
   assert.deepEqual(
     [...scanned.keys()].sort(),
@@ -404,6 +405,7 @@ test("注册表覆盖盘点出的全部滚动容器（25 个面 = 26 个选择�
       ".lumir-hp-codeblock",
       ".lumir-hp-composer",
       ".lumir-hp-diff",
+      ".lumir-hp-script-dialog-body",
       ".lumir-hp-sesspop-list",
       ".lumir-hp-skill-menu",
       ".lumir-hp-table-scroll",

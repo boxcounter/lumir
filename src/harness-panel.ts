@@ -1915,13 +1915,11 @@ function renderCronTaskBlock(el: HTMLElement, preview: CronTaskPreview): void {
   const script = preview.script;
   if (script !== undefined) {
     addRow("D1507", script.name);
-    addRow("D1508", script.interpreter);
-    addRow("D1509", script.args.length > 0 ? formatArgv(script.args) : undefined);
-    addRow("D1510", script.timeout === undefined ? undefined : t("D1511", { seconds: script.timeout }));
   }
   if (kv.childElementCount > 0) nodes.push(kv);
   if (script !== undefined) {
-    nodes.push(...renderScriptBlock(el, script));
+    // 卡内只放紧凑摘要（窄栏也看得清）；完整授权事项在「查看并确认」打开的宽预览里。
+    nodes.push(renderScriptCompact(script));
     el.replaceChildren(...nodes);
     return;
   }
@@ -1951,6 +1949,50 @@ function renderCronTaskBlock(el: HTMLElement, preview: CronTaskPreview): void {
     nodes.push(note);
   }
   el.replaceChildren(...nodes);
+}
+
+/** 卡内紧凑摘要：网络档（不受限时醒目）+ 可写目录数 + 「须先查看」提示。卡上没有采纳钮，
+ *  采纳只在宽预览里（防窄栏误批准）。 */
+function renderScriptCompact(script: ScriptTaskPreview): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "lumir-hp-script-compact";
+  const net = document.createElement("div");
+  net.className = script.network === "offline" ? "lumir-hp-script-compact-net" : "lumir-hp-script-compact-net is-risk";
+  net.textContent = script.network === "offline" ? t("D1546") : t("D1497");
+  const dirs = document.createElement("div");
+  dirs.className = "lumir-hp-script-compact-dirs";
+  dirs.textContent = t("D1545", { count: script.write_dirs.length });
+  const hint = document.createElement("div");
+  hint.className = "lumir-hp-script-compact-hint";
+  hint.textContent = script.invalid ? t("D1518") : t("D1547");
+  box.append(net, dirs, hint);
+  return box;
+}
+
+/** 宽预览的正文：任务要素键值 + 完整脚本块。与卡内同一份载荷；随语言重跑。 */
+function renderScriptDetail(host: HTMLElement, preview: CronTaskPreview, script: ScriptTaskPreview): void {
+  // 授权事项在前（打开即见），任务要素在后。
+  const blocks = renderScriptBlock(host, script);
+  const nodes: Node[] = blocks.slice(0, -1);
+  const probe = document.createElement("div");
+  renderCronTaskBlock(probe, { ...preview, script: undefined, prompt: undefined });
+  nodes.push(...Array.from(probe.childNodes));
+  const kv = document.createElement("dl");
+  kv.className = "lumir-hp-cron-kv";
+  const add = (label: CopyKey, value: string | undefined): void => {
+    if (value === undefined || value === "") return;
+    const dt = document.createElement("dt");
+    dt.textContent = t(label);
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+    kv.append(dt, dd);
+  };
+  add("D1507", script.name);
+  add("D1508", script.interpreter);
+  add("D1509", script.args.length > 0 ? formatArgv(script.args) : undefined);
+  add("D1510", script.timeout === undefined ? undefined : t("D1511", { seconds: script.timeout }));
+  nodes.push(kv, blocks[blocks.length - 1]!);
+  host.replaceChildren(...nodes);
 }
 
 /** 脚本任务批准块（change add-cron-script-executor-dec22，spec「脚本任务的批准卡呈现」四项）：
@@ -1990,6 +2032,11 @@ function renderScriptBlock(host: HTMLElement, script: ScriptTaskPreview): Node[]
     }
   }
   caps.append(list);
+  // 可读范围（design §5.3）：读不收窄——本机大部分文件，不只本库；MUST NOT 承诺只读本库。
+  const read = mk("div", "lumir-hp-script-cap");
+  read.dataset.cap = "read";
+  read.append(mk("span", "lumir-hp-script-cap-kind", t("D1541")), mk("span", "lumir-hp-script-cap-val", t("D1542")));
+  caps.append(read);
   if (script.network === "offline") {
     const net = mk("div", "lumir-hp-script-net is-offline", t("D1496"));
     net.dataset.network = "offline";
@@ -10857,10 +10904,20 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       reason.placeholder = t("D338");
       reason.setAttribute("aria-label", t("D338"));
     }
-    const approve = pending.element.querySelector("button[data-act=approve]");
-    const reject = pending.element.querySelector("button[data-act=reject]");
-    if (approve !== null) approve.textContent = t("D336");
-    if (reject !== null) reject.textContent = t("D337");
+    for (const b of pending.element.querySelectorAll("button[data-act=approve]")) b.textContent = t("D336");
+    for (const b of pending.element.querySelectorAll("button[data-act=reject]")) b.textContent = t("D337");
+    const review = pending.element.querySelector("button[data-act=review]");
+    if (review !== null) review.textContent = t("D1540");
+    const back = pending.element.querySelector("button[data-act=back]");
+    if (back !== null) back.textContent = t("D1543");
+    const dialogBody = pending.element.querySelector<HTMLElement>(".lumir-hp-script-dialog-body");
+    if (dialogBody !== null && pending.cronTask?.script !== undefined) {
+      renderScriptDetail(dialogBody, pending.cronTask, pending.cronTask.script);
+    }
+    const dialogTitle = pending.element.querySelector(".lumir-hp-script-dialog-title");
+    if (dialogTitle !== null && pending.cronTask !== undefined) {
+      dialogTitle.textContent = t("D1544", { id: pending.cronTask.id });
+    }
   }
 
   /** 终态记录随语言重渲（M384）：结果词 / 原因句 / 详情摘要重取文案；工具名与原因正文
@@ -10887,8 +10944,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   ): void {
     const card = pending.element;
     // 脚本任务：整块（能力清单 + 说明 + 扫描 + 全文）移进默认折叠的终态详情，全文仍折叠。
+    card.querySelector<HTMLDialogElement>(".lumir-hp-script-dialog")?.close();
     const scriptBlock =
-      pending.cronTask?.script !== undefined ? card.querySelector<HTMLElement>(".lumir-hp-approval-cron") : null;
+      pending.cronTask?.script !== undefined ? card.querySelector<HTMLElement>(".lumir-hp-script-dialog-body") : null;
     scriptBlock?.querySelector<HTMLDetailsElement>(".lumir-hp-script-body")?.removeAttribute("open");
     const pre = scriptBlock ?? card.querySelector(".lumir-hp-diff, .lumir-hp-argv");
     const row = pending.row;
@@ -11206,10 +11264,50 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const reject = document.createElement("button");
     reject.type = "button";
     reject.dataset.act = "reject";
-    // 脚本预览不全 / 互相矛盾：采纳禁用（关键授权说明缺失时不可确认），只留拒绝。
-    if (request.cronTask?.script?.invalid === true) approve.disabled = true;
+    // 脚本任务（change add-cron-script-executor-dec22）：卡上不放采纳钮——卡上主钮是「查看并确认」，
+    // 打开原生模态 <dialog> 宽预览（顶层渲染，不受面板宽度限制；Esc / 返回关闭不做决定）；
+    // 采纳只在预览里。预览不全 / 互相矛盾时预览里的采纳禁用，只能拒绝。
+    const scriptPreview = request.cronTask?.script;
+    let dialog: HTMLDialogElement | null = null;
+    let dialogApprove: HTMLButtonElement | null = null;
+    let dialogReject: HTMLButtonElement | null = null;
+    if (scriptPreview !== undefined && request.cronTask !== undefined) {
+      approve.dataset.act = "review";
+      approve.className = "lumir-hp-script-review";
+      dialog = document.createElement("dialog");
+      dialog.className = "lumir-hp-script-dialog";
+      const titleId = `lumir-hp-script-dialog-title-${request.id}`;
+      dialog.setAttribute("aria-labelledby", titleId);
+      const head = document.createElement("h1");
+      head.className = "lumir-hp-script-dialog-title";
+      head.id = titleId;
+      const body = document.createElement("div");
+      body.className = "lumir-hp-script-dialog-body";
+      renderScriptDetail(body, request.cronTask, scriptPreview);
+      const foot = document.createElement("div");
+      foot.className = "lumir-hp-approval-actions lumir-hp-script-dialog-actions";
+      const back = document.createElement("button");
+      back.type = "button";
+      back.dataset.act = "back";
+      back.autofocus = true;
+      back.addEventListener("click", () => dialog?.close());
+      dialogApprove = document.createElement("button");
+      dialogApprove.type = "button";
+      dialogApprove.dataset.act = "approve";
+      dialogApprove.disabled = scriptPreview.invalid;
+      dialogReject = document.createElement("button");
+      dialogReject.type = "button";
+      dialogReject.dataset.act = "reject";
+      foot.append(dialogApprove, dialogReject, back);
+      dialog.append(head, body, foot);
+      // Esc 由原生模态 dialog 处理（关闭、不决策）；只拦冒泡，免得面板 / 编辑器的全局 Esc 再处理一遍。
+      dialog.addEventListener("keydown", (event: KeyboardEvent) => {
+        if (event.key === "Escape") event.stopPropagation();
+      });
+    }
     actions.append(approve, reject);
     el.append(reason, actions);
+    if (dialog !== null) el.append(dialog);
 
     // 批准卡只有采纳 / 拒绝两个决策动作（change replace-permission-modes-with-review-tiers-dec12）：
     // 「采纳且本会话不再问」与「以后都允许」随旧三档退役；人对越界动作的批准只对这一次调用有效。
@@ -11246,7 +11344,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 发第二次（pendingApprovals.delete 只兑现一次）；决策后同一行就地收敛为终态记录
     // （settleApprovalRecord），元素留在 transcript 里作决策记录。
     const decide = (approved: boolean): void => {
-      if (approved && approve.disabled) return;
+      if (approved && scriptPreview !== undefined && (scriptPreview.invalid || dialog?.open !== true)) return;
       if (!pendingApprovals.delete(request.id)) return;
       const reasonText = reason.value.trim();
       settleApprovalRecord(pending, approved, reasonText === "" ? undefined : reasonText, Date.now());
@@ -11258,7 +11356,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         reasonText === "" ? undefined : reasonText,
       ).catch((e: unknown) => appendError(t("D348", { message: errorMessage(e) })));
     };
-    approve.addEventListener("click", () => decide(true));
+    if (dialog !== null) {
+      const modal = dialog;
+      approve.addEventListener("click", () => modal.showModal());
+      dialogApprove?.addEventListener("click", () => decide(true));
+      dialogReject?.addEventListener("click", () => decide(false));
+    } else {
+      approve.addEventListener("click", () => decide(true));
+    }
     reject.addEventListener("click", () => decide(false));
     reason.addEventListener("keydown", (event: KeyboardEvent) => {
       // IME 组合期让路（合同 docs/specs/text-input-faces.md 的 T4）：组合期的 ⌘Enter 不是

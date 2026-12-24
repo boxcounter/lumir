@@ -1,9 +1,8 @@
 // 脚本任务批准卡（change add-cron-script-executor-dec22 tasks 5.1–5.3 / 5.5）：真实前端渲染下的行为断言。
-// 能力清单逐项标注强制与否；网络不受限时醒目风险（主机列表只作用途声明、不是白名单）；重新确认的
-// 批准对象（内容变更 / 新增能力，离线 → 不受限出站不表达为「新增主机」）；agent 说明带固定标注；
-// 敏感命令仅提示；脚本全文默认折叠可展开；无次级动作；预览不全 / 矛盾时采纳禁用只能拒绝；
-// 窄卡无横向溢出；决策后收敛为终态行、全文仍折叠。只做结构断言，不写像素基线（基线未经 Alex 过目）。
-// 设 LUMIR_SCRIPT_CARD_SHOTS=<目录> 时另存评审截图（不入 git）。
+// 卡上只放紧凑摘要 +「查看并确认」+ 拒绝（窄栏也看得清、不可能在卡上误批准）；完整授权事项（可写 / 可读 /
+// 网络风险 / 批准对象 / agent 说明 / 敏感命令 / 折叠全文）在原生模态 <dialog> 宽预览里，采纳只在那里。
+// 预览不全 / 矛盾时采纳禁用只能拒绝；键盘可达；三宽无横向溢出且按钮完整在窗口内。只做结构断言，
+// 不写像素基线。设 LUMIR_SCRIPT_CARD_SHOTS=<目录> 时另存整窗截图（不入 git）。
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 
@@ -74,8 +73,9 @@ async function openCard(page: Page, language: "zh" | "en", payload: Record<strin
   await expect(card).toBeVisible();
   return card;
 }
-async function shot(locator: Locator, name: string): Promise<void> {
-  if (SHOTS) await locator.screenshot({ path: `${SHOTS}/${name}` });
+async function shot(page: Page, name: string): Promise<void> {
+  // 截完整可见窗口（不是元素裁切），窄窗下也能看到标题与按钮的真实位置。
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}` });
 }
 async function approvals(page: Page): Promise<unknown[]> {
   return page.evaluate(() => (window as any).__approvals as unknown[]);
@@ -85,78 +85,112 @@ async function noOverflow(locator: Locator, label: string): Promise<void> {
   expect(fits, `${label} 无横向溢出`).toBe(true);
 }
 
-test("不受限网络：醒目风险在按钮之前，主机只作用途声明；只有采纳 / 拒绝", async ({ page }) => {
+const ZH_RISK = "网络不受限制：脚本可访问任意网站";
+const ZH_SEND = "脚本可将它能读取的内容发送给任意网站";
+const ZH_READ = "本机大部分文件，不只限本库（本库禁止路径、未授权的其他 vault 与 Lumir 配置目录除外）";
+
+async function openDialog(page: Page, card: Locator): Promise<Locator> {
+  await card.locator("button[data-act=review]").click();
+  const dialog = page.locator("dialog.lumir-hp-script-dialog");
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+async function inViewport(page: Page, locator: Locator, label: string): Promise<void> {
+  const box = await locator.boundingBox();
+  const vp = page.viewportSize()!;
+  expect(box, label).not.toBeNull();
+  expect(box!.x >= 0 && box!.y >= 0 && box!.x + box!.width <= vp.width + 1 && box!.y + box!.height <= vp.height + 1, `${label} 完整在可见窗口内`).toBe(true);
+}
+
+test("卡上没有采纳钮：紧凑摘要 + 查看并确认 + 拒绝；网络风险在卡上可见", async ({ page }) => {
   const card = await openCard(page, "zh", createPayload(script()));
+  const actions = card.locator(".lumir-hp-approval-actions").first();
+  await expect(actions.locator("button")).toHaveText(["查看并确认", "拒绝"]);
+  await expect(card.locator("button[data-act=approve]")).toBeHidden();
+  await expect(card.locator(".lumir-hp-script-compact-net")).toHaveText(ZH_RISK);
+  await expect(card.locator(".lumir-hp-script-compact-hint")).toHaveText("采纳前须先查看全部授权事项");
   await expect(card.locator(".lumir-hp-approval-basis")).toHaveText("定时任务变更：批准的是能力清单；确认后运行期不再逐次询问");
-  const risk = card.locator(".lumir-hp-script-risk");
-  await expect(risk).toBeVisible();
-  await expect(risk).toContainText("网络不受限制：脚本可访问任意主机");
-  await expect(risk).toContainText("外发风险");
-  await expect(risk.locator(".lumir-hp-script-hosts")).toHaveText("声明的用途主机（仅说明用途，不是白名单，运行时不限制）：api.example.com");
-  // 风险说明不是只显示声明的网站：主机行之外必须同时在场「任意主机」与「外发风险」两句。
-  await expect(card.locator(".lumir-hp-script-net")).toHaveCount(0);
-  const cap = card.locator(".lumir-hp-script-cap").first();
-  await expect(cap).toContainText("inbox");
-  await expect(cap).toContainText("运行时强制");
-  // 风险在采纳按钮之前（不必滚过脚本全文才看得到）。
-  const order = await card.evaluate((el) => {
-    const r = el.querySelector(".lumir-hp-script-risk")!;
-    const b = el.querySelector("button[data-act=approve]")!;
-    const body = el.querySelector(".lumir-hp-script-body")!;
-    return [r.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING, r.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING];
-  });
-  expect(order.every((bit) => bit !== 0), "风险在全文与按钮之前").toBe(true);
-  await expect(card.locator("button")).toHaveCount(2);
-  await expect(card.locator("button[data-act=approve]")).toBeEnabled();
-  await expect(card.locator(".lumir-hp-script-disclaimer")).toHaveText("仅供理解，不是保证");
-  await expect(card.locator(".lumir-hp-script-hit")).toHaveText(["第 3 行：curl -s https://api.example.com/feed", "第 4 行：rm -rf inbox/tmp"]);
-  await expect(card.locator(".lumir-hp-script-subject")).toHaveAttribute("data-kind", "new");
   await expect(page.locator(".lumir-hp-tool-args")).toHaveText("拉取数据 09:00 fetch-feed.sh · 联网不受限");
-  await shot(card, "zh-unrestricted-create.png");
 });
 
-test("脚本全文默认折叠，可展开回看完整正文", async ({ page }) => {
+test("宽预览：授权事项完整（可写 / 可读 / 网络风险 / 域名非限制）、只有采纳 / 拒绝 / 返回", async ({ page }) => {
   const card = await openCard(page, "zh", createPayload(script()));
-  const details = card.locator(".lumir-hp-script-body");
-  await expect(details).not.toHaveAttribute("open", "");
-  await expect(card.locator(".lumir-hp-script-pre")).toBeHidden();
-  await card.locator(".lumir-hp-script-summary").click();
-  await expect(card.locator(".lumir-hp-script-pre")).toBeVisible();
-  await expect(card.locator(".lumir-hp-script-pre")).toHaveText(BODY);
-  await shot(card, "zh-body-expanded.png");
+  const dialog = await openDialog(page, card);
+  await expect(dialog.locator(".lumir-hp-script-dialog-title")).toHaveText("确认脚本任务：拉取数据");
+  await expect(dialog.locator("[data-cap=write]")).toContainText("inbox");
+  await expect(dialog.locator("[data-cap=write]")).toContainText("运行时强制");
+  await expect(dialog.locator("[data-cap=read]")).toContainText(ZH_READ);
+  await expect(dialog.locator(".lumir-hp-script-risk-main")).toHaveText(ZH_RISK);
+  await expect(dialog.locator(".lumir-hp-script-risk-sub")).toHaveText(ZH_SEND);
+  await expect(dialog.locator(".lumir-hp-script-hosts")).toHaveText("声明的网站：api.example.com（仅说明用途，不限制访问）");
+  await expect(dialog.locator(".lumir-hp-script-disclaimer")).toHaveText("仅供理解，不是保证");
+  await expect(dialog.locator(".lumir-hp-script-hit")).toHaveText(["第 3 行：curl -s https://api.example.com/feed", "第 4 行：rm -rf inbox/tmp"]);
+  await expect(dialog.locator(".lumir-hp-script-dialog-actions button")).toHaveText(["采纳", "拒绝", "返回"]);
+  await expect(dialog.locator("button[data-act=approve]")).toBeEnabled();
 });
 
-test("离线：网络关闭标注强制，无风险块、行内无联网后缀", async ({ page }) => {
+test("键盘：Enter 打开、初始焦点在返回、Esc 关闭不决策；Space 展开全文；Shift+Tab 到采纳后 Enter 才发出", async ({ page }) => {
+  const card = await openCard(page, "zh", createPayload(script()));
+  await card.locator("button[data-act=review]").focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.locator("dialog.lumir-hp-script-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("button[data-act=back]")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  expect(await approvals(page)).toEqual([]);
+  await expect(card.locator("button[data-act=review]")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  await dialog.locator(".lumir-hp-script-summary").focus();
+  await expect(dialog.locator(".lumir-hp-script-pre")).toBeHidden();
+  await page.keyboard.press("Space");
+  await expect(dialog.locator(".lumir-hp-script-pre")).toHaveText(BODY);
+  await dialog.locator("button[data-act=back]").focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.locator("button[data-act=reject]")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.locator("button[data-act=approve]")).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect(await approvals(page)).toEqual([{ request_id: "ap-script", approved: true }]);
+  await expect(page.locator(".lumir-hp-approval")).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+});
+
+test("离线：卡上与预览都写网络关闭，无风险块、行内无联网后缀", async ({ page }) => {
   const card = await openCard(page, "zh", createPayload(script({ net_hosts: [], network: "offline", scan: { status: "ok", hits: [] } })));
-  await expect(card.locator(".lumir-hp-script-net")).toHaveText("网络关闭（运行时强制）");
-  await expect(card.locator(".lumir-hp-script-risk")).toHaveCount(0);
-  await expect(card.locator(".lumir-hp-script-scan-note")).toHaveText("未发现敏感命令");
+  await expect(card.locator(".lumir-hp-script-compact-net")).toHaveText("网络关闭");
   await expect(page.locator(".lumir-hp-tool-args")).toHaveText("拉取数据 09:00 fetch-feed.sh");
-  await shot(card, "zh-offline-create.png");
+  const dialog = await openDialog(page, card);
+  await expect(dialog.locator(".lumir-hp-script-net")).toHaveText("网络关闭（运行时强制）");
+  await expect(dialog.locator(".lumir-hp-script-risk")).toHaveCount(0);
+  await expect(dialog.locator(".lumir-hp-script-scan-note")).toHaveText("未发现敏感命令");
 });
 
-test("重新确认：离线 → 不受限出站以网络能力为批准对象，不是新增主机（en）", async ({ page }) => {
+test("重新确认：离线 → 不受限以网络能力为批准对象，不是新增网站（en）", async ({ page }) => {
   const card = await openCard(page, "en", confirmPayload(script({ change: { kind: "expand", added_write_dirs: ["out"], network_from: "offline", network_to: "outbound_unrestricted" } })));
-  const subject = card.locator(".lumir-hp-script-subject");
+  await expect(card.locator("button[data-act=review]")).toHaveText("Review and approve");
+  const dialog = await openDialog(page, card);
+  const subject = dialog.locator(".lumir-hp-script-subject");
   await expect(subject).toHaveAttribute("data-kind", "expand");
-  await expect(subject).toContainText("Added capabilities");
   await expect(subject).toContainText("New writable folders: out");
-  await expect(subject).toContainText("Network: offline → unrestricted outbound (any host, exfiltration risk)");
+  await expect(subject).toContainText("Network: offline → unrestricted (any website; readable content can be sent out)");
   await expect(subject).not.toContainText("api.example.com");
-  await expect(card.locator(".lumir-hp-script-risk")).toContainText("Network unrestricted: the script can reach any host");
-  await shot(card, "en-confirm-expand.png");
+  await expect(dialog.locator(".lumir-hp-script-risk-sub")).toHaveText("The script can send anything it can read to any website");
+  await expect(dialog.locator("[data-cap=read]")).toContainText("not only this vault");
 });
 
 test("重新确认：能力不变 ⇒ 批准对象是内容变更", async ({ page }) => {
   const card = await openCard(page, "zh", confirmPayload(script({ change: { kind: "content", added_write_dirs: [], network_from: "outbound_unrestricted", network_to: "outbound_unrestricted" } })));
-  await expect(card.locator(".lumir-hp-script-subject")).toContainText("内容变更（能力清单不变）");
-  await expect(card.locator("button[data-act=approve]")).toBeEnabled();
+  const dialog = await openDialog(page, card);
+  await expect(dialog.locator(".lumir-hp-script-subject")).toContainText("内容变更（能力清单不变）");
 });
 
 test("扫描失败仅提示，不阻断采纳", async ({ page }) => {
   const card = await openCard(page, "zh", createPayload(script({ scan: { status: "failed" } })));
-  await expect(card.locator(".lumir-hp-script-scan-note")).toContainText("扫描失败");
-  await card.locator("button[data-act=approve]").click();
+  const dialog = await openDialog(page, card);
+  await expect(dialog.locator(".lumir-hp-script-scan-note")).toContainText("扫描失败");
+  await dialog.locator("button[data-act=approve]").click();
   expect(await approvals(page)).toEqual([{ request_id: "ap-script", approved: true }]);
 });
 
@@ -166,57 +200,74 @@ for (const [label, over] of [
   ["缺正文", { body: undefined }],
   ["缺可写目录", { write_dirs: undefined }],
 ] as const) {
-  test(`预览${label}：采纳禁用、点击不发、只能拒绝，网络按不受限呈现`, async ({ page }) => {
+  test(`预览${label}：预览里采纳禁用、点击不发，只能拒绝，网络按不受限呈现`, async ({ page }) => {
     const card = await openCard(page, "zh", createPayload(script(over as Record<string, unknown>)));
-    await expect(card.locator(".lumir-hp-script-invalid")).toHaveText("批准信息不完整或互相矛盾，不能采纳，只能拒绝");
-    await expect(card.locator(".lumir-hp-script-risk")).toBeVisible();
-    const approve = card.locator("button[data-act=approve]");
+    await expect(card.locator(".lumir-hp-script-compact-hint")).toHaveText("批准信息不完整或互相矛盾，不能采纳，只能拒绝");
+    const dialog = await openDialog(page, card);
+    await expect(dialog.locator(".lumir-hp-script-invalid")).toBeVisible();
+    await expect(dialog.locator(".lumir-hp-script-risk")).toBeVisible();
+    const approve = dialog.locator("button[data-act=approve]");
     await expect(approve).toBeDisabled();
     await approve.click({ force: true });
     expect(await approvals(page)).toEqual([]);
-    await card.locator("button[data-act=reject]").click();
+    await dialog.locator("button[data-act=reject]").click();
     expect(await approvals(page)).toEqual([{ request_id: "ap-script", approved: false }]);
-    if (label === "缺 network") await shot(page.locator(".lumir-hp-pend, .lumir-hp-termwrap").first(), "zh-invalid-rejected.png");
   });
 }
 
-test("窄窗口 700 / 560：整卡、能力项、风险块与全文无横向溢出", async ({ page }) => {
-  const longDir = "very/long/synthetic/folder/name/without/spaces/that/should/wrap/anywhere";
-  const card = await openCard(page, "zh", createPayload(script({ write_dirs: [longDir], body: BODY + "\n" + "x".repeat(400) })));
-  await card.locator(".lumir-hp-script-summary").click();
-  for (const width of [700, 560]) {
-    await page.setViewportSize({ width, height: 900 });
-    await noOverflow(card, `${width} 整卡`);
-    await noOverflow(card.locator(".lumir-hp-script-cap").first(), `${width} 能力项`);
-    await noOverflow(card.locator(".lumir-hp-script-risk"), `${width} 风险块`);
-    await noOverflow(card.locator(".lumir-hp-script-pre"), `${width} 全文`);
-    await noOverflow(card.locator(".lumir-hp-approval-actions"), `${width} 按钮`);
-    await expect(card.locator(".lumir-hp-script-pre")).toContainText("SCRIPT-TAIL-MARKER");
-  }
-  await shot(card, "zh-narrow-560.png");
-});
+for (const language of ["zh", "en"] as const) {
+  test(`三宽 560 / 700 / 1200（${language}）：卡与预览无横向溢出，授权事项与按钮完整在窗口内`, async ({ page }) => {
+    const longDir = "very/long/synthetic/folder/name/without/spaces/that/should/wrap/anywhere";
+    const card = await openCard(page, language, createPayload(script({ write_dirs: [longDir], body: BODY + "\n" + "x".repeat(400) })));
+    for (const width of [560, 700, 1200]) {
+      await page.setViewportSize({ width, height: 800 });
+      await noOverflow(card, `${width} 卡`);
+      // 卡在 transcript 里，用户会滚到它；滚入后按钮必须完整可见（不被面板裁切）。
+      await card.locator("button[data-act=review]").scrollIntoViewIfNeeded();
+      await inViewport(page, card.locator("button[data-act=review]"), `${width} 查看并确认`);
+      await shot(page, `${language}-${width}-card.png`);
+      const dialog = await openDialog(page, card);
+      await noOverflow(dialog, `${width} 预览`);
+      await noOverflow(dialog.locator(".lumir-hp-script-dialog-body"), `${width} 预览正文`);
+      await inViewport(page, dialog, `${width} 预览`);
+      await inViewport(page, dialog.locator(".lumir-hp-script-dialog-actions"), `${width} 预览按钮`);
+      await inViewport(page, dialog.locator(".lumir-hp-script-risk"), `${width} 网络风险`);
+      await shot(page, `${language}-${width}-dialog.png`);
+      await dialog.locator(".lumir-hp-script-summary").click();
+      await expect(dialog.locator(".lumir-hp-script-pre")).toContainText("SCRIPT-TAIL-MARKER");
+      await noOverflow(dialog.locator(".lumir-hp-script-pre"), `${width} 全文`);
+      await inViewport(page, dialog.locator(".lumir-hp-script-dialog-actions"), `${width} 展开后按钮`);
+      if (width === 560) await shot(page, `${language}-560-dialog-expanded.png`);
+      await page.keyboard.press("Escape");
+      await dialog.locator(".lumir-hp-script-summary").evaluate((el) => (el.parentElement as HTMLDetailsElement).open = false);
+    }
+  });
+}
 
-test("采纳后收敛为终态行：详情默认折叠，展开后能力清单在、全文仍折叠", async ({ page }) => {
+test("采纳后收敛为终态行：详情默认折叠，展开后授权事项在、全文仍折叠", async ({ page }) => {
   const card = await openCard(page, "zh", createPayload(script()));
-  await card.locator(".lumir-hp-script-summary").click();
-  await card.locator("button[data-act=approve]").click();
+  const dialog = await openDialog(page, card);
+  await dialog.locator(".lumir-hp-script-summary").click();
+  await dialog.locator("button[data-act=approve]").click();
   await expect(page.locator(".lumir-hp-approval")).toHaveCount(0);
   const row = page.locator(".lumir-hp-termwrap > .lumir-hp-tool-row[role=button]");
   await expect(row).toHaveClass(/is-done/);
-  const body = page.locator(".lumir-hp-term-body");
-  await expect(body).toBeHidden();
+  const termBody = page.locator(".lumir-hp-term-body");
+  await expect(termBody).toBeHidden();
   await row.click();
-  await expect(body).toBeVisible();
-  await expect(body.locator(".lumir-hp-script-risk")).toBeVisible();
-  await expect(body.locator(".lumir-hp-script-body")).not.toHaveAttribute("open", "");
-  await shot(page.locator(".lumir-hp-termwrap").first(), "zh-settled-expanded.png");
+  await expect(termBody.locator(".lumir-hp-script-risk")).toBeVisible();
+  await expect(termBody.locator("[data-cap=read]")).toBeVisible();
+  await expect(termBody.locator(".lumir-hp-script-body")).not.toHaveAttribute("open", "");
+  await shot(page, "zh-settled-expanded.png");
 });
 
-test("语言切换：卡内文案重取、全文展开态保留", async ({ page }) => {
+test("语言切换：卡与预览文案重取、全文展开态保留", async ({ page }) => {
   const card = await openCard(page, "zh", createPayload(script()));
-  await card.locator(".lumir-hp-script-summary").click();
   await page.keyboard.press("Meta+Shift+L");
-  await expect(card.locator(".lumir-hp-script-risk-main")).toHaveText("Network unrestricted: the script can reach any host");
-  await expect(card.locator(".lumir-hp-script-body")).toHaveAttribute("open", "");
+  await expect(card.locator("button[data-act=review]")).toHaveText("Review and approve");
+  await expect(card.locator(".lumir-hp-script-compact-net")).toHaveText("Network unrestricted: the script can reach any website");
   await expect(page.locator(".lumir-hp-tool-args")).toHaveText("拉取数据 09:00 fetch-feed.sh · network unrestricted");
+  const dialog = await openDialog(page, card);
+  await expect(dialog.locator(".lumir-hp-script-dialog-title")).toHaveText("Approve script task: 拉取数据");
+  await expect(dialog.locator("button[data-act=back]")).toHaveText("Back");
 });
