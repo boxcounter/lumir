@@ -6401,6 +6401,13 @@ mod tests {
             session: SessionShape::New,
             model: None,
             paused: false,
+            executor: crate::config::CronExecutor::Agent,
+            script: String::new(),
+            interpreter: crate::config::CronInterpreter::Bash,
+            script_args: Vec::new(),
+            timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
         };
         let scheduled_of = |task: &CronTask| ScheduledTask {
             task: task.clone(),

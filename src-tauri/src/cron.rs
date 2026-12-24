@@ -2541,6 +2541,13 @@ pub struct CronTaskDraft {
     pub vault: Option<serde_json::Value>,
     pub days: Option<serde_json::Value>,
     pub every_hours: Option<serde_json::Value>,
+    pub executor: Option<serde_json::Value>,
+    pub script: Option<serde_json::Value>,
+    pub interpreter: Option<serde_json::Value>,
+    pub script_args: Option<serde_json::Value>,
+    pub timeout: Option<serde_json::Value>,
+    pub write_dirs: Option<serde_json::Value>,
+    pub net_hosts: Option<serde_json::Value>,
     pub delivery: Option<serde_json::Value>,
     pub session: Option<serde_json::Value>,
     pub model: Option<serde_json::Value>,
@@ -2561,6 +2568,13 @@ impl CronTaskDraft {
             vault: value("vault").or_else(|| Some(serde_json::Value::String(default_vault.into()))),
             days: value("days"),
             every_hours: value("every_hours"),
+            executor: value("executor"),
+            script: value("script"),
+            interpreter: value("interpreter"),
+            script_args: value("script_args"),
+            timeout: value("timeout"),
+            write_dirs: value("write_dirs"),
+            net_hosts: value("net_hosts"),
             delivery: value("delivery"),
             session: value("session"),
             model: value("model"),
@@ -2582,6 +2596,13 @@ impl CronTaskDraft {
         put("vault", &self.vault);
         put("days", &self.days);
         put("every_hours", &self.every_hours);
+        put("executor", &self.executor);
+        put("script", &self.script);
+        put("interpreter", &self.interpreter);
+        put("script_args", &self.script_args);
+        put("timeout", &self.timeout);
+        put("write_dirs", &self.write_dirs);
+        put("net_hosts", &self.net_hosts);
         put("delivery", &self.delivery);
         put("session", &self.session);
         put("model", &self.model);
@@ -2893,24 +2914,36 @@ fn apply_create(
         .filter_map(|task| task.get("id").and_then(serde_json::Value::as_str))
         .map(str::to_string)
         .collect();
+    // 重复脚本文件名：判据是**文件里出现的全部** script（含非法项），与 all_ids 同口径——
+    // 否则会写入一条下次装载因「重名保留首项」而被丢弃的脚本任务。
+    let all_scripts: Vec<String> = tasks
+        .iter()
+        .filter_map(|task| task.get("script").and_then(serde_json::Value::as_str))
+        .map(str::to_string)
+        .collect();
     let id_label = |_id: &str| "cron_task_create".to_string();
-    let validated =
-        match crate::config::validate_cron_task(item, "cron_task_create", &id_label, &all_ids) {
-            Ok(validated) => validated,
-            Err(rejection) if rejection.duplicate => {
-                let existing_at = tasks
-                    .iter()
-                    .find(|task| {
-                        task.get("id").and_then(serde_json::Value::as_str)
-                            == Some(rejection.issue.task.as_str())
-                    })
-                    .and_then(|task| task.get("at"))
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("未知");
-                return Err(CronToolError::exists(&rejection.issue.task, existing_at));
-            }
-            Err(rejection) => return Err(CronToolError::invalid(rejection.issue)),
-        };
+    let validated = match crate::config::validate_cron_task(
+        item,
+        "cron_task_create",
+        &id_label,
+        &all_ids,
+        &all_scripts,
+    ) {
+        Ok(validated) => validated,
+        Err(rejection) if rejection.duplicate => {
+            let existing_at = tasks
+                .iter()
+                .find(|task| {
+                    task.get("id").and_then(serde_json::Value::as_str)
+                        == Some(rejection.issue.task.as_str())
+                })
+                .and_then(|task| task.get("at"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("未知");
+            return Err(CronToolError::exists(&rejection.issue.task, existing_at));
+        }
+        Err(rejection) => return Err(CronToolError::invalid(rejection.issue)),
+    };
     // 非致命回落（非法 delivery / session / model）在工具侧同样是拒绝：模型可以改对，
     // 而在配置里写一个下次装载要 warning 的值只会制造双份口径。
     if let Some(degraded) = validated.degraded.into_iter().next() {
@@ -3392,6 +3425,13 @@ mod tests {
             session: SessionShape::New,
             model: None,
             paused: false,
+            executor: crate::config::CronExecutor::Agent,
+            script: String::new(),
+            interpreter: crate::config::CronInterpreter::Bash,
+            script_args: Vec::new(),
+            timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
         };
         let scheduled = ScheduledTask {
             task: task.clone(),
@@ -3457,6 +3497,13 @@ mod tests {
             session: SessionShape::New,
             model: None,
             paused: false,
+            executor: crate::config::CronExecutor::Agent,
+            script: String::new(),
+            interpreter: crate::config::CronInterpreter::Bash,
+            script_args: Vec::new(),
+            timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
         };
         let (scheduled, issues) = schedule_of(std::slice::from_ref(&task));
         assert!(issues.is_empty());
@@ -3782,6 +3829,13 @@ mod tests {
             session: crate::config::SessionShape::New,
             model: None,
             paused: false,
+            executor: crate::config::CronExecutor::Agent,
+            script: String::new(),
+            interpreter: crate::config::CronInterpreter::Bash,
+            script_args: Vec::new(),
+            timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
         }
     }
 
@@ -4294,6 +4348,13 @@ mod tests {
             session: SessionShape::New,
             model: None,
             paused: false,
+            executor: crate::config::CronExecutor::Agent,
+            script: String::new(),
+            interpreter: crate::config::CronInterpreter::Bash,
+            script_args: Vec::new(),
+            timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
         };
         let at_minutes = parse_at(at).expect("测试里的 at 合法");
         ScheduledTask {
@@ -4619,7 +4680,19 @@ mod tests {
         assert_eq!(item["at"], "21:00");
         assert_eq!(item["prompt"], "写今日 log");
         assert_eq!(item["vault"], "/tmp/vault-a");
-        for absent in ["days", "delivery", "session", "model"] {
+        for absent in [
+            "days",
+            "delivery",
+            "session",
+            "model",
+            "executor",
+            "script",
+            "interpreter",
+            "script_args",
+            "timeout",
+            "write_dirs",
+            "net_hosts",
+        ] {
             assert!(
                 item.get(absent).is_none(),
                 "缺省键不得写死：{absent}：{item}"
@@ -4640,6 +4713,67 @@ mod tests {
             state_meta.modified().unwrap(),
             "状态文件 mtime 被改（工具侧零写）"
         );
+    }
+
+    /// agent 任务经工具写入→装载往返：不序列化出任何脚本字段（避免保存→重载误判成「agent 带
+    /// 脚本字段」而丢项）。
+    #[test]
+    fn create_agent_task_reloads_without_script_fields() {
+        let dir = TempDir::new();
+        let config = dir.path().join("config.json");
+        std::fs::write(&config, r#"{"cron":{"tasks":[]}}"#).unwrap();
+        let draft = CronTaskDraft::from_args(
+            &serde_json::json!({"id":"a","name":"任务","at":"21:00","prompt":"p","vault":"/tmp/v"}),
+            "/tmp/v",
+        );
+        create_task_at(&config, &draft).expect("合法 agent 任务应写入");
+        let reloaded = crate::config::read_cron_tasks_at(&config);
+        assert_eq!(reloaded.len(), 1);
+        assert_eq!(reloaded[0].executor, crate::config::CronExecutor::Agent);
+        assert!(reloaded[0].script.is_empty());
+        assert!(reloaded[0].write_dirs.is_empty());
+        assert!(reloaded[0].net_hosts.is_empty());
+        let raw: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        let item = &raw["cron"]["tasks"][0];
+        for key in [
+            "executor",
+            "script",
+            "interpreter",
+            "script_args",
+            "timeout",
+            "write_dirs",
+            "net_hosts",
+        ] {
+            assert!(item.get(key).is_none(), "{key} 不得写死：{item}");
+        }
+    }
+
+    /// 脚本任务空能力清单（write_dirs=[] / net_hosts=[]）经工具写入→装载往返：字段保留、不误判。
+    #[test]
+    fn create_script_task_empty_capabilities_round_trips() {
+        let dir = TempDir::new();
+        let config = dir.path().join("config.json");
+        std::fs::write(&config, r#"{"cron":{"tasks":[]}}"#).unwrap();
+        let draft = CronTaskDraft::from_args(
+            &serde_json::json!({
+                "id":"s","name":"脚本","at":"21:00","vault":"/tmp/v",
+                "executor":"script","script":"x.sh","write_dirs":[],"net_hosts":[]
+            }),
+            "/tmp/v",
+        );
+        create_task_at(&config, &draft).expect("合法脚本任务应写入");
+        let reloaded = crate::config::read_cron_tasks_at(&config);
+        assert_eq!(reloaded.len(), 1);
+        assert_eq!(reloaded[0].executor, crate::config::CronExecutor::Script);
+        assert_eq!(reloaded[0].script, "x.sh");
+        assert!(reloaded[0].write_dirs.is_empty());
+        assert!(reloaded[0].net_hosts.is_empty());
+        assert_eq!(
+            reloaded[0].interpreter,
+            crate::config::CronInterpreter::Bash
+        );
+        assert_eq!(reloaded[0].timeout, 60);
     }
 
     /// 失败路径（非法 / 重名 / 落盘失败）配置逐字节不变。
@@ -5463,12 +5597,13 @@ mod tests {
                 "x",
                 &label,
                 &[],
+                &[],
             );
             assert!(validated.is_ok(), "{hours} 应通过");
             assert_eq!(validated.unwrap().task.every_hours, Some(hours));
         }
         let load =
-            crate::config::validate_cron_task(&item(serde_json::json!(24)), "x", &label, &[])
+            crate::config::validate_cron_task(&item(serde_json::json!(24)), "x", &label, &[], &[])
                 .unwrap_err();
         assert_eq!(load.issue.field, "every_hours");
 

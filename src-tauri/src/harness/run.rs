@@ -1339,6 +1339,13 @@ mod tests {
             session: crate::config::SessionShape::New,
             model: None,
             paused: false,
+            executor: crate::config::CronExecutor::Agent,
+            script: String::new(),
+            interpreter: crate::config::CronInterpreter::Bash,
+            script_args: Vec::new(),
+            timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
         };
         let scheduled = crate::cron::ScheduledTask {
             task: task.clone(),
@@ -1455,6 +1462,13 @@ mod tests {
             session: crate::config::SessionShape::New,
             model: None,
             paused: false,
+            executor: crate::config::CronExecutor::Agent,
+            script: String::new(),
+            interpreter: crate::config::CronInterpreter::Bash,
+            script_args: Vec::new(),
+            timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
         };
         let scheduled = crate::cron::ScheduledTask {
             task: task.clone(),
@@ -1582,6 +1596,13 @@ mod tests {
             session: crate::config::SessionShape::New,
             model: None,
             paused: false,
+            executor: crate::config::CronExecutor::Agent,
+            script: String::new(),
+            interpreter: crate::config::CronInterpreter::Bash,
+            script_args: Vec::new(),
+            timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
         };
         let scheduled = crate::cron::ScheduledTask {
             task: task.clone(),

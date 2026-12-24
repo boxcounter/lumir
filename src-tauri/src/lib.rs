@@ -3928,6 +3928,13 @@ mod cron_runtime_tests {
                 session: super::config::SessionShape::New,
                 model: None,
                 paused: false,
+                executor: crate::config::CronExecutor::Agent,
+                script: String::new(),
+                interpreter: crate::config::CronInterpreter::Bash,
+                script_args: Vec::new(),
+                timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+                write_dirs: Vec::new(),
+                net_hosts: Vec::new(),
             },
             gate: super::cron::AdmissionGate::new(),
         };
@@ -4003,6 +4010,13 @@ mod cron_runtime_tests {
             session: SessionShape::New,
             model: None,
             paused: false,
+            executor: crate::config::CronExecutor::Agent,
+            script: String::new(),
+            interpreter: crate::config::CronInterpreter::Bash,
+            script_args: Vec::new(),
+            timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
         };
         let admitting_of = |task: &CronTask| AdmittingRun {
             task: task.id.clone(),
@@ -4066,6 +4080,13 @@ mod cron_runtime_tests {
             session: SessionShape::New,
             model: None,
             paused: false,
+            executor: crate::config::CronExecutor::Agent,
+            script: String::new(),
+            interpreter: crate::config::CronInterpreter::Bash,
+            script_args: Vec::new(),
+            timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
         };
         let scheduled_of = |task: &CronTask| ScheduledTask {
             task: task.clone(),
@@ -4158,6 +4179,13 @@ mod cron_runtime_tests {
             session: SessionShape::New,
             model: None,
             paused: false,
+            executor: crate::config::CronExecutor::Agent,
+            script: String::new(),
+            interpreter: crate::config::CronInterpreter::Bash,
+            script_args: Vec::new(),
+            timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
         };
         let gate = super::cron::AdmissionGate::new();
         assert!(gate.try_start(), "准入线程先赢：Waiting → Starting");

@@ -1661,9 +1661,87 @@ impl CronWeekday {
     }
 }
 
-/// 一条定时任务（design §2 的五要素）：调度（`at` + `days`）、自然语言载荷（`prompt`）、
-/// 会话形态（`session`）、触达策略（`delivery`）、可选模型覆盖（`model`）；`id` 是身份，
-/// `vault` 是运行坐标。
+/// 执行者闭集合（`cron.tasks[].executor`）：`agent`（缺省，载荷是 `prompt`）或 `script`
+/// （载荷是 `<目标 vault>/.lumir/scripts/` 下的脚本文件 + 能力清单，见 ADR 0016 与 change
+/// add-cron-script-executor-dec22）。
+///
+/// **闭集合**：闭集合外取值回落 `agent` 并保留任务 + warning（与 [`DeliveryPolicy`] 同口径）。
+/// 脚本任务的内容指纹**不在任务配置里**——它只在独立授权记录 `cron-script-approvals.json`。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "../../src/bindings/")]
+pub enum CronExecutor {
+    /// 由 agent 执行：载荷是 `prompt`（缺省档）。
+    #[default]
+    Agent,
+    /// 由脚本执行：载荷是 `.lumir/scripts/` 下的脚本文件 + 能力清单，不调模型。
+    Script,
+}
+
+impl CronExecutor {
+    /// 配置字面量（`cron.tasks[].executor` 的取值）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CronExecutor::Agent => "agent",
+            CronExecutor::Script => "script",
+        }
+    }
+
+    /// 闭集合解析：未知取值返回 `None`（由 [`validate_cron_task`] 回落缺省 + warning）。
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "agent" => Some(CronExecutor::Agent),
+            "script" => Some(CronExecutor::Script),
+            _ => None,
+        }
+    }
+}
+
+/// 脚本解释器闭集合（`cron.tasks[].interpreter`）：`bash` / `sh` / `zsh` / `python3` /
+/// `node`，缺省 `bash`。闭集合避免把任意可执行路径交给配置（ADR 0016「已定口径」第 1 条）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "../../src/bindings/")]
+pub enum CronInterpreter {
+    #[default]
+    Bash,
+    Sh,
+    Zsh,
+    Python3,
+    Node,
+}
+
+impl CronInterpreter {
+    /// 配置字面量（`cron.tasks[].interpreter` 的取值）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CronInterpreter::Bash => "bash",
+            CronInterpreter::Sh => "sh",
+            CronInterpreter::Zsh => "zsh",
+            CronInterpreter::Python3 => "python3",
+            CronInterpreter::Node => "node",
+        }
+    }
+
+    /// 闭集合解析：未知取值返回 `None`（由 [`validate_cron_task`] 回落缺省 + warning）。
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "bash" => Some(CronInterpreter::Bash),
+            "sh" => Some(CronInterpreter::Sh),
+            "zsh" => Some(CronInterpreter::Zsh),
+            "python3" => Some(CronInterpreter::Python3),
+            "node" => Some(CronInterpreter::Node),
+            _ => None,
+        }
+    }
+}
+
+/// 脚本运行超时的缺省秒数（与 `cli_run` 的整次调用缺省一致，不新增第二个默认值）。
+pub const DEFAULT_SCRIPT_TIMEOUT_SECS: u16 = 60;
+
+/// 一条定时任务：调度（`at` + `days` + `every_hours`）、载荷（`prompt` 或脚本）、执行者
+/// （`executor`）、脚本的能力清单（`write_dirs` / `net_hosts`）、会话形态（`session`）、
+/// 触达策略（`delivery`）、可选模型覆盖（`model`）；`id` 是身份，`vault` 是运行坐标。
 ///
 /// **机制不知道任务要做什么**：字段只表达「何时叫醒谁、叫醒后怎么收尾」。任务要写哪个文件、
 /// 路径怎么拼、日期怎么进文件名、完成条件是什么，全部由 `prompt` 与目标 vault 的
@@ -1688,9 +1766,26 @@ pub struct CronTask {
     /// 均匀网格**；缺省 = 每日一次（只有 `at` 一个时刻）。校验期保证是 `1..=23` 的整数，形状非法
     /// 按非法项丢弃（MUST NOT 回落到每日一次）。
     pub every_hours: Option<u16>,
-    /// 自然语言载荷：原样作为一条用户消息送入既有发送通道（机制不解析、不替换占位符、
-    /// 不改写）。
+    /// 自然语言载荷（agent 任务）：原样作为一条用户消息送入既有发送通道（机制不解析、不替换
+    /// 占位符、不改写）。脚本任务不必填，给了也不解析、不送模型（ADR 0016「脚本运行不调模型」）。
     pub prompt: String,
+    /// 执行者：`agent`（缺省，载荷 `prompt`）或 `script`（载荷 `.lumir/scripts/` 下脚本 +
+    /// 能力清单）。脚本任务的内容指纹不在任务配置里（进独立授权记录 `cron-script-approvals.json`）。
+    pub executor: CronExecutor,
+    /// 脚本文件名（`.lumir/scripts/` 下的扁平文件名，任务表内唯一）；agent 任务为空串。
+    pub script: String,
+    /// 脚本解释器（闭集合，缺省 `bash`）；agent 任务为缺省值、不参与运行。
+    pub interpreter: CronInterpreter,
+    /// 脚本追加参数（argv 里跟在脚本路径之后）；agent 任务为空。
+    pub script_args: Vec<String>,
+    /// 脚本运行超时秒数（1..=1800，缺省 60）；agent 任务为缺省值、不参与运行。
+    pub timeout: u16,
+    /// 能力清单——可写目录（目标 vault 内的相对路径数组；空数组表示不写任何文件）。脚本任务
+    /// 必填；agent 任务为空。
+    pub write_dirs: Vec<String>,
+    /// 能力清单——可访问的网络主机（主机名数组；非空仅声明用途、不是白名单）。脚本任务必填；
+    /// agent 任务为空。
+    pub net_hosts: Vec<String>,
     pub delivery: DeliveryPolicy,
     pub session: SessionShape,
     /// 可选模型覆盖：按运行时 `[harness].providers.<provider>.models` 解析；未声明时回落该
@@ -3024,7 +3119,20 @@ fn validate_cron_items(
         let id_label = |id: &str| format!("cron.tasks 的 \"{id}\"");
         // 重复 id 保留首项：判据是**已生效**清单（前项被别的原因丢掉时，本项不算重复）。
         let existing_ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
-        match validate_cron_task(item, &position_label, &id_label, &existing_ids) {
+        // 重复脚本文件名保留首项：判据是**已生效脚本任务**的文件名（agent 任务不带脚本字段，
+        // 不在清单里）。
+        let existing_scripts: Vec<String> = tasks
+            .iter()
+            .filter(|task| task.executor == CronExecutor::Script)
+            .map(|task| task.script.clone())
+            .collect();
+        match validate_cron_task(
+            item,
+            &position_label,
+            &id_label,
+            &existing_ids,
+            &existing_scripts,
+        ) {
             Ok(validated) => {
                 sink.extend(validated.diagnostics);
                 tasks.push(validated.task);
@@ -3063,6 +3171,63 @@ pub(crate) struct ValidatedCronTask {
     pub degraded: Vec<CronTaskIssue>,
 }
 
+/// 脚本文件名的形状校验（**唯一入口**，装载期与脚本文件写入原语共用——change
+/// add-cron-script-executor-dec22 与独立文件原语互通，接入时统一调用本函数）：扁平文件名——
+/// 非空、不含空白、不含控制字符（含 NUL）、不含路径分隔符（`/` 与 `\`）、不含 `..`、且
+/// 不是 `.`（不能指向 `.lumir/scripts/` 之外）。装载期只判形状，不查盘、不联网。
+pub(crate) fn validate_script_name(name: &str) -> Result<(), &'static str> {
+    if name.is_empty() {
+        return Err("为空");
+    }
+    if name.chars().any(char::is_whitespace) {
+        return Err("含空白");
+    }
+    if name.chars().any(char::is_control) {
+        return Err("含控制字符");
+    }
+    if name.chars().any(|c| c == '/' || c == '\\') {
+        return Err("含路径分隔符");
+    }
+    if name == "." || name.contains("..") {
+        return Err("是 . 或含 ..");
+    }
+    Ok(())
+}
+
+/// 可写目录项的形态校验（装载期只判形状）：非空、不以 `/` 开头、无 NUL、无 `..` 段，且至少
+/// 含一个真实目录段——禁止 `.` / `./` 这类隐式扩大到目标 vault 根的声明。规范化与真实目录
+/// 边界（symlink 逃逸）留到批准 / 起跑阶段再查（change add-cron-script-executor-dec22 tasks 3.3）。
+fn valid_write_dir(entry: &str) -> bool {
+    if entry.is_empty() || entry.starts_with('/') || entry.contains('\0') {
+        return false;
+    }
+    let mut saw_normal = false;
+    for component in std::path::Path::new(entry).components() {
+        match component {
+            std::path::Component::ParentDir => return false,
+            std::path::Component::Normal(_) => saw_normal = true,
+            std::path::Component::CurDir => {}
+            std::path::Component::RootDir | std::path::Component::Prefix(_) => return false,
+        }
+    }
+    saw_normal
+}
+
+/// 主机名项的形态校验：非空、不含空白、不含 `/`。
+fn valid_net_host(entry: &str) -> bool {
+    !entry.is_empty() && !entry.chars().any(char::is_whitespace) && !entry.contains('/')
+}
+
+/// `timeout` 的解析（脚本任务，秒）：整数 `1..=1800`，缺省 60。形状非法回落缺省并保留任务
+/// （非致命，与 delivery / session 同族）。先按 `u64` 判范围再转 `u16`，不截断。
+fn parse_timeout(value: &serde_json::Value) -> Result<u16, &'static str> {
+    const REASON: &str = "非法（应为 1–1800 的整数秒）";
+    match value.as_u64() {
+        Some(seconds) if (1..=1800).contains(&seconds) => Ok(seconds as u16),
+        _ => Err(REASON),
+    }
+}
+
 /// 「什么是一条合法任务」的**唯一定义**（change add-cron-conversational-registration design §5）：
 /// 字段顺序、致命 / 非致命的分界、每条 warning 的文案都只在这里。装载期与 `cron_task_create`
 /// 共用同一实现与同一套原因文案。
@@ -3070,12 +3235,15 @@ pub(crate) struct ValidatedCronTask {
 /// - `position_label`：id 不可读时用的人话定位（装载期「cron.tasks 的第 N 项」；工具
 ///   「cron_task_create」）；
 /// - `id_label`：id 可读后的人话定位（装载期带任务 id；工具用固定名）；
-/// - `existing_ids`：重复 id 的判据（装载期 = 已生效项；工具 = 文件里的全部 id）。
+/// - `existing_ids`：重复 id 的判据（装载期 = 已生效项；工具 = 文件里的全部 id）；
+/// - `existing_scripts`：重复脚本文件名的判据（装载期 = 已生效脚本任务的文件名；工具 =
+///   文件里的全部脚本文件名），与 `existing_ids` 同口径。
 pub(crate) fn validate_cron_task(
     item: &serde_json::Value,
     position_label: &str,
     id_label: &dyn Fn(&str) -> String,
     existing_ids: &[String],
+    existing_scripts: &[String],
 ) -> Result<ValidatedCronTask, CronTaskRejection> {
     let invalid = |field: &str, task: &str, reason: String| -> CronTaskRejection {
         let issue = CronTaskIssue {
@@ -3238,26 +3406,33 @@ pub(crate) fn validate_cron_task(
         },
     };
 
-    let prompt = match map.get("prompt").and_then(|value| value.as_str()) {
-        Some(text) if !text.trim().is_empty() => text.to_string(),
-        Some(_) => {
-            return Err(invalid(
-                "prompt",
-                &id,
-                "为空白或空串（没有载荷的任务无从运行）".to_string(),
-            ));
-        }
-        None => {
-            return Err(invalid(
-                "prompt",
-                &id,
-                "缺失或不是字符串（没有载荷的任务无从运行）".to_string(),
-            ));
-        }
-    };
+    // -----------------------------------------------------------------------
+    // 执行者与脚本字段（change add-cron-script-executor-dec22 tasks 1.1–1.2）
+    // -----------------------------------------------------------------------
+    // 原始 executor 为 script 时按脚本任务校验（脚本字段必填 / 回落，prompt 不必填）；其余
+    // （缺省 / agent / 闭集合外）按 agent 任务——出现任一脚本字段即丢项，脚本任务的缺字段或
+    // 非法字段 MUST NOT 回落成可执行的 agent 任务（不降级）。
+    //
+    // 非致命回落（executor / interpreter / timeout 出界）与 delivery / session / model / paused
+    // 同族：先在此声明 degrade 闭包，warning 文案只在产生回落处写一次。
 
-    // 非致命三项：回落 / 丢键，任务保留。warning 文案与回落前的实现逐字节一致；同时记一条
-    // 结构化回落项（工具侧据此拒绝写入——模型可以改对，手改配置的作者只能等下一次 warning）。
+    // 脚本字段是否在场（任何 executor 下都先查；field 取第一个出现的，warning 点名）。
+    let script_field = [
+        "script",
+        "interpreter",
+        "script_args",
+        "timeout",
+        "write_dirs",
+        "net_hosts",
+    ]
+    .into_iter()
+    .find(|key| map.contains_key(*key));
+    // 原始 executor 是否为 script（只认闭集合里的 script；闭集合外不在此判，走 agent 分支）。
+    let executor_is_script = matches!(
+        map.get("executor"),
+        Some(serde_json::Value::String(text)) if CronExecutor::parse(text) == Some(CronExecutor::Script)
+    );
+
     let mut diagnostics = Vec::new();
     let mut degraded: Vec<CronTaskIssue> = Vec::new();
     let mut degrade = |code: &str, field: &str, reason: String, warning: String| {
@@ -3272,6 +3447,246 @@ pub(crate) fn validate_cron_task(
             field: field.to_string(),
             reason,
         });
+    };
+
+    // executor：闭集合 agent / script，缺省 agent，出界回落 agent + warning（非致命）。
+    let executor = match map.get("executor") {
+        None | Some(serde_json::Value::Null) => CronExecutor::default(),
+        Some(serde_json::Value::String(text)) => match CronExecutor::parse(text) {
+            Some(executor) => executor,
+            None => {
+                degrade(
+                    "cron_task_executor_invalid",
+                    "executor",
+                    format!("取值 \"{text}\" 非法（可选：agent、script）"),
+                    format!(
+                        "配置项 {label} 的 executor 取值 \"{text}\" 非法（可选：agent、script），已回退为 agent"
+                    ),
+                );
+                CronExecutor::default()
+            }
+        },
+        Some(_) => {
+            degrade(
+                "cron_task_executor_invalid",
+                "executor",
+                "不是字符串（期望闭集合取值）".to_string(),
+                format!("配置项 {label} 的 executor 不是字符串，已回退为 agent"),
+            );
+            CronExecutor::default()
+        }
+    };
+
+    // 脚本字段与 prompt：脚本任务走脚本分支，agent 任务走 agent 分支。
+    let mut script = String::new();
+    let mut interpreter = CronInterpreter::default();
+    let mut script_args = Vec::new();
+    let mut timeout = DEFAULT_SCRIPT_TIMEOUT_SECS;
+    let mut write_dirs = Vec::new();
+    let mut net_hosts = Vec::new();
+    let prompt = if executor_is_script {
+        // script：必填扁平文件名、任务表内唯一（重名丢后项）。形状校验走唯一的
+        // validate_script_name 入口（独立文件原语同源）。
+        script = match map.get("script") {
+            Some(serde_json::Value::String(text)) => {
+                if let Err(reason) = validate_script_name(text) {
+                    return Err(invalid(
+                        "script",
+                        &id,
+                        format!("不是合法扁平文件名（{reason}）"),
+                    ));
+                }
+                if existing_scripts.iter().any(|existing| existing == text) {
+                    return Err(invalid(
+                        "script",
+                        &id,
+                        "与前面的任务重复（一个脚本文件只被一条任务引用）".to_string(),
+                    ));
+                }
+                text.clone()
+            }
+            Some(_) => {
+                return Err(invalid(
+                    "script",
+                    &id,
+                    "不是字符串（脚本任务必须声明脚本文件）".to_string(),
+                ));
+            }
+            None => {
+                return Err(invalid(
+                    "script",
+                    &id,
+                    "缺失（脚本任务必须声明脚本文件）".to_string(),
+                ));
+            }
+        };
+
+        // write_dirs：必填（可空数组表示不写任何文件），每项须是目标 vault 内的相对路径。
+        write_dirs = match map.get("write_dirs") {
+            Some(serde_json::Value::Array(entries)) => {
+                let mut dirs = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    match entry.as_str() {
+                        Some(text) if valid_write_dir(text) => dirs.push(text.to_string()),
+                        _ => {
+                            return Err(invalid(
+                                "write_dirs",
+                                &id,
+                                format!(
+                                    "含非法项 {entry}（每项须是目标 vault 内的相对路径：非空、不以 / 开头、无 .. 段、非 .）"
+                                ),
+                            ));
+                        }
+                    }
+                }
+                dirs
+            }
+            Some(_) => {
+                return Err(invalid(
+                    "write_dirs",
+                    &id,
+                    "应为数组（脚本任务必须声明可写目录，可空数组表示不写任何文件）".to_string(),
+                ));
+            }
+            None => {
+                return Err(invalid(
+                    "write_dirs",
+                    &id,
+                    "缺失（脚本任务必须声明可写目录，可空数组表示不写任何文件）".to_string(),
+                ));
+            }
+        };
+
+        // net_hosts：必填（可空数组表示不访问任何主机），每项非空、不含空白与 /。
+        net_hosts = match map.get("net_hosts") {
+            Some(serde_json::Value::Array(entries)) => {
+                let mut hosts = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    match entry.as_str() {
+                        Some(text) if valid_net_host(text) => hosts.push(text.to_string()),
+                        _ => {
+                            return Err(invalid(
+                                "net_hosts",
+                                &id,
+                                format!("含非法项 {entry}（每项非空、不含空白与 /）"),
+                            ));
+                        }
+                    }
+                }
+                hosts
+            }
+            Some(_) => {
+                return Err(invalid(
+                    "net_hosts",
+                    &id,
+                    "应为数组（脚本任务必须声明可访问主机，可空数组表示不访问任何主机）"
+                        .to_string(),
+                ));
+            }
+            None => {
+                return Err(invalid(
+                    "net_hosts",
+                    &id,
+                    "缺失（脚本任务必须声明可访问主机，可空数组表示不访问任何主机）".to_string(),
+                ));
+            }
+        };
+
+        // interpreter：可选闭集合，出界回落 bash + warning。
+        interpreter = match map.get("interpreter") {
+            None | Some(serde_json::Value::Null) => CronInterpreter::default(),
+            Some(serde_json::Value::String(text)) => match CronInterpreter::parse(text) {
+                Some(interpreter) => interpreter,
+                None => {
+                    degrade(
+                        "cron_task_interpreter_invalid",
+                        "interpreter",
+                        format!("取值 \"{text}\" 非法（可选：bash、sh、zsh、python3、node）"),
+                        format!(
+                            "配置项 {label} 的 interpreter 取值 \"{text}\" 非法（可选：bash、sh、zsh、python3、node），已回退为 bash"
+                        ),
+                    );
+                    CronInterpreter::default()
+                }
+            },
+            Some(_) => {
+                degrade(
+                    "cron_task_interpreter_invalid",
+                    "interpreter",
+                    "不是字符串（期望闭集合取值）".to_string(),
+                    format!("配置项 {label} 的 interpreter 不是字符串，已回退为 bash"),
+                );
+                CronInterpreter::default()
+            }
+        };
+
+        // script_args：可选字符串数组，缺省空，形状非法丢项。
+        script_args = match map.get("script_args") {
+            None | Some(serde_json::Value::Null) => Vec::new(),
+            Some(serde_json::Value::Array(entries)) => {
+                let mut args = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    match entry.as_str() {
+                        Some(text) => args.push(text.to_string()),
+                        None => {
+                            return Err(invalid(
+                                "script_args",
+                                &id,
+                                format!("含非字符串项 {entry}（应为字符串数组）"),
+                            ));
+                        }
+                    }
+                }
+                args
+            }
+            Some(_) => {
+                return Err(invalid("script_args", &id, "应为字符串数组".to_string()));
+            }
+        };
+
+        // timeout：可选整数秒 1..=1800，缺省 60，形状非法回落缺省 + warning。
+        timeout = match map.get("timeout") {
+            None | Some(serde_json::Value::Null) => DEFAULT_SCRIPT_TIMEOUT_SECS,
+            Some(value) => match parse_timeout(value) {
+                Ok(seconds) => seconds,
+                Err(reason) => {
+                    degrade(
+                        "cron_task_timeout_invalid",
+                        "timeout",
+                        format!("取值 {value} {reason}"),
+                        format!(
+                            "配置项 {label} 的 timeout 取值 {value} {reason}，已回退为 {DEFAULT_SCRIPT_TIMEOUT_SECS}"
+                        ),
+                    );
+                    DEFAULT_SCRIPT_TIMEOUT_SECS
+                }
+            },
+        };
+
+        // prompt：脚本任务不必填，给了也不解析、不送模型。
+        String::new()
+    } else {
+        // agent 任务（含 executor 出界回落）：出现任一脚本字段 → 丢项（不降级成 agent）。
+        if let Some(field) = script_field {
+            return Err(invalid(field, &id, "agent 任务不接受脚本字段".to_string()));
+        }
+        match map.get("prompt").and_then(|value| value.as_str()) {
+            Some(text) if !text.trim().is_empty() => text.to_string(),
+            Some(_) => {
+                return Err(invalid(
+                    "prompt",
+                    &id,
+                    "为空白或空串（没有载荷的任务无从运行）".to_string(),
+                ));
+            }
+            None => {
+                return Err(invalid(
+                    "prompt",
+                    &id,
+                    "缺失或不是字符串（没有载荷的任务无从运行）".to_string(),
+                ));
+            }
+        }
     };
     let delivery = match map.get("delivery") {
         None | Some(serde_json::Value::Null) => DeliveryPolicy::default(),
@@ -3379,6 +3794,13 @@ pub(crate) fn validate_cron_task(
             days,
             every_hours,
             prompt,
+            executor,
+            script,
+            interpreter,
+            script_args,
+            timeout,
+            write_dirs,
+            net_hosts,
             delivery,
             session,
             model,
@@ -8278,18 +8700,18 @@ mod tests {
         // 含换行
         let mut item = base();
         item["name"] = serde_json::json!("含\n换行");
-        let rejection = validate_cron_task(&item, "x", &label, &[]).unwrap_err();
+        let rejection = validate_cron_task(&item, "x", &label, &[], &[]).unwrap_err();
         assert_eq!(rejection.issue.field, "name");
         assert!(rejection.issue.reason.contains("补上名称"));
         // 超 40 字符
         let mut item = base();
         item["name"] = serde_json::json!("a".repeat(41));
-        let rejection = validate_cron_task(&item, "x", &label, &[]).unwrap_err();
+        let rejection = validate_cron_task(&item, "x", &label, &[], &[]).unwrap_err();
         assert_eq!(rejection.issue.field, "name");
         // paused 非布尔回落 false 并保留任务
         let mut item = base();
         item["paused"] = serde_json::json!("yes");
-        let validated = validate_cron_task(&item, "x", &label, &[]).unwrap();
+        let validated = validate_cron_task(&item, "x", &label, &[], &[]).unwrap();
         assert!(!validated.task.paused);
         assert_eq!(validated.degraded.len(), 1);
         assert_eq!(validated.degraded[0].field, "paused");
@@ -8380,6 +8802,220 @@ mod tests {
         assert!(snap.config.cron.tasks.is_empty());
         assert_eq!(snap.cron_issues[0].field, "tasks");
         assert_eq!(snap.cron_issues[0].task, "");
+    }
+
+    // ── 脚本任务配置（change add-cron-script-executor-dec22 tasks 1.1–1.3） ─────
+
+    /// 七字段齐全的脚本任务逐项解析：executor / script / interpreter / script_args / timeout /
+    /// write_dirs / net_hosts 各就各位，prompt 不必填。
+    #[test]
+    fn cron_script_task_parses_all_seven_fields() {
+        let f = TempFile::new(
+            r#"{"cron":{"tasks":[{"id":"s","name":"脚本","vault":"/tmp/v","at":"21:00","executor":"script","script":"sync.sh","interpreter":"python3","script_args":["--dry"],"timeout":300,"write_dirs":["notes"],"net_hosts":["api.example.com"]}]}}"#,
+        );
+        let snap = load_from(&f.0);
+        assert!(snap.cron_issues.is_empty(), "{:?}", snap.cron_issues);
+        assert!(snap.warnings.is_empty(), "{:?}", snap.warnings);
+        assert_eq!(snap.config.cron.tasks.len(), 1);
+        let task = &snap.config.cron.tasks[0];
+        assert_eq!(task.executor, CronExecutor::Script);
+        assert_eq!(task.script, "sync.sh");
+        assert_eq!(task.interpreter, CronInterpreter::Python3);
+        assert_eq!(task.script_args, vec!["--dry".to_string()]);
+        assert_eq!(task.timeout, 300);
+        assert_eq!(task.write_dirs, vec!["notes".to_string()]);
+        assert_eq!(task.net_hosts, vec!["api.example.com".to_string()]);
+        assert_eq!(task.prompt, "", "脚本任务 prompt 不必填");
+    }
+
+    /// 脚本任务缺任一能力清单项 → 丢项 + warning 点名 write_dirs / net_hosts。
+    #[test]
+    fn cron_script_task_missing_capabilities_is_dropped() {
+        for body in [
+            r#"{"id":"s","name":"脚本","vault":"/tmp/v","at":"21:00","executor":"script","script":"x.sh","net_hosts":[]}"#,
+            r#"{"id":"s","name":"脚本","vault":"/tmp/v","at":"21:00","executor":"script","script":"x.sh","write_dirs":[]}"#,
+        ] {
+            let f = TempFile::new(&format!(r#"{{"cron":{{"tasks":[{body}]}}}}"#));
+            let snap = load_from(&f.0);
+            assert!(snap.config.cron.tasks.is_empty(), "{body}");
+            assert_eq!(snap.cron_issues.len(), 1, "{body}");
+            let field = snap.cron_issues[0].field.as_str();
+            assert!(field == "write_dirs" || field == "net_hosts", "{body}");
+        }
+    }
+
+    /// 脚本任务缺 script 字段 → 丢项（不回落成 agent）。
+    #[test]
+    fn cron_script_task_missing_script_is_dropped() {
+        let f = TempFile::new(
+            r#"{"cron":{"tasks":[{"id":"s","name":"脚本","vault":"/tmp/v","at":"21:00","executor":"script","write_dirs":[],"net_hosts":[]}]}}"#,
+        );
+        let snap = load_from(&f.0);
+        assert!(snap.config.cron.tasks.is_empty());
+        assert_eq!(snap.cron_issues[0].field, "script");
+    }
+
+    /// agent 任务出现任一脚本字段 → 丢项，warning 点名该字段。
+    #[test]
+    fn cron_agent_task_with_script_field_is_dropped() {
+        for (extra, field) in [
+            (r#","script":"x.sh""#, "script"),
+            (r#","interpreter":"bash""#, "interpreter"),
+            (r#","script_args":[]"#, "script_args"),
+            (r#","timeout":60"#, "timeout"),
+            (r#","write_dirs":[]"#, "write_dirs"),
+            (r#","net_hosts":[]"#, "net_hosts"),
+        ] {
+            let f = TempFile::new(&format!(
+                r#"{{"cron":{{"tasks":[{{"id":"a","name":"任务","vault":"/tmp/v","at":"21:00","prompt":"p"{extra}}}]}}}}"#
+            ));
+            let snap = load_from(&f.0);
+            assert!(snap.config.cron.tasks.is_empty(), "{field}");
+            assert_eq!(snap.cron_issues[0].field, field, "{field}");
+            assert!(
+                snap.cron_issues[0]
+                    .reason
+                    .contains("agent 任务不接受脚本字段"),
+                "{field}"
+            );
+        }
+    }
+
+    /// executor 出界且带脚本字段 → 丢项（不降级成 agent）；单独出界 → 回落 agent + warning。
+    #[test]
+    fn cron_executor_out_of_set_with_script_field_drops_but_alone_falls_back() {
+        let f = TempFile::new(
+            r#"{"cron":{"tasks":[{"id":"s","name":"脚本","vault":"/tmp/v","at":"21:00","executor":"perl","script":"x.sh","write_dirs":[],"net_hosts":[]}]}}"#,
+        );
+        let snap = load_from(&f.0);
+        assert!(
+            snap.config.cron.tasks.is_empty(),
+            "出界 executor + 脚本字段不降级"
+        );
+        assert_eq!(snap.cron_issues[0].field, "script");
+
+        let f = TempFile::new(
+            r#"{"cron":{"tasks":[{"id":"a","name":"任务","vault":"/tmp/v","at":"21:00","executor":"perl","prompt":"p"}]}}"#,
+        );
+        let snap = load_from(&f.0);
+        assert_eq!(
+            snap.config.cron.tasks.len(),
+            1,
+            "单独出界 executor 回落 agent 保留"
+        );
+        assert_eq!(snap.config.cron.tasks[0].executor, CronExecutor::Agent);
+        assert_eq!(snap.warnings.len(), 1);
+        assert!(snap.warnings[0].contains("executor"));
+    }
+
+    /// 脚本任务 prompt 缺省不丢项。
+    #[test]
+    fn cron_script_task_prompt_is_optional() {
+        let f = TempFile::new(
+            r#"{"cron":{"tasks":[{"id":"s","name":"脚本","vault":"/tmp/v","at":"21:00","executor":"script","script":"x.sh","write_dirs":[],"net_hosts":[]}]}}"#,
+        );
+        let snap = load_from(&f.0);
+        assert_eq!(snap.config.cron.tasks.len(), 1);
+        assert_eq!(snap.config.cron.tasks[0].prompt, "");
+    }
+
+    /// 脚本文件名重名 → 保留首项、丢弃后项。
+    #[test]
+    fn cron_duplicate_script_name_keeps_the_first() {
+        let f = TempFile::new(
+            r#"{"cron":{"tasks":[
+                {"id":"s1","name":"一","vault":"/tmp/v","at":"21:00","executor":"script","script":"x.sh","write_dirs":[],"net_hosts":[]},
+                {"id":"s2","name":"二","vault":"/tmp/v","at":"22:00","executor":"script","script":"x.sh","write_dirs":[],"net_hosts":[]}
+            ]}}"#,
+        );
+        let snap = load_from(&f.0);
+        assert_eq!(snap.config.cron.tasks.len(), 1);
+        assert_eq!(snap.config.cron.tasks[0].id, "s1");
+        assert_eq!(snap.cron_issues[0].field, "script");
+    }
+
+    /// interpreter 出界回落 bash + warning；timeout 出界回落 60 + warning。
+    #[test]
+    fn cron_interpreter_and_timeout_fall_back_without_dropping() {
+        let f = TempFile::new(
+            r#"{"cron":{"tasks":[{"id":"s","name":"脚本","vault":"/tmp/v","at":"21:00","executor":"script","script":"x.sh","interpreter":"perl","timeout":0,"write_dirs":[],"net_hosts":[]}]}}"#,
+        );
+        let snap = load_from(&f.0);
+        assert_eq!(snap.config.cron.tasks.len(), 1, "任务保留");
+        assert_eq!(snap.config.cron.tasks[0].interpreter, CronInterpreter::Bash);
+        assert_eq!(snap.config.cron.tasks[0].timeout, 60);
+        assert_eq!(snap.warnings.len(), 2, "{:?}", snap.warnings);
+        assert!(snap.cron_issues.is_empty(), "非致命项不进丢弃记录");
+    }
+
+    /// script_args 非字符串数组丢项。
+    #[test]
+    fn cron_script_args_illegal_drops() {
+        for args in [r#"["a", 1]"#, r#""--dry""#, r#"42"#] {
+            let f = TempFile::new(&format!(
+                r#"{{"cron":{{"tasks":[{{"id":"s","name":"脚本","vault":"/tmp/v","at":"21:00","executor":"script","script":"x.sh","script_args":{args},"write_dirs":[],"net_hosts":[]}}]}}}}"#
+            ));
+            let snap = load_from(&f.0);
+            assert!(snap.config.cron.tasks.is_empty(), "args={args}");
+            assert_eq!(snap.cron_issues[0].field, "script_args", "args={args}");
+        }
+    }
+
+    /// write_dirs 非法项丢项：绝对路径、`..` 段、`.`（隐式扩大到根）、空串。
+    #[test]
+    fn cron_write_dirs_illegal_entry_drops() {
+        for dirs in [
+            r#"["/abs"]"#,
+            r#"["a/../b"]"#,
+            r#"["."]"#,
+            r#"[""]"#,
+            r#"["a", 1]"#,
+        ] {
+            let f = TempFile::new(&format!(
+                r#"{{"cron":{{"tasks":[{{"id":"s","name":"脚本","vault":"/tmp/v","at":"21:00","executor":"script","script":"x.sh","write_dirs":{dirs},"net_hosts":[]}}]}}}}"#
+            ));
+            let snap = load_from(&f.0);
+            assert!(snap.config.cron.tasks.is_empty(), "dirs={dirs}");
+            assert_eq!(snap.cron_issues[0].field, "write_dirs", "dirs={dirs}");
+        }
+    }
+
+    /// net_hosts 非法项丢项：空白、含 `/`、空串。
+    #[test]
+    fn cron_net_hosts_illegal_entry_drops() {
+        for hosts in [r#"["bad host"]"#, r#"["a/b"]"#, r#"[""]"#] {
+            let f = TempFile::new(&format!(
+                r#"{{"cron":{{"tasks":[{{"id":"s","name":"脚本","vault":"/tmp/v","at":"21:00","executor":"script","script":"x.sh","write_dirs":[],"net_hosts":{hosts}}}]}}}}"#
+            ));
+            let snap = load_from(&f.0);
+            assert!(snap.config.cron.tasks.is_empty(), "hosts={hosts}");
+            assert_eq!(snap.cron_issues[0].field, "net_hosts", "hosts={hosts}");
+        }
+    }
+
+    /// 空能力清单合法（不写任何文件、不访问任何主机）。
+    #[test]
+    fn cron_empty_capabilities_are_legal() {
+        let f = TempFile::new(
+            r#"{"cron":{"tasks":[{"id":"s","name":"脚本","vault":"/tmp/v","at":"21:00","executor":"script","script":"x.sh","write_dirs":[],"net_hosts":[]}]}}"#,
+        );
+        let snap = load_from(&f.0);
+        assert_eq!(snap.config.cron.tasks.len(), 1);
+        assert!(snap.config.cron.tasks[0].write_dirs.is_empty());
+        assert!(snap.config.cron.tasks[0].net_hosts.is_empty());
+        assert!(snap.warnings.is_empty(), "{:?}", snap.warnings);
+    }
+
+    /// 脚本文件名的形状校验（唯一入口）：空、空白、控制字符、分隔符、`.`、`..`、含 `..` 全拒。
+    #[test]
+    fn validate_script_name_rejects_unsafe_shapes() {
+        for bad in ["", " ", "a b", "a\tb", "a\u{0}b", "a/b", ".", "..", "a..b"] {
+            assert!(validate_script_name(bad).is_err(), "{bad:?} 应被拒");
+        }
+        assert!(validate_script_name(r"a\b").is_err());
+        for good in ["sync.sh", "fetch-data.py", "run"] {
+            assert!(validate_script_name(good).is_ok(), "{good:?} 应通过");
+        }
     }
 
     /// 整节错形状 / `tasks` 非数组 → 整文件回落（既有解析模型，不发明逐字段容忍）。
