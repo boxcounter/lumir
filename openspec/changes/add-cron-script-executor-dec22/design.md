@@ -23,7 +23,7 @@
 - 位置：`<目标 vault>/.lumir/scripts/<script>`。`.lumir` 不在缺省忽略名单里（`src-tauri/src/config.rs:238-253`），脚本文件会出现在文件树与 `vault_list` / `vault_search` 结果里。**按 Alex 2026-12-22 17:39 裁决：照常可见、不隐藏**——MUST NOT 为 `.lumir/scripts/` 新增缺省忽略规则或隐藏开关；隐藏开关不列入本 change（也不进 backlog）。
 - **写入通道只有一条**：用户采纳批准卡后，由 Lumir 进程以「读—改—写 + 临时文件原子替换」写入（与 `permissions_update` 同一类人确认通道）；同时由 Lumir 计算 `script_sha256 = sha256(script_body)` 写入**独立授权记录** `cron-script-approvals.json`（见下）——授权凭据只经此确认通道落盘，MUST NOT 由模型提交或当作全局开关。
 - **独立授权记录** `cron-script-approvals.json`（Lumir 隔离配置根下，与 `cron-state.json` 同级；沙箱对 Lumir 配置目录读写皆拒、agent 写类工具不触及）：仅由宿主确认 / 撤销通道原子写入，MUST NOT 由 agent、脚本或手改任务配置生成。正文指纹不是授权、不是签名、不是模型参数，MUST NOT 与可手改的任务配置混在一起。每条记录以任务 id 为键，只存必要确认字段：任务 id、目标 vault 稳定 id 与规范化根、脚本相对文件名及正文指纹、解释器与参数、实际可写根、实际网络档（`offline` / `outbound_unrestricted`）、批准卡授权版本；MUST NOT 存脚本正文或模型输出。
-- **撤销与防继承**：删除任务或替换任务（`remove` + `create`）时 MUST 撤销旧授权，防同 id 继承。任务写入与授权写入若无法在同一原子事务内完成，任何不一致状态 MUST 不运行。
+- **撤销与防继承**：删除任务或替换任务（`remove` + `create`）时 MUST 撤销旧授权，防同 id 继承；无效配置（任务被装载期丢弃）⇒ 该任务授权记录失效。任务写入与授权写入若无法在同一原子事务内完成，任何不一致状态 MUST 不运行；调度与运行前校验 MUST NOT 与重载交错恢复旧权限。
 - **威胁边界**：本记录不防同一 OS 用户有意同时直接篡改宿主私有记录，MUST NOT 声称防篡改；它挡的是 agent、脚本与运行时的无意 / 越权路径。
 - **agent 写类工具 MUST NOT 写它**：`policy::is_policy_file_or_ancestor`（`src-tauri/src/policy.rs:1107`）今天只匹配 `POLICY_REL`（`.lumir/permissions.json`）与 `POLICY_DIR_REL`（`.lumir`），`.lumir/agents/**` 仍可写；本 change 把 `.lumir/scripts/` 追加进写保护名单（判定复用同一个 `policy_file_protected` 错误码），覆盖 `vault_patch` / `vault_create` / `vault_move` / `vault_delete` 的目标与目的地。
 - **沙箱内命令对整个 `.lumir/` 只读**（`sandbox_spec.rs:325` 把 `.lumir` 放进 `policy_dirs`；`review.rs:204` 的写边界文案同源）⇒ 解释器可读可执行，脚本不能改写自己或别的脚本。
@@ -65,7 +65,7 @@
 - **第一版口径（Alex 2026-12-24 裁决：脚本能联网，拒绝禁网；原话只表达「需要联网」，以下为技术取舍）**：网络只有两档，`net_hosts` **不是白名单**、仅声明用途——
   - `net_hosts` 非空 ⇒ 按最小权限发射 `(allow network-outbound)`（仅主动出站，可访问任意主机；MUST NOT 发射 `(allow network-inbound)` 引入对外监听）。批准卡 MUST 在确认前**醒目**写明「可访问任意主机」与「对可读数据的外发风险」，用户按任务明确确认实际联网能力，MUST NOT 从非空列表本身推断授权、禁止据主机名自动加权、MUST NOT 把列表呈现为白名单或已强制的边界。
   - `net_hosts` 空 ⇒ 不发射网络放行规则，网络**关闭**（已定语义「不访问任何主机」）；网络关闭时 MUST NOT 静默放行，无法强制时复用 `sandbox_unavailable` 并给清晰原因、不运行。离线 loopback 已实测（见 §11 第 2 条）。
-  - 授权凭据（确认过的权限）只经 §2 的宿主确认通道落盘到独立授权记录 `cron-script-approvals.json`；`net_hosts` 非空但没有有效确认不得发起，MUST NOT 仅凭脚本指纹或 `net_hosts` 推断网络授权。`net_hosts` 从空变非空时批准的是「离线 → 不受限出站」及其外发风险，不是「新增主机」；非空换内容但网络能力没变时不当作新增白名单权限；限制缩小时只能按「当前意图 ∩ 已授权」生效，不能借旧授权记录复得更宽权限。
+  - 授权凭据（确认过的权限）只经 §2 的宿主确认通道落盘到独立授权记录 `cron-script-approvals.json`；`net_hosts` 非空但没有有效确认不得发起，MUST NOT 仅凭脚本指纹或 `net_hosts` 推断网络授权。`net_hosts` 从空变非空时批准的是「离线 → 不受限出站」及其外发风险，不是「新增主机」；非空换内容但网络能力没变时不当作新增白名单权限；纯收窄（网络按 `offline` ⊂ `outbound_unrestricted`、写目录按真实规范化子目录覆盖）由宿主在加载/重载时原子收窄授权记录并持久化，持久化失败 ⇒ 不运行、重启不可恢复更宽权限，混合扩缩不能放行。
   - 不改系统策略、不引入代理、不另造网络开关；主机白名单列为后续（需 Seatbelt 之外的机制）。
 
 ### 5.3 读不收窄
@@ -86,9 +86,9 @@
 
 ## 7. 授权记录与运行时比对
 
-- **授权记录是主要防线**：运行时先按任务 id 取授权记录，缺失 / 损坏 / 字段错配一律按「未确认」处理——不发起、不写 `last_fired`，用 `approval_required_for_script`（或等价独立失败原因）收口。
+- **授权记录是主要防线**：运行时先按任务 id 取授权记录，缺失 / 损坏 / 字段扩或混合扩缩（纯收窄不在此列）一律按「未确认」处理——不发起、不写 `last_fired`，用 `approval_required_for_script`（或等价独立失败原因）收口。
 - **正文指纹比对（正文变化）**：计算 `fs_io::file_revision(root, ".lumir/scripts/<script>")`（`src-tauri/src/fs_io.rs:1459-1463`）并与授权记录里的确认指纹逐字比对；不一致 ⇒ 按「运行被跳过」处理（不写 `last_fired`），落 `fingerprint_mismatch`，给一句人话「脚本已改动，确认后才会再运行」。与能力不符（`approval_required_for_script`）分开。
-- **能力比对（授权不符）**：把当前配置意图（`script` 文件名、`interpreter`、`script_args`、`write_dirs`、`net_hosts` 及目标 vault）与授权记录逐项比对；任一不符（含手改配置把 `net_hosts` `[]` → `[x]`、目标 vault 切换、仅改解释器 / 参数、扩大写目录）⇒ `approval_required_for_script`，不发起。限制缩小时只能按「当前意图 ∩ 已授权」生效。
+- **能力比对（扩 / 混合扩缩 vs 纯收窄）**：把当前配置意图（`script` 文件名、`interpreter`、`script_args`、`write_dirs`、`net_hosts` 及目标 vault）与授权记录逐项比对。任一扩 / 混合扩缩（含手改配置把 `net_hosts` `[]` → `[x]`、目标 vault 切换、仅改解释器 / 参数、扩大写目录）⇒ `approval_required_for_script`，不发起。纯收窄（同任务 id、同脚本、解释器与参数不变，写目录按真实规范化子目录覆盖收窄、网络按 `offline` ⊂ `outbound_unrestricted`）由宿主在加载 / 重载时原子收窄授权记录并持久化，持久化失败 ⇒ 不运行、重启不可恢复更宽权限；已撤回的范围 MUST NOT 借旧值恢复。
 - **重新确认**：`cron_task_confirm_script` 带新的 `script_body` 与能力清单，采纳后由 Lumir 原子替换脚本文件、重算指纹并更新授权记录。
 - **边界**：指纹只覆盖脚本文件本身；文件超过 `ATTACHMENT_MAX_BYTES`（`fs_io.rs:466`，50 MB）时读不出，按 `script_unreadable` 跳过。正文指纹不是授权、不是签名，只用于运行时比对。
 

@@ -672,7 +672,7 @@ Lumir 配置目录不可读）。
 
 **授权凭据（独立宿主侧记录）**：联网与写能力是用户确认结果、仅由宿主确认通道写入，落在独立的 `cron-script-approvals.json`（Lumir 隔离配置根下，与 `cron-state.json` 同级；沙箱对 Lumir 配置目录读写皆拒、agent 写类工具不触及）。MUST NOT 是模型可提交的参数或全局开关，MUST NOT 由 agent、脚本或手改任务配置生成。每条记录以任务 id 为键，只存必要确认字段：任务 id、目标 vault 稳定 id 与规范化根、脚本相对文件名及正文指纹（`script_sha256`，由 Lumir 从确认正文计算）、解释器与参数、实际可写根、实际网络档（`offline` / `outbound_unrestricted`）、批准卡授权版本；MUST NOT 存脚本正文或模型输出。`net_hosts` 非空但没有有效确认（授权记录缺失 / 损坏 / 错配）时 MUST NOT 发起运行；禁止据主机名自动加权——主机名列表本身不授予任何权限。威胁边界：不防同一 OS 用户有意同时直接篡改宿主私有记录，MUST NOT 声称防篡改。
 
-**运行时授权校验**：每次运行前 SHALL 按任务 id 取授权记录并与当前配置意图逐项比对。授权记录缺失、损坏或错配（目标 vault 稳定 id / 规范化根、脚本相对文件名、解释器、参数、实际可写根、实际网络档任一不符）⇒ 按「未确认」处理：不发起、不写 `last_fired`，记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、原因 `approval_required_for_script`），与脚本正文变化（`fingerprint_mismatch`）区别。MUST NOT 仅凭脚本指纹或 `net_hosts` 推断网络授权。限制缩小时只能按「当前意图 ∩ 已授权」生效，MUST NOT 借旧授权记录复得更宽权限。
+**运行时授权校验**：每次运行前 SHALL 按任务 id 取授权记录并与当前配置意图逐项比对。授权记录缺失、损坏、或当前意图相对授权记录扩 / 混合扩缩（目标 vault 稳定 id / 规范化根、脚本相对文件名、解释器、参数、实际可写根、实际网络档任一扩或变更）⇒ 按「未确认」处理：不发起、不写 `last_fired`，记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、原因 `approval_required_for_script`），与脚本正文变化（`fingerprint_mismatch`）区别。MUST NOT 仅凭脚本指纹或 `net_hosts` 推断网络授权。纯收窄（同任务 id、同脚本、解释器与参数不变，写目录按真实规范化子目录覆盖收窄、网络按 `offline` ⊂ `outbound_unrestricted`）由宿主在加载 / 重载时先在写锁内把授权记录原子收窄并持久化，持久化失败 ⇒ 不运行、重启不可恢复更宽权限；已撤回的范围 MUST NOT 借旧值恢复。
 
 **判定口径**（ADR 0016 的例外边界）：脚本运行 MUST NOT 调用审查模型、MUST NOT 进入人的批准闸、MUST NOT 因审批档位
 （`review` / `ask` / `full`）产生任何差别。仍然生效的是：目标 vault 命令规则 `forbid` 命中解释器或脚本路径时 SHALL 确定性
@@ -745,7 +745,27 @@ vault 作用域构造与可派发性检查（该能力尚未落地时，脚本�
 #### Scenario: 仅改解释器 / 参数或扩大写目录与授权记录不符不发起
 
 - **WHEN** 用户只改 `interpreter` 或 `script_args`，或把 `write_dirs` 从 `["logs/"]` 扩大到 `["logs/", "notes/"]`，任务到点
-- **THEN** 授权记录里的解释器 / 参数 / 实际可写根与当前意图不符 ⇒ `approval_required_for_script`、不发起；限制缩小时只能按「当前意图 ∩ 已授权」生效，MUST NOT 借旧授权记录复得更宽权限
+- **THEN** 授权记录里的解释器 / 参数 / 实际可写根与当前意图不符（扩或变更）⇒ `approval_required_for_script`、不发起
+
+#### Scenario: 纯收窄写目录无需重新确认
+
+- **WHEN** 用户把 `write_dirs` 从 `["logs/", "notes/"]` 缩到 `["logs/"]`（或 `net_hosts` 从非空缩到空），脚本内容、解释器与参数不变，任务到点
+- **THEN** 宿主观察到纯收窄：在写锁内把授权记录原子收窄并持久化，无需重新确认；运行按收窄后的能力强制
+
+#### Scenario: 缩目录后再放大不可借旧值恢复
+
+- **WHEN** 用户先把 `write_dirs` 缩到 `["logs/"]`、宿主已原子收窄授权记录，随后又把 `write_dirs` 放大回 `["logs/", "notes/"]`，任务到点
+- **THEN** 放大相对已收窄的授权记录是扩 ⇒ `approval_required_for_script`、不发起；已撤回的 `notes/` 范围 MUST NOT 借旧授权记录恢复
+
+#### Scenario: 收窄持久化失败不运行
+
+- **WHEN** 宿主观察到纯收窄，但把授权记录原子收窄并持久化时写失败
+- **THEN** 该次运行不发起；MUST NOT 在未持久化的收窄状态下运行；授权记录保持原状，下次加载重试收窄
+
+#### Scenario: 重启后收窄仍生效
+
+- **WHEN** 纯收窄已持久化到授权记录，应用重启后再次加载
+- **THEN** 收窄仍生效（授权记录是收窄后的值）；重启不可恢复更宽权限；未被宿主观察到的离线手编辑来回（扩了又缩回）不冒称可感知
 
 #### Scenario: 网络关闭无法强制时不运行
 
@@ -821,7 +841,7 @@ MUST NOT 落会话留存、MUST NOT 进入任何模型上下文。
   `write_out_of_scope`（写入超出能力清单被沙箱拒绝）。这三类是**运行到达终态**：运行被发起（交接被接受）时已写 `last_fired`，
   当日 MUST NOT 自动重试。
 - 步骤 `start`「未发起」：`sandbox_unavailable`、`policy_invalid`、`script_missing`、`script_unreadable`、
-  `fingerprint_mismatch`（脚本正文变化）、`approval_required_for_script`（授权记录缺失 / 损坏 / 错配，与正文变化区别）、
+  `fingerprint_mismatch`（脚本正文变化）、`approval_required_for_script`（授权记录缺失 / 损坏 / 扩或混合扩缩，与正文变化区别；纯收窄不在此列）、
   `forbidden`、`sandbox_level_unsupported`，以及 `vault_unavailable`——后者与现行原因码 `vault`
   （目标 vault 打不开 / 不是当前 vault）语义相同，SHALL 复用 `vault`，MUST NOT 另造同义码。这些是**运行未被发起**：
   MUST NOT 写 `last_fired`，当日下一次拉取触发会重新评估；记录终态仍为 `failed`（步骤「未发起」），MUST NOT 新增终态档。
