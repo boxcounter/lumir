@@ -1307,6 +1307,44 @@ impl<R: tauri::Runtime> CronToolPort<R> {
         Self { app }
     }
 
+    /// 脚本管理的统一入口：取授权实例 → 取管理锁 → 查在途 → 执行 → 释放锁后才返回（调用方再 reload）。
+    fn with_script_env<T>(
+        &self,
+        id: &str,
+        f: impl FnOnce(&cron::script_management::Env) -> Result<T, cron::CronToolError>,
+    ) -> Result<T, cron::CronToolError> {
+        let store: ScriptStore = self.app.state::<ScriptStore>().inner().clone();
+        let approvals = store.map_err(|_| {
+            cron::CronToolError::from_command_error(crate::commands::CommandError::new(
+                "config_write_failed",
+                "脚本授权记录不可用（文件损坏或配置目录不可解析），脚本任务暂不可管理",
+            ))
+        })?;
+        let config_path = Self::config_path()?;
+        let stable_id_of = |path: &Path| {
+            vault_registry::find_registered(path)
+                .ok()
+                .flatten()
+                .map(|workspace| workspace.id)
+        };
+        let _guard = cron::script_approvals::management_guard();
+        if cron::script_approvals::script_in_use(id) {
+            return Err(cron::CronToolError {
+                code: "cron_task_busy".to_string(),
+                message: format!("任务 \"{id}\" 正在运行中，稍后再试"),
+                field: Some("id".to_string()),
+                reason: Some("脚本正在运行".to_string()),
+                task: Some(id.to_string()),
+            });
+        }
+        let env = cron::script_management::Env {
+            config_path: &config_path,
+            approvals: &approvals,
+            stable_id_of: &stable_id_of,
+        };
+        f(&env)
+    }
+
     fn config_path() -> Result<PathBuf, cron::CronToolError> {
         config::config_dir()
             .map(|dir| dir.join("config.json"))
@@ -1348,7 +1386,18 @@ impl<R: tauri::Runtime> cron::CronPort for CronToolPort<R> {
         &self,
         draft: cron::CronTaskDraft,
     ) -> Result<cron::CronCreateOutcome, cron::CronToolError> {
-        let task = cron::create_task_at(&Self::config_path()?, &draft)?;
+        let task = if cron::script_management::wants_script(&draft) {
+            let id = draft
+                .id
+                .as_ref()
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            self.with_script_env(&id, |env| cron::script_management::create(env, &draft))?
+        } else {
+            cron::script_management::reject_stray_script_fields(&draft)?;
+            cron::create_task_at(&Self::config_path()?, &draft)?
+        };
         let (effect, seeded, notify_permission) = self.reload_effect();
         let notice = cron::registration_notice(
             task.delivery,
@@ -1376,11 +1425,43 @@ impl<R: tauri::Runtime> cron::CronPort for CronToolPort<R> {
     }
 
     fn remove(&self, id: &str) -> Result<cron::CronRemoveOutcome, cron::CronToolError> {
-        cron::remove_task_at(&Self::config_path()?, id)?;
+        let notice = self.with_script_env(id, |env| cron::script_management::remove(env, id))?;
         let (effect, _seeded, _permission) = self.reload_effect();
         Ok(cron::CronRemoveOutcome {
             id: id.to_string(),
             effect,
+            notice,
+        })
+    }
+
+    fn confirm_script(
+        &self,
+        draft: cron::CronTaskDraft,
+    ) -> Result<cron::CronConfirmOutcome, cron::CronToolError> {
+        let id = draft
+            .id
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let task =
+            self.with_script_env(&id, |env| cron::script_management::confirm(env, &draft))?;
+        let (effect, _seeded, _permission) = self.reload_effect();
+        Ok(cron::CronConfirmOutcome { task, effect })
+    }
+
+    fn confirm_preview(
+        &self,
+        draft: &cron::CronTaskDraft,
+    ) -> Result<serde_json::Value, cron::CronToolError> {
+        let id = draft
+            .id
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        self.with_script_env(&id, |env| {
+            cron::script_management::confirm_preview(env, draft)
         })
     }
 

@@ -198,10 +198,11 @@ pub const LANDING_TOOL_NAME: &str = "run_report_landing";
 /// 3 件调度工具的名字表（change add-cron-conversational-registration design §2.1）：**只在交互
 /// 发送路径注册**（`run::SessionContext::tool_definitions`）。`TOOL_NAMES` 保持 9 件不变——cron
 /// 交接的工具白名单与子运行定义白名单都以它为界，三件调度工具因此拿不到无人值守运行与子运行。
-pub const CRON_TOOL_NAMES: [&str; 4] = [
+pub const CRON_TOOL_NAMES: [&str; 5] = [
     "cron_task_create",
     "cron_task_list",
     "cron_task_remove",
+    "cron_task_confirm_script",
     "cron_task_pause",
 ];
 
@@ -457,9 +458,18 @@ pub fn cron_definitions() -> Vec<serde_json::Value> {
                     "vault": {"type": "string", "description": "可选，目标 vault 的绝对路径；缺省当前 vault"},
                     "delivery": {"type": "string", "description": "可选：notify-then-run（缺省）/ run-then-notify / silent-run"},
                     "session": {"type": "string", "description": "可选：new（缺省）/ dedicated（每任务一个专用会话，后续触发续写）"},
-                    "model": {"type": "string", "description": "可选，运行期模型 id 覆盖"}
+                    "model": {"type": "string", "description": "可选，运行期模型 id 覆盖"},
+                    "executor": {"type": "string", "description": "可选：agent（缺省，到点跑模型）/ script（到点直接运行脚本，不调模型）。script 时 prompt 不必填，script / script_body / write_dirs / net_hosts 必填"},
+                    "script": {"type": "string", "description": "executor=script：脚本文件名（扁平，放在 .lumir/scripts/ 下，不以 . 开头、无空白与路径分隔符、最多 128 字节）"},
+                    "script_body": {"type": "string", "description": "executor=script：脚本全文（最大 256 KiB）。必须自包含；批准卡会折叠展示全文供人审阅"},
+                    "interpreter": {"type": "string", "description": "executor=script：bash（缺省）/ sh / zsh / python3 / node"},
+                    "script_args": {"type": "array", "items": {"type": "string"}, "description": "executor=script：传给脚本的参数"},
+                    "timeout": {"type": "integer", "description": "executor=script：整次运行的秒数上限，1–1800，缺省 60"},
+                    "write_dirs": {"type": "array", "items": {"type": "string"}, "description": "executor=script 必填：脚本可写的目录（目标 vault 内的相对路径；空数组 = 不写任何文件）。批准的是这份能力清单，运行时由沙箱强制"},
+                    "net_hosts": {"type": "array", "items": {"type": "string"}, "description": "executor=script 必填：网络用途声明。空数组 = 完全离线；非空 = 脚本可主动访问任意主机（只是用途声明，不是白名单，也不据主机名加权），批准卡会醒目提示外发风险"},
+                    "explanation": {"type": "string", "description": "executor=script：给人看的脚本说明（做什么、读写什么、为什么要联网），批准卡会标注「仅供理解，不是保证」"}
                 },
-                "required": ["id", "name", "at", "prompt"]
+                "required": ["id", "name", "at"]
             }
         }),
         serde_json::json!({
@@ -476,6 +486,22 @@ pub fn cron_definitions() -> Vec<serde_json::Value> {
                 "type": "object",
                 "properties": {
                     "id": {"type": "string", "description": "任务身份"}
+                },
+                "required": ["id"]
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "name": "cron_task_confirm_script",
+            "description": "重新确认一条脚本任务：脚本被改动（指纹不符）、或要换正文 / 能力清单时使用。可带新的 script_body、write_dirs、net_hosts 与说明 explanation，不带则按盘上当前脚本重新确认；只更新脚本、指纹与能力清单，不改其他字段。需要用户在批准卡上确认；能力扩大（新增可写目录、离线变联网）时批准的是新增的能力。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "脚本任务的 id"},
+                    "script_body": {"type": "string", "description": "可选，新的脚本全文"},
+                    "write_dirs": {"type": "array", "items": {"type": "string"}, "description": "可选，新的可写目录清单（vault 相对路径）"},
+                    "net_hosts": {"type": "array", "items": {"type": "string"}, "description": "可选，新的网络用途声明（空 = 离线；非空 = 不受限出站）"},
+                    "explanation": {"type": "string", "description": "可选，给人看的说明"}
                 },
                 "required": ["id"]
             }
@@ -720,7 +746,7 @@ pub fn permission_subject(name: &str, args: &serde_json::Value) -> String {
             );
             parts.join(" ")
         }
-        "cron_task_create" | "cron_task_remove" => {
+        "cron_task_create" | "cron_task_remove" | "cron_task_confirm_script" => {
             let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let at = args.get("at").and_then(|v| v.as_str()).unwrap_or("");
             let days = args
@@ -794,6 +820,7 @@ pub fn execute_with_revision(
         "cron_task_list" => cron_task_list(ctx),
         "cron_task_remove" => cron_task_remove(args, ctx),
         "cron_task_pause" => cron_task_pause(args, ctx),
+        "cron_task_confirm_script" => cron_task_confirm_script(args, ctx),
         LANDING_TOOL_NAME => landing(args, ctx),
         PLAN_TOOL_NAME if ctx.policy_tool => match super::plan::parse(args) {
             Ok(items) => ToolOutput::ok(serde_json::json!({"count": items.len()})),
@@ -958,6 +985,30 @@ pub fn approval_preview(
             web: None,
             policy_change: None,
         }),
+        // 脚本重新确认：载荷由端口读盘与授权记录算好（change 与落盘同源）；读不出时给最小快照，
+        // 真正的失败在执行侧结构化回送模型。
+        "cron_task_confirm_script" => {
+            let draft = cron::CronTaskDraft::from_args(args, &ctx.root.display().to_string());
+            let payload = ctx
+                .cron
+                .and_then(|port| port.confirm_preview(&draft).ok())
+                .unwrap_or_else(|| {
+                    serde_json::json!({
+                        "op": "confirm_script",
+                        "id": args.get("id").and_then(|v| v.as_str()).unwrap_or(""),
+                        "executor": "script",
+                    })
+                });
+            Ok(ApprovalPreview {
+                diff: None,
+                argv: None,
+                revision: None,
+                purpose: None,
+                cron_task: Some(payload),
+                web: None,
+                policy_change: None,
+            })
+        }
         // 删除：id + at（卡片要让人看见删的是哪一条）。
         "cron_task_remove" => {
             let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
@@ -1579,6 +1630,12 @@ fn cron_task_create(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
                 "effect": outcome.effect.as_str(),
                 "skip_today": outcome.skip_today,
             });
+            if outcome.task.executor == crate::config::CronExecutor::Script {
+                receipt["task"]["executor"] = serde_json::json!("script");
+                receipt["task"]["script"] = serde_json::json!(outcome.task.script);
+                receipt["task"]["write_dirs"] = serde_json::json!(outcome.task.write_dirs);
+                receipt["task"]["net_hosts"] = serde_json::json!(outcome.task.net_hosts);
+            }
             // 通知送不出去（M635 / M636）：回执里带一句人话告知，模型按 `cron-reference.md`
             // 的指令原样转达——注册成功但到点不会有提醒，是用户必须当场知道的事实，不能只进日志。
             if let Some(notice) = outcome.notice {
@@ -1642,11 +1699,33 @@ fn cron_task_remove(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
             if outcome.effect.is_active() {
                 logging::cron_task_removed(&outcome.id, outcome.effect.as_str());
             }
-            ToolOutput::ok(serde_json::json!({
+            let mut receipt = serde_json::json!({
                 "id": outcome.id,
                 "effect": outcome.effect.as_str(),
-            }))
+            });
+            if let Some(notice) = outcome.notice {
+                receipt["notice"] = serde_json::json!(notice);
+            }
+            ToolOutput::ok(receipt)
         }
+        Err(error) => cron_rejected(error),
+    }
+}
+
+fn cron_task_confirm_script(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
+    let port = match cron_port(ctx) {
+        Ok(port) => port,
+        Err(output) => return output,
+    };
+    let draft = cron::CronTaskDraft::from_args(args, &ctx.root.display().to_string());
+    match port.confirm_script(draft) {
+        Ok(outcome) => ToolOutput::ok(serde_json::json!({
+            "id": outcome.task.id,
+            "script": outcome.task.script,
+            "write_dirs": outcome.task.write_dirs,
+            "net_hosts": outcome.task.net_hosts,
+            "effect": outcome.effect.as_str(),
+        })),
         Err(error) => cron_rejected(error),
     }
 }
@@ -4733,8 +4812,28 @@ mod tests {
             .unwrap();
         assert_eq!(
             create["parameters"]["required"],
-            serde_json::json!(["id", "name", "at", "prompt"])
+            serde_json::json!(["id", "name", "at"])
         );
+    }
+
+    /// 脚本任务的批准卡载荷：带 script 对象，网络档由宿主按 net_hosts 算好。
+    #[test]
+    fn cron_create_preview_carries_script_object() {
+        let (root, policy) = fixture_vault("cron-script-preview");
+        let skills: Vec<SkillEntry> = Vec::new();
+        let args = serde_json::json!({
+            "id": "s1", "name": "n", "at": "09:00", "executor": "script",
+            "script": "a.sh", "script_body": "echo hi\n", "write_dirs": ["out"],
+            "net_hosts": ["h.example.test"], "explanation": "说明"
+        });
+        let preview =
+            approval_preview("cron_task_create", &args, &ctx(&root, &policy, &skills)).unwrap();
+        let task = preview.cron_task.unwrap();
+        assert_eq!(task["executor"], "script");
+        assert_eq!(task["script"]["network"], "outbound_unrestricted");
+        assert_eq!(task["script"]["body"], "echo hi\n");
+        assert_eq!(task["script"]["scan"]["status"], "ok");
+        std::fs::remove_dir_all(&root).ok();
     }
 
     /// 没有端口（无人值守运行 / 子运行）时，三件调度工具就是清单外的工具名：不可执行。
@@ -4852,6 +4951,10 @@ mod tests {
             delivery: crate::config::DeliveryPolicy::NotifyThenRun,
             session: crate::config::SessionShape::New,
             paused: false,
+            executor: "agent",
+            script: String::new(),
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
             last_fired: None,
             next_fire: None,
             last_run: None,

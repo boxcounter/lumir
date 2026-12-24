@@ -37,6 +37,7 @@
 //!   不补、不计入 `missed`。
 
 pub mod script_approvals;
+pub mod script_management;
 pub mod script_runner;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -2802,6 +2803,10 @@ pub struct CronTaskDraft {
     pub timeout: Option<serde_json::Value>,
     pub write_dirs: Option<serde_json::Value>,
     pub net_hosts: Option<serde_json::Value>,
+    /// 脚本正文（只用于脚本任务的创建 / 确认；MUST NOT 写进任务配置，见 [`Self::item`]）。
+    pub script_body: Option<serde_json::Value>,
+    /// agent 对脚本的人话说明（只进批准卡，不落盘）。
+    pub explanation: Option<serde_json::Value>,
     pub delivery: Option<serde_json::Value>,
     pub session: Option<serde_json::Value>,
     pub model: Option<serde_json::Value>,
@@ -2829,6 +2834,8 @@ impl CronTaskDraft {
             timeout: value("timeout"),
             write_dirs: value("write_dirs"),
             net_hosts: value("net_hosts"),
+            script_body: value("script_body"),
+            explanation: value("explanation"),
             delivery: value("delivery"),
             session: value("session"),
             model: value("model"),
@@ -2836,7 +2843,7 @@ impl CronTaskDraft {
     }
 
     /// 待校验 / 待写入的任务项：**只含给出的键**（`id` / `at` / `prompt` / `vault` 恒在）。
-    fn item(&self) -> serde_json::Map<String, serde_json::Value> {
+    pub(crate) fn item(&self) -> serde_json::Map<String, serde_json::Value> {
         let mut item = serde_json::Map::new();
         let mut put = |key: &str, value: &Option<serde_json::Value>| {
             if let Some(value) = value {
@@ -2881,7 +2888,7 @@ pub struct CronToolError {
 }
 
 impl CronToolError {
-    fn invalid(issue: CronTaskIssue) -> Self {
+    pub(crate) fn invalid(issue: CronTaskIssue) -> Self {
         Self {
             code: "cron_task_invalid".to_string(),
             message: format!("{}：{}", issue.field, issue.reason),
@@ -2903,7 +2910,7 @@ impl CronToolError {
         }
     }
 
-    fn not_found(id: &str) -> Self {
+    pub(crate) fn not_found(id: &str) -> Self {
         Self {
             code: "cron_task_not_found".to_string(),
             message: format!("任务 id \"{id}\" 不存在"),
@@ -2989,6 +2996,15 @@ pub struct CronCreateOutcome {
 pub struct CronRemoveOutcome {
     pub id: String,
     pub effect: CronEffect,
+    /// 脚本任务删除时的补充说明（脚本文件未能删除等）；不含正文。
+    pub notice: Option<String>,
+}
+
+/// `cron_task_confirm_script` 的回执载荷。
+#[derive(Debug, Clone)]
+pub struct CronConfirmOutcome {
+    pub task: CronTask,
+    pub effect: CronEffect,
 }
 
 /// `cron_task_pause` 的回执载荷。
@@ -3015,6 +3031,11 @@ pub struct CronTaskSummary {
     pub delivery: DeliveryPolicy,
     pub session: SessionShape,
     pub paused: bool,
+    /// 执行者与脚本能力清单摘要（agent 任务时为 `agent` 与空值）；不含脚本正文。
+    pub executor: &'static str,
+    pub script: String,
+    pub write_dirs: Vec<String>,
+    pub net_hosts: Vec<String>,
     /// `last_fired` 的语义是「早于等于该应触发时刻都不再派发」；状态文件缺失 / 损坏时为 `None`
     /// （不报错）。
     pub last_fired: Option<String>,
@@ -3094,6 +3115,11 @@ impl CronTaskSummary {
             "delivery": self.delivery.as_str(),
             "session": self.session.as_str(),
             "paused": self.paused,
+            "executor": self.executor,
+            "script": self.script,
+            "write_dirs": self.write_dirs,
+            "net_hosts": self.net_hosts,
+            "network": script_approvals::NetworkTier::from_hosts(&self.net_hosts).as_str(),
             "last_fired": self.last_fired,
             "next_fire": self.next_fire.as_ref().map(|next| serde_json::json!({
                 "date": next.date,
@@ -3116,6 +3142,20 @@ pub trait CronPort: Send + Sync {
     fn list(&self) -> Result<Vec<CronTaskSummary>, CronToolError>;
     fn remove(&self, id: &str) -> Result<CronRemoveOutcome, CronToolError>;
     fn pause(&self, id: &str, paused: bool) -> Result<CronPauseOutcome, CronToolError>;
+    /// 重新确认脚本（正文 / 能力清单）；默认不支持（测试替身按需覆盖）。
+    fn confirm_script(&self, _draft: CronTaskDraft) -> Result<CronConfirmOutcome, CronToolError> {
+        Err(CronToolError::from_command_error(CommandError::new(
+            "tool_unknown",
+            "此端口不支持脚本确认",
+        )))
+    }
+    /// `cron_task_confirm_script` 的批准卡载荷（读盘与授权记录，不落盘）。
+    fn confirm_preview(&self, _draft: &CronTaskDraft) -> Result<serde_json::Value, CronToolError> {
+        Err(CronToolError::from_command_error(CommandError::new(
+            "tool_unknown",
+            "此端口不支持脚本确认",
+        )))
+    }
 }
 
 /// `days` 的规范化串（`mon,tue,…`）：诊断事件与成功回执共用的唯一写法。
@@ -3168,7 +3208,7 @@ pub fn create_task_at(path: &Path, draft: &CronTaskDraft) -> Result<CronTask, Cr
 }
 
 /// 锁内的新增逻辑：取 `[cron].tasks`、全部 id 查重、单条校验、只推入给出的键。
-fn apply_create(
+pub(crate) fn apply_create(
     root: &mut serde_json::Value,
     item: &serde_json::Value,
 ) -> Result<CronTask, CronToolError> {
@@ -3288,7 +3328,7 @@ fn apply_pause(root: &mut serde_json::Value, id: &str, paused: bool) -> Result<(
 
 /// `[cron].tasks` 的可变槽位（缺失则创建；**形状非法时报错、不覆盖**——那是一份用户手写的
 /// 内容，工具无权按「空表」把它抹掉）。
-fn cron_tasks_mut(
+pub(crate) fn cron_tasks_mut(
     root: &mut serde_json::Value,
 ) -> Result<&mut Vec<serde_json::Value>, CronToolError> {
     let Some(root) = root.as_object_mut() else {
@@ -3341,6 +3381,10 @@ pub fn cron_snapshot(config_path: &Path, state_path: &Path) -> (Vec<CronTaskSumm
                 delivery: task.delivery,
                 session: task.session,
                 paused: task.paused,
+                executor: task.executor.as_str(),
+                script: task.script,
+                write_dirs: task.write_dirs,
+                net_hosts: task.net_hosts,
             }
         })
         .collect();
@@ -3394,7 +3438,7 @@ pub fn create_preview(draft: &CronTaskDraft, now: &LocalNow) -> serde_json::Valu
         .and_then(serde_json::Value::as_str)
         .and_then(SessionShape::parse)
         .unwrap_or_default();
-    serde_json::json!({
+    let mut preview = serde_json::json!({
         "op": "create",
         "id": draft.id.as_ref().and_then(serde_json::Value::as_str).unwrap_or(""),
         "at": at,
@@ -3405,7 +3449,12 @@ pub fn create_preview(draft: &CronTaskDraft, now: &LocalNow) -> serde_json::Valu
         "vault": draft.vault.as_ref().and_then(serde_json::Value::as_str).unwrap_or(""),
         "prompt": draft.prompt.as_ref().and_then(serde_json::Value::as_str).unwrap_or(""),
         "skip_today": skip_today,
-    })
+    });
+    if script_management::wants_script(draft) {
+        preview["executor"] = serde_json::json!("script");
+        preview["script"] = script_management::script_preview(draft, None);
+    }
+    preview
 }
 
 /// 预览用的 `days`：给出且可解析时用给出的（忽略非法项），否则全周（缺省口径）。

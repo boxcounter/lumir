@@ -265,7 +265,9 @@ fn decide_layers(tool: &str, subject: &str, judge: &Judge) -> Verdict {
         t if t == super::tools::POLICY_TOOL_NAME => {
             return Verdict::ask(DecisionReason::PolicyChange)
         }
-        "cron_task_create" | "cron_task_remove" => return Verdict::ask(DecisionReason::CronChange),
+        "cron_task_create" | "cron_task_remove" | "cron_task_confirm_script" => {
+            return Verdict::ask(DecisionReason::CronChange)
+        }
         super::tools::SETTINGS_UPDATE_TOOL_NAME => {
             return Verdict::ask(DecisionReason::SettingsChange)
         }
@@ -3572,6 +3574,7 @@ mod tests {
                     ("settings_update", DecisionReason::SettingsChange),
                     ("cron_task_create", DecisionReason::CronChange),
                     ("cron_task_remove", DecisionReason::CronChange),
+                    ("cron_task_confirm_script", DecisionReason::CronChange),
                 ] {
                     let v = call(
                         &root,
