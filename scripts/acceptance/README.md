@@ -258,7 +258,7 @@ Tavily 与 DeepSeek 之间切后请求改走所选后端）此前只由 Rust `we
 | 授权记录不可写 | `cron-script-approvals.json` 的基名被 `envRelPath` 拒绝，`envWrite` / `mockFill` / `seed.envFiles` / `envChmod` 共用这一个判定点（`lib/util.mjs`）；场景只能用 `file:` 断言**读**它 |
 | 每场景清空 | `resetCronScriptApprovals`（`lib/app.mjs`，`run.mjs` 每场景前调用）删授权记录及原子落盘的 `.tmp` 路径——否则下一场景同 id 任务会继承上一场景的批准 |
 | 手改只收白名单 | `cronTaskEdit.set` / `restart.cronTaskEdit`（见上表） |
-| 注册走真批准卡 | fixture 里的 `cron_task_create` / `cron_task_confirm_script` 都要被真点击「采纳」；批准前断言授权记录、脚本文件、配置项**都不存在** |
+| 注册走真批准卡 | 卡上没有「采纳」：fixture 里的 `cron_task_create` / `cron_task_confirm_script` 都要先真点击卡上的「查看并确认」，等原生模态预览（标题「确认脚本任务：{id}」）出现，再真点击**预览内**的「采纳」；卡内只断言紧凑摘要（可写目录数 / 网络档 / 须先查看提示）与「卡上无采纳钮」，完整能力清单、可读范围、agent 说明、批准对象在预览里断言；批准前与打开预览后都断言授权记录、脚本文件、配置项**都不存在**（重新确认则授权记录仍是旧指纹） |
 
 **触发方式**：不依赖时钟的场景（手改配置 / 收窄 / 回环）用 `$pastMinute` 注册（注册日种子挡住当日触发）+ 面板「立即运行」（来源 `manual`，不读写 `last_fired`）；需要判「未发起类不写 `last_fired`」和「到点后台运行」的场景（1336–1339、1347）用 `$nextMinute` + `silent-run` / `run-then-notify`。
 

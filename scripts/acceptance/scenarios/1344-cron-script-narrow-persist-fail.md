@@ -41,14 +41,16 @@ steps:
     expect:
       - label: "批准卡问句在场（脚本任务在任何档位都问人）"
         ax: { has: "要执行这次 cron_task_create 调用吗？" }
-      - label: "卡上列出可写目录（能力清单是批准对象）"
-        ax: { has: "logs" }
-      - label: "固定标注：agent 的说明仅供理解，不是保证"
-        ax: { has: "仅供理解，不是保证" }
-      - label: "非空 net_hosts：醒目写明网络不受限制"
-        ax: { has: "网络不受限制" }
-      - label: "非空 net_hosts：写明可访问任意主机"
-        ax: { has: "可访问任意主机" }
+      - label: "卡内摘要：可写目录数（完整清单只在模态预览里）"
+        ax: { has: "可写目录：2 个" }
+      - label: "卡内摘要：网络档"
+        ax: { has: "网络不受限制：脚本可访问任意网站" }
+      - label: "卡上提示：采纳前须先查看全部授权事项"
+        ax: { has: "采纳前须先查看全部授权事项" }
+      - label: "卡上主钮是「查看并确认」"
+        ax: { has: "/AXButton \\(查看并确认\\)/" }
+      - label: "卡上没有采纳钮（采纳只在模态预览内，防窄栏误批准）"
+        ax: { not: "/AXButton \\(采纳\\)/" }
       - label: "批准前授权记录不存在（未采纳不落盘，也无预置授权）"
         file: { path: "env:cron-script-approvals.json", exists: false }
       - label: "批准前脚本文件不存在（脚本只在用户采纳后由 Lumir 写入）"
@@ -56,7 +58,39 @@ steps:
       - label: "批准前配置里没有该任务"
         file: { path: "env:config.json", not: "acc-script-persist" }
       - shot: "01-批准卡"
-  - name: "采纳（真实点击批准卡，不预置授权）"
+  - name: "点「查看并确认」打开模态授权预览（卡上没有采纳钮）"
+    do: "click"
+    target: { role: "AXButton", name: "^查看并确认$" }
+  - name: "等模态预览出现"
+    do: "waitFor"
+    waitFor: { has: ["确认脚本任务：acc-script-persist"] }
+    expect:
+      - label: "预览标题带任务 id（原生模态预览已打开）"
+        ax: { has: "确认脚本任务：acc-script-persist" }
+      - label: "预览里列出可写目录（能力清单是批准对象）"
+        ax: { has: "logs" }
+      - label: "预览里列出第二个可写目录"
+        ax: { has: "notes" }
+      - label: "预览写明可读范围：本机大部分文件，不只限本库"
+        ax: { has: "本机大部分文件，不只限本库" }
+      - label: "固定标注：agent 的说明仅供理解，不是保证"
+        ax: { has: "仅供理解，不是保证" }
+      - label: "非空 net_hosts：醒目写明网络不受限制"
+        ax: { has: "网络不受限制" }
+      - label: "非空 net_hosts：写明可访问任意网站"
+        ax: { has: "可访问任意网站" }
+      - label: "非空 net_hosts：写明可外发可读内容"
+        ax: { has: "脚本可将它能读取的内容发送给任意网站" }
+      - label: "声明的网站只说明用途、不限制访问"
+        ax: { has: "声明的网站：x.invalid（仅说明用途，不限制访问）" }
+      - label: "批准对象：新建脚本任务及全部能力"
+        ax: { has: "新建脚本任务及上面的全部能力" }
+      - label: "预览内才有采纳钮"
+        ax: { has: "/AXButton \\(采纳\\)/" }
+      - label: "打开预览不是决定：授权记录仍不存在"
+        file: { path: "env:cron-script-approvals.json", exists: false }
+      - shot: "01b-模态预览"
+  - name: "在预览内采纳（真实点击，不预置授权）"
     do: "click"
     target: { role: "AXButton", name: "^采纳$" }
   - name: "等注册回执回送模型并收尾"
@@ -115,6 +149,8 @@ steps:
         file: { path: "env:cron-state.json", has: "\"status\": \"failed\"" }
       - label: "卡在「未发起」步骤（start）"
         file: { path: "env:cron-state.json", has: "/\"step\":\\s*\"start\"/" }
+      - label: "失败原因：approval_required_for_script（装载期收窄落盘失败 ⇒ 该任务被封，运行一律按需重新批准拒绝）"
+        file: { path: "env:cron-state.json", has: "/\"failure\":\\s*\\{\\s*(?:\"step\":\\s*\"start\",\\s*\"reason\":\\s*\"approval_required_for_script\"|\"reason\":\\s*\"approval_required_for_script\",\\s*\"step\":\\s*\"start\")\\s*\\}/" }
       - label: "脚本没有执行（不在未持久化的收窄状态下运行）"
         file: { path: "logs/acc-out.txt", exists: false }
       - label: "授权记录保持原状（逐字节不变，下次加载重试收窄）"
@@ -132,7 +168,7 @@ steps:
 
 ## 已知边界
 
-- 失败的**原因码**后端未定稿（可能复用既有未发起类码），本场景只判 `failed` + `start` + 未执行 + 授权记录不变，不钉具体码；真机首跑后若原因码固定，应补进断言。
+- 原因码已按后端定稿：装载期收窄落盘失败（`LoadReconcile::PersistFailed`）把该任务登记为封锁，运行时直接以 `approval_required_for_script`（步骤 `start`）收口；与「不运行、授权记录逐字节不变」一起判，不再只判 `failed` + `start`。
 - 每场景开始前 `resetCronScriptApprovals` 会清掉占位目录。
 
 ## 怎么制造「手改」
