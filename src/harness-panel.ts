@@ -13627,6 +13627,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 关闭入口（`document` 径，交还焦点），MUST NOT 让遮罩停在一份已不存在的消息上。
     deps.blocks?.close();
     queueNoteEl = null;
+    // 清除父节点前关闭模态，让浏览器先解除其余界面的不可交互状态。
+    for (const pending of pendingApprovals.values()) closeScriptDialog(pending.element);
     transcript.replaceChildren();
     // 同上一条代际口径（change add-harness-image-click-view-dec08）：放大遮罩里的图属于上一代
     // 渲染面。**清面之后**关（焦点归还据此重查：旧缩略图已离场 → 回落 composer，而不是把焦点
@@ -13647,7 +13649,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 先清 DOM 再 prune（顺序是判据）：此刻 transcript 里的缩略图已离场，composer 仍在场的
     // 图片保持 active；会话级淘汰只释放不再显示的非活跃项。
     imageThumbCache.prune();
-    for (const pending of pendingApprovals.values()) closeScriptDialog(pending.element);
     pendingApprovals.clear();
     decidedApprovals.clear();
     clearSettledApprovalCalls();
