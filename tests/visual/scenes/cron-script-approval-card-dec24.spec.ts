@@ -49,7 +49,12 @@ async function stubHarnessApproval(page: Page, payload: Record<string, unknown>)
     const internals = w.__TAURI_INTERNALS__;
     const invoke = internals.invoke as (cmd: string, args: unknown) => unknown;
     w.__approvals = [] as unknown[];
+    w.__harnessEventHandlerIds = [] as number[];
+    w.__fireHarnessEvent = (payload: unknown) => {
+      for (const id of w.__harnessEventHandlerIds) internals.runCallback(id, { event: "harness:event", id, payload });
+    };
     internals.invoke = async (cmd: string, args: any) => {
+      if (cmd === "plugin:event|listen" && args.event === "harness:event") w.__harnessEventHandlerIds.push(args.handler ?? 0);
       if (cmd === "harness_state") {
         return JSON.stringify({ messages: [], usage: { ctx_pct: 0, cache_pct_session: 0 }, pending_approvals: [pending], warn_ctx_pct: 85, in_flight: true });
       }
@@ -183,7 +188,7 @@ test("重新确认：离线 → 不受限以网络能力为批准对象，不是
 test("重新确认：能力不变 ⇒ 批准对象是内容变更", async ({ page }) => {
   const card = await openCard(page, "zh", confirmPayload(script({ change: { kind: "content", added_write_dirs: [], network_from: "outbound_unrestricted", network_to: "outbound_unrestricted" } })));
   const dialog = await openDialog(page, card);
-  await expect(dialog.locator(".lumir-hp-script-subject")).toContainText("内容变更（能力清单不变）");
+  await expect(dialog.locator(".lumir-hp-script-subject")).toContainText("内容变更（能力未扩大）");
 });
 
 test("扫描失败仅提示，不阻断采纳", async ({ page }) => {
@@ -270,4 +275,68 @@ test("语言切换：卡与预览文案重取、全文展开态保留", async ({
   const dialog = await openDialog(page, card);
   await expect(dialog.locator(".lumir-hp-script-dialog-title")).toHaveText("Approve script task: 拉取数据");
   await expect(dialog.locator("button[data-act=back]")).toHaveText("Back");
+});
+
+test("收窄重确认：不受限 → 离线以 content 下发可采纳；反向以 content 下发矛盾、禁止采纳", async ({ page }) => {
+  const narrow = confirmPayload(script({ net_hosts: [], network: "offline", change: { kind: "content", added_write_dirs: [], network_from: "outbound_unrestricted", network_to: "offline" } }));
+  const card = await openCard(page, "zh", narrow);
+  await expect(card.locator(".lumir-hp-script-compact-net")).toHaveText("网络关闭");
+  const dialog = await openDialog(page, card);
+  await expect(dialog.locator(".lumir-hp-script-invalid")).toHaveCount(0);
+  await expect(dialog.locator(".lumir-hp-script-subject")).toContainText("内容变更（能力未扩大）");
+  await expect(dialog.locator(".lumir-hp-script-net")).toHaveText("网络关闭（运行时强制）");
+  await dialog.locator("button[data-act=approve]").click();
+  expect(await approvals(page)).toEqual([{ request_id: "ap-script-confirm", approved: true }]);
+});
+
+test("反向：离线 → 不受限 以 content 下发 ⇒ 采纳禁用", async ({ page }) => {
+  const widen = confirmPayload(script({ change: { kind: "content", added_write_dirs: [], network_from: "offline", network_to: "outbound_unrestricted" } }));
+  const card = await openCard(page, "zh", widen);
+  const dialog = await openDialog(page, card);
+  await expect(dialog.locator(".lumir-hp-script-invalid")).toBeVisible();
+  await expect(dialog.locator("button[data-act=approve]")).toBeDisabled();
+  await dialog.locator("button[data-act=approve]").click({ force: true });
+  expect(await approvals(page)).toEqual([]);
+});
+
+test("预览打开时切语言：全文展开、焦点、滚动位置保留", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 500 });
+  const card = await openCard(page, "zh", createPayload(script({ body: BODY + "\n" + "line\n".repeat(80) })));
+  const dialog = await openDialog(page, card);
+  const summary = dialog.locator(".lumir-hp-script-summary");
+  await summary.click();
+  await summary.focus();
+  const body = dialog.locator(".lumir-hp-script-dialog-body");
+  await body.evaluate((el) => { el.scrollTop = 120; });
+  const before = await body.evaluate((el) => el.scrollTop);
+  expect(before).toBeGreaterThan(0);
+  await page.keyboard.press("Meta+Shift+L");
+  await expect(dialog.locator(".lumir-hp-script-dialog-title")).toHaveText("Approve script task: 拉取数据");
+  await expect(dialog.locator(".lumir-hp-script-body")).toHaveAttribute("open", "");
+  await expect(dialog.locator(".lumir-hp-script-summary")).toBeFocused();
+  expect(await body.evaluate((el) => el.scrollTop)).toBe(before);
+});
+
+test("轮次结束撤卡时关闭预览：无残留模态、页面可交互、未发决策", async ({ page }) => {
+  const card = await openCard(page, "zh", createPayload(script()));
+  const dialog = await openDialog(page, card);
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => (window as any).__fireHarnessEvent({ type: "done" }));
+  await expect(page.locator(".lumir-hp-approval")).toHaveCount(0);
+  expect(await page.evaluate(() => document.querySelector("dialog:modal") === null)).toBe(true);
+  expect(await approvals(page)).toEqual([]);
+  await page.locator(".lumir-hp-composer, .lumir-hp-input, textarea").first().click();
+});
+
+test("⌃G：只关预览本身，不收起面板、不撤卡、不决策", async ({ page }) => {
+  const card = await openCard(page, "zh", createPayload(script()));
+  const dialog = await openDialog(page, card);
+  await page.keyboard.press("Control+g");
+  await expect(dialog).toBeHidden();
+  await expect(card).toBeVisible();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  expect(await approvals(page)).toEqual([]);
+  // 预览关掉后再按 ⌃G：回到既有归属（不因预览残留而多关一层）。
+  await page.keyboard.press("Control+g");
+  await expect(card).toBeVisible();
 });

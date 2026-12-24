@@ -58,6 +58,12 @@ test("confirm_script 必须带 change；change 与能力不一致 ⇒ invalid", 
   assert.equal(parseCronTaskPreview({ op: "confirm_script", id: "t1", script: script() })?.script?.invalid, true);
   assert.equal(c({ kind: "expand", added_write_dirs: [], network_from: "offline", network_to: "outbound_unrestricted" })?.script?.invalid, false);
   assert.equal(c({ kind: "content", added_write_dirs: [], network_from: "outbound_unrestricted", network_to: "outbound_unrestricted" })?.script?.invalid, false);
+  // 收窄重确认：content 允许 不受限 → 离线（只收窄）；反向 离线 → 不受限 以 content 下发仍矛盾。
+  const off = script({ net_hosts: [], network: "offline" });
+  assert.equal(c({ kind: "content", added_write_dirs: [], network_from: "outbound_unrestricted", network_to: "offline" }, off)?.script?.invalid, false);
+  assert.equal(c({ kind: "content", added_write_dirs: [], network_from: "offline", network_to: "outbound_unrestricted" })?.script?.invalid, true);
+  assert.equal(c({ kind: "content", added_write_dirs: [], network_from: "outbound_unrestricted", network_to: "offline" })?.script?.invalid, true);
+  assert.equal(c({ kind: "content", added_write_dirs: ["x"], network_from: "outbound_unrestricted", network_to: "offline" }, off)?.script?.invalid, true);
   assert.equal(c({ kind: "content", added_write_dirs: ["x"], network_from: "outbound_unrestricted", network_to: "outbound_unrestricted" })?.script?.invalid, true);
   assert.equal(c({ kind: "expand", added_write_dirs: [], network_from: "outbound_unrestricted", network_to: "outbound_unrestricted" })?.script?.invalid, true);
   assert.equal(c({ kind: "expand", added_write_dirs: [], network_from: "offline", network_to: "offline" }, script({ net_hosts: [], network: "offline" }))?.script?.invalid, true);

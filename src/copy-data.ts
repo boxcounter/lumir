@@ -3764,7 +3764,7 @@ const COPY_TABLE = {
   D1511: { zh: "{seconds} 秒", en: "{seconds} s" },
   D1512: { zh: "批准对象", en: "What you approve" },
   D1513: { zh: "新建脚本任务及上面的全部能力", en: "A new script task with all capabilities above" },
-  D1514: { zh: "内容变更（能力清单不变）", en: "Content change (capabilities unchanged)" },
+  D1514: { zh: "内容变更（能力未扩大）", en: "Content change (no capabilities added)" },
   D1515: { zh: "新增的能力", en: "Added capabilities" },
   D1516: { zh: "新增可写目录：{dirs}", en: "New writable folders: {dirs}" },
   D1517: { zh: "网络：离线 → 不受限（可访问任意网站，可外发可读内容）", en: "Network: offline → unrestricted (any website; readable content can be sent out)" },

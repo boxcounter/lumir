@@ -1376,7 +1376,7 @@
 | D1511 | 批准卡 · 脚本任务 | 作者 | {seconds} 秒 | {seconds} s | change add-cron-script-executor-dec22：脚本任务批准卡与行内摘要。 |
 | D1512 | 批准卡 · 脚本任务 | 作者 | 批准对象 | What you approve | change add-cron-script-executor-dec22：脚本任务批准卡与行内摘要。 |
 | D1513 | 批准卡 · 脚本任务 | 作者 | 新建脚本任务及上面的全部能力 | A new script task with all capabilities above | change add-cron-script-executor-dec22：脚本任务批准卡与行内摘要。 |
-| D1514 | 批准卡 · 脚本任务 | 作者 | 内容变更（能力清单不变） | Content change (capabilities unchanged) | change add-cron-script-executor-dec22：脚本任务批准卡与行内摘要。 |
+| D1514 | 批准卡 · 脚本任务 | 作者 | 内容变更（能力未扩大） | Content change (no capabilities added) | change add-cron-script-executor-dec22：脚本任务批准卡与行内摘要。 |
 | D1515 | 批准卡 · 脚本任务 | 作者 | 新增的能力 | Added capabilities | change add-cron-script-executor-dec22：脚本任务批准卡与行内摘要。 |
 | D1516 | 批准卡 · 脚本任务 | 作者 | 新增可写目录：{dirs} | New writable folders: {dirs} | change add-cron-script-executor-dec22：脚本任务批准卡与行内摘要。 |
 | D1517 | 批准卡 · 脚本任务 | 作者 | 网络：离线 → 不受限（可访问任意网站，可外发可读内容） | Network: offline → unrestricted (any website; readable content can be sent out) | change add-cron-script-executor-dec22：脚本任务批准卡与行内摘要。 |

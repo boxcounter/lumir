@@ -210,7 +210,7 @@ import type {
   VaultActivityStore,
 } from "./harness-activity";
 import { createFollowController } from "./harness-scroll-lock";
-import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { escapeRouter, quitDisposition, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 import { bindFocusLeave, bindPopupNav, isCtrlLineKey, pointerCoordsChanged, pointerRowIndex } from "./popup-nav";
 import type { FollowState } from "./harness-scroll-lock";
 import {
@@ -1437,7 +1437,9 @@ export function parseScriptTaskPreview(value: unknown, op: CronTaskPreview["op"]
       invalid = true;
     } else {
       if (declared !== undefined && to !== declared) invalid = true;
-      if (kind === "content" && (added.length > 0 || from !== to)) invalid = true;
+      // content = 能力未扩大：不新增目录；网络不变，或只从不受限收窄到离线（宿主已原子收窄）。
+      // 离线 → 不受限必须走 expand，以 content 下发即矛盾。
+      if (kind === "content" && (added.length > 0 || (from !== to && !(from === "outbound_unrestricted" && to === "offline")))) invalid = true;
       if (kind === "expand" && added.length === 0 && !(from === "offline" && to === "outbound_unrestricted")) invalid = true;
       change = { kind, added_write_dirs: added, network_from: from, network_to: to };
     }
@@ -1949,6 +1951,12 @@ function renderCronTaskBlock(el: HTMLElement, preview: CronTaskPreview): void {
     nodes.push(note);
   }
   el.replaceChildren(...nodes);
+}
+
+/** 撤卡 / 清面前关掉该卡挂着的模态预览（不留顶层残影与惰性页面）。 */
+function closeScriptDialog(card: HTMLElement): void {
+  const dialog = card.querySelector<HTMLDialogElement>(".lumir-hp-script-dialog");
+  if (dialog?.open === true) dialog.close();
 }
 
 /** 卡内紧凑摘要：网络档（不受限时醒目）+ 可写目录数 + 「须先查看」提示。卡上没有采纳钮，
@@ -10912,7 +10920,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (back !== null) back.textContent = t("D1543");
     const dialogBody = pending.element.querySelector<HTMLElement>(".lumir-hp-script-dialog-body");
     if (dialogBody !== null && pending.cronTask?.script !== undefined) {
+      // 预览打开时切语言：保留全文展开态（renderScriptBlock 自读）、焦点与滚动位置。
+      const scrollTop = dialogBody.scrollTop;
+      const summaryFocused = document.activeElement?.classList.contains("lumir-hp-script-summary") === true &&
+        dialogBody.contains(document.activeElement);
       renderScriptDetail(dialogBody, pending.cronTask, pending.cronTask.script);
+      dialogBody.scrollTop = scrollTop;
+      if (summaryFocused) dialogBody.querySelector<HTMLElement>(".lumir-hp-script-summary")?.focus({ preventScroll: true });
     }
     const dialogTitle = pending.element.querySelector(".lumir-hp-script-dialog-title");
     if (dialogTitle !== null && pending.cronTask !== undefined) {
@@ -11076,6 +11090,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   function withdrawPendingApprovals(reason: "aborted" | "unfinished" | "stale"): void {
     const labelKey = reason === "aborted" ? "D383" : "D977";
     for (const pending of pendingApprovals.values()) {
+      closeScriptDialog(pending.element);
       pending.element.remove();
       pending.wrap.replaceWith(pending.row);
       pending.row.classList.remove("is-waiting");
@@ -11301,8 +11316,19 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       foot.append(dialogApprove, dialogReject, back);
       dialog.append(head, body, foot);
       // Esc 由原生模态 dialog 处理（关闭、不决策）；只拦冒泡，免得面板 / 编辑器的全局 Esc 再处理一遍。
+      // ⌃G 与 Esc 同口径（escape-router 的唯一准入）：模态预览打开时只关预览自己，MUST NOT 冒泡到
+      // 窗口级路由去关压在模态之下的别的层。
+      const modalEl = dialog;
       dialog.addEventListener("keydown", (event: KeyboardEvent) => {
-        if (event.key === "Escape") event.stopPropagation();
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          return;
+        }
+        if (quitDisposition(event) === "close") {
+          event.preventDefault();
+          event.stopPropagation();
+          modalEl.close();
+        }
       });
     }
     actions.append(approve, reject);
@@ -13621,6 +13647,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 先清 DOM 再 prune（顺序是判据）：此刻 transcript 里的缩略图已离场，composer 仍在场的
     // 图片保持 active；会话级淘汰只释放不再显示的非活跃项。
     imageThumbCache.prune();
+    for (const pending of pendingApprovals.values()) closeScriptDialog(pending.element);
     pendingApprovals.clear();
     decidedApprovals.clear();
     clearSettledApprovalCalls();
