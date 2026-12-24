@@ -154,21 +154,24 @@ steps:
         file:
           path: "env:logs/*.jsonl"
           count: { pattern: "/^.*\"event\":\"cron_notified\".*\"kind\":\"trigger\".*$/", exact: 0 }
-  - name: "点击结果通知横幅（真实点击）"
-    do: "clickNotification"
-    title: "验收脚本任务"
-    body: "已完成"
-  - name: "等点击被处理"
+  - name: "按真实结果通知台账模拟点击（仅验证应用端处理，不验证 OS 点击）"
+    do: "simulateNotificationTap"
+    task: "acc-script-rtn"
+    kind: "result"
+    timeoutMs: 30000
+  - name: "收起通知中心，避免遮挡验收窗口"
+    do: "closeNotificationCenter"
+  - name: "等结果通知通过应用内处置链打开任务列表"
     do: "waitForFile"
     waitForFile:
       path: "env:logs/*.jsonl"
-      jsonl: { event: "cron_click", task: "acc-script-rtn", ok: "true" }
+      jsonl: { event: "cron_click", task: "acc-script-rtn", ok: "true", action: "open-tasks", source: "in-process", simulated: "true" }
     timeoutMs: 30000
     expect:
-      - label: "点击链路被处理（cron_click ok=true）"
+      - label: "当前结果通知被处理，动作明确为打开任务列表"
         file:
           path: "env:logs/*.jsonl"
-          jsonl: { event: "cron_click", task: "acc-script-rtn", ok: "true" }
+          jsonl: { event: "cron_click", task: "acc-script-rtn", ok: "true", action: "open-tasks", source: "in-process", simulated: "true" }
       - label: "点击没有走恢复会话（脚本运行无会话）"
         file: { path: "env:logs/*.jsonl", not: "\"action\":\"open-session\"" }
       - label: "点击不重跑（completed 记录仍只有一条）"
@@ -201,6 +204,6 @@ steps:
 
 ## 已知边界
 
-- 点击结果通知只能在打包实例上判（同场景 171）；`requires: bundle`。
-- 「只打开任务列表」的判据是点击诊断里没有 `open-session` 动作 + 面板「全部任务」在场；点击动作的具体名字后端未定稿，故不正向匹配。
+- 保留 `waitForNotification` 验证横幅投递；通过验收包的 `simulateNotificationTap` 从真实台账读取本任务的 `result` 通知编号。不会要求人点击横幅。
+- 必须命中同一任务 `action=open-tasks`、`source=in-process`、`simulated=true` 的成功记录，且面板出现「全部任务」，没有恢复会话或重跑。此处不证明系统点击或冷启动。
 - 此场景未经真机运行（本批只做静态校验与单测）。

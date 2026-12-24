@@ -6250,3 +6250,25 @@ test("反向必红 1335：cron_run_skipped(vault_unregistered)、零 started、�
     red: '{"last_fired":"2026-12-21","tasks":{}}\n',
   });
 });
+
+test("脚本结果通知沿用真投递，模拟点击必须打开任务列表且不能恢复会话", async () => {
+  const root = tmpRoot("script-result-tap");
+  useTmpEnv(root);
+  const scenario = await loadScenario(path.join(repoRoot(), "scripts/acceptance/scenarios/1336-cron-script-run-then-notify.md"));
+  const steps = scenario.steps;
+  const tap = steps.findIndex((step) => step.do === "simulateNotificationTap");
+  assert.ok(tap > 0 && steps.slice(0, tap).some((step) => step.do === "waitForNotification"), "先验证实际投递，再走模拟 tap");
+  assert.ok(!steps.some((step) => step.do === "clickNotification"), "本场景不要求人点系统通知");
+  assert.equal(steps[tap].kind, "result");
+  assert.equal(steps[tap].task, "acc-script-rtn");
+  assert.equal(steps[tap].requestId, undefined, "请求编号必须由真实通知台账解析");
+  const click = steps.slice(tap + 1).find((s) => s.waitForFile?.jsonl?.event === "cron_click");
+  const predicate = click.expect.find((e) => e.file?.jsonl?.event === "cron_click").file.jsonl;
+  assert.deepEqual(click.waitForFile.jsonl, predicate);
+  const accepted = { event: "cron_click", task: "acc-script-rtn", ok: "true", action: "open-tasks", source: "in-process", simulated: "true" };
+  for (const change of [{ action: "open-session" }, { ok: "false" }, { task: "other" }, { simulated: undefined }, { source: "relaunch" }]) {
+    await redGreen(root, `模拟结果点击 ${Object.keys(change)[0]}`, { jsonl: predicate }, {
+      green: cronLogLine(accepted), red: cronLogLine({ ...accepted, ...change }),
+    });
+  }
+});

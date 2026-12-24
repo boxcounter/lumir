@@ -881,7 +881,7 @@ tick 随 `mark_fired` / `persist_state` 原子落盘（结果 / 失败通知同�
 **探针缺席的判据**：等不到回执 ⇒ `InfraError`（该场 INVALID、整轮退出码 2），不是产品 FAIL；重建验收副本
 （`node scripts/acceptance/build-bundle.mjs`）即可。
 
-**已用它替换人工点击的场景**：1324 / 1325 的通知点击；1332 是它的最小验证场景（到点通知 → 模拟 tap →
+**已用它替换人工点击的场景**：1324 / 1325 的落地通知点击、1336 的脚本结果通知点击；1332 是它的最小验证场景（到点通知 → 模拟 tap →
 `cron_click(ok=true, action=run, simulated=true)` + `cron_run_started(trigger=click)`，全自动）。
 252（应用退出后点击）尚未迁移：见该场景文件与本小节的「跨进程段落」。
 
@@ -1636,7 +1636,7 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
   「点不到」写成 PASS 等于放弃「click = intent」这条唯一判据。要恢复自动化，先确认系统侧能给出
   「条目常驻 + 可点坐标」或「AXPress = 打开」，再改 `clickNotification` 的实现，而不是改断言。
   **2026-12-23 起（change add-acceptance-tap-probe-dec23）**：点击段不再靠 `clickNotification` 的 AXPress——
-  `do: simulateNotificationTap` 把一条模拟响应送进**与真实 tap 同一条链路**，1324 / 1325 / 1332 已改用它；
+  `do: simulateNotificationTap` 把一条模拟响应送进**与真实 tap 同一条链路**，1324 / 1325 / 1332 / 1336 已改用它；
   OS 级的「点通知 → usernoted 投递响应 / 拉起进程」那一小段仍只能人工（见「模拟点击探针」小节）。
 
 - **跑批环境会在场景中段整页重载（M359 已闭环）**：同机别的 agent 在自己的 worktree 里 checkout /
