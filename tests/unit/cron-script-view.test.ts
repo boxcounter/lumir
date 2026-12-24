@@ -69,10 +69,42 @@ test("agent 任务不带脚本标记，行为不变", () => {
   assert.equal(taskRows([agent])[0].script, false);
 });
 
-test("旧读数缺 executor：记录带 script 事实时仍按脚本行处理", () => {
-  const legacy = task([run({ script: { exit_code: 0 } })], { executor: undefined });
-  assert.equal(todayRows([legacy], NOW)[0].script, true);
-  assert.equal(taskRows([legacy])[0].script, true);
+test("旧任务缺 executor：按 agent 模型处理，不因历史记录带 script 就把整个任务当脚本", () => {
+  const legacy = task([run({ session_id: "s-1" }), run({ started_at: at(10, 0), script: { exit_code: 0 } })], {
+    executor: undefined,
+  });
+  const rows = todayRows([legacy], NOW);
+  assert.equal(rows[0].script, false);
+  assert.equal(rows[0].action, "open");
+  assert.equal(rows[1].script, true, "这条记录自己带 script 事实");
+  assert.equal(taskRows([legacy])[0].script, false, "任务行只看当前执行者");
+  assert.equal(isScriptTask(legacy), false);
+});
+
+test("混用：脚本任务里的历史 agent 记录按自己判断（保留会话动作），agent 任务里的历史脚本记录按自己判断（无会话）", () => {
+  const nowScript = task(
+    [run({ started_at: at(8, 0), session_id: "s-old" }), run({ started_at: at(9, 0), script: { exit_code: 0 } })],
+    { executor: "script" },
+  );
+  const a = todayRows([nowScript], NOW);
+  assert.equal(a[0].script, false);
+  assert.equal(a[0].sessionId, "s-old");
+  assert.equal(a[0].action, "open");
+  assert.equal(a[1].script, true);
+  assert.equal(a[1].action, null);
+  assert.equal(taskRows([nowScript])[0].script, true);
+
+  const nowAgent = task(
+    [run({ started_at: at(8, 0), script: { exit_code: 2 }, status: "failed", failure: { step: "run", reason: "exit_nonzero" }, session_id: "x" }), run({ started_at: at(9, 0), session_id: "s-new" })],
+    { executor: "agent" },
+  );
+  const b = todayRows([nowAgent], NOW);
+  assert.equal(b[0].script, true);
+  assert.equal(b[0].sessionId, null);
+  assert.equal(failureDetail(nowAgent, 0).step, "脚本执行");
+  assert.equal(b[1].script, false);
+  assert.equal(b[1].action, "open");
+  assert.equal(failureDetail(task([run({ status: "failed", failure: { step: "run", reason: "model" } })], { executor: "script" }), 0).step, "跑到一半", "没有 script 事实的失败记录不叫脚本执行");
 });
 
 test("失败归类：每个脚本原因码给人话，步骤 run 叫「脚本执行」", () => {
@@ -91,7 +123,7 @@ test("失败归类：每个脚本原因码给人话，步骤 run 叫「脚本执
   };
   for (const [reason, text] of Object.entries(expected)) {
     const step = ["exit_nonzero", "timeout", "write_out_of_scope"].includes(reason) ? "run" : "start";
-    const subject = task([run({ status: "failed", failure: { step, reason } })]);
+    const subject = task([run({ status: "failed", failure: { step, reason }, script: {} })]);
     const detail = failureDetail(subject, 0);
     assert.equal(detail.reason, text, reason);
     assert.equal(detail.step, step === "run" ? "脚本执行" : "还没开始跑", reason);

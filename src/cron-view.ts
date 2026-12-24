@@ -64,7 +64,7 @@ export interface CronTask {
   /** 小时间隔（缺省 = 每日一次）。 */
   every_hours: number | null;
   delivery: string;
-  /** 执行者（`agent` 缺省 / `script`）；旧读数缺键按 agent 处理。 */
+  /** 执行者（后端 `cron_list` 恒输出：`agent` / `script`）；缺键的旧任务按 agent 模型处理。 */
   executor?: string;
   paused: boolean;
   next_fire: { date: string; minutes: number } | null;
@@ -245,9 +245,10 @@ export function isScriptTask(task: CronTask): boolean {
   return task.executor === "script";
 }
 
-/** 这次运行是脚本运行：任务是脚本任务，或记录里带脚本事实。 */
-function isScriptRun(task: CronTask, run: CronRun): boolean {
-  return isScriptTask(task) || (run.script !== undefined && run.script !== null);
+/** 这次运行是脚本运行：只看这条记录自己的 `script` 事实。任务当前的执行者可以被改过
+ *  （agent ↔ script），历史记录各按自己的事实判断，MUST NOT 由任务当前执行者回推。 */
+function isScriptRun(run: CronRun): boolean {
+  return run.script !== undefined && run.script !== null;
 }
 
 /** 耗时的人话（毫秒 / 秒 / 分秒三档；只做显示换算）。 */
@@ -305,7 +306,7 @@ export function failureDetail(task: CronTask, index: number): FailureDetail {
     (next) => next.retry && dateKey(next.started_at) === dateKey(run.started_at),
   ).length;
   // 脚本运行的「跑到一半」叫「脚本执行」（change add-cron-script-executor-dec22 §4.2）。
-  const scriptRunStep = isScriptRun(task, run) && run.failure?.step === "run";
+  const scriptRunStep = isScriptRun(run) && run.failure?.step === "run";
   return {
     time: t("D1423", { time: clock(run.started_at) }),
     vault: run.vault === undefined ? null : run.vault,
@@ -410,7 +411,7 @@ function rowOf(flat: FlatRun): TimelineRow {
   const { task, run, index } = flat;
   const key = `${task.id}:${index}`;
   const time = clock(run.started_at);
-  const script = isScriptRun(task, run);
+  const script = isScriptRun(run);
   // 脚本运行没有会话：即使读数里带了 session_id 也不当作可打开的会话。
   const sessionId = script ? null : run.session_id;
   // 后端无回报时省略 landing 键（读作 undefined）；这里归一成 null，下游判「无落地目标」。
@@ -614,7 +615,7 @@ export function taskRows(tasks: readonly CronTask[]): TaskRow[] {
       vault: vaultNameOf(task),
       unregisteredHint: unregisteredHintOf(task),
       askTierHint: askTierHintOf(task),
-      script: isScriptTask(task) || task.runs.some((run) => run.script !== undefined && run.script !== null),
+      script: isScriptTask(task),
       line2: `${frequency} · ${how}`,
       todayTokens,
       frequency,

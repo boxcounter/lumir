@@ -84,7 +84,7 @@ function scriptFixture() {
   };
 }
 
-async function stubCron(page: Page): Promise<void> {
+async function stubCron(page: Page, fixture: unknown = scriptFixture()): Promise<void> {
   await page.addInitScript((payload) => {
     const w = window as unknown as Record<string, any>;
     const invoke = w.__TAURI_INTERNALS__.invoke as (cmd: string, args: unknown) => unknown;
@@ -98,15 +98,15 @@ async function stubCron(page: Page): Promise<void> {
       }
       return invoke(cmd, args);
     };
-  }, scriptFixture());
+  }, fixture);
 }
 
-async function boot(page: Page): Promise<void> {
+async function boot(page: Page, fixture: unknown = scriptFixture()): Promise<void> {
   await stubTauri(page, {
     entries: [{ path: "doc.md", kind: "file", size: DOC.length, mtime_ms: 0 }],
     files: { "doc.md": DOC },
   });
-  await stubCron(page);
+  await stubCron(page, fixture);
   await page.goto("/");
   await page.locator('.ft-row[title="doc.md"]').click();
   await page.evaluate(() => {
@@ -156,14 +156,6 @@ test("脚本任务：行与记录显示脚本标记、退出码、耗时与失�
   await page.keyboard.press("Escape");
   await taskRows.filter({ hasText: "晨间摘要" }).locator(".cron-more").click();
   await expect(panel.locator(".cron-menu .cron-menu-item").last()).toHaveText("打开会话");
-
-  const reviewShotsDir = process.env.LUMIR_REVIEW_SHOTS_DIR;
-  for (const width of [1200, 700, 560]) {
-    await page.setViewportSize({ width, height: 800 });
-    const fits = await panel.evaluate((node) => node.scrollWidth <= node.clientWidth);
-    expect(fits, "任务面板无横向溢出").toBe(true);
-    if (reviewShotsDir) await page.screenshot({ path: `${reviewShotsDir}/script-panel-${width}.png` });
-  }
 });
 
 test("cron:open_tasks：面板关着时打开并展开全部任务；不发任何运行 / 会话 / 切库命令；面板已开时不重复打开", async ({ page }) => {
@@ -190,3 +182,135 @@ test("cron:open_tasks：面板关着时打开并展开全部任务；不发任�
   await expect(panel).toBeVisible();
   await expect(panel.locator('[data-section="tasks"] .cron-toggle')).toHaveAttribute("aria-expanded", "true");
 });
+
+const SCRIPT_TASK = {
+  id: "tidy",
+  name: "整理草稿目录",
+  vault: "/tmp/lumir-visual-synthetic",
+  at: "08:00",
+  days: ALL_DAYS,
+  every_hours: null,
+  delivery: "run-then-notify",
+  executor: "script",
+  paused: false,
+  next_fire: null,
+  last_run: null,
+};
+
+/** 验收图一：只有脚本任务，今天一次成功 + 一次越界失败（记录与任务执行者一致）。 */
+function detailFixture() {
+  return {
+    has_tasks: true,
+    failed_count: 1,
+    pending_count: 0,
+    runs_max: 10,
+    tasks: [
+      {
+        ...SCRIPT_TASK,
+        runs: [
+          runSeed({
+            started_at: todayAt(8, 0),
+            script: { exit_code: 0, duration_ms: 3200, write_dirs: ["drafts"], net: "offline" },
+          }),
+          runSeed({
+            started_at: todayAt(10, 0),
+            status: "failed",
+            failure: { step: "run", reason: "write_out_of_scope" },
+            script: { exit_code: 1, duration_ms: 450, write_dirs: ["drafts"], net: "offline", denied_path: "notes/private/a.md" },
+          }),
+        ],
+      },
+    ],
+  };
+}
+
+/** 验收图二：今天没有运行（脚本记录在昨天），「全部任务」里一条脚本任务 + 一条 agent 任务。 */
+function menuFixture() {
+  return {
+    has_tasks: true,
+    failed_count: 0,
+    pending_count: 0,
+    runs_max: 10,
+    tasks: [
+      {
+        ...SCRIPT_TASK,
+        runs: [
+          runSeed({
+            started_at: todayAt(8, 0) - 24 * 60 * 60 * 1000,
+            script: { exit_code: 0, duration_ms: 3200, write_dirs: ["drafts"], net: "offline" },
+          }),
+        ],
+      },
+      {
+        id: "digest",
+        name: "晨间摘要",
+        vault: "/tmp/lumir-visual-synthetic",
+        at: "08:30",
+        days: ALL_DAYS,
+        every_hours: null,
+        delivery: "run-then-notify",
+        executor: "agent",
+        paused: false,
+        next_fire: null,
+        last_run: null,
+        runs: [runSeed({ started_at: todayAt(8, 31) - 24 * 60 * 60 * 1000, session_id: "s-synthetic-1" })],
+      },
+    ],
+  };
+}
+
+/** 面板主体没滚动，且目标元素整个落在面板与视口之内（不是滚动中间态、不被裁）。 */
+async function expectWhole(page: Page, targets: ReturnType<Page["locator"]>[]): Promise<void> {
+  const panel = page.locator("#lumir-cron-popover");
+  expect(await panel.locator(".cron-popover-body").evaluate((n) => n.scrollTop), "面板未滚动").toBe(0);
+  const pb = (await panel.boundingBox())!;
+  const vp = page.viewportSize()!;
+  for (const target of targets) {
+    const box = (await target.boundingBox())!;
+    expect(box, "目标在场").not.toBeNull();
+    expect(box.y).toBeGreaterThanOrEqual(pb.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(pb.y + pb.height + 0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(pb.x + pb.width + 0.5);
+    expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+  }
+}
+
+for (const width of [1200, 700, 560]) {
+  test(`验收图一（${width}）：未滚动时完整显示脚本标记、退出码与耗时、越界失败展开的被拒路径与「再试一次」`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await boot(page, detailFixture());
+    await page.locator(".modeline-cron").click();
+    const panel = page.locator("#lumir-cron-popover");
+    await expect(panel).toBeVisible();
+    const rows = panel.locator('[data-section="today"] .cron-row:not(.cron-row-next)');
+    await expect(rows).toHaveCount(2);
+    await rows.nth(1).locator(".cron-row-main").click();
+    const detail = rows.nth(1).locator(".cron-detail");
+    await expect(rows.locator(".cron-tag")).toHaveText(["脚本", "脚本"]);
+    await expect(rows.nth(0).locator(".cron-row-meta")).toHaveText("退出码 0 · 耗时 3.2 秒");
+    await expect(rows.nth(1).locator(".cron-row-meta")).toHaveText("退出码 1 · 耗时 450 毫秒");
+    await expect(detail).toContainText("notes/private/a.md");
+    const retry = detail.getByRole("button", { name: "再试一次" });
+    await expect(retry).toBeVisible();
+    await expectWhole(page, [rows.nth(0), rows.nth(1), detail, retry]);
+    const shots = process.env.LUMIR_REVIEW_SHOTS_DIR;
+    if (shots) await page.screenshot({ path: `${shots}/script-panel-detail-${width}.png` });
+  });
+
+  test(`验收图二（${width}）：全部任务里脚本行的菜单只有暂停与立即运行`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await boot(page, menuFixture());
+    await page.locator(".modeline-cron").click();
+    const panel = page.locator("#lumir-cron-popover");
+    await expect(panel).toBeVisible();
+    await panel.locator('[data-section="tasks"] .cron-toggle').click();
+    const scriptRow = panel.locator('[data-section="tasks"] .cron-sub > .cron-row').filter({ hasText: "整理草稿目录" });
+    await expect(scriptRow.locator(".cron-tag")).toHaveText("脚本");
+    await scriptRow.locator(".cron-more").click();
+    const items = panel.locator(".cron-menu .cron-menu-item");
+    await expect(items).toHaveText(["暂停", "立即运行"]);
+    await expectWhole(page, [scriptRow, panel.locator(".cron-menu")]);
+    const shots = process.env.LUMIR_REVIEW_SHOTS_DIR;
+    if (shots) await page.screenshot({ path: `${shots}/script-panel-menu-${width}.png` });
+  });
+}
