@@ -7594,4 +7594,190 @@ mod tests {
             .all(|event| event["type"] != "approval_request"));
         let _ = std::fs::remove_dir_all(&fixture.root);
     }
+    /// 合成调度端口：只记录 `create` / `confirm_script` 收到的宿主 revision。预览侧
+    /// （`create_binding` / `confirm_preview`）给出两个互不相同的唯一值，转交断了或串了
+    /// 都会读到别的值。
+    struct RevisionPort {
+        calls: std::sync::Mutex<Vec<(&'static str, Option<String>)>>,
+    }
+
+    const CREATE_REVISION: &str = "rev-create-7f3a";
+    const CONFIRM_REVISION: &str = "rev-confirm-91c4";
+
+    fn synthetic_cron_task(id: &str) -> crate::config::CronTask {
+        crate::config::CronTask {
+            id: id.to_string(),
+            name: "synthetic".to_string(),
+            vault: "/tmp/synthetic-vault".to_string(),
+            at: "21:00".to_string(),
+            days: crate::config::CronWeekday::ALL.to_vec(),
+            every_hours: None,
+            prompt: "synthetic prompt".to_string(),
+            delivery: crate::config::DeliveryPolicy::NotifyThenRun,
+            session: crate::config::SessionShape::New,
+            model: None,
+            paused: false,
+            executor: crate::config::CronExecutor::Script,
+            script: "synthetic.sh".to_string(),
+            interpreter: crate::config::CronInterpreter::Bash,
+            script_args: Vec::new(),
+            timeout: crate::config::DEFAULT_SCRIPT_TIMEOUT_SECS,
+            write_dirs: Vec::new(),
+            net_hosts: Vec::new(),
+        }
+    }
+
+    impl crate::cron::CronPort for RevisionPort {
+        fn create(
+            &self,
+            _draft: crate::cron::CronTaskDraft,
+            revision: Option<&str>,
+        ) -> Result<crate::cron::CronCreateOutcome, crate::cron::CronToolError> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(("create", revision.map(str::to_string)));
+            if revision != Some(CREATE_REVISION) {
+                return Err(crate::cron::CronToolError::missing_id());
+            }
+            Ok(crate::cron::CronCreateOutcome {
+                task: synthetic_cron_task("syn-create"),
+                effect: crate::cron::CronEffect::Active,
+                skip_today: false,
+                notice: None,
+            })
+        }
+        fn list(&self) -> Result<Vec<crate::cron::CronTaskSummary>, crate::cron::CronToolError> {
+            unreachable!("本用例不走 list")
+        }
+        fn remove(
+            &self,
+            _id: &str,
+        ) -> Result<crate::cron::CronRemoveOutcome, crate::cron::CronToolError> {
+            unreachable!("本用例不走 remove")
+        }
+        fn pause(
+            &self,
+            _id: &str,
+            _paused: bool,
+        ) -> Result<crate::cron::CronPauseOutcome, crate::cron::CronToolError> {
+            unreachable!("本用例不走 pause")
+        }
+        fn create_binding(
+            &self,
+            _draft: &crate::cron::CronTaskDraft,
+        ) -> Result<String, crate::cron::CronToolError> {
+            Ok(CREATE_REVISION.to_string())
+        }
+        fn confirm_script(
+            &self,
+            _draft: crate::cron::CronTaskDraft,
+            revision: Option<&str>,
+        ) -> Result<crate::cron::CronConfirmOutcome, crate::cron::CronToolError> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(("confirm_script", revision.map(str::to_string)));
+            if revision != Some(CONFIRM_REVISION) {
+                return Err(crate::cron::CronToolError::missing_id());
+            }
+            Ok(crate::cron::CronConfirmOutcome {
+                task: synthetic_cron_task("syn-confirm"),
+                effect: crate::cron::CronEffect::Active,
+            })
+        }
+        fn confirm_preview(
+            &self,
+            _draft: &crate::cron::CronTaskDraft,
+        ) -> Result<serde_json::Value, crate::cron::CronToolError> {
+            Ok(serde_json::json!({ "revision": CONFIRM_REVISION }))
+        }
+    }
+
+    /// 脚本任务的两种操作（create / confirm_script）走生产 turn 的批准路径
+    /// （`gated_execute`：approval_preview → ctx.approval → execute_with_revision → 端口），
+    /// 批准后端口必须收到预览算出的唯一 revision；拒绝则端口一次都不被调用。
+    /// 转交断开（传 None / 串用另一个值）时端口按 revision 不符拒绝，回执变错误、断言转红。
+    #[test]
+    fn cron_script_ops_forward_the_host_revision_through_the_turn_approval_path() {
+        for (tool, expected, approve) in [
+            ("cron_task_create", CREATE_REVISION, true),
+            ("cron_task_confirm_script", CONFIRM_REVISION, true),
+            ("cron_task_create", CREATE_REVISION, false),
+            ("cron_task_confirm_script", CONFIRM_REVISION, false),
+        ] {
+            let name = format!("cron-rev-{tool}-{approve}");
+            let fixture = fixture(&name);
+            set_tier(&fixture.root, "full");
+            let config = fixture.config.clone();
+            let runtime = Runtime::default();
+            runtime.acquire_turn(&fixture.scope, &config).unwrap();
+            let port = std::sync::Arc::new(RevisionPort {
+                calls: std::sync::Mutex::new(Vec::new()),
+            });
+            let script = serde_json::json!({"responses": [
+                {"tool_calls": [{
+                    "id": "cron-rev-1",
+                    "name": tool,
+                    "arguments": serde_json::json!({
+                        "id": "syn-task",
+                        "at": "21:00",
+                        "prompt": "synthetic",
+                        "executor": "script",
+                        "script_body": "echo synthetic"
+                    }).to_string()
+                }]},
+                {"text": "done"}
+            ]})
+            .to_string();
+            let mut client = llm::MockClient::from_str(&script, "cron-rev").unwrap();
+            let runtime_worker = runtime.clone();
+            let scope_worker = fixture.scope.clone();
+            let config_worker = config.clone();
+            let port_worker: std::sync::Arc<dyn crate::cron::CronPort> = port.clone();
+            let worker = std::thread::spawn(move || {
+                let sink = NullSink;
+                let mut ctx =
+                    SessionContext::new(&sink, &runtime_worker, &scope_worker, &config_worker)
+                        .with_cron_port(Some(port_worker));
+                let _ = run_turn_core_with_mode(
+                    &mut ctx,
+                    &config_worker,
+                    TurnInput::User {
+                        parts: "synthetic".into(),
+                        context_section: None,
+                        skill_names: Vec::new(),
+                    },
+                    TurnOrigin::Interactive,
+                    &mut client,
+                );
+            });
+            let pending = wait_for_web_approval(&runtime, &fixture.scope, &config);
+            assert_eq!(pending.tool, tool, "{name}");
+            // 批准窗内端口还没被调用。
+            assert!(port.calls.lock().unwrap().is_empty(), "{name}");
+            if approve {
+                approve_pending(&runtime, &fixture.scope, &pending.id);
+            } else {
+                reject_web_approval(&runtime, &fixture.scope, &pending.id);
+            }
+            worker.join().unwrap();
+            let out = last_tool_output(&runtime, &fixture.scope);
+            let calls = port.calls.lock().unwrap().clone();
+            if approve {
+                let short = tool.trim_start_matches("cron_task_");
+                assert_eq!(
+                    calls,
+                    vec![(short, Some(expected.to_string()))],
+                    "{name}: 端口必须恰好被调用一次且收到预览 revision；回执 {out}"
+                );
+                assert!(out.get("code").is_none(), "{name}: {out}");
+            } else {
+                assert!(calls.is_empty(), "{name}: 拒绝后端口不得被调用：{calls:?}");
+                assert_eq!(out["code"], "approval_rejected", "{name}: {out}");
+            }
+            runtime.release_turn(&fixture.scope);
+            let _ = std::fs::remove_dir_all(&fixture.root);
+        }
+    }
 }
