@@ -58,6 +58,17 @@ impl Job {
             .any(|s| s.task == self.scheduled.task && s.vault_root == self.scheduled.vault_root)
     }
 
+    fn attempt(&self) -> cron::ScriptAttempt<'_> {
+        cron::ScriptAttempt {
+            task: &self.scheduled.task.id,
+            source: self.source(),
+            started_at: cron::unix_millis(),
+            retry: self.retry,
+            missed: self.missed,
+            vault: self.vault.as_deref(),
+        }
+    }
+
     fn spawned(&mut self, state: &mut cron::CronState) {
         if self.spawned {
             return;
@@ -66,15 +77,7 @@ impl Job {
             return;
         };
         let id = &self.scheduled.task.id;
-        state.record_script_start(
-            id,
-            self.source(),
-            cron::unix_millis(),
-            self.retry,
-            self.missed,
-            self.vault.as_deref(),
-            caps,
-        );
+        state.record_script_start(self.attempt(), caps);
         if let Some(moment) = &self.moment {
             self.previous = state.last_fired(id).map(str::to_owned);
             state.mark_fired(id, moment);
@@ -115,16 +118,7 @@ impl Job {
                         },
                     );
                 } else {
-                    state.record_script_not_started(
-                        id,
-                        self.source(),
-                        cron::unix_millis(),
-                        self.retry,
-                        self.missed,
-                        self.vault.as_deref(),
-                        reason,
-                        self.caps.clone(),
-                    );
+                    state.record_script_not_started(self.attempt(), reason, self.caps.clone());
                 }
                 Some(reason)
             }

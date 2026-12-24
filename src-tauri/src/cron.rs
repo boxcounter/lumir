@@ -1860,6 +1860,16 @@ pub fn script_reaches_terminal(failure: Option<FailureReason>) -> bool {
     )
 }
 
+/// 一次脚本发起尝试。拒绝准入与成功启动必须保留同一组调度事实。
+pub struct ScriptAttempt<'a> {
+    pub task: &'a str,
+    pub source: RunSource,
+    pub started_at: i64,
+    pub retry: bool,
+    pub missed: Option<u64>,
+    pub vault: Option<&'a str>,
+}
+
 /// 脚本任务当次生效的网络档（与授权记录同口径）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -2178,16 +2188,15 @@ impl CronState {
 
     /// 脚本运行发起：追加 `in_flight` 记录（无会话）。MUST NOT 读写 `tasks`（`last_fired` 由调用方
     /// 按 [`script_reaches_terminal`] 决定）。
-    pub fn record_script_start(
-        &mut self,
-        task: &str,
-        source: RunSource,
-        started_at: i64,
-        retry: bool,
-        missed: Option<u64>,
-        vault: Option<&str>,
-        caps: ScriptCapabilities,
-    ) {
+    pub fn record_script_start(&mut self, attempt: ScriptAttempt<'_>, caps: ScriptCapabilities) {
+        let ScriptAttempt {
+            task,
+            source,
+            started_at,
+            retry,
+            missed,
+            vault,
+        } = attempt;
         self.record_run_start(task, source, started_at, retry, missed, vault);
         if let Some(record) = self
             .runs
@@ -2200,7 +2209,7 @@ impl CronState {
 
     /// 脚本运行终态：把最新 `in_flight` 更新为 `completed` / `failed`，补退出码与耗时。
     pub fn record_script_finish(&mut self, task: &str, outcome: ScriptOutcome) {
-        let ok = outcome.failure.is_none() && outcome.exit_code.map_or(true, |c| c == 0);
+        let ok = outcome.failure.is_none() && outcome.exit_code.is_none_or(|c| c == 0);
         let failure = if ok {
             None
         } else {
@@ -2235,15 +2244,18 @@ impl CronState {
     /// 未发起：直接追加一条 `failed`（步骤 `start`）。不写 `last_fired`。
     pub fn record_script_not_started(
         &mut self,
-        task: &str,
-        source: RunSource,
-        started_at: i64,
-        retry: bool,
-        missed: Option<u64>,
-        vault: Option<&str>,
+        attempt: ScriptAttempt<'_>,
         reason: FailureReason,
         caps: Option<ScriptCapabilities>,
     ) {
+        let ScriptAttempt {
+            task,
+            source,
+            started_at,
+            retry,
+            missed,
+            vault,
+        } = attempt;
         let records = self.runs.entry(task.to_string()).or_default();
         let info = caps
             .map(ScriptCapabilities::into_info)
@@ -2888,6 +2900,15 @@ pub struct CronToolError {
 }
 
 impl CronToolError {
+    fn unsupported_script_confirmation() -> Self {
+        Self {
+            code: "tool_unknown".into(),
+            message: "此端口不支持脚本确认".into(),
+            field: None,
+            reason: None,
+            task: None,
+        }
+    }
     pub(crate) fn invalid(issue: CronTaskIssue) -> Self {
         Self {
             code: "cron_task_invalid".to_string(),
@@ -3144,17 +3165,11 @@ pub trait CronPort: Send + Sync {
     fn pause(&self, id: &str, paused: bool) -> Result<CronPauseOutcome, CronToolError>;
     /// 重新确认脚本（正文 / 能力清单）；默认不支持（测试替身按需覆盖）。
     fn confirm_script(&self, _draft: CronTaskDraft) -> Result<CronConfirmOutcome, CronToolError> {
-        Err(CronToolError::from_command_error(CommandError::new(
-            "tool_unknown",
-            "此端口不支持脚本确认",
-        )))
+        Err(CronToolError::unsupported_script_confirmation())
     }
     /// `cron_task_confirm_script` 的批准卡载荷（读盘与授权记录，不落盘）。
     fn confirm_preview(&self, _draft: &CronTaskDraft) -> Result<serde_json::Value, CronToolError> {
-        Err(CronToolError::from_command_error(CommandError::new(
-            "tool_unknown",
-            "此端口不支持脚本确认",
-        )))
+        Err(CronToolError::unsupported_script_confirmation())
     }
 }
 
@@ -6738,7 +6753,17 @@ mod script_ledger_tests {
         ];
         for reason in run {
             let mut s = CronState::default();
-            s.record_script_start("t", RunSource::Scheduled, 1, false, None, None, caps());
+            s.record_script_start(
+                ScriptAttempt {
+                    task: "t",
+                    source: RunSource::Scheduled,
+                    started_at: 1,
+                    retry: false,
+                    missed: None,
+                    vault: None,
+                },
+                caps(),
+            );
             s.record_script_finish("t", outcome(Some(1), Some(reason)));
             let r = s.last_run("t").unwrap();
             assert_eq!(r.status, RunStatus::Failed);
@@ -6755,12 +6780,14 @@ mod script_ledger_tests {
         for reason in start {
             let mut s = CronState::default();
             s.record_script_not_started(
-                "t",
-                RunSource::Scheduled,
-                1,
-                true,
-                Some(2),
-                None,
+                ScriptAttempt {
+                    task: "t",
+                    source: RunSource::Scheduled,
+                    started_at: 1,
+                    retry: true,
+                    missed: Some(2),
+                    vault: None,
+                },
                 reason,
                 None,
             );
@@ -6785,10 +6812,30 @@ mod script_ledger_tests {
     #[test]
     fn success_and_nonzero_exit_and_old_records() {
         let mut s = CronState::default();
-        s.record_script_start("t", RunSource::Manual, 1, false, None, None, caps());
+        s.record_script_start(
+            ScriptAttempt {
+                task: "t",
+                source: RunSource::Manual,
+                started_at: 1,
+                retry: false,
+                missed: None,
+                vault: None,
+            },
+            caps(),
+        );
         s.record_script_finish("t", outcome(Some(0), None));
         assert_eq!(s.last_run("t").unwrap().status, RunStatus::Completed);
-        s.record_script_start("t", RunSource::Manual, 2, false, None, None, caps());
+        s.record_script_start(
+            ScriptAttempt {
+                task: "t",
+                source: RunSource::Manual,
+                started_at: 2,
+                retry: false,
+                missed: None,
+                vault: None,
+            },
+            caps(),
+        );
         s.record_script_finish("t", outcome(Some(3), None));
         let r = s.last_run("t").unwrap();
         assert_eq!(r.failure.unwrap().reason, FailureReason::ExitNonzero);
@@ -6804,7 +6851,17 @@ mod script_ledger_tests {
     #[test]
     fn record_has_no_absolute_paths_or_output() {
         let mut s = CronState::default();
-        s.record_script_start("t", RunSource::Scheduled, 1, false, Some(3), None, caps());
+        s.record_script_start(
+            ScriptAttempt {
+                task: "t",
+                source: RunSource::Scheduled,
+                started_at: 1,
+                retry: false,
+                missed: Some(3),
+                vault: None,
+            },
+            caps(),
+        );
         let mut o = outcome(Some(1), Some(FailureReason::WriteOutOfScope));
         o.denied_path = Some("/Users/x/secret.txt".into());
         s.record_script_finish("t", o);

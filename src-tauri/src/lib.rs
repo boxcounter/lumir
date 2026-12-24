@@ -1702,7 +1702,7 @@ fn cron_loop(app: &tauri::AppHandle, rx: Receiver<CronMessage>) {
         logging::cron_task_invalid(&issue.task, &issue.field, &issue.reason);
     }
     let (tasks, drift) = cron::schedule_of(&snapshot.config.cron.tasks);
-    let scripts = script_dispatch::Jobs::load(&app, &tasks, snapshot.fallback);
+    let scripts = script_dispatch::Jobs::load(app, &tasks, snapshot.fallback);
     drop(script_guard);
     for issue in &drift {
         // 校验期已挡过一次；这里只防实现漂移（校验后 at 又被改坏），不静默丢。
@@ -3222,7 +3222,6 @@ fn dispatch_target(root: &std::path::Path) -> Result<cron::TargetVault, cron::Sk
 ///
 /// **本函数不落日志**（M637）：失败的重试节奏与日志量归调用方——`Plan::Notify` 有退避与当日
 /// 上限，只落第一次失败与当日放弃两条 warning；在这里逐次打 warning 会让那个上限失效。
-
 fn deliver_notification(
     app: &tauri::AppHandle,
     task: &str,
