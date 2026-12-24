@@ -7,7 +7,7 @@
 ## 0. 实现前探针（已于 2026-12-23 完成，结论已写回设计 / ADR / 本 tasks）
 
 - [x] 0.1 探针一（可写根收窄）：**已核实可行**。`(allow file-write* (subpath 声明目录))` 且不追加临时目录即可（`render_strict` 加「不放开临时目录」开关）；声明目录之外（含 `/tmp`、`/var/tmp`、`$TMPDIR`、vault 根下其他目录、其他 vault、vault 外）的写入全部以权限错误失败；`.git` 只读、`.lumir/` 只读与 deny 块在收窄后仍盖过可写根。探针报告 `.local/probes/cron-script-policy-dec23/report.md`
-- [x] 0.2 探针二（按主机限制联网）：**已核实不可行，且更强**——Seatbelt 网络过滤器主机段只接受 `*` 或 `localhost`、port 必填，任意 IP / CIDR / 主机名都被编译拒绝，不存在 `(remote host ...)` 键。第一版口径：非空 `net_hosts` 网络不受限制（仅声明用途、不是白名单、批准卡醒目风险确认），空 `net_hosts` 网络关闭（「网络全关」本身尚未实测，见 3.3）。探针报告 `.local/probes/cron-script-policy-dec23/report.md`
+- [x] 0.2 探针二（按主机限制联网）：**已核实不可行，且更强**——Seatbelt 网络过滤器主机段只接受 `*` 或 `localhost`、port 必填，任意 IP / CIDR / 主机名都被编译拒绝，不存在 `(remote host ...)` 键。第一版口径：非空 `net_hosts` 仅主动出站、不受限制（仅声明用途、不是白名单、批准卡醒目风险确认），空 `net_hosts` 网络关闭（「网络全关」本身尚未实测，见 3.3）。探针报告 `.local/probes/cron-script-policy-dec23/report.md`
 - [x] 0.3 两项探针结论已写回 `design.md` §5 / §11、ADR 0016 第 6 节与本 tasks；第一版口径取「网络两档」（见 3.3），不取「按主机白名单」
 
 ## 1. 配置与校验
@@ -28,7 +28,7 @@
 
 - [ ] 3.1 脚本运行器：构造目标 vault 的运行上下文 + argv `[interpreter, .lumir/scripts/<script>, ...script_args]` + 任务声明的 `timeout` + **按 `write_dirs` 收窄过的沙箱 spec**，直接调 `cli_run_sandboxed`（不经 turn 的工具调度）；与跨 vault change 共用同一个 vault 作用域构造点（未落地时先按当前 vault 根构造并留注释）
 - [ ] 3.2 判定短路：运行前只跑 `command_rules::evaluate` 的 `forbid` 判定（命中即拒绝），不调用 `decide_layers`、不调审查模型、不进批准闸；MUST NOT 接受 `escalate`
-- [ ] 3.3 能力清单强制：可写根 = `write_dirs`（canonicalize 后必须在目标 vault 内，越界声明按非法项已在装载期丢弃）；网络两档——非空 `net_hosts` 发射全开网络规则、不受限制（仅声明用途），空 `net_hosts` 不发射网络放行规则、网络关闭；**「网络全关」尚未实测**，网络关闭时 MUST NOT 静默放行，若实现期发现无法强制则不运行并给明示；沙箱级别非 `strict` 时不发起运行（跳过 + 归类 `sandbox_level_unsupported` + 人话）
+- [ ] 3.3 能力清单强制：可写根 = `write_dirs`（canonicalize 后必须在目标 vault 内，越界声明按非法项已在装载期丢弃）；网络两档——非空 `net_hosts` 按最小权限发射 `(allow network-outbound)`（仅主动出站、不受限制、仅声明用途，不发射 `(allow network-inbound)`），空 `net_hosts` 不发射网络放行规则、网络关闭；**「网络全关」尚未实测**，网络关闭时 MUST NOT 静默放行，无法强制时复用 `sandbox_unavailable` 并给清晰原因；授权凭据（`script_sha256` 由 Lumir 从确认的 `script_body` 计算 + 能力清单）仅由宿主确认通道写入，`net_hosts` 非空但无有效确认不得发起、禁止据主机名自动加权；沙箱级别非 `strict` 时不发起运行（跳过 + 归类 `sandbox_level_unsupported` + 人话）
 - [ ] 3.4 指纹兜底：运行前用 `fs_io::file_revision` 算 `.lumir/scripts/<script>` 的 sha256 并与 `script_sha256` 比对；不一致 ⇒ 跳过（不写 `last_fired`）+ 诊断 + 人话「脚本已改动，确认后才会再运行」；脚本不存在 / 不可读各一条归类
 - [ ] 3.5 单测（`cargo test`）：三档下脚本运行零审查调用、零批准请求；`forbid` 命中拒绝；指纹不符跳过且不写 `last_fired`；重新确认后恢复运行；非 `strict` 级别跳过
 - [ ] 3.6 沙箱用例（macOS 真实 `sandbox-exec`，进 `cargo test`）：脚本读 deny 路径、写 `.lumir/`（含写自己的脚本文件）、写其他已登记 vault、写 Lumir 配置目录、写 `write_dirs` 之外的 vault 目录、写临时目录，全部以权限错误失败；沙箱不可用时命令不执行
@@ -45,7 +45,7 @@
 
 ## 5. 批准卡与面板
 
-- [ ] 5.1 批准卡四项：能力清单（可写目录 + 网络主机，逐项标注运行时是否被强制；`net_hosts` 非空时醒目写明「网络不受限制：脚本可访问任意主机」与「对可读数据的外发风险」）、agent 的人话说明（带固定标注「仅供理解，不是保证」）、必审清单静态扫描标出的敏感命令（仅提示，不阻断确认）、脚本全文默认折叠可展开；无次级动作；判定依据用 `cron_change` 并写明「批准的是能力清单」
+- [ ] 5.1 批准卡四项：能力清单（可写目录 + 网络主机，逐项标注运行时是否被强制；`net_hosts` 非空时醒目写明「网络不受限制：脚本可访问任意主机」与「对可读数据的外发风险」）、agent 的人话说明（带固定标注「仅供理解，不是保证」）、必审清单静态扫描标出的敏感命令（仅提示，不阻断确认）、脚本全文默认折叠可展开；无次级动作；判定依据用 `cron_change` 并写明「批准的是能力清单」；`net_hosts` 从空变非空时以「离线 → 不受限出站及外发风险」为批准对象、不是「新增主机」
 - [ ] 5.2 重新确认的批准对象：能力清单不变 ⇒ 批准对象是内容变更（一次确认）；能力清单变了 ⇒ 批准对象是新增的能力；只收窄不需要重新批准
 - [ ] 5.3 批准请求事件与 `harness_state` 快照同源下发能力清单、agent 说明、扫描结果与脚本全文；前端不自己读盘；决策后按既有口径收敛为终态记录（预览默认折叠、可展开回看）
 - [ ] 5.4 任务面板：脚本任务的行与运行记录显示「脚本」标记、退出码、耗时与失败归类的人话标签；越界写入进入「今天」时间线的失败行（带「看原因」）；文案表补中 / 英条目（含脚本原因码的人话）
@@ -53,10 +53,10 @@
 
 ## 6. AI 入口
 
-- [ ] 6.1 `cron_task_create` 增加 `executor` / `script` / `script_body` / `script_sha256` / `interpreter` / `script_args` / `timeout` 与能力声明 `write_dirs` / `net_hosts`；`executor = script` 时 `prompt` 不必填、`script` / `script_body` / `script_sha256` / `write_dirs` / `net_hosts` 必填
+- [ ] 6.1 `cron_task_create` 增加 `executor` / `script` / `script_body` / `interpreter` / `script_args` / `timeout` 与能力声明 `write_dirs` / `net_hosts`；`executor = script` 时 `prompt` 不必填、`script` / `script_body` / `write_dirs` / `net_hosts` 必填；`script_sha256` 由 Lumir 从确认的 `script_body` 计算，MUST NOT 由模型提交
 - [ ] 6.2 新增 `cron_task_confirm_script`（取 `id`，可带新的 `script_body` 与新的能力清单；只更新脚本文件、指纹与能力清单，不改其他字段；仍走人的批准闸）
 - [ ] 6.3 `cron_task_list` 回执补执行者、脚本与能力清单摘要；五件调度工具的交互路径注册与无人值守拒绝口径同步
-- [ ] 6.4 「定时任务」固定段（`src-tauri/src/harness/prompts/cron-reference.md`）补脚本任务的使用纪律：能力清单是批准对象、脚本必须自包含、批准卡折叠展示全文、改动后需重新确认、脚本不调模型、`net_hosts` 非空即网络不受限制（可访问任意主机、仅声明用途）
+- [ ] 6.4 「定时任务」固定段（`src-tauri/src/harness/prompts/cron-reference.md`）补脚本任务的使用纪律：能力清单是批准对象、脚本必须自包含、批准卡折叠展示全文、改动后需重新确认、脚本不调模型、`net_hosts` 非空即网络不受限制（仅主动出站、可访问任意主机、仅声明用途不是白名单、禁止据主机名自动加权）
 - [ ] 6.5 重新生成 `lumir` skill（`scripts/gen-lumir-skill.mjs`）并 `--check`
 
 ## 7. 验收
