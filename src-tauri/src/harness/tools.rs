@@ -2791,6 +2791,37 @@ pub(crate) fn cli_run_sandboxed(
     spec: &super::sandbox::SandboxSpec,
     backend: &dyn super::sandbox::SandboxBackend,
 ) -> ToolOutput {
+    cli_run_sandboxed_notify(args, ctx, timeout_ms, aborted, spec, backend, &|| {})
+}
+
+/// 解释器（命令名）能否在 cli_run 子进程会用的 PATH 上解析到可执行文件（脚本执行者发起前检查；
+/// 与 [`cli_run_sandboxed`] 同一个 PATH 来源）。
+pub(crate) fn cli_interpreter_available(name: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    if name.is_empty() || name.contains('/') {
+        return false;
+    }
+    let path = cli_path()
+        .or_else(|| std::env::var("PATH").ok())
+        .unwrap_or_default();
+    std::env::split_paths(&path).any(|dir| {
+        std::fs::metadata(dir.join(name))
+            .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    })
+}
+
+/// 同 [`cli_run_sandboxed`]，另在子进程 spawn 成功后、等待之前调用 `on_spawned`（脚本执行者据此
+/// 标记「已发起」）。模型工具路径经上面的薄包装传空回调，行为不变。
+pub(crate) fn cli_run_sandboxed_notify(
+    args: &serde_json::Value,
+    ctx: &ToolContext,
+    timeout_ms: u128,
+    aborted: &dyn Fn() -> bool,
+    spec: &super::sandbox::SandboxSpec,
+    backend: &dyn super::sandbox::SandboxBackend,
+    on_spawned: &dyn Fn(),
+) -> ToolOutput {
     let input = match parse_args::<CliArgs>(args) {
         Ok(input) => input,
         Err(output) => return output,
@@ -2917,6 +2948,7 @@ pub(crate) fn cli_run_sandboxed(
             )
         }
     };
+    on_spawned();
     let started = std::time::Instant::now();
     // 管道 draining 必须在独立线程（阻塞 read 等 EOF），但读线程只经通道回传——主路径从不 join 它们：
     // 孙进程若握着管道，线程会一直阻塞到孙进程退出，join 就会把整次调用拖过超时。超时后主路径

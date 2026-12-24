@@ -37,6 +37,7 @@
 //!   不补、不计入 `missed`。
 
 pub mod script_approvals;
+pub mod script_runner;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
