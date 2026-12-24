@@ -1425,7 +1425,13 @@ impl<R: tauri::Runtime> cron::CronPort for CronToolPort<R> {
     }
 
     fn remove(&self, id: &str) -> Result<cron::CronRemoveOutcome, cron::CronToolError> {
-        let notice = self.with_script_env(id, |env| cron::script_management::remove(env, id))?;
+        let notice = if self.app.state::<ScriptStore>().inner().is_err() {
+            let _guard = cron::script_approvals::management_guard();
+            cron::remove_agent_only(&Self::config_path()?, id)?;
+            None
+        } else {
+            self.with_script_env(id, |env| cron::script_management::remove(env, id))?
+        };
         let (effect, _seeded, _permission) = self.reload_effect();
         Ok(cron::CronRemoveOutcome {
             id: id.to_string(),

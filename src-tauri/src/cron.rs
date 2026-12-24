@@ -3274,28 +3274,52 @@ pub(crate) fn apply_create(
 
 /// 删除一条任务（读—改—写同一把锁）：目标不存在报 `cron_task_not_found`，配置逐字节不变。
 pub fn remove_task_at(path: &Path, id: &str) -> Result<(), CronToolError> {
+    remove_checked(path, id, false)
+}
+
+/// 授权文件不可用时仅能删除模型任务。检查和删除在同一配置写事务内，
+/// 不能在检查后把同 id 新换入的脚本当成普通任务删除。
+pub(crate) fn remove_agent_only(path: &Path, id: &str) -> Result<(), CronToolError> {
+    remove_checked(path, id, true)
+}
+
+fn remove_checked(path: &Path, id: &str, agent_only: bool) -> Result<(), CronToolError> {
     let mut deferred: Option<CronToolError> = None;
-    let write = crate::config::update_json_atomic(path, |root| match apply_remove(root, id) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            deferred = Some(error);
-            // 哨兵只用来中止写入；真实失败经 deferred 带出（见 create_task_at 同处注释）。
-            Err(CommandError::new("config_write_failed", "任务未删除"))
-        }
-    });
+    let write =
+        crate::config::update_json_atomic(path, |root| match apply_remove(root, id, agent_only) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                deferred = Some(error);
+                // 哨兵只用来中止写入；真实失败经 deferred 带出（见 create_task_at 同处注释）。
+                Err(CommandError::new("config_write_failed", "任务未删除"))
+            }
+        });
     if let Some(error) = deferred {
         return Err(error);
     }
     write.map_err(CronToolError::from_command_error)
 }
 
-fn apply_remove(root: &mut serde_json::Value, id: &str) -> Result<(), CronToolError> {
+fn apply_remove(
+    root: &mut serde_json::Value,
+    id: &str,
+    agent_only: bool,
+) -> Result<(), CronToolError> {
     let tasks = cron_tasks_mut(root)?;
     let index = tasks
         .iter()
         .position(|task| task.get("id").and_then(serde_json::Value::as_str) == Some(id));
     match index {
         Some(index) => {
+            if agent_only
+                && (tasks[index].get("script").is_some()
+                    || tasks[index].get("executor").is_some_and(|v| v != "agent"))
+            {
+                return Err(CronToolError::from_command_error(CommandError::new(
+                    "config_write_failed",
+                    "脚本授权记录不可用，无法撤销授权，任务未删除",
+                )));
+            }
             tasks.remove(index);
             Ok(())
         }
@@ -5224,6 +5248,26 @@ mod tests {
                 "原因文案不一致：{item}"
             );
         }
+    }
+
+    #[test]
+    fn unavailable_store_blocks_script_removal_only() {
+        let dir = TempDir::new();
+        let config = dir.path().join("config.json");
+        let data = serde_json::json!({"cron":{"tasks":[{"id":"a"},{"id":"b","executor":"agent"},{"id":"c","executor":"script","script":"task.sh"}]}});
+        std::fs::write(&config, data.to_string()).unwrap();
+        remove_agent_only(&config, "a").unwrap();
+        remove_agent_only(&config, "b").unwrap();
+        let before = std::fs::read(&config).unwrap();
+        assert_eq!(
+            remove_agent_only(&config, "c").unwrap_err().code,
+            "config_write_failed"
+        );
+        assert_eq!(std::fs::read(&config).unwrap(), before);
+        assert_eq!(
+            crate::config::read_config_json(&config)["cron"]["tasks"],
+            serde_json::json!([data["cron"]["tasks"][2]])
+        );
     }
 
     /// `remove`：目标存在则删除并回执；不存在报 `cron_task_not_found` 且配置逐字节不变。

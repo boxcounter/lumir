@@ -619,20 +619,6 @@ pub fn remove(env: &Env, id: &str) -> Result<Option<String>, CronToolError> {
         super::remove_task_at(env.config_path, id)?;
         return Ok(None);
     }
-    let script = item
-        .and_then(|task| task.get("script"))
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .or_else(|| old_record.as_ref().map(|record| record.script.clone()));
-    let vault = item
-        .and_then(|task| task.get("vault"))
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .or_else(|| {
-            old_record
-                .as_ref()
-                .map(|record| record.canonical_root.clone())
-        });
     // 先撤销授权：失败即中止（任务与脚本原样）。防同 id 继承旧授权。
     if env.approvals.revoke(id).is_err() {
         return Err(io_error(
@@ -646,17 +632,30 @@ pub fn remove(env: &Env, id: &str) -> Result<Option<String>, CronToolError> {
         }
         return Err(error);
     }
-    // 删脚本：按当前内容版本 CAS；读不到 / 冲突都保留文件并如实告知。
-    let (Some(script), Some(vault)) = (script, vault) else {
-        return Ok(None);
+    // 只有确认时的原对象可以随任务一起删除。手改任务路径、同名替换、正文变化均保留文件。
+    let Some(record) = old_record else {
+        return Ok(Some("任务已删除；原授权缺失，已保留脚本文件。".into()));
     };
-    let Ok(root) = std::fs::canonicalize(&vault) else {
+    let Ok(root) = std::fs::canonicalize(&record.canonical_root) else {
         return Ok(Some(
-            "任务已删除；目标 vault 路径不可达，脚本文件未处理。".to_string(),
+            "任务已删除；目标 vault 路径不可达，脚本文件未处理。".into(),
         ));
     };
-    let outcome = script_files::script_revision(&root, &script)
-        .and_then(|revision| script_files::delete_script(&root, &script, &revision));
+    if !is_script
+        || root != Path::new(&record.canonical_root)
+        || (env.stable_id_of)(&root).as_deref() != Some(record.stable_id.as_str())
+        || item.and_then(|v| v["script"].as_str()) != Some(record.script.as_str())
+        || item
+            .and_then(|v| v["vault"].as_str())
+            .and_then(|p| std::fs::canonicalize(p).ok())
+            .as_ref()
+            != Some(&root)
+    {
+        return Ok(Some(
+            "任务已删除；脚本位置与确认时不一致，已保留文件。".into(),
+        ));
+    }
+    let outcome = script_files::delete_script(&root, &record.script, &record.fingerprint);
     match outcome {
         Ok(_) => Ok(None),
         Err(_) => Ok(Some(
@@ -865,6 +864,22 @@ mod tests {
     }
 
     #[test]
+    fn remove_keeps_edits_made_since_approval() {
+        let fx = fx("edited");
+        with_env(&fx, |e| create(e, &draft(&fx, json!({})))).unwrap();
+        let path = fx.vault.join(".lumir/scripts/job.sh");
+        std::fs::write(&path, "edited after approval").unwrap();
+        assert!(with_env(&fx, |e| remove(e, "t1")).unwrap().is_some());
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            "edited after approval"
+        );
+        assert!(fx.approvals.record("t1").is_none());
+        assert!(!cfg(&fx).contains("job.sh"));
+        std::fs::remove_dir_all(&fx.base).ok();
+    }
+
+    #[test]
     fn remove_revokes_deletes_config_and_script() {
         let fx = fx("remove");
         let d = draft(&fx, json!({}));
@@ -878,11 +893,10 @@ mod tests {
     }
 
     #[test]
-    fn remove_keeps_script_changed_after_read_and_reports_it() {
+    fn remove_handles_already_missing_script() {
         let fx = fx("removekeep");
         with_env(&fx, |e| create(e, &draft(&fx, json!({})))).unwrap();
-        // 外部在删除前改过的脚本：script_revision 现读现删，不会误删；这里验证正常路径之外的
-        // 「文件已不在」不报错，且授权仍被撤销。
+        // 文件已不在时不报错，且授权仍被撤销。
         std::fs::remove_file(fx.vault.join(".lumir/scripts/job.sh")).unwrap();
         assert!(with_env(&fx, |e| remove(e, "t1")).is_ok());
         assert!(fx.approvals.record("t1").is_none());
