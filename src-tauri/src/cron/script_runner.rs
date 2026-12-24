@@ -757,7 +757,8 @@ mod tests {
             approvals: &fx.approvals,
             stable_id_of: &|_| Some("stable-1".to_owned()),
         };
-        let created = script_management::create(&env, &draft).unwrap();
+        let binding = script_management::create_binding(&env, &draft).unwrap();
+        let created = script_management::create(&env, &draft, Some(&binding)).unwrap();
         let config_text = std::fs::read_to_string(&cfg).unwrap();
         assert!(!config_text.contains("printf"));
         let mut task = crate::config::read_cron_tasks_at(&cfg).remove(0);

@@ -3159,12 +3159,26 @@ impl CronTaskSummary {
 /// `Send + Sync`：交互上下文会被 scoped 线程借用（`harness.rs` 的并发用例），端口是实现方
 /// 持有的 `tauri::AppHandle` / 测试替身，天然满足。
 pub trait CronPort: Send + Sync {
-    fn create(&self, draft: CronTaskDraft) -> Result<CronCreateOutcome, CronToolError>;
+    fn create(
+        &self,
+        draft: CronTaskDraft,
+        revision: Option<&str>,
+    ) -> Result<CronCreateOutcome, CronToolError>;
     fn list(&self) -> Result<Vec<CronTaskSummary>, CronToolError>;
     fn remove(&self, id: &str) -> Result<CronRemoveOutcome, CronToolError>;
     fn pause(&self, id: &str, paused: bool) -> Result<CronPauseOutcome, CronToolError>;
-    /// 重新确认脚本（正文 / 能力清单）；默认不支持（测试替身按需覆盖）。
-    fn confirm_script(&self, _draft: CronTaskDraft) -> Result<CronConfirmOutcome, CronToolError> {
+    /// 脚本任务创建的预览绑定（读盘与解析，不落盘、不改盘）：返回 binding revision，批准采纳后
+    /// 作为 `create` 的 expected_revision 重算比对。默认不支持（测试替身按需覆盖）。
+    fn create_binding(&self, _draft: &CronTaskDraft) -> Result<String, CronToolError> {
+        Err(CronToolError::unsupported_script_confirmation())
+    }
+    /// 重新确认脚本（正文 / 能力清单）；默认不支持（测试替身按需覆盖）。`revision` 是批准卡预览
+    /// 时算好的绑定指纹。
+    fn confirm_script(
+        &self,
+        _draft: CronTaskDraft,
+        _revision: Option<&str>,
+    ) -> Result<CronConfirmOutcome, CronToolError> {
         Err(CronToolError::unsupported_script_confirmation())
     }
     /// `cron_task_confirm_script` 的批准卡载荷（读盘与授权记录，不落盘）。

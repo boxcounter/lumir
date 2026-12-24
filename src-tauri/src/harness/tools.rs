@@ -816,11 +816,11 @@ pub fn execute_with_revision(
         "cli_run" => cli_run(args, ctx, aborted),
         // 调度工具（change add-cron-conversational-registration）：执行侧只做参数 → 草稿的
         // 映射与回执整形，校验 / 落盘 / 重载都在端口实现里（`cron.rs` + `lib.rs`）。
-        "cron_task_create" => cron_task_create(args, ctx),
+        "cron_task_create" => cron_task_create(args, ctx, revision),
         "cron_task_list" => cron_task_list(ctx),
         "cron_task_remove" => cron_task_remove(args, ctx),
         "cron_task_pause" => cron_task_pause(args, ctx),
-        "cron_task_confirm_script" => cron_task_confirm_script(args, ctx),
+        "cron_task_confirm_script" => cron_task_confirm_script(args, ctx, revision),
         LANDING_TOOL_NAME => landing(args, ctx),
         PLAN_TOOL_NAME if ctx.policy_tool => match super::plan::parse(args) {
             Ok(items) => ToolOutput::ok(serde_json::json!({"count": items.len()})),
@@ -973,36 +973,49 @@ pub fn approval_preview(
         }),
         // 定时任务注册（design §6.3）：五要素 + prompt 全文 + 「今天还触不触发」。
         // 预览不校验（校验在执行侧，失败走结构化错误回送模型），只按草稿给出待批准快照。
-        "cron_task_create" => Ok(ApprovalPreview {
-            diff: None,
-            argv: None,
-            revision: None,
-            purpose: None,
-            cron_task: Some(cron::create_preview(
-                &cron::CronTaskDraft::from_args(args, &ctx.root.display().to_string()),
-                &cron::LocalNow::now(),
-            )),
-            web: None,
-            policy_change: None,
-        }),
-        // 脚本重新确认：载荷由端口读盘与授权记录算好（change 与落盘同源）；读不出时给最小快照，
-        // 真正的失败在执行侧结构化回送模型。
-        "cron_task_confirm_script" => {
+        // 脚本任务的预览额外带 binding revision（端口读盘与解析；预览失败即不进批准闸）。
+        "cron_task_create" => {
             let draft = cron::CronTaskDraft::from_args(args, &ctx.root.display().to_string());
-            let payload = ctx
-                .cron
-                .and_then(|port| port.confirm_preview(&draft).ok())
-                .unwrap_or_else(|| {
-                    serde_json::json!({
-                        "op": "confirm_script",
-                        "id": args.get("id").and_then(|v| v.as_str()).unwrap_or(""),
-                        "executor": "script",
-                    })
-                });
+            let mut revision = None;
+            if cron::script_management::wants_script(&draft) {
+                if let Some(port) = ctx.cron {
+                    revision = Some(
+                        port.create_binding(&draft)
+                            .map_err(|error| ToolOutput::err(&error.code, error.message))?,
+                    );
+                }
+            }
             Ok(ApprovalPreview {
                 diff: None,
                 argv: None,
-                revision: None,
+                revision,
+                purpose: None,
+                cron_task: Some(cron::create_preview(&draft, &cron::LocalNow::now())),
+                web: None,
+                policy_change: None,
+            })
+        }
+        // 脚本重新确认：载荷由端口读盘与授权记录算好（change 与落盘同源）；预览失败即不进批准闸，
+        // 错误直接回送模型重试（不再给最小快照回退）。
+        "cron_task_confirm_script" => {
+            let draft = cron::CronTaskDraft::from_args(args, &ctx.root.display().to_string());
+            let port = ctx.cron.ok_or_else(|| {
+                ToolOutput::err(
+                    "tool_unknown",
+                    "调度工具只在交互会话里可用（定时运行与子代理都不能排任务）",
+                )
+            })?;
+            let payload = port
+                .confirm_preview(&draft)
+                .map_err(|error| ToolOutput::err(&error.code, error.message))?;
+            let revision = payload
+                .get("revision")
+                .and_then(|value| value.as_str())
+                .map(str::to_string);
+            Ok(ApprovalPreview {
+                diff: None,
+                argv: None,
+                revision,
                 purpose: None,
                 cron_task: Some(payload),
                 web: None,
@@ -1595,13 +1608,17 @@ fn cron_rejected(error: cron::CronToolError) -> ToolOutput {
     ToolOutput::err(&error.code, error.message)
 }
 
-fn cron_task_create(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
+fn cron_task_create(
+    args: &serde_json::Value,
+    ctx: &ToolContext,
+    revision: Option<&str>,
+) -> ToolOutput {
     let port = match cron_port(ctx) {
         Ok(port) => port,
         Err(output) => return output,
     };
     let draft = cron::CronTaskDraft::from_args(args, &ctx.root.display().to_string());
-    match port.create(draft) {
+    match port.create(draft, revision) {
         Ok(outcome) => {
             // 只有线程确认过（`effect = active`）才落「注册成功」——`pending_restart` 不落，
             // 避免一条「任务已生效」的假记录（design §10 / §11）。
@@ -1712,13 +1729,17 @@ fn cron_task_remove(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
     }
 }
 
-fn cron_task_confirm_script(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
+fn cron_task_confirm_script(
+    args: &serde_json::Value,
+    ctx: &ToolContext,
+    revision: Option<&str>,
+) -> ToolOutput {
     let port = match cron_port(ctx) {
         Ok(port) => port,
         Err(output) => return output,
     };
     let draft = cron::CronTaskDraft::from_args(args, &ctx.root.display().to_string());
-    match port.confirm_script(draft) {
+    match port.confirm_script(draft, revision) {
         Ok(outcome) => ToolOutput::ok(serde_json::json!({
             "id": outcome.task.id,
             "script": outcome.task.script,
@@ -4672,6 +4693,7 @@ mod tests {
         fn create(
             &self,
             draft: cron::CronTaskDraft,
+            _revision: Option<&str>,
         ) -> Result<cron::CronCreateOutcome, cron::CronToolError> {
             *self.seen.lock().unwrap() = Some(draft);
             Ok(self.outcome.clone())
@@ -4697,6 +4719,7 @@ mod tests {
         fn create(
             &self,
             _draft: cron::CronTaskDraft,
+            _revision: Option<&str>,
         ) -> Result<cron::CronCreateOutcome, cron::CronToolError> {
             unreachable!("本用例不走 create")
         }
@@ -4721,6 +4744,7 @@ mod tests {
         fn create(
             &self,
             _draft: cron::CronTaskDraft,
+            _revision: Option<&str>,
         ) -> Result<cron::CronCreateOutcome, cron::CronToolError> {
             Err(self.0.clone())
         }
@@ -4833,6 +4857,24 @@ mod tests {
         assert_eq!(task["script"]["network"], "outbound_unrestricted");
         assert_eq!(task["script"]["body"], "echo hi\n");
         assert_eq!(task["script"]["scan"]["status"], "ok");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 预览失败即不进批准闸：`cron_task_confirm_script` 无端口时直接回送 tool_unknown，不再给
+    /// 最小快照回退（review-management 建议的收口）。
+    #[test]
+    fn cron_confirm_preview_fails_closed_without_a_port() {
+        let (root, policy) = fixture_vault("cron-confirm-noport");
+        let skills: Vec<SkillEntry> = Vec::new();
+        let empty_ctx = ctx(&root, &policy, &skills);
+        let err = approval_preview(
+            "cron_task_confirm_script",
+            &serde_json::json!({ "id": "t1" }),
+            &empty_ctx,
+        )
+        .err()
+        .expect("预览必须失败");
+        assert_eq!(code_of(&err), "tool_unknown");
         std::fs::remove_dir_all(&root).ok();
     }
 

@@ -1385,6 +1385,7 @@ impl<R: tauri::Runtime> cron::CronPort for CronToolPort<R> {
     fn create(
         &self,
         draft: cron::CronTaskDraft,
+        revision: Option<&str>,
     ) -> Result<cron::CronCreateOutcome, cron::CronToolError> {
         let task = if cron::script_management::wants_script(&draft) {
             let id = draft
@@ -1393,7 +1394,9 @@ impl<R: tauri::Runtime> cron::CronPort for CronToolPort<R> {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            self.with_script_env(&id, |env| cron::script_management::create(env, &draft))?
+            self.with_script_env(&id, |env| {
+                cron::script_management::create(env, &draft, revision)
+            })?
         } else {
             cron::script_management::reject_stray_script_fields(&draft)?;
             cron::create_task_at(&Self::config_path()?, &draft)?
@@ -1440,9 +1443,22 @@ impl<R: tauri::Runtime> cron::CronPort for CronToolPort<R> {
         })
     }
 
+    fn create_binding(&self, draft: &cron::CronTaskDraft) -> Result<String, cron::CronToolError> {
+        let id = draft
+            .id
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        self.with_script_env(&id, |env| {
+            cron::script_management::create_binding(env, draft)
+        })
+    }
+
     fn confirm_script(
         &self,
         draft: cron::CronTaskDraft,
+        revision: Option<&str>,
     ) -> Result<cron::CronConfirmOutcome, cron::CronToolError> {
         let id = draft
             .id
@@ -1450,8 +1466,9 @@ impl<R: tauri::Runtime> cron::CronPort for CronToolPort<R> {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
-        let task =
-            self.with_script_env(&id, |env| cron::script_management::confirm(env, &draft))?;
+        let task = self.with_script_env(&id, |env| {
+            cron::script_management::confirm(env, &draft, revision)
+        })?;
         let (effect, _seeded, _permission) = self.reload_effect();
         Ok(cron::CronConfirmOutcome { task, effect })
     }

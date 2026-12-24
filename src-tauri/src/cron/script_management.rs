@@ -132,10 +132,10 @@ pub fn scan_script(interpreter: &str, body: &str) -> Value {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        for segment in line.split(|c| c == ';' || c == '|' || c == '&') {
+        for segment in line.split([';', '|', '&']) {
             let argv: Vec<String> = segment
                 .split_whitespace()
-                .map(|token| token.trim_matches(|c| c == '"' || c == '\'').to_string())
+                .map(|token| token.trim_matches(['"', '\'']).to_string())
                 .collect();
             if argv.is_empty() {
                 continue;
@@ -226,52 +226,111 @@ fn change_of(
 /// 把既有任务 + 草稿里的覆盖项合成「确认后的有效草稿」（预览与落盘共用）。
 fn effective_draft(task: &CronTask, draft: &CronTaskDraft, body: String) -> CronTaskDraft {
     let strings = |items: &[String]| json!(items);
-    let mut eff = CronTaskDraft::default();
-    eff.id = Some(json!(task.id));
-    eff.executor = Some(json!("script"));
-    eff.script = Some(json!(task.script));
-    eff.interpreter = Some(json!(task.interpreter.as_str()));
-    eff.script_args = Some(strings(&task.script_args));
-    eff.timeout = Some(json!(task.timeout));
-    eff.write_dirs = draft
-        .write_dirs
-        .clone()
-        .or_else(|| Some(strings(&task.write_dirs)));
-    eff.net_hosts = draft
-        .net_hosts
-        .clone()
-        .or_else(|| Some(strings(&task.net_hosts)));
-    eff.explanation = draft.explanation.clone();
-    eff.script_body = Some(json!(body));
-    eff
+    CronTaskDraft {
+        id: Some(json!(task.id)),
+        executor: Some(json!("script")),
+        script: Some(json!(task.script)),
+        interpreter: Some(json!(task.interpreter.as_str())),
+        script_args: Some(strings(&task.script_args)),
+        timeout: Some(json!(task.timeout)),
+        write_dirs: draft
+            .write_dirs
+            .clone()
+            .or_else(|| Some(strings(&task.write_dirs))),
+        net_hosts: draft
+            .net_hosts
+            .clone()
+            .or_else(|| Some(strings(&task.net_hosts))),
+        explanation: draft.explanation.clone(),
+        script_body: Some(json!(body)),
+        ..CronTaskDraft::default()
+    }
+}
+
+/// 重新确认的解析结果（预览与落盘共用，保证两者读的是同一份盘上快照）。
+struct ConfirmProbe {
+    /// 合并草稿覆盖项后按装载同一套校验得到的强类型任务。
+    task: CronTask,
+    /// 盘上当前脚本（存在时为快照；缺文件且草稿给了新正文时为 None）。
+    current: Option<script_files::ScriptSnapshot>,
+    /// 确认后应落盘的新正文（草稿给出取草稿，否则取盘上当前内容）。
+    new_body: String,
+    /// 纯解析后的批准对象（含稳定 id、规范化写根与正文指纹）。
+    approval: Approval,
+}
+
+/// 校验并解析「重新确认将写入的批准快照」（不落盘、不改盘）。`current` 与 `new_body` 都只读一次，
+/// 预览与落盘共用，避免两者之间再读一次盘造成新的不一致窗口。
+fn probe_confirm(env: &Env, draft: &CronTaskDraft) -> Result<ConfirmProbe, CronToolError> {
+    let id = str_of(&draft.id)
+        .ok_or_else(CronToolError::missing_id)?
+        .to_string();
+    check_body_and_explanation(&id, draft, false)?;
+    let (_task, item) = load_script_task(env.config_path, &id)?;
+
+    // 新意图（只覆盖给出的能力字段），按装载同一套校验。
+    let mut new_item = item.clone();
+    if let Some(dirs) = &draft.write_dirs {
+        new_item["write_dirs"] = dirs.clone();
+    }
+    if let Some(hosts) = &draft.net_hosts {
+        new_item["net_hosts"] = hosts.clone();
+    }
+    let all: Vec<Value> = crate::config::read_config_json(env.config_path)
+        .get("cron")
+        .and_then(|cron| cron.get("tasks"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let updated = validate_item(&all, &id, &new_item)?;
+    let root = canonical_vault(&updated)?;
+    let stable_id = (env.stable_id_of)(&root)
+        .or_else(|| (env.stable_id_of)(Path::new(&updated.vault)))
+        .ok_or_else(|| invalid(&id, "vault", "目标 vault 从未在 Lumir 里打开过"))?;
+
+    let current = match script_files::read_script(&root, &updated.script) {
+        Ok(snapshot) => Some(snapshot),
+        Err(error) if error.code == "fs_not_found" && draft.script_body.is_some() => None,
+        Err(error) => return Err(CronToolError::from_command_error(error)),
+    };
+    let new_body = str_of(&draft.script_body)
+        .map(str::to_string)
+        .or_else(|| current.as_ref().map(|snapshot| snapshot.content.clone()))
+        .ok_or_else(|| invalid(&id, "script_body", "脚本不存在且未给出新正文"))?;
+    let write_roots = resolve_write_roots_pure(&id, &root, &updated.write_dirs)?;
+    let approval = approval_of(
+        &updated,
+        &stable_id,
+        &root,
+        &sha256_hex(&new_body),
+        write_roots,
+    );
+    Ok(ConfirmProbe {
+        task: updated,
+        current,
+        new_body,
+        approval,
+    })
 }
 
 /// confirm_script 的批准卡载荷：脚本正文取草稿给出的，缺省取盘上当前文件；change 对照授权记录算好。
+/// `revision` 是绑定指纹——批准采纳后 [confirm] 用它重算比对，不一致即拒绝并要求重新确认。
 pub fn confirm_preview(env: &Env, draft: &CronTaskDraft) -> Result<Value, CronToolError> {
-    let id = str_of(&draft.id).ok_or_else(CronToolError::missing_id)?;
-    let (task, _item) = load_script_task(env.config_path, id)?;
-    check_body_and_explanation(id, draft, false)?;
-    let root = canonical_vault(&task)?;
-    let body = match str_of(&draft.script_body) {
-        Some(body) => body.to_string(),
-        None => {
-            script_files::read_script(&root, &task.script)
-                .map_err(CronToolError::from_command_error)?
-                .content
-        }
-    };
-    let eff = effective_draft(&task, draft, body);
+    let probe = probe_confirm(env, draft)?;
+    let root = canonical_vault(&probe.task)?;
+    let eff = effective_draft(&probe.task, draft, probe.new_body);
     let dirs = strings_of(eff.write_dirs.as_ref());
     let tier = NetworkTier::from_hosts(&strings_of(eff.net_hosts.as_ref()));
-    let record = env.approvals.record(id);
+    let record = env.approvals.record(&probe.task.id);
     let change = change_of(record.as_ref(), &root, &dirs, tier);
     Ok(json!({
         "op": "confirm_script",
-        "id": task.id,
+        "id": probe.task.id,
         "executor": "script",
-        "at": task.at,
-        "vault": task.vault,
+        "at": probe.task.at,
+        "vault": probe.task.vault,
         "script": script_preview(&eff, Some(change)),
+        "revision": binding_revision(&probe.approval),
     }))
 }
 
@@ -336,9 +395,10 @@ fn validate_item(tasks: &[Value], id: &str, item: &Value) -> Result<CronTask, Cr
     }
 }
 
-/// 写根解析：沿最深的既有祖先 canonicalize 并校验落在 vault 内，再建目录、再 canonicalize 复核。
-/// 越界（符号链接逃逸 / 指向 .lumir）一律拒绝，不在 vault 外建任何目录。
-fn resolve_write_roots(
+/// 纯解析（不建目录、不改盘）：把声明目录解析成 canonicalize 后的预期写根。与运行器
+/// `canonical_write_roots` 同口径（lenient：对最深的既有祖先 realpath、未建出的尾段按字面拼接），
+/// 额外要求不落在 `.lumir` 内。预览与绑定用；执行时仍走 [resolve_write_roots] 建目录 + 复核。
+fn resolve_write_roots_pure(
     task: &str,
     root: &Path,
     dirs: &[String],
@@ -347,8 +407,37 @@ fn resolve_write_roots(
     let mut roots = Vec::new();
     for dir in dirs {
         let full = root.join(dir);
+        let real = crate::harness::sandbox::canonicalize_lenient(&full)
+            .map_err(|_| invalid(task, "write_dirs", "目录无法解析"))?;
+        if !real.starts_with(root) || real.starts_with(&lumir) {
+            return Err(invalid(
+                task,
+                "write_dirs",
+                "目录不在目标 vault 内或指向 .lumir",
+            ));
+        }
+        roots.push(real.to_string_lossy().into_owned());
+    }
+    Ok(roots)
+}
+
+/// 写根解析 + 建目录（执行用）：沿最深的既有祖先 canonicalize 并校验落在 vault 内，再建目录、
+/// 再 canonicalize 复核（越界 / 指向 .lumir 一律拒绝，不在 vault 外建任何目录）。返回 canonicalize
+/// 后的实际写根与**本次新建**的目录（供失败回滚移除——脚本尚未运行，新建目录应为空）。
+fn resolve_write_roots(
+    task: &str,
+    root: &Path,
+    dirs: &[String],
+) -> Result<(Vec<String>, Vec<PathBuf>), CronToolError> {
+    let lumir = root.join(".lumir");
+    let mut roots = Vec::new();
+    let mut created: Vec<PathBuf> = Vec::new();
+    for dir in dirs {
+        let full = root.join(dir);
         let mut ancestor = full.as_path();
+        let mut missing: Vec<PathBuf> = Vec::new();
         while !ancestor.exists() {
+            missing.push(ancestor.to_path_buf());
             ancestor = ancestor
                 .parent()
                 .ok_or_else(|| invalid(task, "write_dirs", "目录无法解析"))?;
@@ -369,9 +458,20 @@ fn resolve_write_roots(
                 "目录不在目标 vault 内或指向 .lumir",
             ));
         }
+        created.extend(missing);
         roots.push(real.to_string_lossy().into_owned());
     }
-    Ok(roots)
+    Ok((roots, created))
+}
+
+/// 失败回滚时移除本次新建的可写目录（`remove_dir` 只清空目录；按深度从深到浅删，父目录在子目录
+/// 清空后才可移除）。
+fn remove_created_dirs(created: &[PathBuf]) {
+    let mut dirs: Vec<&Path> = created.iter().map(PathBuf::as_path).collect();
+    dirs.sort_by_key(|path| std::cmp::Reverse(path.components().count()));
+    for dir in dirs {
+        let _ = std::fs::remove_dir(dir);
+    }
 }
 
 fn approval_of(
@@ -412,12 +512,44 @@ fn approval_failed() -> CronToolError {
     io_error("config_write_failed", "脚本授权记录写入失败，任务未生效")
 }
 
+fn preview_stale(id: &str) -> CronToolError {
+    CronToolError {
+        code: "cron_task_preview_stale".to_string(),
+        message: format!(
+            "任务 \"{id}\" 的脚本正文、能力清单或目标 vault 在批准预览之后发生了变化，本次未写入；请重新发起确认 / 创建并重新批准"
+        ),
+        field: None,
+        reason: Some("预览与执行不一致".to_string()),
+        task: Some(id.to_string()),
+    }
+}
+
+/// 预览与执行之间的绑定 revision：把「最终会写入授权记录的批准快照」的全部字段哈希成一个稳定
+/// 指纹。预览时算好放进 `preview.revision`，执行时按同一份快照重算比对——任务身份、目标 vault 与
+/// 稳定 id、规范化写根、解释器参数、正文指纹、网络档任一变化即不一致，拒绝写入并要求重新确认。
+/// 宿主内部计算，模型无法提交（`preview.revision` 走批准闸闭包直通执行入口，不经模型）。
+pub fn binding_revision(approval: &Approval) -> String {
+    let json = serde_json::json!({
+        "task_id": approval.task_id,
+        "stable_id": approval.stable_id,
+        "canonical_root": approval.canonical_root,
+        "script": approval.script,
+        "fingerprint": approval.fingerprint,
+        "interpreter": approval.interpreter,
+        "args": approval.args,
+        "write_roots": approval.write_roots,
+        "network": approval.network.as_str(),
+    });
+    sha256_hex(&json.to_string())
+}
+
 // ---------------------------------------------------------------------------
 // 创建
 // ---------------------------------------------------------------------------
 
-/// 创建脚本任务（调用方已持 management_guard，且不持配置写锁）。
-pub fn create(env: &Env, draft: &CronTaskDraft) -> Result<CronTask, CronToolError> {
+/// 校验草稿并解析「创建将写入的批准快照」（不落盘、不改盘）：返回强类型任务与纯解析后的批准对象。
+/// 预览（[create_binding]）与落盘（[create]）共用；binding revision 从这里算。
+fn probe_create(env: &Env, draft: &CronTaskDraft) -> Result<(CronTask, Approval), CronToolError> {
     let id = str_of(&draft.id).unwrap_or("").to_string();
     check_body_and_explanation(&id, draft, true)?;
     let body = str_of(&draft.script_body).unwrap_or_default().to_string();
@@ -439,21 +571,55 @@ pub fn create(env: &Env, draft: &CronTaskDraft) -> Result<CronTask, CronToolErro
                 "目标 vault 从未在 Lumir 里打开过，请先打开一次该 vault",
             )
         })?;
-    let write_roots = resolve_write_roots(&id, &root, &task.write_dirs)?;
+    let write_roots = resolve_write_roots_pure(&id, &root, &task.write_dirs)?;
+    let approval = approval_of(&task, &stable_id, &root, &sha256_hex(&body), write_roots);
+    Ok((task, approval))
+}
+
+/// 创建脚本任务的预览绑定：解析目标 vault / 稳定 id / 规范化写根与正文指纹，返回 binding revision
+/// （不落盘、不改盘）。批准采纳时作为 expected_revision 在 [create] 里重算比对。
+pub fn create_binding(env: &Env, draft: &CronTaskDraft) -> Result<String, CronToolError> {
+    let (_task, approval) = probe_create(env, draft)?;
+    Ok(binding_revision(&approval))
+}
+
+/// 创建脚本任务（调用方已持 management_guard，且不持配置写锁）。`expected_revision` 是批准卡
+/// 预览时算好的绑定指纹；不一致即拒绝写入（预览后目标 / 能力 / 正文变了）。
+pub fn create(
+    env: &Env,
+    draft: &CronTaskDraft,
+    expected_revision: Option<&str>,
+) -> Result<CronTask, CronToolError> {
+    let (task, approval) = probe_create(env, draft)?;
+    if let Some(expected) = expected_revision {
+        if binding_revision(&approval) != expected {
+            return Err(preview_stale(&task.id));
+        }
+    }
+    let root = canonical_vault(&task)?;
+    let body = str_of(&draft.script_body).unwrap_or_default().to_string();
+
+    let (write_roots, created_dirs) = resolve_write_roots(&task.id, &root, &task.write_dirs)?;
+    if write_roots != approval.write_roots {
+        // 纯解析与建目录后的复核不一致：预览后写目录解析结果变了（符号链接竞态）。
+        remove_created_dirs(&created_dirs);
+        return Err(preview_stale(&task.id));
+    }
 
     let revision = script_files::create_script(&root, &task.script, &body)
         .map_err(CronToolError::from_command_error)?;
-    let approval = approval_of(&task, &stable_id, &root, &revision, write_roots);
     if env.approvals.approve(&approval).is_err() {
         let _ = script_files::delete_script(&root, &task.script, &revision);
+        remove_created_dirs(&created_dirs);
         return Err(approval_failed());
     }
     match super::create_task_at(env.config_path, draft) {
         Ok(created) => Ok(created),
         Err(error) => {
-            // 配置没写进去：撤销授权并删掉刚建的脚本（CAS，内容被动过则保留）。
-            let _ = env.approvals.revoke(&id);
+            // 配置没写进去：撤销授权、删掉刚建的脚本（CAS，内容被动过则保留）与新建目录。
+            let _ = env.approvals.revoke(&task.id);
             let _ = script_files::delete_script(&root, &task.script, &revision);
+            remove_created_dirs(&created_dirs);
             Err(error)
         }
     }
@@ -500,45 +666,40 @@ fn set_capabilities_at(
 }
 
 /// 重新确认（调用方已持 management_guard）：可带新正文 / 新能力清单；全部成功才返回。
-pub fn confirm(env: &Env, draft: &CronTaskDraft) -> Result<CronTask, CronToolError> {
+/// `expected_revision` 是批准卡预览时算好的绑定指纹；不一致即拒绝写入（预览后目标 / 能力 / 正文变了）。
+pub fn confirm(
+    env: &Env,
+    draft: &CronTaskDraft,
+    expected_revision: Option<&str>,
+) -> Result<CronTask, CronToolError> {
     let id = str_of(&draft.id)
         .ok_or_else(CronToolError::missing_id)?
         .to_string();
-    check_body_and_explanation(&id, draft, false)?;
-    let (_task, item) = load_script_task(env.config_path, &id)?;
-
-    // 新意图（只覆盖给出的能力字段），按装载同一套校验。
-    let mut new_item = item.clone();
-    if let Some(dirs) = &draft.write_dirs {
-        new_item["write_dirs"] = dirs.clone();
+    let probe = probe_confirm(env, draft)?;
+    let updated = probe.task;
+    if let Some(expected) = expected_revision {
+        if binding_revision(&probe.approval) != expected {
+            return Err(preview_stale(&id));
+        }
     }
-    if let Some(hosts) = &draft.net_hosts {
-        new_item["net_hosts"] = hosts.clone();
-    }
-    let all: Vec<Value> = crate::config::read_config_json(env.config_path)
-        .get("cron")
-        .and_then(|cron| cron.get("tasks"))
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let updated = validate_item(&all, &id, &new_item)?;
     let root = canonical_vault(&updated)?;
-    let stable_id = (env.stable_id_of)(&root)
-        .or_else(|| (env.stable_id_of)(Path::new(&updated.vault)))
-        .ok_or_else(|| invalid(&id, "vault", "目标 vault 从未在 Lumir 里打开过"))?;
-    let write_roots = resolve_write_roots(&id, &root, &updated.write_dirs)?;
 
-    let current = match script_files::read_script(&root, &updated.script) {
-        Ok(snapshot) => Some(snapshot),
-        Err(error) if error.code == "fs_not_found" && draft.script_body.is_some() => None,
-        Err(error) => return Err(CronToolError::from_command_error(error)),
-    };
+    let (write_roots, created_dirs) = resolve_write_roots(&id, &root, &updated.write_dirs)?;
+    if write_roots != probe.approval.write_roots {
+        // 纯解析与建目录后的复核不一致：预览后写目录解析结果变了（符号链接竞态）。
+        remove_created_dirs(&created_dirs);
+        return Err(preview_stale(&id));
+    }
+
     let new_body = str_of(&draft.script_body).map(str::to_string);
 
     // 1) 脚本正文。
-    let old_body = current.as_ref().map(|snapshot| snapshot.content.clone());
+    let old_body = probe
+        .current
+        .as_ref()
+        .map(|snapshot| snapshot.content.clone());
     let mut restore: Option<(String, String)> = None; // (新版本, 旧正文)
-    let revision = match (&current, &new_body) {
+    let revision = match (&probe.current, &new_body) {
         (Some(snapshot), Some(body)) if body != &snapshot.content => {
             let rev = script_files::update_script(&root, &updated.script, &snapshot.revision, body)
                 .map_err(CronToolError::from_command_error)?;
@@ -548,9 +709,9 @@ pub fn confirm(env: &Env, draft: &CronTaskDraft) -> Result<CronTask, CronToolErr
         (Some(snapshot), _) => snapshot.revision.clone(),
         (None, Some(body)) => script_files::create_script(&root, &updated.script, body)
             .map_err(CronToolError::from_command_error)?,
-        (None, None) => unreachable!("缺文件且无正文已在上面返回"),
+        (None, None) => unreachable!("缺文件且无正文已在 probe_confirm 返回"),
     };
-    let created_new_file = current.is_none();
+    let created_new_file = probe.current.is_none();
     let undo_script = |rev: &str| {
         if created_new_file {
             let _ = script_files::delete_script(&root, &updated.script, rev);
@@ -559,11 +720,12 @@ pub fn confirm(env: &Env, draft: &CronTaskDraft) -> Result<CronTask, CronToolErr
         }
     };
 
-    // 2) 授权记录。
+    // 2) 授权记录（写入的批准快照与预览绑定的是同一份：probe.approval 的正文指纹等于最终文件
+    //    revision，写根与纯解析一致）。
     let old_record = env.approvals.record(&id);
-    let approval = approval_of(&updated, &stable_id, &root, &revision, write_roots);
-    if env.approvals.approve(&approval).is_err() {
+    if env.approvals.approve(&probe.approval).is_err() {
         undo_script(&revision);
+        remove_created_dirs(&created_dirs);
         return Err(approval_failed());
     }
 
@@ -587,6 +749,7 @@ pub fn confirm(env: &Env, draft: &CronTaskDraft) -> Result<CronTask, CronToolErr
                 }
             }
             undo_script(&revision);
+            remove_created_dirs(&created_dirs);
             return Err(error);
         }
     }
@@ -746,7 +909,7 @@ mod tests {
         let fx = fx("bind");
         let d = draft(&fx, json!({}));
         let preview = script_preview(&d, None);
-        let task = with_env(&fx, |env| create(env, &d)).unwrap();
+        let task = with_env(&fx, |env| create(env, &d, None)).unwrap();
         let record = fx.approvals.record("t1").expect("授权已写入");
         let on_disk = std::fs::read_to_string(fx.vault.join(".lumir/scripts/job.sh")).unwrap();
         assert_eq!(preview["body"], on_disk);
@@ -773,7 +936,7 @@ mod tests {
         let fx = fx("net");
         let d = draft(&fx, json!({"net_hosts": ["api.example.test"]}));
         assert_eq!(script_preview(&d, None)["network"], "outbound_unrestricted");
-        with_env(&fx, |env| create(env, &d)).unwrap();
+        with_env(&fx, |env| create(env, &d, None)).unwrap();
         assert_eq!(
             fx.approvals.record("t1").unwrap().network,
             NetworkTier::OutboundUnrestricted
@@ -789,7 +952,7 @@ mod tests {
         std::fs::write(&blocker, "x").unwrap();
         f.config = blocker.join("config.json");
         let d = draft(&f, json!({}));
-        let err = with_env(&f, |env| create(env, &d)).unwrap_err();
+        let err = with_env(&f, |env| create(env, &d, None)).unwrap_err();
         assert!(!err.code.is_empty());
         assert!(f.approvals.record("t1").is_none(), "授权必须撤销");
         assert!(
@@ -813,7 +976,7 @@ mod tests {
         };
         f.approvals = store;
         let d = draft(&f, json!({}));
-        let err = with_env(&f, |env| create(env, &d)).unwrap_err();
+        let err = with_env(&f, |env| create(env, &d, None)).unwrap_err();
         assert_eq!(err.code, "config_write_failed");
         assert!(!f.vault.join(".lumir/scripts/job.sh").exists());
         assert!(!cfg(&f).contains("job.sh"));
@@ -832,6 +995,7 @@ mod tests {
                 stable_id_of: &none,
             },
             &d,
+            None,
         )
         .unwrap_err();
         assert_eq!(err.field.as_deref(), Some("vault"));
@@ -846,7 +1010,7 @@ mod tests {
         let mut d = draft(&fx, json!({}));
         d.script_body = None;
         assert_eq!(
-            with_env(&fx, |e| create(e, &d))
+            with_env(&fx, |e| create(e, &d, None))
                 .unwrap_err()
                 .field
                 .as_deref(),
@@ -856,7 +1020,7 @@ mod tests {
         std::fs::create_dir_all(&outside).unwrap();
         std::os::unix::fs::symlink(&outside, fx.vault.join("link")).unwrap();
         let d = draft(&fx, json!({"write_dirs": ["link/inner"]}));
-        let err = with_env(&fx, |e| create(e, &d)).unwrap_err();
+        let err = with_env(&fx, |e| create(e, &d, None)).unwrap_err();
         assert_eq!(err.field.as_deref(), Some("write_dirs"));
         assert!(!outside.join("inner").exists(), "不得在 vault 外建目录");
         assert!(fx.approvals.record("t1").is_none());
@@ -866,7 +1030,7 @@ mod tests {
     #[test]
     fn remove_keeps_edits_made_since_approval() {
         let fx = fx("edited");
-        with_env(&fx, |e| create(e, &draft(&fx, json!({})))).unwrap();
+        with_env(&fx, |e| create(e, &draft(&fx, json!({})), None)).unwrap();
         let path = fx.vault.join(".lumir/scripts/job.sh");
         std::fs::write(&path, "edited after approval").unwrap();
         assert!(with_env(&fx, |e| remove(e, "t1")).unwrap().is_some());
@@ -883,7 +1047,7 @@ mod tests {
     fn remove_revokes_deletes_config_and_script() {
         let fx = fx("remove");
         let d = draft(&fx, json!({}));
-        with_env(&fx, |e| create(e, &d)).unwrap();
+        with_env(&fx, |e| create(e, &d, None)).unwrap();
         let notice = with_env(&fx, |e| remove(e, "t1")).unwrap();
         assert!(notice.is_none());
         assert!(fx.approvals.record("t1").is_none());
@@ -895,7 +1059,7 @@ mod tests {
     #[test]
     fn remove_handles_already_missing_script() {
         let fx = fx("removekeep");
-        with_env(&fx, |e| create(e, &draft(&fx, json!({})))).unwrap();
+        with_env(&fx, |e| create(e, &draft(&fx, json!({})), None)).unwrap();
         // 文件已不在时不报错，且授权仍被撤销。
         std::fs::remove_file(fx.vault.join(".lumir/scripts/job.sh")).unwrap();
         assert!(with_env(&fx, |e| remove(e, "t1")).is_ok());
@@ -914,7 +1078,7 @@ mod tests {
     #[test]
     fn confirm_expand_preview_matches_what_is_persisted() {
         let fx = fx("confirm");
-        with_env(&fx, |e| create(e, &draft(&fx, json!({})))).unwrap();
+        with_env(&fx, |e| create(e, &draft(&fx, json!({})), None)).unwrap();
         let c = CronTaskDraft::from_args(
             &json!({"id": "t1", "script_body": "echo two\n", "net_hosts": ["x.example.test"],
                     "write_dirs": ["out", "more"], "explanation": "改了"}),
@@ -932,7 +1096,7 @@ mod tests {
             preview["script"]["change"]["network_to"],
             "outbound_unrestricted"
         );
-        with_env(&fx, |e| confirm(e, &c)).unwrap();
+        with_env(&fx, |e| confirm(e, &c, None)).unwrap();
         let record = fx.approvals.record("t1").unwrap();
         assert_eq!(preview["script"]["fingerprint"], record.fingerprint);
         assert_eq!(record.network, NetworkTier::OutboundUnrestricted);
@@ -946,14 +1110,14 @@ mod tests {
     #[test]
     fn confirm_content_only_and_manual_edit_reconfirm() {
         let fx = fx("content");
-        with_env(&fx, |e| create(e, &draft(&fx, json!({})))).unwrap();
+        with_env(&fx, |e| create(e, &draft(&fx, json!({})), None)).unwrap();
         // 用户手改了脚本：不带正文的重新确认按盘上当前内容。
         std::fs::write(fx.vault.join(".lumir/scripts/job.sh"), "echo edited\n").unwrap();
         let c = CronTaskDraft::from_args(&json!({"id": "t1"}), "/unused");
         let preview = with_env(&fx, |e| confirm_preview(e, &c)).unwrap();
         assert_eq!(preview["script"]["change"]["kind"], "content");
         assert_eq!(preview["script"]["body"], "echo edited\n");
-        with_env(&fx, |e| confirm(e, &c)).unwrap();
+        with_env(&fx, |e| confirm(e, &c, None)).unwrap();
         assert_eq!(
             fx.approvals.record("t1").unwrap().fingerprint,
             sha256_hex("echo edited\n")
@@ -964,7 +1128,7 @@ mod tests {
     #[test]
     fn confirm_config_failure_restores_script_and_old_approval() {
         let fx = fx("confirmrb");
-        with_env(&fx, |e| create(e, &draft(&fx, json!({})))).unwrap();
+        with_env(&fx, |e| create(e, &draft(&fx, json!({})), None)).unwrap();
         let before = fx.approvals.record("t1").unwrap();
         // 让配置写失败：把配置文件替换成目录（读宽容、写失败）。
         std::fs::remove_file(&fx.config).unwrap();
@@ -974,10 +1138,91 @@ mod tests {
             &json!({"id": "t1", "script_body": "echo new\n", "net_hosts": ["h"]}),
             "/unused",
         );
-        assert!(with_env(&fx, |e| confirm(e, &c)).is_err());
+        assert!(with_env(&fx, |e| confirm(e, &c, None)).is_err());
         let body = std::fs::read_to_string(fx.vault.join(".lumir/scripts/job.sh")).unwrap();
         assert_eq!(body, "echo hi\n");
         assert_eq!(fx.approvals.record("t1").unwrap(), before);
+        std::fs::remove_dir_all(&fx.base).ok();
+    }
+
+    /// 预览与执行之间的绑定（正文漂移）：不带正文的重新确认按盘上当前内容算绑定；预览后脚本被
+    /// 外部改动，采纳旧 revision 执行必须拒绝且不落盘。
+    #[test]
+    fn confirm_rejects_stale_binding_when_script_changed_after_preview() {
+        let fx = fx("confirm-drift");
+        with_env(&fx, |e| create(e, &draft(&fx, json!({})), None)).unwrap();
+        let c = CronTaskDraft::from_args(&json!({ "id": "t1" }), "/unused");
+        let preview = with_env(&fx, |e| confirm_preview(e, &c)).unwrap();
+        let revision = preview["revision"].as_str().unwrap().to_string();
+        std::fs::write(fx.vault.join(".lumir/scripts/job.sh"), "echo tampered\n").unwrap();
+        let err = with_env(&fx, |e| confirm(e, &c, Some(&revision))).unwrap_err();
+        assert_eq!(err.code, "cron_task_preview_stale");
+        assert_eq!(
+            std::fs::read_to_string(fx.vault.join(".lumir/scripts/job.sh")).unwrap(),
+            "echo tampered\n"
+        );
+        assert_eq!(
+            fx.approvals.record("t1").unwrap().fingerprint,
+            sha256_hex("echo hi\n")
+        );
+        std::fs::remove_dir_all(&fx.base).ok();
+    }
+
+    /// 反向验证：预览后磁盘无变化，采纳同一 revision 执行必须成功（绑定不是恒拒）。
+    #[test]
+    fn confirm_accepts_matching_binding() {
+        let fx = fx("confirm-ok");
+        with_env(&fx, |e| create(e, &draft(&fx, json!({})), None)).unwrap();
+        let c = CronTaskDraft::from_args(
+            &json!({ "id": "t1", "script_body": "echo two\n", "net_hosts": ["x.example.test"] }),
+            "/unused",
+        );
+        let preview = with_env(&fx, |e| confirm_preview(e, &c)).unwrap();
+        let revision = preview["revision"].as_str().unwrap().to_string();
+        with_env(&fx, |e| confirm(e, &c, Some(&revision))).unwrap();
+        assert_eq!(
+            fx.approvals.record("t1").unwrap().fingerprint,
+            sha256_hex("echo two\n")
+        );
+        std::fs::remove_dir_all(&fx.base).ok();
+    }
+
+    /// 创建绑定的目标身份漂移：稳定 id 在绑定之后变化，采纳旧 revision 执行必须拒绝且不碰盘。
+    #[test]
+    fn create_rejects_stale_binding_when_stable_id_changes() {
+        let fx = fx("create-drift");
+        let d = draft(&fx, json!({}));
+        let cell = std::cell::Cell::new(0u8);
+        let ids = move |_: &Path| {
+            let n = cell.get();
+            cell.set(n + 1);
+            Some(if n == 0 {
+                "vid-1".to_string()
+            } else {
+                "vid-2".to_string()
+            })
+        };
+        let env = Env {
+            config_path: &fx.config,
+            approvals: &fx.approvals,
+            stable_id_of: &ids,
+        };
+        let binding = create_binding(&env, &d).unwrap();
+        let err = create(&env, &d, Some(&binding)).unwrap_err();
+        assert_eq!(err.code, "cron_task_preview_stale");
+        assert!(fx.approvals.record("t1").is_none());
+        assert!(!fx.vault.join(".lumir").exists());
+        std::fs::remove_dir_all(&fx.base).ok();
+    }
+
+    /// 反向验证：创建绑定后环境无变化，采纳同一 revision 执行必须成功。
+    #[test]
+    fn create_accepts_matching_binding() {
+        let fx = fx("create-ok");
+        let d = draft(&fx, json!({}));
+        let binding = with_env(&fx, |env| create_binding(env, &d)).unwrap();
+        with_env(&fx, |env| create(env, &d, Some(&binding))).unwrap();
+        assert!(fx.approvals.record("t1").is_some());
         std::fs::remove_dir_all(&fx.base).ok();
     }
 
