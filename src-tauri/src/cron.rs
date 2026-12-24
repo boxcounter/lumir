@@ -1725,6 +1725,9 @@ pub struct RunRecord {
     /// 显示名不参与会话归属与派发判定。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault: Option<String>,
+    /// 脚本任务的运行事实（change add-cron-script-executor-dec22 §4.1）：agent 任务与旧文件缺省。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptRunInfo>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -1765,6 +1768,29 @@ pub enum FailureReason {
     Stopped,
     /// 其它原因（归不进上面四类）。
     Other,
+    // --- 脚本任务（change add-cron-script-executor-dec22 §4.2）---
+    /// 步骤 run：脚本退出码非 0。
+    ExitNonzero,
+    /// 步骤 run：超过任务声明的 timeout。
+    Timeout,
+    /// 步骤 run：写入越过 write_dirs（被沙箱拒绝）。
+    WriteOutOfScope,
+    /// 步骤 start：沙箱不可用，命令未执行。
+    SandboxUnavailable,
+    /// 步骤 start：沙箱 / 能力声明无法构成合法策略。
+    PolicyInvalid,
+    /// 步骤 start：脚本文件不存在。
+    ScriptMissing,
+    /// 步骤 start：脚本文件不可读。
+    ScriptUnreadable,
+    /// 步骤 start：脚本正文与授权记录里的指纹不符。
+    FingerprintMismatch,
+    /// 步骤 start：授权缺失 / 损坏 / 权限相对授权扩大。
+    ApprovalRequiredForScript,
+    /// 步骤 start：命中 forbid 规则。
+    Forbidden,
+    /// 步骤 start：沙箱级别不是 strict。
+    SandboxLevelUnsupported,
 }
 
 impl FailureReason {
@@ -1775,6 +1801,17 @@ impl FailureReason {
             FailureReason::Model => "model",
             FailureReason::Stopped => "stopped",
             FailureReason::Other => "other",
+            FailureReason::ExitNonzero => "exit_nonzero",
+            FailureReason::Timeout => "timeout",
+            FailureReason::WriteOutOfScope => "write_out_of_scope",
+            FailureReason::SandboxUnavailable => "sandbox_unavailable",
+            FailureReason::PolicyInvalid => "policy_invalid",
+            FailureReason::ScriptMissing => "script_missing",
+            FailureReason::ScriptUnreadable => "script_unreadable",
+            FailureReason::FingerprintMismatch => "fingerprint_mismatch",
+            FailureReason::ApprovalRequiredForScript => "approval_required_for_script",
+            FailureReason::Forbidden => "forbidden",
+            FailureReason::SandboxLevelUnsupported => "sandbox_level_unsupported",
         }
     }
 }
@@ -1784,6 +1821,118 @@ impl FailureReason {
 pub struct RunFailure {
     pub step: FailureStep,
     pub reason: FailureReason,
+}
+
+/// 脚本任务失败原因 → 两级归类的**唯一**映射（步骤 `run` = 脚本执行；`start` = 未发起）。
+/// 非脚本原因码沿用既有口径（vault 起 start，其余 run）。
+pub fn script_failure(reason: FailureReason) -> RunFailure {
+    let step = match reason {
+        FailureReason::ExitNonzero
+        | FailureReason::Timeout
+        | FailureReason::WriteOutOfScope
+        | FailureReason::Model
+        | FailureReason::Stopped
+        | FailureReason::Other => FailureStep::Run,
+        FailureReason::Busy
+        | FailureReason::Vault
+        | FailureReason::SandboxUnavailable
+        | FailureReason::PolicyInvalid
+        | FailureReason::ScriptMissing
+        | FailureReason::ScriptUnreadable
+        | FailureReason::FingerprintMismatch
+        | FailureReason::ApprovalRequiredForScript
+        | FailureReason::Forbidden
+        | FailureReason::SandboxLevelUnsupported => FailureStep::Start,
+    };
+    RunFailure { step, reason }
+}
+
+/// 脚本运行是否「到达终态」：只有到达终态才可写 `last_fired`（未发起类不写、当日不自动重试）。
+/// 来源为 `manual` 的运行无论结果都不读写 `last_fired`，由调用方遵守。
+pub fn script_reaches_terminal(failure: Option<FailureReason>) -> bool {
+    matches!(
+        failure,
+        None | Some(
+            FailureReason::ExitNonzero | FailureReason::Timeout | FailureReason::WriteOutOfScope
+        )
+    )
+}
+
+/// 脚本任务当次生效的网络档（与授权记录同口径）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScriptNet {
+    Offline,
+    OutboundUnrestricted,
+}
+
+/// 脚本运行记录的能力清单快照：指纹、vault 相对可写根、网络档。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScriptCapabilities {
+    pub script_sha256: String,
+    pub write_dirs: Vec<String>,
+    pub net: ScriptNet,
+}
+
+/// 写进 `RunRecord.script` 的事实。MUST NOT 含 stdout / stderr、脚本全文、vault 绝对路径。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScriptRunInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script_sha256: Option<String>,
+    #[serde(default)]
+    pub write_dirs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<ScriptNet>,
+    /// 写越界时被拒的路径：vault 相对路径，或固定标记 [`OUTSIDE_VAULT`]；绝不落绝对路径。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub denied_path: Option<String>,
+}
+
+/// 写越界落在目标 vault 之外时 `denied_path` 的固定标记。
+pub const OUTSIDE_VAULT: &str = "outside_vault";
+
+/// 把调用方给的被拒路径收口成可落盘形态：已是 vault 相对（非空、不以 / 开头、无 `..`）原样保留，
+/// 否则一律记 [`OUTSIDE_VAULT`]。
+pub fn sanitize_denied_path(path: &str) -> String {
+    if path.is_empty() || path.starts_with('/') || path.split('/').any(|s| s == "..") {
+        OUTSIDE_VAULT.to_string()
+    } else {
+        path.to_string()
+    }
+}
+
+/// 脚本运行终态输入。`failure = None` 且退出码为 0（或无退出码）⇒ completed，否则 failed。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptOutcome {
+    pub exit_code: Option<i32>,
+    pub duration_ms: Option<u64>,
+    pub failure: Option<FailureReason>,
+    /// 仅 `write_out_of_scope` 有意义：被拒路径原文（内部会经 [`sanitize_denied_path`] 收口）。
+    pub denied_path: Option<String>,
+}
+
+impl ScriptCapabilities {
+    /// 落盘前的卫生收口：write_dirs 只留 vault 相对路径（丢绝对路径与含 `..` 的项）。
+    fn into_info(self) -> ScriptRunInfo {
+        ScriptRunInfo {
+            exit_code: None,
+            duration_ms: None,
+            script_sha256: Some(self.script_sha256),
+            write_dirs: self
+                .write_dirs
+                .into_iter()
+                .filter(|d| {
+                    !d.is_empty() && !d.starts_with('/') && !d.split('/').any(|s| s == "..")
+                })
+                .collect(),
+            net: Some(self.net),
+            denied_path: None,
+        }
+    }
 }
 
 /// 回执错误码 → 失败归类的**唯一**归类点。错误码本身不进 `cron-state.json`（它可能带上游
@@ -1982,6 +2131,7 @@ impl CronState {
             usage: None,
             missed: scheduled_missed(source, missed),
             vault: vault.map(str::to_string),
+            script: None,
         });
         while records.len() > RUNS_MAX {
             records.remove(0);
@@ -2024,6 +2174,106 @@ impl CronState {
         }
     }
 
+    /// 脚本运行发起：追加 `in_flight` 记录（无会话）。MUST NOT 读写 `tasks`（`last_fired` 由调用方
+    /// 按 [`script_reaches_terminal`] 决定）。
+    pub fn record_script_start(
+        &mut self,
+        task: &str,
+        source: RunSource,
+        started_at: i64,
+        retry: bool,
+        missed: Option<u64>,
+        vault: Option<&str>,
+        caps: ScriptCapabilities,
+    ) {
+        self.record_run_start(task, source, started_at, retry, missed, vault);
+        if let Some(record) = self
+            .runs
+            .get_mut(task)
+            .and_then(|records| records.last_mut())
+        {
+            record.script = Some(caps.into_info());
+        }
+    }
+
+    /// 脚本运行终态：把最新 `in_flight` 更新为 `completed` / `failed`，补退出码与耗时。
+    pub fn record_script_finish(&mut self, task: &str, outcome: ScriptOutcome) {
+        let ok = outcome.failure.is_none() && outcome.exit_code.map_or(true, |c| c == 0);
+        let failure = if ok {
+            None
+        } else {
+            Some(script_failure(
+                outcome.failure.unwrap_or(FailureReason::ExitNonzero),
+            ))
+        };
+        self.record_run_finish(task, ok, None, failure, None, None);
+        if let Some(record) = self
+            .runs
+            .get_mut(task)
+            .and_then(|records| records.iter_mut().rev().find(|r| r.script.is_some()))
+        {
+            let info = record.script.get_or_insert(ScriptRunInfo {
+                exit_code: None,
+                duration_ms: None,
+                script_sha256: None,
+                write_dirs: Vec::new(),
+                net: None,
+                denied_path: None,
+            });
+            info.exit_code = outcome.exit_code;
+            info.duration_ms = outcome.duration_ms;
+            info.denied_path = if outcome.failure == Some(FailureReason::WriteOutOfScope) {
+                outcome.denied_path.as_deref().map(sanitize_denied_path)
+            } else {
+                None
+            };
+        }
+    }
+
+    /// 未发起：直接追加一条 `failed`（步骤 `start`）。不写 `last_fired`。
+    pub fn record_script_not_started(
+        &mut self,
+        task: &str,
+        source: RunSource,
+        started_at: i64,
+        retry: bool,
+        missed: Option<u64>,
+        vault: Option<&str>,
+        reason: FailureReason,
+        caps: Option<ScriptCapabilities>,
+    ) {
+        let records = self.runs.entry(task.to_string()).or_default();
+        let info = caps
+            .map(ScriptCapabilities::into_info)
+            .unwrap_or(ScriptRunInfo {
+                exit_code: None,
+                duration_ms: None,
+                script_sha256: None,
+                write_dirs: Vec::new(),
+                net: None,
+                denied_path: None,
+            });
+        records.push(RunRecord {
+            started_at,
+            source,
+            status: RunStatus::Failed,
+            session_id: None,
+            failure: Some(RunFailure {
+                step: FailureStep::Start,
+                reason,
+            }),
+            retry,
+            landing: None,
+            usage: None,
+            missed: scheduled_missed(source, missed),
+            vault: vault.map(str::to_string),
+            script: Some(info),
+        });
+        while records.len() > RUNS_MAX {
+            records.remove(0);
+        }
+    }
+
     /// `notify-then-run` 到点通知投递成功：追加一条 `notified` 记录（「已提醒、未点击」）。
     /// 这条记录没有 `usage`（未到模型调用）；`missed` 与派发同一判据。
     pub fn record_notified(&mut self, task: &str, started_at: i64, missed: Option<u64>) {
@@ -2039,6 +2289,7 @@ impl CronState {
             usage: None,
             missed: scheduled_missed(RunSource::Scheduled, missed),
             vault: None,
+            script: None,
         });
         while records.len() > RUNS_MAX {
             records.remove(0);
@@ -2804,6 +3055,16 @@ fn run_json(run: &RunRecord) -> serde_json::Value {
     }
     if let Some(vault) = &run.vault {
         value["vault"] = serde_json::json!(vault);
+    }
+    if let Some(script) = &run.script {
+        value["script"] = serde_json::json!({
+            "exit_code": script.exit_code,
+            "duration_ms": script.duration_ms,
+            "script_sha256": script.script_sha256,
+            "write_dirs": script.write_dirs,
+            "net": script.net,
+            "denied_path": script.denied_path,
+        });
     }
     value
 }
@@ -6386,5 +6647,127 @@ mod click_tests {
             plan_click(&click_input(DeliveryPolicy::SilentRun)),
             ClickPlan::Reject("no_notification")
         );
+    }
+}
+
+#[cfg(test)]
+mod script_ledger_tests {
+    use super::*;
+
+    fn caps() -> ScriptCapabilities {
+        ScriptCapabilities {
+            script_sha256: "ab".repeat(32),
+            write_dirs: vec!["out".into(), "/abs".into(), "a/../b".into()],
+            net: ScriptNet::Offline,
+        }
+    }
+
+    fn outcome(exit: Option<i32>, failure: Option<FailureReason>) -> ScriptOutcome {
+        ScriptOutcome {
+            exit_code: exit,
+            duration_ms: Some(5),
+            failure,
+            denied_path: None,
+        }
+    }
+
+    #[test]
+    fn every_reason_maps_to_two_level_terminal_failed() {
+        use FailureReason::*;
+        let run = [ExitNonzero, Timeout, WriteOutOfScope];
+        let start = [
+            SandboxUnavailable,
+            PolicyInvalid,
+            ScriptMissing,
+            ScriptUnreadable,
+            FingerprintMismatch,
+            ApprovalRequiredForScript,
+            Forbidden,
+            SandboxLevelUnsupported,
+            Vault,
+        ];
+        for reason in run {
+            let mut s = CronState::default();
+            s.record_script_start("t", RunSource::Scheduled, 1, false, None, None, caps());
+            s.record_script_finish("t", outcome(Some(1), Some(reason)));
+            let r = s.last_run("t").unwrap();
+            assert_eq!(r.status, RunStatus::Failed);
+            assert_eq!(
+                r.failure,
+                Some(RunFailure {
+                    step: FailureStep::Run,
+                    reason
+                })
+            );
+            assert!(script_reaches_terminal(Some(reason)));
+            assert!(s.last_fired("t").is_none());
+        }
+        for reason in start {
+            let mut s = CronState::default();
+            s.record_script_not_started(
+                "t",
+                RunSource::Scheduled,
+                1,
+                true,
+                Some(2),
+                None,
+                reason,
+                None,
+            );
+            let r = s.last_run("t").unwrap();
+            assert_eq!(r.status, RunStatus::Failed);
+            assert_eq!(
+                r.failure,
+                Some(RunFailure {
+                    step: FailureStep::Start,
+                    reason
+                })
+            );
+            assert!(r.retry);
+            assert_eq!(r.missed, Some(2));
+            assert!(r.script.is_some(), "UI 靠 script 区分脚本任务");
+            assert!(!script_reaches_terminal(Some(reason)));
+            assert!(s.tasks.is_empty(), "未发起不写 last_fired");
+        }
+        assert!(script_reaches_terminal(None));
+    }
+
+    #[test]
+    fn success_and_nonzero_exit_and_old_records() {
+        let mut s = CronState::default();
+        s.record_script_start("t", RunSource::Manual, 1, false, None, None, caps());
+        s.record_script_finish("t", outcome(Some(0), None));
+        assert_eq!(s.last_run("t").unwrap().status, RunStatus::Completed);
+        s.record_script_start("t", RunSource::Manual, 2, false, None, None, caps());
+        s.record_script_finish("t", outcome(Some(3), None));
+        let r = s.last_run("t").unwrap();
+        assert_eq!(r.failure.unwrap().reason, FailureReason::ExitNonzero);
+        assert!(s.tasks.is_empty(), "手动不读写 last_fired");
+        // 旧记录缺 script 键仍可读
+        let old: RunRecord =
+            serde_json::from_str(r#"{"started_at":1,"source":"scheduled","status":"completed"}"#)
+                .unwrap();
+        assert!(old.script.is_none());
+        assert!(run_json(&old).get("script").is_none());
+    }
+
+    #[test]
+    fn record_has_no_absolute_paths_or_output() {
+        let mut s = CronState::default();
+        s.record_script_start("t", RunSource::Scheduled, 1, false, Some(3), None, caps());
+        let mut o = outcome(Some(1), Some(FailureReason::WriteOutOfScope));
+        o.denied_path = Some("/Users/x/secret.txt".into());
+        s.record_script_finish("t", o);
+        let r = s.last_run("t").unwrap();
+        let info = r.script.as_ref().unwrap();
+        assert_eq!(info.write_dirs, vec!["out".to_string()]);
+        assert_eq!(info.denied_path.as_deref(), Some(OUTSIDE_VAULT));
+        assert_eq!(r.missed, Some(3));
+        let json = run_json(r).to_string();
+        assert!(!json.contains("/Users") && !json.contains("/abs") && !json.contains("stdout"));
+        assert_eq!(sanitize_denied_path("notes/a.md"), "notes/a.md");
+        assert_eq!(sanitize_denied_path("../x"), OUTSIDE_VAULT);
+        let back: CronState = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
     }
 }
