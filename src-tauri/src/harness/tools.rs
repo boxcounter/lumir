@@ -6498,6 +6498,125 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// 宿主托管脚本目录（ADR 0016 第 2 节）：四件写类工具以 `.lumir/scripts/**` 为目标、移动源或
+    /// 移动目的地 ⇒ policy_file_protected，文件逐字节不变；读与列表照常可见（不隐藏）。
+    #[test]
+    fn managed_scripts_are_write_protected_but_readable_and_listed() {
+        let (root, policy) = policy_vault("scripts-protected", &[]);
+        let ctx = ctx(&root, &policy, &[]);
+        std::fs::create_dir_all(root.join(".lumir/scripts/sub")).unwrap();
+        std::fs::write(root.join(".lumir/scripts/x.sh"), "echo SCRIPT-BODY\n").unwrap();
+        std::fs::write(root.join(".lumir/scripts/sub/y.sh"), "echo y\n").unwrap();
+        std::fs::create_dir_all(root.join("notes")).unwrap();
+        std::fs::write(root.join("notes/n.md"), "n\n").unwrap();
+        std::os::unix::fs::symlink(root.join(".lumir/scripts"), root.join("alias")).unwrap();
+        let snapshot = || {
+            [
+                ".lumir/scripts/x.sh",
+                ".lumir/scripts/sub/y.sh",
+                "open.md",
+                "notes/n.md",
+            ]
+            .map(|rel| std::fs::read_to_string(root.join(rel)).unwrap())
+        };
+        let before = snapshot();
+        let patch = |path: &str| serde_json::json!({"path": path, "edits": [{"old_string": "echo", "new_string": "rm"}]});
+        let cases = [
+            ("vault_patch", patch(".lumir/scripts/x.sh")),
+            ("vault_patch", patch(".lumir/scripts/sub/y.sh")),
+            ("vault_patch", patch("alias/x.sh")),
+            (
+                "vault_create",
+                serde_json::json!({"path": ".lumir/scripts/new.sh", "content": "x"}),
+            ),
+            (
+                "vault_create",
+                serde_json::json!({"path": ".lumir/scripts/sub/deep/new.sh", "content": "x"}),
+            ),
+            (
+                "vault_create",
+                serde_json::json!({"path": "alias/new.sh", "content": "x"}),
+            ),
+            (
+                "vault_move",
+                serde_json::json!({"path": ".lumir/scripts/x.sh", "new_path": "stolen.sh"}),
+            ),
+            (
+                "vault_move",
+                serde_json::json!({"path": ".lumir/scripts", "new_path": "stolen"}),
+            ),
+            (
+                "vault_move",
+                serde_json::json!({"path": ".lumir/scripts/sub", "new_path": "stolen"}),
+            ),
+            (
+                "vault_move",
+                serde_json::json!({"path": "open.md", "new_path": ".lumir/scripts/x.sh"}),
+            ),
+            (
+                "vault_move",
+                serde_json::json!({"path": "open.md", "new_path": ".lumir/scripts/fresh.sh"}),
+            ),
+            (
+                "vault_move",
+                serde_json::json!({"path": "notes", "new_path": ".lumir/scripts/notes"}),
+            ),
+            (
+                "vault_move",
+                serde_json::json!({"path": "open.md", "new_path": "alias/fresh.sh"}),
+            ),
+            (
+                "vault_delete",
+                serde_json::json!({"path": ".lumir/scripts/x.sh"}),
+            ),
+            (
+                "vault_delete",
+                serde_json::json!({"path": ".lumir/scripts/sub"}),
+            ),
+            (
+                "vault_delete",
+                serde_json::json!({"path": ".lumir/scripts"}),
+            ),
+            ("vault_delete", serde_json::json!({"path": "alias/x.sh"})),
+            ("vault_patch", patch(".LUMIR/Scripts/X.SH")),
+        ];
+        for (tool, args) in cases {
+            let out = execute(tool, &args, &ctx, &|| false);
+            let code = code_of(&out);
+            // 大小写变体在区分大小写的卷上是「不存在」，其余必须是 policy_file_protected。
+            assert!(
+                code == "policy_file_protected"
+                    || (args["path"] == ".LUMIR/Scripts/X.SH" && code == "fs_not_found"),
+                "{tool} {args}: {out:?}"
+            );
+        }
+        assert_eq!(snapshot(), before, "脚本与移动源不得被改动");
+        assert!(!root.join(".lumir/scripts/new.sh").exists());
+        assert!(!root.join(".lumir/scripts/fresh.sh").exists());
+        assert!(!root.join("stolen").exists() && !root.join("stolen.sh").exists());
+        // 读不受限、列表可见（ADR 0016 裁决四：不隐藏）。
+        let read = vault_read(&serde_json::json!({"path": ".lumir/scripts/x.sh"}), &ctx);
+        assert!(read.succeeded(), "{read:?}");
+        assert!(read.value["content"]
+            .as_str()
+            .unwrap()
+            .contains("SCRIPT-BODY"));
+        let top = execute("vault_list", &serde_json::json!({}), &ctx, &|| false);
+        assert!(top.value.to_string().contains("\".lumir\""), "{top:?}");
+        let list = execute(
+            "vault_list",
+            &serde_json::json!({"path": ".lumir/scripts"}),
+            &ctx,
+            &|| false,
+        );
+        assert!(list.succeeded(), "{list:?}");
+        assert!(
+            list.value.to_string().contains(".lumir/scripts/x.sh"),
+            "{list:?}"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// 缺省无 deny：没有策略文件时一切照旧，不报错不告警。
     #[test]
     fn missing_policy_file_means_no_deny() {

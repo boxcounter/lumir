@@ -37,6 +37,10 @@ use sha2::{Digest, Sha256};
 pub const POLICY_REL: &str = ".lumir/permissions.json";
 /// 策略文件所在目录（vault 相对）。移动 / 删除它等于移动 / 删除策略文件，自保护一并覆盖。
 pub const POLICY_DIR_REL: &str = ".lumir";
+/// 宿主托管脚本目录（vault 相对，ADR 0016 第 2 节访问表）：它本身及其全部后代对 agent 写类
+/// 工具一律 `policy_file_protected`；读不受限、不隐藏。写入只走宿主确认通道
+/// （[`crate::fs_io::script_files`]）。`.lumir/agents/**` 不在此列（现状可写，ADR 0016 不改）。
+pub const SCRIPTS_DIR_REL: &str = ".lumir/scripts";
 
 /// 策略文件的不可用原因（fail-closed 的载荷）：`message` 只写第一处错误，不含文件路径
 /// （路径由 [`POLICY_REL`] 单独承载，调用方分别入参数槽位）。
@@ -1102,15 +1106,29 @@ pub fn subtree_has_denied(root: &Path, canon_dir: &Path) -> bool {
     false
 }
 
-/// 目标是否为策略文件，或是它的祖先目录 `.lumir`（移动 / 删除 / 覆盖 `.lumir` 等于动策略文件）。
-/// 大小写不敏感，符号链接折平（经 [`effective_rel`]）。
+/// 目标是否为 agent 写保护名单内的路径：策略文件、它的祖先目录 `.lumir`（移动 / 删除 / 覆盖
+/// `.lumir` 等于动策略文件），以及宿主托管脚本目录 [`SCRIPTS_DIR_REL`] 本身与其任意深度的后代
+/// （ADR 0016 第 2 节）。大小写不敏感，符号链接折平（经 [`effective_rel`]）——经别名链接指向
+/// 脚本目录的路径同样命中。只判路径，不判存在性：尚不存在的目的地照样拦。
 pub fn is_policy_file_or_ancestor(root: &Path, rel: &str) -> bool {
     match effective_rel(root, rel) {
         Some((effective, _)) => [fold(&effective), fold_legacy(&effective)]
             .iter()
-            .any(|lowered| lowered == POLICY_REL || lowered == POLICY_DIR_REL),
+            .any(|lowered| {
+                lowered == POLICY_REL
+                    || lowered == POLICY_DIR_REL
+                    || is_scripts_dir_or_descendant(lowered)
+            }),
         None => false,
     }
+}
+
+/// 已折叠（小写化）的有效相对路径是否为 [`SCRIPTS_DIR_REL`] 本身或其后代。
+fn is_scripts_dir_or_descendant(lowered: &str) -> bool {
+    lowered == SCRIPTS_DIR_REL
+        || lowered
+            .strip_prefix(SCRIPTS_DIR_REL)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// 列表 / 搜索用的逐条判定：词法路径先判；再把条目折成 canonical 真身判一次（符号链接指向
@@ -1902,6 +1920,43 @@ mod tests {
         }
         std::os::unix::fs::symlink(root.join(".lumir"), root.join("lnk")).unwrap();
         assert!(is_policy_file_or_ancestor(&root, "lnk/permissions.json"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 脚本目录及其后代进入写保护名单（ADR 0016 第 2 节）；相邻但不同名的路径与
+    /// `.lumir/agents/**` 不受影响；别名链接与大小写变体同样命中。
+    #[test]
+    fn scripts_dir_and_descendants_are_write_protected() {
+        let root = vault("scripts-protect");
+        set(&root, r#"{"deny": []}"#);
+        std::fs::create_dir_all(root.join(".lumir/scripts/sub")).unwrap();
+        std::fs::write(root.join(".lumir/scripts/x.sh"), "echo hi\n").unwrap();
+        for rel in [
+            ".lumir/scripts",
+            ".lumir/scripts/",
+            ".lumir/scripts/x.sh",
+            ".lumir/scripts/new.py",
+            ".lumir/scripts/sub/deep/n.sh",
+            "./.lumir/scripts/x.sh",
+            ".LUMIR/Scripts/X.SH",
+        ] {
+            assert!(is_policy_file_or_ancestor(&root, rel), "{rel}");
+        }
+        for rel in [
+            ".lumir/scripts-old/x.sh",
+            ".lumir/scriptsx",
+            ".lumir/agents/a.md",
+            "scripts/x.sh",
+            "notes/.lumir/scripts/x.sh",
+        ] {
+            assert!(!is_policy_file_or_ancestor(&root, rel), "{rel}");
+        }
+        std::os::unix::fs::symlink(root.join(".lumir/scripts"), root.join("alias")).unwrap();
+        assert!(is_policy_file_or_ancestor(&root, "alias"));
+        assert!(is_policy_file_or_ancestor(&root, "alias/x.sh"));
+        assert!(is_policy_file_or_ancestor(&root, "alias/fresh.sh"));
+        std::os::unix::fs::symlink(root.join(".lumir/scripts/x.sh"), root.join("f.sh")).unwrap();
+        assert!(is_policy_file_or_ancestor(&root, "f.sh"));
         std::fs::remove_dir_all(&root).ok();
     }
 

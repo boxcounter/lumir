@@ -24,6 +24,8 @@ use ts_rs::TS;
 use crate::commands::CommandError;
 use crate::config::IgnoreTier;
 
+pub mod script_files;
+
 /// SVG 栅格化（change svg-image-quote-oct24）的模块声明在这里、而不是 crate 根的 `lib.rs`：
 /// 该 mission 的改动面（scope）不含 crate 根，`#[path]` 指回同目录的 `src/svg_raster.rs`，
 /// 与在 `lib.rs` 里写 `mod svg_raster;` 完全等价（模块路径因此是 `crate::fs_io::svg_raster`）。
@@ -1011,8 +1013,12 @@ pub fn gate_subtree_for_agent(root: &Path, rel: &str) -> Result<(), CommandError
     Ok(())
 }
 
-/// **agent 写类自保护闸**：目标（或目的地）是策略文件或它的祖先目录 `.lumir` ⇒
-/// `policy_file_protected`（不变量 2：agent 不能绕过人改策略）。读不受限，只拦写类工具。
+/// **agent 写类自保护闸**：目标（或目的地）是策略文件、它的祖先目录 `.lumir`，或宿主托管脚本
+/// 目录 `.lumir/scripts/` 及其后代（ADR 0016）⇒ `policy_file_protected`（不变量 2：agent 不能绕过人
+/// 改策略与已确认脚本）。读不受限，只拦写类工具。
+///
+/// 文案沿用 D1238 原句（与 `src/copy-data.ts` 同源，本分支不动前端文案表）；脚本目录命中时句中
+/// 「permissions_update」的指引不准确，文案改写留给接入批准卡的那一批。
 pub fn gate_policy_file_for_agent(root: &Path, rel: &str) -> Result<(), CommandError> {
     if crate::policy::is_policy_file_or_ancestor(root, rel) {
         return Err(CommandError::new(
