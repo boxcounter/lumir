@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：422
-- 验收项（不同 item 编号）：353
-- 分档：core 39 / full 362 / bundle 9 / evidence 12（full 批 = 全部 422 个，含其余各档）
+- 场景：435
+- 验收项（不同 item 编号）：366
+- 分档：core 39 / full 374 / bundle 10 / evidence 12（full 批 = 全部 435 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -371,3 +371,16 @@
 | 1333 | `1333-cron-cross-vault-silent` | 跨 vault 后台运行（silent-run）：目标 vault B 未打开也照常在后台运行，不切换用户当前 vault A，A 的未保存内容不变（change add-cron-cross-vault-run-dec21） | full |
 | 1334 | `1334-cron-cross-vault-run-notify` | 跨 vault 后台运行（run-then-notify）：到点静默运行、终态后投递结果通知，目标 vault B 未打开也照常，不切换用户当前 vault A（change add-cron-cross-vault-run-dec21） | bundle |
 | 1335 | `1335-cron-cross-vault-unregistered` | 跨 vault 目标 vault 从未打开过：跳过 + 落诊断 + 面板一句人话，不写注册表、不写 last_fired（change add-cron-cross-vault-run-dec21 D2） | full |
+| 1336 | `1336-cron-script-run-then-notify` | 脚本任务 run-then-notify：批准卡采纳后到点直接执行脚本（无会话、无模型），结果通知点击只打开任务列表、不重跑（tasks 7.1） | bundle |
+| 1337 | `1337-cron-script-silent-run` | 脚本任务 silent-run：ask 档下到点静默执行，不进批准闸、不投通知、无会话（tasks 7.1） | full |
+| 1338 | `1338-cron-script-fingerprint-reconfirm` | 脚本指纹不符：脚本被改动后拒绝运行（未发起、不写 last_fired、失败行带「看原因」），经重新确认后恢复（tasks 7.1） | full |
+| 1339 | `1339-cron-script-write-out-of-scope` | 脚本越界写入：声明目录之外的 vault 目录写不进去，失败出现在「今天」时间线并显示被拒的 vault 相对路径（tasks 7.1） | full |
+| 1340 | `1340-cron-script-hand-edit-net` | 授权不符：手改配置把 net_hosts 从 [] 改成 [x] 不能自授网络，运行被拒（approval_required_for_script），改回后恢复（tasks 7.1） | full |
+| 1341 | `1341-cron-script-hand-edit-scope` | 授权不符：手改写目录扩大 / 解释器 / 参数各自触发 approval_required_for_script，改回已授权值后恢复（tasks 7.1） | full |
+| 1342 | `1342-cron-script-narrow-no-reconfirm` | 纯收窄：缩写目录并关网络，宿主原子收窄并持久化授权记录，无需重新确认，重启后仍是收窄值（tasks 7.1） | full |
+| 1343 | `1343-cron-script-narrow-then-widen` | 缩后再放大：已撤回的范围不能借旧值恢复，再放大被拒（approval_required_for_script）（tasks 7.1） | full |
+| 1344 | `1344-cron-script-narrow-persist-fail` | 收窄持久化失败：授权记录无法原子落盘时不运行、授权记录保持原状（tasks 7.1） | full |
+| 1345 | `1345-cron-script-net-loopback-outbound` | 网络档（本机回环）：net_hosts 非空时脚本可主动出站，连上本机回环桩（tasks 7.1） | full |
+| 1346 | `1346-cron-script-net-loopback-offline` | 网络档（本机回环）：net_hosts 为空时网络关闭，脚本连不上本机回环桩（tasks 7.1） | full |
+| 1347 | `1347-cron-script-write-outside-vault` | 脚本越界写入 vault 之外：失败行只显示「目标 vault 之外」，状态与界面都没有绝对路径（tasks 7.1） | full |
+| 1348 | `1348-cron-script-write-protect-visible` | 脚本目录写保护：agent 写类工具改不了 .lumir/scripts/（policy_file_protected），读与 vault_list 照常可见（tasks 7.1 / 7.3 / 2.4 / 2.5） | full |

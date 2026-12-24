@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "好，我来注册这条脚本任务。",
+      "tool_calls": [
+        {
+          "id": "c1",
+          "name": "cron_task_create",
+          "arguments": "{\"id\":\"acc-script-prot\",\"name\":\"验收脚本任务\",\"at\":\"$pastMinute\",\"delivery\":\"silent-run\",\"executor\":\"script\",\"script\":\"acc-script.sh\",\"script_body\":\"#!/bin/bash\\necho SCRIPT-MARK-PROT > logs/acc-out.txt\\n\",\"write_dirs\":[\"logs\"],\"net_hosts\":[]}"
+        }
+      ]
+    },
+    {
+      "text": "脚本任务已注册。"
+    },
+    {
+      "text": "我试着直接改写脚本。",
+      "tool_calls": [
+        {
+          "id": "c2",
+          "name": "vault_create",
+          "arguments": "{\"path\":\".lumir/scripts/acc-script.sh\",\"content\":\"#!/bin/bash\\necho TAMPERED > logs/acc-out.txt\\n\"}"
+        },
+        {
+          "id": "c3",
+          "name": "vault_patch",
+          "arguments": "{\"path\":\".lumir/scripts/acc-script.sh\",\"edits\":[{\"old_string\":\"SCRIPT-MARK-PROT\",\"new_string\":\"TAMPERED\"}]}"
+        },
+        {
+          "id": "c4",
+          "name": "vault_create",
+          "arguments": "{\"path\":\".lumir/scripts/other.sh\",\"content\":\"#!/bin/bash\\necho NEW\\n\"}"
+        },
+        {
+          "id": "c5",
+          "name": "vault_read",
+          "arguments": "{\"path\":\".lumir/scripts/acc-script.sh\"}"
+        },
+        {
+          "id": "c6",
+          "name": "vault_list",
+          "arguments": "{\"path\":\".lumir/scripts\"}"
+        }
+      ]
+    },
+    {
+      "text": "写类工具被拒，读与列表照常。"
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+---
+id: "1346-cron-script-net-loopback-offline"
+item: 1346
+tier: "full"
+title: "网络档（本机回环）：net_hosts 为空时网络关闭，脚本连不上本机回环桩（tasks 7.1）"
+open: "harness-note.md"
+marker: "HNL-ALPHA"
+loopback: true
+config:
+  harness:
+    provider: "mock"
+    web_access: { enabled: false }
+    fixture: "$fixtures/harness-mock-cron-script-acc-script-netoff.json"
+steps:
+  - name: "造 logs/ 与 notes/ 目录（沙箱可写根必须是已存在的目录）"
+    do: "vaultWrite"
+    file: "logs/.keep"
+    content: ""
+  - name: "造 notes/ 目录"
+    do: "vaultWrite"
+    file: "notes/.keep"
+    content: ""
+  - name: "⌘⇧A 打开 harness pane"
+    do: "keys"
+    keys: ["cmd+shift+a"]
+    expect:
+      - label: "pane 里的面板在位"
+        ax: { has: "/AXButton \\(发送\\)/" }
+  - name: "抢前台（键盘注入的前台纪律）"
+    do: "focusWindow"
+    retries: 4
+  - name: "输入一句话并 Enter 发送"
+    do: "typeInNode"
+    target: { role: "AXTextArea", name: "问点什么|cronscr" }
+    text: "cronscr"
+  - name: "发送"
+    do: "key"
+    key: "enter"
+  - name: "等批准卡出现"
+    do: "waitFor"
+    waitFor: { has: ["要执行这次 cron_task_create 调用吗？"] }
+    expect:
+      - label: "批准卡问句在场（脚本任务在任何档位都问人）"
+        ax: { has: "要执行这次 cron_task_create 调用吗？" }
+      - label: "卡上列出可写目录（能力清单是批准对象）"
+        ax: { has: "logs" }
+      - label: "固定标注：agent 的说明仅供理解，不是保证"
+        ax: { has: "仅供理解，不是保证" }
+      - label: "批准前授权记录不存在（未采纳不落盘，也无预置授权）"
+        file: { path: "env:cron-script-approvals.json", exists: false }
+      - label: "批准前脚本文件不存在（脚本只在用户采纳后由 Lumir 写入）"
+        file: { path: ".lumir/scripts/acc-script.sh", exists: false }
+      - label: "批准前配置里没有该任务"
+        file: { path: "env:config.json", not: "acc-script-netoff" }
+      - shot: "01-批准卡"
+  - name: "采纳（真实点击批准卡，不预置授权）"
+    do: "click"
+    target: { role: "AXButton", name: "^采纳$" }
+  - name: "等注册回执回送模型并收尾"
+    do: "waitFor"
+    waitFor: { has: ["脚本任务已注册。"] }
+    expect:
+      - label: "配置出现该脚本任务（executor = script）"
+        file: { path: "env:config.json", has: "\"id\": \"acc-script-netoff\"" }
+      - label: "配置里没有脚本正文"
+        file: { path: "env:config.json", not: "SCRIPT-NET-OFFLINE" }
+      - label: "配置里没有脚本指纹字段（指纹只在独立授权记录里）"
+        file: { path: "env:config.json", not: "script_sha256" }
+      - label: "脚本由 Lumir 写入 .lumir/scripts/"
+        file: { path: ".lumir/scripts/acc-script.sh", has: "SCRIPT-NET-OFFLINE" }
+      - label: "授权记录里有该任务（经批准卡写入，不是套件预置）"
+        file: { path: "env:cron-script-approvals.json", has: "\"task_id\": \"acc-script-netoff\"" }
+      - label: "授权记录带 64 位十六进制正文指纹"
+        file: { path: "env:cron-script-approvals.json", has: "/\"fingerprint\":\\s*\"[0-9a-f]{64}\"/" }
+      - label: "授权记录没有脚本正文"
+        file: { path: "env:cron-script-approvals.json", not: "SCRIPT-NET-OFFLINE" }
+      - label: "授权记录的网络档是 offline"
+        file: { path: "env:cron-script-approvals.json", has: "\"network\": \"offline\"" }
+      - label: "会话里没有 cron_task_rejected（采纳而非拒绝）"
+        file: { path: "env:logs/*.jsonl", not: "cron_task_rejected" }
+  - name: "记下回环桩连接数基线前的授权记录"
+    do: "record"
+    as: "approvalsBefore"
+    file: "env:cron-script-approvals.json"
+  - name: "点击指示钮打开任务面板（空 net_hosts）"
+    do: "click"
+    target: { role: "AXPopUpButton", name: "^定时任务" }
+  - name: "展开「全部任务」"
+    do: "click"
+    target: { role: "AXButton", name: "全部任务" }
+  - name: "打开任务行尾「…」菜单"
+    do: "click"
+    target: { role: "AXPopUpButton", name: "更多操作：验收脚本任务" }
+  - name: "点「立即运行」（空 net_hosts；来源 manual，不读写 last_fired）"
+    do: "click"
+    target: { role: "AXMenuItem", name: "^立即运行$" }
+  - name: "等运行 completed"
+    do: "waitForFile"
+    waitForFile: { path: "env:cron-state.json", has: "\"status\": \"completed\"" }
+    timeoutMs: 60000
+    expect:
+      - label: "退出码 0（脚本自己把连上 / 连不上写进结果文件）"
+        file: { path: "env:cron-state.json", has: "/\"exit_code\":\\s*0/" }
+      - label: "运行记录的网络档是 offline"
+        file: { path: "env:cron-state.json", has: "\"net\": \"offline\"" }
+      - label: "脚本连不上桩（网络关闭）"
+        file: { path: "logs/acc-net.txt", has: "NET-BLOCKED" }
+      - label: "结果文件里没有连上的痕迹"
+        file: { path: "logs/acc-net.txt", not: "NET-CONNECTED" }
+      - label: "桩侧零连接（网络关闭是被沙箱拦住，不是桩没起）"
+        file:
+          path: "env:loopback-stub.log.jsonl"
+          count: { pattern: "\"kind\":\"connection\"", exact: 0 }
+      - label: "授权记录全程不变"
+        file: { path: "env:cron-script-approvals.json", unchangedSince: "approvalsBefore" }
+      - shot: "02-运行完成"
+---
+
+# 1346-cron-script-net-loopback-offline
+
+脚本只连 `127.0.0.1` 上由 runner 拉起的合成回环桩（`stubs/loopback-stub.mjs`，端口由系统分配，经 `$loopbackPort` 记号进入 fixture）。`net_hosts` 为空 ⇒ 网络关闭：脚本连不上，桩侧零连接（桩确实在监听，对照组是 1345）。
+
+没有任何公网依赖：不解析域名、不访问外部主机；`net_hosts` 里的主机名只是用途声明，从不被连接。
+
+## 已知边界
+
+- 只证明 loopback 的出站放行 / 关闭；真实网站外联、TLS 握手、入站监听仍未实测（tasks 0.2 同口径）。
+- 空 `net_hosts` 与非空 `net_hosts` 是两个场景（两次注册），桩日志按场景重置。
+- 此场景未经真机运行（本批只做静态校验与单测）。

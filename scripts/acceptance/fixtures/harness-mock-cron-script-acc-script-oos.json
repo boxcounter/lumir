@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "好，我来注册这条脚本任务。",
+      "tool_calls": [
+        {
+          "id": "call_acc-script-oos",
+          "name": "cron_task_create",
+          "arguments": "{\"id\":\"acc-script-oos\",\"name\":\"验收脚本任务\",\"at\":\"$nextMinute\",\"delivery\":\"silent-run\",\"executor\":\"script\",\"script\":\"acc-script.sh\",\"script_body\":\"#!/bin/bash\\necho SCRIPT-MARK-OOS > logs/acc-in-scope.txt\\necho z > /tmp/acc-oos-tmp.txt 2>/dev/null; [ -e /tmp/acc-oos-tmp.txt ] && { echo LEAK > logs/leak.txt; rm -f /tmp/acc-oos-tmp.txt; }\\n[ -e notes/out-of-scope.txt ] && echo LEAK > logs/leak.txt\\necho denied-probe > notes/out-of-scope.txt || exit 3\\n\",\"write_dirs\":[\"logs\"],\"net_hosts\":[]}"
+        }
+      ]
+    },
+    {
+      "text": "脚本任务已注册。"
+    }
+  ]
+}

@@ -166,6 +166,45 @@ async function otherVaultSessionId(current) {
   return picked;
 }
 
+/**
+ * 改 `config.json` 里一条 cron 任务（`cronTaskEdit` 动作与 `restart.cronTaskEdit` 共用）。
+ * 两种形态：`{ drop: <id> }` 删任务；`{ id, set: { 字段: 值 } }` 手改任务字段（模拟用户手改配置）。
+ *
+ * **只改任务配置，绝不碰授权记录**：脚本任务的授权只能经产品的批准卡写入
+ * （`cron-script-approvals.json`，change add-cron-script-executor-dec22 §2.6）。`set` 因此是**字段白名单**——
+ * 脚本指纹 / 授权类字段不在名单里，写了直接拒绝，验收场景不得借手改配置伪造授权。
+ */
+export const CRON_TASK_SET_FIELDS = Object.freeze([
+  "write_dirs", "net_hosts", "interpreter", "script_args", "timeout", "at", "delivery", "paused",
+]);
+export async function applyCronTaskEdit(spec) {
+  if (!spec || typeof spec !== "object") throw new StepError("cronTaskEdit 需要说明对象");
+  const file = path.join(envHome(), "lumir", "config.json");
+  const config = JSON.parse(await readText(file));
+  const tasks = config.cron?.tasks ?? [];
+  if (spec.drop) {
+    const next = tasks.filter((task) => task.id !== spec.drop);
+    if (next.length === tasks.length) throw new StepError(`config.json 里没有任务 ${spec.drop}`);
+    config.cron.tasks = next;
+    await writeFile(file, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+    return `从 config.json 删掉任务 ${spec.drop}（剩 ${next.length} 条）`;
+  }
+  if (!spec.id || !spec.set || typeof spec.set !== "object") {
+    throw new StepError("cronTaskEdit 需要 { drop } 或 { id, set }");
+  }
+  const bad = Object.keys(spec.set).filter((key) => !CRON_TASK_SET_FIELDS.includes(key));
+  if (bad.length > 0) {
+    throw new StepError(
+      `cronTaskEdit.set 拒绝字段 ${bad.join(", ")}：只允许 ${CRON_TASK_SET_FIELDS.join(" / ")}（授权凭据不得手改伪造）`,
+    );
+  }
+  const task = tasks.find((item) => item.id === spec.id);
+  if (!task) throw new StepError(`config.json 里没有任务 ${spec.id}`);
+  Object.assign(task, spec.set);
+  await writeFile(file, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+  return `手改 config.json 的任务 ${spec.id}：${JSON.stringify(spec.set)}`;
+}
+
 /** 动作与断言的白名单：`--check` 用它做静态校验，避免写错 key 要等一整轮真机才发现。 */
 export const ACTIONS = new Set([
   "settle", "waitFor", "sleep", "key", "keys", "modifier", "type", "typeInNode", "click", "clickNodeText", "clickInNode", "clickEditor",
@@ -955,6 +994,11 @@ export function checkScenario(scenario) {
   // 区分的失败，故静态校验按闭集合挡拼错。
   if (scenario.web !== undefined && scenario.web !== "synthetic") {
     push(`web 只支持 synthetic（实际 ${JSON.stringify(scenario.web)}）`);
+  }
+  // 本机回环桩 opt-in（change add-cron-script-executor-dec22 §7.1）：`loopback: true` 让 runner 起 127.0.0.1 桩，
+  // fixture 用 $loopbackPort 引用。写成别的值会静默不起桩，$loopbackPort 在展开处才炸，故静态挡。
+  if (scenario.loopback !== undefined && scenario.loopback !== true) {
+    push(`loopback 只支持 true（实际 ${JSON.stringify(scenario.loopback)}）`);
   }
   // mock fixture 的可达性（M745）：`config.harness.fixture` 在 `launchApp()` 之前就被读一遍
   // （`materializeMockFixture` 的时刻记号展开），文件不在场就在启动处 ENOENT、整场 INVALID。
@@ -6578,20 +6622,10 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
     // 必须在应用**退出时**做：运守护线程只在启动装载与工具触发的重载时读配置，运行期改文件
     // 不会生效，删任务与点击之间的因果也就断了。
     case "cronTaskEdit": {
-      const drop = step.cronTaskEdit?.drop;
-      if (!drop) throw new StepError("cronTaskEdit 需要 cronTaskEdit.drop（任务 id）");
-      const file = path.join(envHome(), "lumir", "config.json");
-      const config = JSON.parse(await readText(file));
-      const tasks = config.cron?.tasks ?? [];
-      const next = tasks.filter((task) => task.id !== drop);
-      if (next.length === tasks.length) throw new StepError(`config.json 里没有任务 ${drop}`);
-      config.cron.tasks = next;
-      await writeFile(file, `${JSON.stringify(config, null, 2)}\n`, "utf8");
-      evidence.record({
-        kind: "note",
-        text: `cronTaskEdit：从 config.json 删掉任务 ${drop}（剩 ${next.length} 条）`,
-      });
-      return drop;
+      const spec = step.cronTaskEdit;
+      const detail = await applyCronTaskEdit(spec);
+      evidence.record({ kind: "note", text: `cronTaskEdit：${detail}` });
+      return detail;
     }
     // 真实配置目录的只读 stat 基线 / 终态比较（design §8.2「拉起后的正向验证」；r1 P2-1）。
     //
@@ -7236,12 +7270,18 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // 之间的空窗里（app 退出时会 flush 存档，活着时预置会被覆盖），所以走 restartApp 的
       // `beforeLaunch` 钩子，而不是一个独立的「先写文件再 restart」步骤。
       const ws = step.windowState;
+      const edit = step.cronTaskEdit;
       await ctx.restartApp({
         requireVault: step.requireVault !== false,
         beforeLaunch:
-          ws === undefined
+          ws === undefined && edit === undefined
             ? undefined
             : async () => {
+                if (edit !== undefined) {
+                  // 应用已退出、尚未拉起：手改配置的唯一安全窗口（守护线程只在启动装载时读配置）。
+                  evidence.record({ kind: "note", text: `restart.cronTaskEdit：${await applyCronTaskEdit(edit)}` });
+                }
+                if (ws === undefined) return;
                 const out = await writeWindowState(ws);
                 evidence.record({
                   kind: "note",

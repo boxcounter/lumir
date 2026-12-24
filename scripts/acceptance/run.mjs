@@ -38,6 +38,8 @@ import {
   readBundleId,
   reclaimPort,
   resetCronState,
+  resetCronScriptApprovals,
+  setLoopbackPort,
   resetPositions,
   resetRecovery,
   resetAgentDefinitions,
@@ -122,6 +124,7 @@ import {
 } from "./lib/lanes.mjs";
 import { envHome, InfraError, infraNoticeLines, log, mkdirp, repoRoot, resultsRoot, sleep, vaultDir } from "./lib/util.mjs";
 import { startStub } from "./stubs/web-stub.mjs";
+import { startLoopbackStub } from "./stubs/loopback-stub.mjs";
 // 本地桩的身份判据（P3-2）：只认桩自己导出的 id，不在 runner 里另抄一份字面量（REVIEW.md
 // 「同一语义两处真源」条）。将来新增本地桩时在这里补一条 import。
 import { STUB_ID as ANTHROPIC_STUB_ID } from "./stubs/anthropic-stub.mjs";
@@ -377,6 +380,7 @@ let cu = null;
 // 合成 Web 桩（change add-acceptance-web-build-dec09）：只有选中场景含 web: synthetic 时才起；
 // 与 app 实例同生命周期，收尾在 finally 里 close。缺省 null ⇒ 普通 dev 跑批一行都不执行。
 let webStub = null;
+let loopbackStub = null;
 
 
 
@@ -717,6 +721,14 @@ async function main() {
     log(`合成 Web 桩：http://127.0.0.1:${webStub.port}（web: synthetic 场景专用；日志 ${stubLog}）\n`);
   }
 
+  // 本机回环桩（change add-cron-script-executor-dec22 §7.1）：只有选中场景含 `loopback: true` 才起；
+  // 只绑 127.0.0.1、无公网依赖。端口在任何 fixture 展开前登记（$loopbackPort）。
+  if (selected.some((scenario) => scenario.loopback === true)) {
+    loopbackStub = await startLoopbackStub({ log: path.join(envHome(), "lumir", "loopback-stub.log.jsonl") });
+    setLoopbackPort(loopbackStub.port);
+    log(`本机回环桩：127.0.0.1:${loopbackStub.port}（loopback: true 场景专用）\n`);
+  }
+
   const { runs: plan, skipped, ledger } = planRun();
   log(`跑道 --lane ${lane}：后台 ${plan.filter((r) => r.lane === "background").length} 次 / 前台 ${plan.filter((r) => r.lane === "foreground").length} 次`);
   for (const r of plan) log(`  ${r.scenario.id} → ${r.lane}${r.control ? "（对照）" : ""}：${r.note}`);
@@ -907,6 +919,9 @@ async function main() {
       // cron 去重状态（change add-cron-runtime-daemon §8）：与 window-state 同因——`last_fired`
       // 残留会让本场景的「首启即到点」读到上一场景的日期而静默不触发。
       await resetCronState();
+      // 脚本任务授权记录：残留 = 下一场景同 id 任务继承旧批准（绕过批准卡），必须每场景清空。
+      await resetCronScriptApprovals();
+      if (loopbackStub) loopbackStub.reset(); // 连接计数按场景重置，只看本场景脚本的那次连接
       // 场景自己的注册表 / 会话预置：**必须在 launchApp 之前**（见 prepareSeed 的说明）。
       await prepareSeed(scenario.seed);
       const scenarioConfig = Object.fromEntries(
@@ -1254,6 +1269,7 @@ try {
   if (handle) await reportStrayBundleInstances({ keepPid: keepApp ? handle.pid : null });
   // 合成 Web 桩与 app 实例同生命周期：跑批结束（含异常）即关，不残留监听端口。
   if (webStub) await webStub.close();
+  if (loopbackStub) await loopbackStub.close();
   await cu?.stop();
   // 安装版结局（成功 / FAIL / INVALID / 异常都走这里）：只声明状态，**不恢复、不重开**。
   // 结果里必须能读到「安装版按请求保持关闭，需时由用户自行启动」这一句。

@@ -106,9 +106,16 @@ export async function rmrf(p) {
  *  `envWrite` / `mockFill` / `seed.envFiles` 三处都往隔离配置目录里写，此前各自抄一份
  *  「相对路径 + 拒绝绝对路径与 `..`」的检查（REVIEW.md「同一语义两处真源」条同族）。收敛到这里：
  *  写错一处就漏一处——而这条检查是「场景不得写用户 HOME」的唯一闸门，不能靠抄。 */
+/** 脚本任务的授权记录文件名。它只能经批准卡由宿主写入：套件的所有写盘动作（envWrite / mockFill /
+ *  seed.envFiles / envChmod）共用 `envRelPath`，闸门放在这一个判定点，场景无法预置或伪造授权。 */
+export const CRON_APPROVALS_FILE = "cron-script-approvals.json";
+
 export function envRelPath(rel, tag) {
   if (typeof rel !== "string" || rel === "" || path.isAbsolute(rel) || rel.split(/[\\/]/).includes("..")) {
     throw new Error(`${tag} 需要相对 <隔离配置>/lumir 的路径（拒绝绝对路径与 ..），收到 ${JSON.stringify(rel)}`);
+  }
+  if (path.basename(rel) === CRON_APPROVALS_FILE) {
+    throw new Error(`${tag} 拒绝触碰 ${CRON_APPROVALS_FILE}：授权只能经批准卡由宿主写入，场景不得预置、改写或伪造`);
   }
   return rel;
 }

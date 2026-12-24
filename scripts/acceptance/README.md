@@ -218,6 +218,8 @@ bash scripts/acceptance/web-production-check.sh
 constructor。Web 合成 HTTP 全链路的开发侧测试入口：
 `cargo test --features acceptance-web --test web_acceptance`。
 
+front-matter `loopback: true`（只接受 `true`）见下文「脚本任务场景」。
+
 ### 合成 Web 桩（`web: synthetic`，change add-acceptance-web-build-dec09）
 
 Search / Fetch 的**成功**链路（真实 WKWebView 里各成功一次、把 `config.web_access.backend` 在
@@ -246,6 +248,25 @@ Tavily 与 DeepSeek 之间切后请求改走所选后端）此前只由 Rust `we
 缺省 `allow_all`，不产 Ask 卡。`web: synthetic` 场景的 feature 与合成端点会在 `run.log` 落一条
 `WEB-ACCEPTANCE features=acceptance-web endpoint=…`，供「feature 是否真生效」复盘；场景 913 另在
 第一阶段末尾断言桩日志已含 `tavily-search` 作正观测（漏传 feature 时桩日志为空、该断言判红）。
+
+### 脚本任务场景（change add-cron-script-executor-dec22 tasks 7.1–7.3，场景 1336–1348）
+
+脚本任务（`executor = script`）的验收按「**授权只来自批准卡真点击**」组织，套件侧有四道闸，场景无法绕过：
+
+| 闸 | 做法 |
+|---|---|
+| 授权记录不可写 | `cron-script-approvals.json` 的基名被 `envRelPath` 拒绝，`envWrite` / `mockFill` / `seed.envFiles` / `envChmod` 共用这一个判定点（`lib/util.mjs`）；场景只能用 `file:` 断言**读**它 |
+| 每场景清空 | `resetCronScriptApprovals`（`lib/app.mjs`，`run.mjs` 每场景前调用）删授权记录及原子落盘的 `.tmp` 路径——否则下一场景同 id 任务会继承上一场景的批准 |
+| 手改只收白名单 | `cronTaskEdit.set` / `restart.cronTaskEdit`（见上表） |
+| 注册走真批准卡 | fixture 里的 `cron_task_create` / `cron_task_confirm_script` 都要被真点击「采纳」；批准前断言授权记录、脚本文件、配置项**都不存在** |
+
+**触发方式**：不依赖时钟的场景（手改配置 / 收窄 / 回环）用 `$pastMinute` 注册（注册日种子挡住当日触发）+ 面板「立即运行」（来源 `manual`，不读写 `last_fired`）；需要判「未发起类不写 `last_fired`」和「到点后台运行」的场景（1336–1339、1347）用 `$nextMinute` + `silent-run` / `run-then-notify`。
+
+**本机回环桩**（`loopback: true`，`stubs/loopback-stub.mjs`）：runner 起一个只绑 `127.0.0.1`、端口由系统分配的 TCP 桩，fixture 里用 `$loopbackPort` 引用（与 `$nextMinute` 同一展开点）；桩日志 `env:loopback-stub.log.jsonl` 每次连接一行，按场景重置。用来证明网络两档（非空 `net_hosts` 可主动出站 / 空则关闭），**没有任何公网依赖**。真实网站外联、TLS、入站监听仍未实测。
+
+**失败判据**读 `cron-state.json` 的 `runs.<任务>[].failure = { step, reason }`（`step` ∈ `start` 未发起 / `run` 脚本执行），诊断事件 `cron_run_finished.error` 复用同一原因码；`script` 子对象带 `exit_code` / `duration_ms` / `script_sha256` / `write_dirs` / `net` / `denied_path`（vault 相对路径或 `outside_vault`）。
+
+**既有场景回扫（tasks 7.2 / 7.3，2026-12-24 结论）**：本 change 只让**脚本执行者**绕过档位分路，模型发起的 `cli_run` 不变，所以 `933` / `934` / `935` / `943` / `930` / `937` / `110` / `111` / `151` 里「命中必审规则的命令在 ask / review 档进闸或被拒」的期望逐条核对后**不需要改**（它们没有任何 cron 脚本任务，断言对象都是模型工具调用）；`175` 断言的是 agent 任务的无人值守拒绝，口径不变；`1321` / `1331` / `1322` 等 cron 场景对通知标题、`usage` 与落地目标形状的断言只涉及 agent 任务，脚本记录是新增的 `script` 子对象与 `failure`，不改变这些形状；既有场景里没有断言 `policy_file_protected` 或 `.lumir/` 下除 `permissions.json` 外的写入结果，新写保护不会让它们假红，新保护由 `1348` 补正向判据。
 
 ### 实例 flavour：dev（缺省）/ bundle（通知点击链路）
 
@@ -335,7 +356,7 @@ release 产物里检索不到 token 字面量，release 带上 feature 直接 `c
 | `do: quitApp` | **正常退出**（AppleEvent quit，等价用户 ⌘Q），等进程消失 | 只用于 bundle flavour；退出被 dirty 守卫挡住即 FAIL（套件不代为丢弃更改） |
 | `do: attachRelaunched` | 点击通知后按验收 bundle id 等**新进程**出现，核二进制路径与本副本、bundle id 是验收 id，并把它登记为本次跑批的实例 | 只用于 bundle flavour；超时说明点击没有落到本副本 |
 | `do: cronStateEdit` | 改 `cron-state.json` 的现场：`notice_date_yesterday`（跨天）/ `notice_drop`（台账外 id）/ `task_session`（任务最新会话 ≠ 通知快照，`sessionId: "$otherVaultSession"` 取磁盘上一场真实会话） | 必须在应用**退出时**做；只认这三个具名编辑，不做通用 patch |
-| `do: cronTaskEdit` | 从 `config.json` 里删掉一条 cron 任务（`cronTaskEdit: { drop: <id> }`） | 同样必须在应用退出时做（守护线程只在启动装载 / 工具触发的重载时读配置） |
+| `do: cronTaskEdit` | 改 `config.json` 里的 cron 任务：`{ drop: <id> }` 删任务；`{ id, set: { 字段: 值 } }` 手改字段（**字段白名单**：`write_dirs` / `net_hosts` / `interpreter` / `script_args` / `timeout` / `at` / `delivery` / `paused`，其余一律拒绝，尤其不能碰脚本指纹 / 授权类字段）。`do: restart` 也接受同形的 `cronTaskEdit:`，在应用已退出、尚未拉起的窗口里改（dev 与 bundle 都可用，不依赖 `quitApp`） | 必须在应用退出时做（守护线程只在启动装载 / 工具触发的重载时读配置） |
 | `do: realConfigStat` | 真实 `~/.config/lumir` 的只读 stat 基线 / 终态比较（inode / size / mtime） | 只作正向证据，不是防线；差异归环境项（INVALID） |
 
 **独立 bundle id 是通知点击落点的根治（M622）**：usernoted / LaunchServices 按 **bundle id**

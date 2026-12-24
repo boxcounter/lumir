@@ -1,0 +1,176 @@
+---
+id: "1336-cron-script-run-then-notify"
+item: 1336
+tier: "bundle"
+title: "脚本任务 run-then-notify：批准卡采纳后到点直接执行脚本（无会话、无模型），结果通知点击只打开任务列表、不重跑（tasks 7.1）"
+open: "harness-note.md"
+marker: "HNL-ALPHA"
+requires: "bundle"
+config:
+  harness:
+    provider: "mock"
+    web_access: { enabled: false }
+    fixture: "$fixtures/harness-mock-cron-script-rtn.json"
+steps:
+  - name: "造 logs/ 与 notes/ 目录（沙箱可写根必须是已存在的目录）"
+    do: "vaultWrite"
+    file: "logs/.keep"
+    content: ""
+  - name: "造 notes/ 目录"
+    do: "vaultWrite"
+    file: "notes/.keep"
+    content: ""
+  - name: "⌘⇧A 打开 harness pane"
+    do: "keys"
+    keys: ["cmd+shift+a"]
+    expect:
+      - label: "pane 里的面板在位"
+        ax: { has: "/AXButton \\(发送\\)/" }
+  - name: "抢前台（键盘注入的前台纪律）"
+    do: "focusWindow"
+    retries: 4
+  - name: "输入一句话并 Enter 发送"
+    do: "typeInNode"
+    target: { role: "AXTextArea", name: "问点什么|cronscr" }
+    text: "cronscr"
+  - name: "发送"
+    do: "key"
+    key: "enter"
+  - name: "等批准卡出现"
+    do: "waitFor"
+    waitFor: { has: ["要执行这次 cron_task_create 调用吗？"] }
+    expect:
+      - label: "批准卡问句在场（脚本任务在任何档位都问人）"
+        ax: { has: "要执行这次 cron_task_create 调用吗？" }
+      - label: "卡上列出可写目录（能力清单是批准对象）"
+        ax: { has: "logs" }
+      - label: "固定标注：agent 的说明仅供理解，不是保证"
+        ax: { has: "仅供理解，不是保证" }
+      - label: "批准前授权记录不存在（未采纳不落盘，也无预置授权）"
+        file: { path: "env:cron-script-approvals.json", exists: false }
+      - label: "批准前脚本文件不存在（脚本只在用户采纳后由 Lumir 写入）"
+        file: { path: ".lumir/scripts/acc-script.sh", exists: false }
+      - label: "批准前配置里没有该任务"
+        file: { path: "env:config.json", not: "acc-script-rtn" }
+      - shot: "01-批准卡"
+  - name: "采纳（真实点击批准卡，不预置授权）"
+    do: "click"
+    target: { role: "AXButton", name: "^采纳$" }
+  - name: "等注册回执回送模型并收尾"
+    do: "waitFor"
+    waitFor: { has: ["脚本任务已注册。"] }
+    expect:
+      - label: "配置出现该脚本任务（executor = script）"
+        file: { path: "env:config.json", has: "\"id\": \"acc-script-rtn\"" }
+      - label: "配置里没有脚本正文"
+        file: { path: "env:config.json", not: "SCRIPT-MARK-RTN" }
+      - label: "配置里没有脚本指纹字段（指纹只在独立授权记录里）"
+        file: { path: "env:config.json", not: "script_sha256" }
+      - label: "脚本由 Lumir 写入 .lumir/scripts/"
+        file: { path: ".lumir/scripts/acc-script.sh", has: "SCRIPT-MARK-RTN" }
+      - label: "授权记录里有该任务（经批准卡写入，不是套件预置）"
+        file: { path: "env:cron-script-approvals.json", has: "\"task_id\": \"acc-script-rtn\"" }
+      - label: "授权记录带 64 位十六进制正文指纹"
+        file: { path: "env:cron-script-approvals.json", has: "/\"fingerprint\":\\s*\"[0-9a-f]{64}\"/" }
+      - label: "授权记录没有脚本正文"
+        file: { path: "env:cron-script-approvals.json", not: "SCRIPT-MARK-RTN" }
+      - label: "授权记录的网络档是 offline"
+        file: { path: "env:cron-script-approvals.json", has: "\"network\": \"offline\"" }
+      - label: "会话里没有 cron_task_rejected（采纳而非拒绝）"
+        file: { path: "env:logs/*.jsonl", not: "cron_task_rejected" }
+  - name: "等脚本运行到达终态（到点后台直接执行脚本，无会话）"
+    do: "waitForFile"
+    waitForFile: { path: "env:cron-state.json", has: "\"status\": \"completed\"" }
+    timeoutMs: 180000
+    expect:
+      - label: "运行记录终态 completed"
+        file: { path: "env:cron-state.json", has: "\"status\": \"completed\"" }
+      - label: "退出码 0"
+        file: { path: "env:cron-state.json", has: "/\"exit_code\":\\s*0/" }
+      - label: "运行记录带 64 位脚本指纹"
+        file: { path: "env:cron-state.json", has: "/\"script_sha256\":\\s*\"[0-9a-f]{64}\"/" }
+      - label: "运行记录带能力清单里的可写目录（vault 相对路径）"
+        file: { path: "env:cron-state.json", has: "/\"write_dirs\":\\s*\\[\\s*\"logs\"\\s*\\]/" }
+      - label: "运行记录没有 vault 绝对路径"
+        file: { path: "env:cron-state.json", not: "/tmp/lumir-m102-acceptance" }
+      - label: "诊断：脚本运行以 session=script 发起"
+        file:
+          path: "env:logs/*.jsonl"
+          jsonl: { event: "cron_run_started", task: "acc-script-rtn", session: "script" }
+      - label: "诊断：运行终态 ok=true"
+        file:
+          path: "env:logs/*.jsonl"
+          jsonl: { event: "cron_run_finished", task: "acc-script-rtn", ok: "true" }
+      - label: "脚本在声明目录内写出了结果"
+        file: { path: "logs/acc-out.txt", has: "SCRIPT-MARK-RTN" }
+      - label: "运行记录里没有脚本输出与全文（输出只进诊断通道）"
+        file: { path: "env:cron-state.json", not: "SCRIPT-MARK-RTN" }
+      - label: "恰一次运行（completed 记录只有一条）"
+        file:
+          path: "env:cron-state.json"
+          count: { pattern: "\"status\": \"completed\"", exact: 1 }
+      - shot: "02-运行完成"
+  - name: "等结果通知横幅（run-then-notify 终态后投递「已完成」）"
+    do: "waitForNotification"
+    title: "验收脚本任务"
+    body: "已完成"
+    timeoutMs: 60000
+    expect:
+      - label: "终态后投递了结果通知（kind=result）"
+        file:
+          path: "env:logs/*.jsonl"
+          jsonl: { event: "cron_notified", kind: "result" }
+      - label: "不投「到点」通知"
+        file:
+          path: "env:logs/*.jsonl"
+          count: { pattern: "/^.*\"event\":\"cron_notified\".*\"kind\":\"trigger\".*$/", exact: 0 }
+  - name: "点击结果通知横幅（真实点击）"
+    do: "clickNotification"
+    title: "验收脚本任务"
+    body: "已完成"
+  - name: "等点击被处理"
+    do: "waitForFile"
+    waitForFile:
+      path: "env:logs/*.jsonl"
+      jsonl: { event: "cron_click", task: "acc-script-rtn", ok: "true" }
+    timeoutMs: 30000
+    expect:
+      - label: "点击链路被处理（cron_click ok=true）"
+        file:
+          path: "env:logs/*.jsonl"
+          jsonl: { event: "cron_click", task: "acc-script-rtn", ok: "true" }
+      - label: "点击没有走恢复会话（脚本运行无会话）"
+        file: { path: "env:logs/*.jsonl", not: "\"action\":\"open-session\"" }
+      - label: "点击不重跑（completed 记录仍只有一条）"
+        file:
+          path: "env:cron-state.json"
+          count: { pattern: "\"status\": \"completed\"", exact: 1 }
+      - label: "点击不重跑（脚本只发起过一次）"
+        file:
+          path: "env:logs/*.jsonl"
+          count: { pattern: "\"event\":\"cron_run_started\"", exact: 1 }
+      - label: "任务列表打开（面板里有「全部任务」）"
+        ax: { has: "全部任务" }
+      - shot: "03-点击结果通知后"
+---
+
+# 1336-cron-script-run-then-notify
+
+## 本场景在验什么
+
+脚本任务 `run-then-notify` 的全链路（change add-cron-script-executor-dec22 tasks 7.1）：
+
+1. 批准卡在任何档位都问人；采纳前**没有**授权记录、脚本文件、配置项（未采纳不落盘）；
+2. 采纳后由 Lumir 写 `.lumir/scripts/`、写独立授权记录（`cron-script-approvals.json`，带指纹，**无正文**），配置里**没有**脚本正文与指纹；
+3. 到点后台直接执行脚本：`cron_run_started(session=script)` → 运行记录 completed + 退出码 0 + 指纹 + 能力清单；脚本只在声明目录写成功；
+4. 终态后投递结果通知；点击只唤起窗口并打开任务列表，**不恢复会话、不重跑**。
+
+## 授权怎么来的
+
+授权只来自第 1 步的批准卡真点击。套件**没有**任何预置授权的手段：`envWrite` / `mockFill` / `seed.envFiles` / `envChmod` 经 `envRelPath` 拒绝触碰 `cron-script-approvals.json`，`cronTaskEdit.set` 只收白名单字段，每场景开始前清空授权记录。
+
+## 已知边界
+
+- 点击结果通知只能在打包实例上判（同场景 171）；`requires: bundle`。
+- 「只打开任务列表」的判据是点击诊断里没有 `open-session` 动作 + 面板「全部任务」在场；点击动作的具体名字后端未定稿，故不正向匹配。
+- 此场景未经真机运行（本批只做静态校验与单测）。

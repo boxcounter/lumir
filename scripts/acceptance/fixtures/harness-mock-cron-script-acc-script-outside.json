@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "好，我来注册这条脚本任务。",
+      "tool_calls": [
+        {
+          "id": "call_acc-script-outside",
+          "name": "cron_task_create",
+          "arguments": "{\"id\":\"acc-script-outside\",\"name\":\"验收脚本任务\",\"at\":\"$nextMinute\",\"delivery\":\"silent-run\",\"executor\":\"script\",\"script\":\"acc-script.sh\",\"script_body\":\"#!/bin/bash\\necho SCRIPT-MARK-OUT > logs/acc-in-scope.txt\\n[ -e ../acc-outside-1347.txt ] && echo LEAK > logs/leak.txt\\necho denied-probe > ../acc-outside-1347.txt || exit 3\\n\",\"write_dirs\":[\"logs\"],\"net_hosts\":[]}"
+        }
+      ]
+    },
+    {
+      "text": "脚本任务已注册。"
+    }
+  ]
+}

@@ -456,11 +456,21 @@ function cronAtTokens(now) {
  * JSON），而「注册时未到点 / 今日已过点」必须按运行时刻算。无记号的 fixture 返回原路径
  * （既有场景的引用路径逐字节不变）；副本写在隔离配置目录（git 外），仓库里的 fixture 不被改写。
  */
+/** 回环桩端口（`loopback: true` 场景；runner 起桩后登记）。`$loopbackPort` 记号在 fixture 展开时换成它。 */
+let loopbackPort = 0;
+export function setLoopbackPort(port) {
+  loopbackPort = port;
+}
+
 async function materializeMockFixture(source, now) {
   const text = await readText(source);
   const tokens = cronAtTokens(now);
   let out = text;
   for (const [token, value] of Object.entries(tokens)) out = out.split(token).join(value);
+  if (out.includes("$loopbackPort")) {
+    if (loopbackPort === 0) throw new InfraError("fixture 用了 $loopbackPort，但回环桩未启动（场景缺 loopback: true？）");
+    out = out.split("$loopbackPort").join(String(loopbackPort));
+  }
   if (out === text) return source;
   const target = path.join(envHome(), "lumir", `mock-fixture-${path.basename(source)}`);
   await writeFile(target, out);
@@ -875,6 +885,16 @@ export async function resetLogs() {
 export async function resetCronState() {
   const file = path.join(envHome(), "lumir", "cron-state.json");
   await rm(file, { force: true });
+  return file;
+}
+
+/** 清掉脚本任务授权记录（`<env>/lumir/cron-script-approvals.json`）及其原子落盘的临时路径。
+ *  为什么必须做：授权记录以任务 id 为键，残留会让下一场景的同 id 任务继承上一场景的批准——
+ *  那等于绕过批准卡（与「复用 id 不继承旧授权」同一条红线）。只做删除、从不写入。 */
+export async function resetCronScriptApprovals() {
+  const file = path.join(envHome(), "lumir", "cron-script-approvals.json");
+  await rm(file, { force: true });
+  await rm(`${file}.tmp`, { recursive: true, force: true });
   return file;
 }
 

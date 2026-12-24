@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "好，我来注册这条脚本任务。",
+      "tool_calls": [
+        {
+          "id": "call_script_fp",
+          "name": "cron_task_create",
+          "arguments": "{\"id\":\"acc-script-fp\",\"name\":\"验收脚本任务\",\"at\":\"$nextMinute\",\"delivery\":\"silent-run\",\"executor\":\"script\",\"script\":\"acc-script.sh\",\"script_body\":\"#!/bin/bash\\necho SCRIPT-MARK-FP > logs/acc-out.txt\\n\",\"write_dirs\":[\"logs\"],\"net_hosts\":[]}"
+        }
+      ]
+    },
+    {
+      "text": "脚本任务已注册。"
+    },
+    {
+      "text": "好，我来重新确认改动后的脚本。",
+      "tool_calls": [
+        {
+          "id": "call_script_fp_confirm",
+          "name": "cron_task_confirm_script",
+          "arguments": "{\"id\":\"acc-script-fp\",\"script_body\":\"#!/bin/bash\\necho SCRIPT-MARK-FP > logs/acc-out.txt\\n# edited-by-user\\n\",\"write_dirs\":[\"logs\"],\"net_hosts\":[]}"
+        }
+      ]
+    },
+    {
+      "text": "脚本已重新确认。"
+    }
+  ]
+}
