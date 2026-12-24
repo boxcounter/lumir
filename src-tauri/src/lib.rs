@@ -1524,6 +1524,40 @@ fn admission_is_stale(run: &AdmittingRun, tasks: &[ScheduledTask]) -> bool {
     current.task != run.task_config // 同 id 换配置
 }
 
+/// 取消排队的过期准入的**纯核心**（change add-cron-cross-vault-run-dec21 返修）：对每一条过期
+/// 登记做 [`AdmissionGate::cancel`] 的原子分界——取消赢（`Waiting`）则从 `admitting` 退队并计入
+/// 返回；启动赢（已 `Starting`）则不取消、保留登记（那一次运行照常收口）。返回被取消（退队）的
+/// 登记，供调用方落诊断。
+///
+/// [`CronRunner::cancel_stale_admissions`] 与测试共享这一份实现：测试直接驱动生产的这段状态转换
+/// （含 [`admission_is_stale`] 的过期判据与 [`AdmissionGate`] 的 CAS），不是复演一套独立状态机——
+/// 若这里改成「先退队再取消」或「无条件取消」，组合测试立刻红。
+fn cancel_stale_admissions_core(
+    admitting: &mut std::collections::HashMap<String, AdmittingRun>,
+    tasks: &[ScheduledTask],
+) -> Vec<AdmittingRun> {
+    let stale: Vec<String> = admitting
+        .iter()
+        .filter(|(_, run)| admission_is_stale(run, tasks))
+        .map(|(run_id, _)| run_id.clone())
+        .collect();
+    let mut cancelled = Vec::new();
+    for run_id in stale {
+        // 原子分界：只取消 Waiting 态的准入（`AdmissionGate::cancel` 的 CAS 赢才退队）；
+        // 已 `Starting` 的不取消——登记保留到终态 / 起跑失败，`accept_run` / `finish` 照常收口。
+        let won = admitting
+            .get(&run_id)
+            .map(|run| run.gate.cancel())
+            .unwrap_or(false);
+        if won {
+            if let Some(run) = admitting.remove(&run_id) {
+                cancelled.push(run);
+            }
+        }
+    }
+    cancelled
+}
+
 // `cron:run` 的载荷形状是 `cron::Handoff`（RunSpec + 任务载荷，change add-harness-subagents
 // design §2.4）：合成点在 `cron::handoff` 纯函数，本接线层只做 emit。
 
@@ -1801,31 +1835,16 @@ impl CronRunner {
     /// 不等到拿许可或 10 分钟上限。同 id 移除又原样添加 / 暂停后恢复**不会让旧请求复活**：旧请求
     /// 已退队，恢复后的重新评估走全新一次准入。
     fn cancel_stale_admissions(&mut self) {
-        let stale: Vec<String> = self
-            .admitting
-            .iter()
-            .filter(|(_, run)| admission_is_stale(run, &self.tasks))
-            .map(|(run_id, _)| run_id.clone())
-            .collect();
-        for run_id in stale {
-            // 原子分界：只取消 Waiting 态的准入（`AdmissionGate::cancel` 的 CAS 赢才退队）；
-            // 已 `Starting` 的不取消——登记保留到终态 / 起跑失败，`accept_run` / `finish` 照常收口。
-            let won = self
-                .admitting
-                .get(&run_id)
-                .map(|run| run.gate.cancel())
-                .unwrap_or(false);
-            if won {
-                if let Some(run) = self.admitting.remove(&run_id) {
-                    logging::config_warning(
-                        "cron",
-                        &format!(
-                            "任务 {} 在许可等待期间被移除 / 暂停 / 换配置，已取消本次无人值守运行",
-                            run.task
-                        ),
-                    );
-                }
-            }
+        // 取消 / 保留的原子分界在 [`cancel_stale_admissions_core`]（无 `self` 的纯函数），本方法只
+        // 落诊断——测试直接驱动那段生产状态转换，不在测试里复演一套独立状态机。
+        for run in cancel_stale_admissions_core(&mut self.admitting, &self.tasks) {
+            logging::config_warning(
+                "cron",
+                &format!(
+                    "任务 {} 在许可等待期间被移除 / 暂停 / 换配置，已取消本次无人值守运行",
+                    run.task
+                ),
+            );
         }
     }
 
@@ -4020,6 +4039,211 @@ mod cron_runtime_tests {
         assert!(
             super::admission_is_stale(&run, &[scheduled_of(&reconfigured)]),
             "同 id 换配置判过期"
+        );
+    }
+
+    /// 组合验证：取消赢（change add-cron-cross-vault-run-dec21 返修）。任务在准入等待期间被
+    /// 移除 / 暂停 → 过期 → [`super::cancel_stale_admissions_core`] 取消赢（`Waiting`）→ 退队且
+    /// 绝不启动；随后同 id 重新登记（新 run_id）时，旧 run_id 的终态回执（
+    /// [`super::CronRunner::settle_run_for_finish`]）不得收走新登记。直接驱动生产的状态转换，
+    /// 不在测试里复演状态机。
+    #[test]
+    fn cancel_wins_suppresses_start_and_old_receipt_spares_new_registration() {
+        use super::config::{CronTask, CronWeekday, DeliveryPolicy, SessionShape};
+        use super::cron::CronState;
+        use super::{AdmittingRun, InflightRun, ScheduledTask};
+        use std::sync::atomic::Ordering;
+
+        let task = || CronTask {
+            id: "t".into(),
+            name: "任务".into(),
+            vault: "/tmp/v".into(),
+            at: "09:00".into(),
+            days: CronWeekday::ALL.to_vec(),
+            every_hours: None,
+            prompt: "p".into(),
+            delivery: DeliveryPolicy::SilentRun,
+            session: SessionShape::New,
+            model: None,
+            paused: false,
+        };
+        let scheduled_of = |task: &CronTask| ScheduledTask {
+            task: task.clone(),
+            at_minutes: 9 * 60,
+            vault_root: "/tmp/v".into(),
+        };
+        let admitting_of =
+            |task: &CronTask, gate: std::sync::Arc<super::cron::AdmissionGate>| AdmittingRun {
+                task: task.id.clone(),
+                name: task.name.clone(),
+                delivery: task.delivery,
+                trigger: super::cron::Trigger::Timer,
+                moment: "2026-12-23 09:00".into(),
+                missed: 0,
+                vault_root: "/tmp/v".into(),
+                session_id: None,
+                task_config: task.clone(),
+                gate,
+            };
+
+        // —— 取消赢：任务被移除（空任务集）→ stale，gate 仍是 Waiting → cancel 赢、退队、绝不启动。
+        let gate_removed = super::cron::AdmissionGate::new();
+        let mut admitting: std::collections::HashMap<String, AdmittingRun> =
+            std::collections::HashMap::new();
+        admitting.insert("old".into(), admitting_of(&task(), gate_removed));
+        let cancelled = super::cancel_stale_admissions_core(&mut admitting, &[]);
+        assert_eq!(cancelled.len(), 1, "被移除的 Waiting 登记应取消");
+        assert!(!admitting.contains_key("old"), "取消赢退队");
+        assert!(
+            !cancelled[0].gate.try_start(),
+            "取消赢后准入线程 try_start 失败，绝不启动"
+        );
+        assert!(
+            cancelled[0].gate.cancel_flag().load(Ordering::SeqCst),
+            "取消位投影置位供等待轮询"
+        );
+
+        // —— 取消赢（暂停）：任务仍在但已暂停 → stale → 同样取消退队、绝不启动。
+        let mut paused_task = task();
+        paused_task.paused = true;
+        let gate_paused = super::cron::AdmissionGate::new();
+        let mut admitting2: std::collections::HashMap<String, AdmittingRun> =
+            std::collections::HashMap::new();
+        admitting2.insert("paused".into(), admitting_of(&paused_task, gate_paused));
+        let cancelled2 =
+            super::cancel_stale_admissions_core(&mut admitting2, &[scheduled_of(&paused_task)]);
+        assert_eq!(cancelled2.len(), 1, "被暂停的 Waiting 登记应取消");
+        assert!(!admitting2.contains_key("paused"), "暂停取消同样退队");
+        assert!(!cancelled2[0].gate.try_start(), "暂停取消后绝不启动");
+
+        // —— 新同 id 登记不被旧回执收走：任务原样重新添加（新 run_id、新 gate），旧 run_id 的
+        // 终态回执不得消费它（生产按 run_id 键控，未知即丢）。
+        let gate_new = super::cron::AdmissionGate::new();
+        admitting.insert("new".into(), admitting_of(&task(), gate_new.clone()));
+        let mut state = CronState::default();
+        let mut inflight: std::collections::HashMap<String, InflightRun> =
+            std::collections::HashMap::new();
+        let consumed = super::CronRunner::settle_run_for_finish(
+            &mut state,
+            &mut inflight,
+            &mut admitting,
+            "old",
+            |_| None,
+        );
+        assert!(consumed.is_none(), "旧 run_id 已退队，其回执不消费任何登记");
+        assert!(admitting.contains_key("new"), "新同 id 登记不被旧回执收走");
+        assert_eq!(state.runs("t").len(), 0, "旧请求从未启动，不补记运行开始");
+        assert!(gate_new.try_start(), "新登记的 gate 仍 Waiting，可正常启动");
+    }
+
+    /// 组合验证：启动赢（change add-cron-cross-vault-run-dec21 返修）。准入线程已 `try_start`
+    /// （`Starting`）后任务才被移除 → [`super::cancel_stale_admissions_core`] 取消输（保留登记）；
+    /// 终态回执先到仍正确跟踪一次、无残留；已删除任务不得再次派发（挂起准入抑制再派发，收口后
+    /// `last_fired` 抑制同应触发时刻再派发）。
+    #[test]
+    fn start_wins_keeps_registration_and_tracks_once_without_redispatch() {
+        use super::config::{CronTask, CronWeekday, DeliveryPolicy, SessionShape};
+        use super::cron::{LocalNow, PlanInput, Trigger};
+        use super::{AdmittingRun, InflightRun};
+
+        let task = CronTask {
+            id: "t".into(),
+            name: "任务".into(),
+            vault: "/tmp/v".into(),
+            at: "09:00".into(),
+            days: CronWeekday::ALL.to_vec(),
+            every_hours: None,
+            prompt: "p".into(),
+            delivery: DeliveryPolicy::SilentRun,
+            session: SessionShape::New,
+            model: None,
+            paused: false,
+        };
+        let gate = super::cron::AdmissionGate::new();
+        assert!(gate.try_start(), "准入线程先赢：Waiting → Starting");
+        let mut admitting: std::collections::HashMap<String, AdmittingRun> =
+            std::collections::HashMap::new();
+        admitting.insert(
+            "run".into(),
+            AdmittingRun {
+                task: task.id.clone(),
+                name: task.name.clone(),
+                delivery: task.delivery,
+                trigger: Trigger::Timer,
+                moment: "2026-12-23 09:00".into(),
+                missed: 0,
+                vault_root: "/tmp/v".into(),
+                session_id: None,
+                task_config: task.clone(),
+                gate,
+            },
+        );
+
+        // —— 启动赢不删登记：任务随后被移除（空任务集）→ stale，但 gate 已 Starting → cancel 输。
+        let cancelled = super::cancel_stale_admissions_core(&mut admitting, &[]);
+        assert!(cancelled.is_empty(), "已 Starting 的登记取消输，不退队");
+        assert!(admitting.contains_key("run"), "启动赢保留登记");
+
+        // —— 已删除任务不得再次派发（挂起准入抑制）：即使有人拿旧任务再评一次，仍挂起的准入
+        // （pending_start）让 plan 判 Idle，不发起第二次。
+        let now = LocalNow {
+            date: "2026-12-23".into(),
+            weekday: CronWeekday::Sun,
+            minutes_since_midnight: 9 * 60,
+        };
+        let still_pending = super::cron::plan(&PlanInput {
+            task: &task,
+            at_minutes: 9 * 60,
+            now: &now,
+            last_fired: None,
+            inflight: false,
+            pending_start: true,
+            skipped_moment: None,
+            trigger: Trigger::Timer,
+            paused: false,
+        });
+        assert!(
+            matches!(still_pending, super::cron::Plan::Idle),
+            "仍挂起的准入抑制再派发：{still_pending:?}"
+        );
+
+        // —— 回执先到：run_id 仍在 admitting，settle_run_for_finish 升格 + 补记一次开始。
+        let mut state = super::cron::CronState::default();
+        let mut inflight: std::collections::HashMap<String, InflightRun> =
+            std::collections::HashMap::new();
+        let promoted = super::CronRunner::settle_run_for_finish(
+            &mut state,
+            &mut inflight,
+            &mut admitting,
+            "run",
+            |_| None,
+        )
+        .expect("回执先到也必须消费（未知 run_id 即丢是旧缺陷）");
+        assert_eq!(promoted.task, "t");
+        assert!(admitting.is_empty(), "收口后 admitting 无残留");
+        assert!(inflight.is_empty(), "收口后 inflight 无残留");
+        assert_eq!(state.runs("t").len(), 1, "恰记一次运行开始");
+        assert_eq!(state.last_fired("t"), Some("2026-12-23 09:00"));
+        assert!(
+            admitting.remove("run").is_none(),
+            "随后的 Admission(Ok) 发现 admitting 已空，是 no-op（不重复记开始）"
+        );
+
+        // —— 已删除任务不得再次派发（已记 last_fired）：收口后该应触发时刻已触发，再评一次仍 Idle。
+        let after_settle = super::cron::plan(&PlanInput {
+            task: &task,
+            at_minutes: 9 * 60,
+            now: &now,
+            last_fired: state.last_fired("t"),
+            inflight: false,
+            pending_start: false,
+            skipped_moment: None,
+            trigger: Trigger::Timer,
+            paused: false,
+        });
+        assert!(
+            matches!(after_settle, super::cron::Plan::Idle),
+            "已记 last_fired 的应触发时刻不再派发：{after_settle:?}"
         );
     }
 
