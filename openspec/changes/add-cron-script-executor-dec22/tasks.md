@@ -7,36 +7,37 @@
 ## 0. 实现前探针（已于 2026-12-23 完成，结论已写回设计 / ADR / 本 tasks）
 
 - [x] 0.1 探针一（可写根收窄）：**已核实可行**。`(allow file-write* (subpath 声明目录))` 且不追加临时目录即可（`render_strict` 加「不放开临时目录」开关）；声明目录之外（含 `/tmp`、`/var/tmp`、`$TMPDIR`、vault 根下其他目录、其他 vault、vault 外）的写入全部以权限错误失败；`.git` 只读、`.lumir/` 只读与 deny 块在收窄后仍盖过可写根。探针报告 `.local/probes/cron-script-policy-dec23/report.md`
-- [x] 0.2 探针二（按主机限制联网）：**已核实不可行，且更强**——Seatbelt 网络过滤器主机段只接受 `*` 或 `localhost`、port 必填，任意 IP / CIDR / 主机名都被编译拒绝，不存在 `(remote host ...)` 键。第一版口径：非空 `net_hosts` 仅主动出站、不受限制（仅声明用途、不是白名单、批准卡醒目风险确认），空 `net_hosts` 网络关闭（「网络全关」本身尚未实测，见 3.3）。探针报告 `.local/probes/cron-script-policy-dec23/report.md`
+- [x] 0.2 探针二（按主机限制联网）：**已核实不可行，且更强**——Seatbelt 网络过滤器主机段只接受 `*` 或 `localhost`、port 必填，任意 IP / CIDR / 主机名都被编译拒绝，不存在 `(remote host ...)` 键。第一版口径：非空 `net_hosts` 仅主动出站、不受限制（仅声明用途、不是白名单、批准卡醒目风险确认），空 `net_hosts` 网络关闭。探针报告 `.local/probes/cron-script-policy-dec23/report.md`；离线 loopback 与仅出站已在实现分支实测（`script_offline_cannot_reach_loopback_but_approved_can` 等，66 passed/0 failed，证据 `.local/missions/cron-script-network-dec24/report.md`），真实网站外联、TLS 握手与真实入站监听仍未实测。
 - [x] 0.3 两项探针结论已写回 `design.md` §5 / §11、ADR 0016 第 6 节与本 tasks；第一版口径取「网络两档」（见 3.3），不取「按主机白名单」
 
 ## 1. 配置与校验
 
-- [ ] 1.1 `CronTask` 增加 `executor` / `script` / `script_sha256` / `interpreter` / `script_args` / `timeout` / `write_dirs` / `net_hosts` 八字段；`prompt` 在 `executor = script` 时改为可选；ts-rs 重导出 `src/bindings/**`
-- [ ] 1.2 单条任务校验加脚本字段口径（与装载期同一实现、同一文案）：`script` 必须是扁平文件名（非空、不含 `/`、不含 `..`）、任务表内唯一（重名丢弃后项 + warning）；`script_sha256` 形状非法丢项；`write_dirs` 与 `net_hosts` 必填（缺任一丢项 + warning）、`write_dirs` 每项必须是目标 vault 内的相对路径（不以 `/` 开头、不含 `..`、非空串），形状非法丢项；`interpreter` 与 `timeout` 闭集合外回落缺省 + warning；agent 任务带脚本字段丢项
-- [ ] 1.3 单测：八字段各自的口径各一条；`write_dirs` / `net_hosts` 缺失丢项；agent 任务带脚本字段丢项且 warning 点名；缺指纹丢项；`prompt` 在脚本任务下缺省不丢项；`script` 重名丢后项
+- [ ] 1.1 `CronTask` 增加 `executor` / `script` / `interpreter` / `script_args` / `timeout` / `write_dirs` / `net_hosts` 七字段；`prompt` 在 `executor = script` 时改为可选；ts-rs 重导出 `src/bindings/**`（脚本内容指纹不在任务配置里，进独立授权记录 `cron-script-approvals.json`）
+- [ ] 1.2 单条任务校验加脚本字段口径（与装载期同一实现、同一文案）：`script` 必须是扁平文件名（非空、不含 `/`、不含 `..`）、任务表内唯一（重名丢弃后项 + warning）；`write_dirs` 与 `net_hosts` 必填（缺任一丢项 + warning）、`write_dirs` 每项必须是目标 vault 内的相对路径（不以 `/` 开头、不含 `..`、非空串），形状非法丢项；`interpreter` 与 `timeout` 闭集合外回落缺省 + warning；agent 任务带脚本字段丢项
+- [ ] 1.3 单测：七字段各自的口径各一条；`write_dirs` / `net_hosts` 缺失丢项；agent 任务带脚本字段丢项且 warning 点名；`prompt` 在脚本任务下缺省不丢项；`script` 重名丢后项
 
 ## 2. 脚本存放、写入通道与写保护名单
 
-- [ ] 2.1 脚本写入通道：`cron_task_create`（脚本任务）与 `cron_task_confirm_script` 采纳后，由 Lumir 进程以「读—改—写 + 临时文件原子替换」写入 `<目标 vault>/.lumir/scripts/<script>`（目录不存在时创建）；并发写与既有配置写锁同源
+- [ ] 2.1 脚本写入通道：`cron_task_create`（脚本任务）与 `cron_task_confirm_script` 采纳后，由 Lumir 进程以「读—改—写 + 临时文件原子替换」写入 `<目标 vault>/.lumir/scripts/<script>`（目录不存在时创建），并由 Lumir 计算 `script_sha256` 写入独立授权记录 `cron-script-approvals.json`；并发写与既有配置写锁同源
 - [ ] 2.2 `.lumir/scripts/` 加入 agent 写保护名单：扩展 `policy::is_policy_file_or_ancestor`（`policy.rs:1107`，今天只匹配 `.lumir/permissions.json` 与 `.lumir` 本身）或在 `fs_io::gate_policy_file_for_agent` 处加同一判定，四件写类工具的目标与目的地都返回 `policy_file_protected`；读类工具不受影响
-- [ ] 2.3 `cron_task_remove` 删除任务时一并删除 `.lumir/scripts/<script>`；任务被装载期丢弃时不动脚本文件
+- [ ] 2.3 `cron_task_remove` 删除任务时一并删除 `.lumir/scripts/<script>` 并撤销 `cron-script-approvals.json` 里该任务的授权记录（防同 id 继承）；任务被装载期丢弃时不动脚本文件与授权记录
 - [ ] 2.4 单测：四件写类工具对 `.lumir/scripts/x.sh`（含大小写变体与符号链接形态）全部返回 `policy_file_protected`、文件不变；`vault_read` 照常可读；删除任务后脚本文件消失
 - [ ] 2.5 不为 `.lumir/scripts/` 新增缺省忽略规则、也不做隐藏开关（Alex 2026-12-22 裁决：脚本文件照常出现在文件树、`vault_list` 与 `vault_search` 里）；单测或验收场景断言脚本文件在 `vault_list` 结果里可见
+- [ ] 2.6 独立授权记录 `cron-script-approvals.json`（Lumir 隔离配置根下，与 `cron-state.json` 同级）：仅由宿主确认 / 撤销通道原子写入，MUST NOT 由 agent、脚本或手改任务配置生成；每条记录以任务 id 为键，只存必要确认字段（任务 id、目标 vault 稳定 id 与规范化根、脚本相对文件名及正文指纹、解释器与参数、实际可写根、实际网络档 `offline` / `outbound_unrestricted`、批准卡授权版本），MUST NOT 存脚本正文或模型输出；授权记录及其字段 MUST NOT 出现在 `cron-state.json`、日志或通知里
 
 ## 3. 脚本执行者
 
 - [ ] 3.1 脚本运行器：构造目标 vault 的运行上下文 + argv `[interpreter, .lumir/scripts/<script>, ...script_args]` + 任务声明的 `timeout` + **按 `write_dirs` 收窄过的沙箱 spec**，直接调 `cli_run_sandboxed`（不经 turn 的工具调度）；与跨 vault change 共用同一个 vault 作用域构造点（未落地时先按当前 vault 根构造并留注释）
 - [ ] 3.2 判定短路：运行前只跑 `command_rules::evaluate` 的 `forbid` 判定（命中即拒绝），不调用 `decide_layers`、不调审查模型、不进批准闸；MUST NOT 接受 `escalate`
-- [ ] 3.3 能力清单强制：可写根 = `write_dirs`（canonicalize 后必须在目标 vault 内，越界声明按非法项已在装载期丢弃）；网络两档——非空 `net_hosts` 按最小权限发射 `(allow network-outbound)`（仅主动出站、不受限制、仅声明用途，不发射 `(allow network-inbound)`），空 `net_hosts` 不发射网络放行规则、网络关闭；**「网络全关」尚未实测**，网络关闭时 MUST NOT 静默放行，无法强制时复用 `sandbox_unavailable` 并给清晰原因；授权凭据（`script_sha256` 由 Lumir 从确认的 `script_body` 计算 + 能力清单）仅由宿主确认通道写入，`net_hosts` 非空但无有效确认不得发起、禁止据主机名自动加权；沙箱级别非 `strict` 时不发起运行（跳过 + 归类 `sandbox_level_unsupported` + 人话）
-- [ ] 3.4 指纹兜底：运行前用 `fs_io::file_revision` 算 `.lumir/scripts/<script>` 的 sha256 并与 `script_sha256` 比对；不一致 ⇒ 跳过（不写 `last_fired`）+ 诊断 + 人话「脚本已改动，确认后才会再运行」；脚本不存在 / 不可读各一条归类
+- [ ] 3.3 能力清单强制：可写根 = `write_dirs`（canonicalize 后必须在目标 vault 内，越界声明按非法项已在装载期丢弃）；网络两档——非空 `net_hosts` 按最小权限发射 `(allow network-outbound)`（仅主动出站、不受限制、仅声明用途，不发射 `(allow network-inbound)`），空 `net_hosts` 不发射网络放行规则、网络关闭；离线 loopback 与仅出站已在实现分支实测（见 0.2），真实网站外联 / TLS / 入站仍未实测；网络关闭时 MUST NOT 静默放行，无法强制时复用 `sandbox_unavailable` 并给清晰原因；授权凭据落在独立授权记录 `cron-script-approvals.json`（`script_sha256` 由 Lumir 从确认的 `script_body` 计算），仅由宿主确认通道写入，`net_hosts` 非空但无有效确认不得发起、禁止据主机名自动加权；沙箱级别非 `strict` 时不发起运行（跳过 + 归类 `sandbox_level_unsupported` + 人话）
+- [ ] 3.4 运行时授权校验：先按任务 id 取授权记录并与当前配置意图逐项比对——授权记录缺失 / 损坏 / 错配（vault 稳定 id / 脚本文件名 / 解释器 / 参数 / 写根 / 网络档任一不符）⇒ `approval_required_for_script`；正文变化用 `fs_io::file_revision` 与授权记录里的确认指纹比对 ⇒ `fingerprint_mismatch`（两者分开）。不一致 / 不符 ⇒ 不发起、不写 `last_fired`；脚本不存在 / 不可读各一条归类
 - [ ] 3.5 单测（`cargo test`）：三档下脚本运行零审查调用、零批准请求；`forbid` 命中拒绝；指纹不符跳过且不写 `last_fired`；重新确认后恢复运行；非 `strict` 级别跳过
 - [ ] 3.6 沙箱用例（macOS 真实 `sandbox-exec`，进 `cargo test`）：脚本读 deny 路径、写 `.lumir/`（含写自己的脚本文件）、写其他已登记 vault、写 Lumir 配置目录、写 `write_dirs` 之外的 vault 目录、写临时目录，全部以权限错误失败；沙箱不可用时命令不执行
 
 ## 4. 记录、超时与失败收口
 
 - [ ] 4.1 脚本运行写进 living「运行记录」条的同一 `runs` 段（本 change 对该条写 MODIFIED）：会话标识为空，失败归类并入该条已有的「失败归类」字段（两级：步骤 `start` / `run` + 原因码），额外记退出码、耗时、脚本指纹与当次生效的能力清单（vault 相对路径）；MUST NOT 记 stdout / stderr、脚本全文、vault 绝对路径
-- [ ] 4.2 失败归类两级映射（步骤 `run`「脚本执行」：`exit_nonzero` / `timeout` / `write_out_of_scope`；步骤 `start`「未发起」：`sandbox_unavailable` / `policy_invalid` / `script_missing` / `script_unreadable` / `fingerprint_mismatch` / `forbidden` / `sandbox_level_unsupported` / `vault_unavailable`→复用现行原因码 `vault`）与 `last_fired` 口径（运行到达终态写、未发起类不写、当日不自动重试）；终态一律 `failed`，不新增终态档
+- [ ] 4.2 失败归类两级映射（步骤 `run`「脚本执行」：`exit_nonzero` / `timeout` / `write_out_of_scope`；步骤 `start`「未发起」：`sandbox_unavailable` / `policy_invalid` / `script_missing` / `script_unreadable` / `fingerprint_mismatch`（正文变化）/ `approval_required_for_script`（授权缺失 / 错配）/ `forbidden` / `sandbox_level_unsupported` / `vault_unavailable`→复用现行原因码 `vault`）与 `last_fired` 口径（运行到达终态写、未发起类不写、当日不自动重试）；终态一律 `failed`，不新增终态档
 - [ ] 4.3 越界写入：从 `cli_run` 结果里已有的「被拒路径」提示识别写越界，归类 `write_out_of_scope` 并在面板「今天」时间线的失败行（带「看原因」）显示被拒路径（vault 内显示相对路径，vault 外只显示「目标 vault 之外」，不落绝对路径）；识别不出时按退出码收口
 - [ ] 4.4 超时：沿用整次调用截止时间 + 进程组清理，缺省 60 秒，任务可声明 1–1800 秒；超时按 `timeout` 归类收口
 - [ ] 4.5 输出只进诊断通道：不落 `cron-state.json`、不落会话留存、不进模型上下文
@@ -53,7 +54,7 @@
 
 ## 6. AI 入口
 
-- [ ] 6.1 `cron_task_create` 增加 `executor` / `script` / `script_body` / `interpreter` / `script_args` / `timeout` 与能力声明 `write_dirs` / `net_hosts`；`executor = script` 时 `prompt` 不必填、`script` / `script_body` / `write_dirs` / `net_hosts` 必填；`script_sha256` 由 Lumir 从确认的 `script_body` 计算，MUST NOT 由模型提交
+- [ ] 6.1 `cron_task_create` 增加 `executor` / `script` / `script_body` / `interpreter` / `script_args` / `timeout` 与能力声明 `write_dirs` / `net_hosts`；`executor = script` 时 `prompt` 不必填、`script` / `script_body` / `write_dirs` / `net_hosts` 必填；`script_sha256` 由 Lumir 从确认的 `script_body` 计算并写入独立授权记录 `cron-script-approvals.json`，MUST NOT 由模型提交、MUST NOT 写进任务配置
 - [ ] 6.2 新增 `cron_task_confirm_script`（取 `id`，可带新的 `script_body` 与新的能力清单；只更新脚本文件、指纹与能力清单，不改其他字段；仍走人的批准闸）
 - [ ] 6.3 `cron_task_list` 回执补执行者、脚本与能力清单摘要；五件调度工具的交互路径注册与无人值守拒绝口径同步
 - [ ] 6.4 「定时任务」固定段（`src-tauri/src/harness/prompts/cron-reference.md`）补脚本任务的使用纪律：能力清单是批准对象、脚本必须自包含、批准卡折叠展示全文、改动后需重新确认、脚本不调模型、`net_hosts` 非空即网络不受限制（仅主动出站、可访问任意主机、仅声明用途不是白名单、禁止据主机名自动加权）
@@ -61,7 +62,7 @@
 
 ## 7. 验收
 
-- [ ] 7.1 新增或更新验收场景：脚本任务 `run-then-notify` 一条（含结果通知点击只开任务列表）、`silent-run` 一条、指纹不符一条（含重新确认后恢复）、越界写入一条（失败出现在「今天」时间线的失败行）；场景文件随实现同 PR
+- [ ] 7.1 新增或更新验收场景：脚本任务 `run-then-notify` 一条（含结果通知点击只开任务列表）、`silent-run` 一条、指纹不符一条（含重新确认后恢复）、越界写入一条（失败出现在「今天」时间线的失败行）、授权不符一条（手改配置 `[]` → `[x]` 或改解释器 / 参数 / 写目录，`approval_required_for_script`）；场景文件随实现同 PR
 - [ ] 7.2 **全量回扫既有验收场景里对权限闸与档位的期望**：本 change 让脚本执行者绕过越界动作的档位分路，凡断言「命中必审规则的命令在 `ask` / `review` 档进闸或被拒」的场景逐条核对——模型发起的 `cli_run` 行为不变，脚本运行的场景期望按新口径改准；不得只新增场景
 - [ ] 7.3 回扫既有 cron 场景（通知标题、运行记录字段闭集合、立即运行落交互槽位）与既有「写工具不能改策略文件」类场景（`.lumir/scripts/` 的新保护不得让既有断言假绿或假红）
 - [ ] 7.4 `scripts/gate.sh all` 全绿；`node scripts/acceptance/run.mjs` 新场景 PASS；冷启动读数对照 <300ms 未退化

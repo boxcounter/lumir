@@ -2,27 +2,29 @@
 
 ## 1. 数据形状
 
-任务配置（`[cron].tasks[]`）新增八个字段，只在 `executor = script` 时有意义：
+任务配置（`[cron].tasks[]`）新增七个字段，只在 `executor = script` 时有意义（脚本内容指纹不在配置里，见 §2 的独立授权记录）：
 
 | 字段 | 形状 | 缺省 | 说明 |
 |---|---|---|---|
 | `executor` | `"agent"` / `"script"` | `agent` | 执行者；闭集合外回落缺省 + warning |
 | `script` | 文件名（扁平） | 无（`script` 时必填） | 落在 `.lumir/scripts/` 下；不含 `/`、不含 `..`；任务表内唯一 |
-| `script_sha256` | 64 位小写十六进制 | 无（`script` 时必填） | 确认时的脚本内容指纹，由 Lumir 从确认的 `script_body` 计算（不是模型可提交的参数） |
 | `interpreter` | `bash` / `sh` / `zsh` / `python3` / `node` | `bash` | 闭集合外回落缺省 + warning |
 | `script_args` | 字符串数组 | `[]` | 传给脚本的参数 |
 | `timeout` | 整数秒，1–1800 | `60` | 整次调用截止时间 |
-| `write_dirs` | vault 相对路径数组 | 无（`script` 时必填，可为空数组） | 能力清单：可写目录，必须在目标 vault 内 |
-| `net_hosts` | 主机名数组 | 无（`script` 时必填，可为空数组） | 能力清单：可访问的网络主机 |
+| `write_dirs` | vault 相对路径数组 | 无（`script` 时必填，可为空数组） | 能力清单：可写目录（意图），必须在目标 vault 内 |
+| `net_hosts` | 主机名数组 | 无（`script` 时必填，可为空数组） | 能力清单：可访问的网络主机（意图） |
 
-`prompt` 在 `executor = script` 时不必填（给了也不解析、不送模型）。脚本正文**不进配置**：它随工具参数 `script_body` 提交，采纳后由 Lumir 写到 `.lumir/scripts/<script>`。
+`prompt` 在 `executor = script` 时不必填（给了也不解析、不送模型）。脚本正文**不进配置**：它随工具参数 `script_body` 提交，采纳后由 Lumir 写到 `.lumir/scripts/<script>`。配置只承载**意图**（可被用户手改）；确认过的权限（脚本内容指纹、实际可写根、实际网络档、批准卡授权版本）只在 §2 的独立授权记录里。
 
 校验仍只有一处实现：装载期与 `cron_task_create` 共用同一套单条任务校验与同一套原因文案（living spec `cron`「任务定义与配置校验」既有口径）。
 
 ## 2. 脚本的存放与写入通道
 
 - 位置：`<目标 vault>/.lumir/scripts/<script>`。`.lumir` 不在缺省忽略名单里（`src-tauri/src/config.rs:238-253`），脚本文件会出现在文件树与 `vault_list` / `vault_search` 结果里。**按 Alex 2026-12-22 17:39 裁决：照常可见、不隐藏**——MUST NOT 为 `.lumir/scripts/` 新增缺省忽略规则或隐藏开关；隐藏开关不列入本 change（也不进 backlog）。
-- **写入通道只有一条**：用户采纳批准卡后，由 Lumir 进程以「读—改—写 + 临时文件原子替换」写入（与 `permissions_update` 同一类人确认通道）；同时由 Lumir 计算 `script_sha256 = sha256(script_body)` 写入任务配置——授权凭据（脚本内容指纹 + 能力清单）只经此确认通道落盘，MUST NOT 由模型提交或当作全局开关。
+- **写入通道只有一条**：用户采纳批准卡后，由 Lumir 进程以「读—改—写 + 临时文件原子替换」写入（与 `permissions_update` 同一类人确认通道）；同时由 Lumir 计算 `script_sha256 = sha256(script_body)` 写入**独立授权记录** `cron-script-approvals.json`（见下）——授权凭据只经此确认通道落盘，MUST NOT 由模型提交或当作全局开关。
+- **独立授权记录** `cron-script-approvals.json`（Lumir 隔离配置根下，与 `cron-state.json` 同级；沙箱对 Lumir 配置目录读写皆拒、agent 写类工具不触及）：仅由宿主确认 / 撤销通道原子写入，MUST NOT 由 agent、脚本或手改任务配置生成。正文指纹不是授权、不是签名、不是模型参数，MUST NOT 与可手改的任务配置混在一起。每条记录以任务 id 为键，只存必要确认字段：任务 id、目标 vault 稳定 id 与规范化根、脚本相对文件名及正文指纹、解释器与参数、实际可写根、实际网络档（`offline` / `outbound_unrestricted`）、批准卡授权版本；MUST NOT 存脚本正文或模型输出。
+- **撤销与防继承**：删除任务或替换任务（`remove` + `create`）时 MUST 撤销旧授权，防同 id 继承。任务写入与授权写入若无法在同一原子事务内完成，任何不一致状态 MUST 不运行。
+- **威胁边界**：本记录不防同一 OS 用户有意同时直接篡改宿主私有记录，MUST NOT 声称防篡改；它挡的是 agent、脚本与运行时的无意 / 越权路径。
 - **agent 写类工具 MUST NOT 写它**：`policy::is_policy_file_or_ancestor`（`src-tauri/src/policy.rs:1107`）今天只匹配 `POLICY_REL`（`.lumir/permissions.json`）与 `POLICY_DIR_REL`（`.lumir`），`.lumir/agents/**` 仍可写；本 change 把 `.lumir/scripts/` 追加进写保护名单（判定复用同一个 `policy_file_protected` 错误码），覆盖 `vault_patch` / `vault_create` / `vault_move` / `vault_delete` 的目标与目的地。
 - **沙箱内命令对整个 `.lumir/` 只读**（`sandbox_spec.rs:325` 把 `.lumir` 放进 `policy_dirs`；`review.rs:204` 的写边界文案同源）⇒ 解释器可读可执行，脚本不能改写自己或别的脚本。
 - **读取不受限**：agent 读类工具与沙箱内命令都可读 `.lumir/scripts/**`（命中 `deny` 时除外）。
@@ -62,8 +64,8 @@
 - 现状：profile 里是 `(allow network-outbound)` / `(allow network-inbound)` 全开（`sandbox.rs:455-469`），基础策略（Codex 底稿）里没有任何 `remote` 过滤。
 - **第一版口径（Alex 2026-12-24 裁决：脚本能联网，拒绝禁网；原话只表达「需要联网」，以下为技术取舍）**：网络只有两档，`net_hosts` **不是白名单**、仅声明用途——
   - `net_hosts` 非空 ⇒ 按最小权限发射 `(allow network-outbound)`（仅主动出站，可访问任意主机；MUST NOT 发射 `(allow network-inbound)` 引入对外监听）。批准卡 MUST 在确认前**醒目**写明「可访问任意主机」与「对可读数据的外发风险」，用户按任务明确确认实际联网能力，MUST NOT 从非空列表本身推断授权、禁止据主机名自动加权、MUST NOT 把列表呈现为白名单或已强制的边界。
-  - `net_hosts` 空 ⇒ 不发射网络放行规则，网络**关闭**（已定语义「不访问任何主机」）；网络关闭时 MUST NOT 静默放行，无法强制时复用 `sandbox_unavailable` 并给清晰原因、不运行。此档尚未实测（见 §11 第 2 条）。
-  - 授权凭据（脚本内容指纹 + 能力清单）只经 §2 的宿主确认通道落盘；`net_hosts` 非空但没有有效确认不得发起。`net_hosts` 从空变非空时批准的是「离线 → 不受限出站」及其外发风险，不是「新增主机」；非空换内容但网络能力没变时不当作新增白名单权限。
+  - `net_hosts` 空 ⇒ 不发射网络放行规则，网络**关闭**（已定语义「不访问任何主机」）；网络关闭时 MUST NOT 静默放行，无法强制时复用 `sandbox_unavailable` 并给清晰原因、不运行。离线 loopback 已实测（见 §11 第 2 条）。
+  - 授权凭据（确认过的权限）只经 §2 的宿主确认通道落盘到独立授权记录 `cron-script-approvals.json`；`net_hosts` 非空但没有有效确认不得发起，MUST NOT 仅凭脚本指纹或 `net_hosts` 推断网络授权。`net_hosts` 从空变非空时批准的是「离线 → 不受限出站」及其外发风险，不是「新增主机」；非空换内容但网络能力没变时不当作新增白名单权限；限制缩小时只能按「当前意图 ∩ 已授权」生效，不能借旧授权记录复得更宽权限。
   - 不改系统策略、不引入代理、不另造网络开关；主机白名单列为后续（需 Seatbelt 之外的机制）。
 
 ### 5.3 读不收窄
@@ -82,20 +84,19 @@
 - 无次级动作；判定依据行用既有 `DecisionReason::CronChange`，并写明「批准的是能力清单」；
 - 重新确认时：能力清单不变 ⇒ 批准对象是内容变更；能力清单变了 ⇒ 批准对象是**新增的能力**；只收窄不需要重新批准。`net_hosts` 从空变非空时，卡片以「离线 → 不受限出站（可访问任意主机 + 外发风险）」为批准对象，不是「新增某台主机」；非空换内容但网络能力没变时不当作新增白名单权限。
 
-## 7. 指纹兜底
+## 7. 授权记录与运行时比对
 
-- 计算：`fs_io::file_revision(root, ".lumir/scripts/<script>")`（`src-tauri/src/fs_io.rs:1459-1463`）——读文件字节并返回 sha256 十六进制。
-- 比对：与任务配置里的 `script_sha256` 逐字相等即通过。
-- 不通过：按「运行被跳过」处理（不写 `last_fired`），落 `cron_run_skipped`（原因 `fingerprint_mismatch`），面板与通知面给一句人话「脚本已改动，确认后才会再运行」。
-- 重新确认：`cron_task_confirm_script` 带新的 `script_body` 与能力清单，采纳后由 Lumir 原子替换脚本文件、由 Lumir 重算 `script_sha256` 并更新能力清单。
-- 边界：指纹只覆盖脚本文件本身；文件超过 `ATTACHMENT_MAX_BYTES`（`fs_io.rs:466`，50 MB）时读不出，按 `script_unreadable` 跳过。
-- 定位：agent 写类工具与沙箱内命令都改不了 `.lumir/scripts/`，改动来源只剩「用户在编辑器里手改」与「Lumir 经确认通道写」⇒ 指纹是兜底，不是主要防线。
+- **授权记录是主要防线**：运行时先按任务 id 取授权记录，缺失 / 损坏 / 字段错配一律按「未确认」处理——不发起、不写 `last_fired`，用 `approval_required_for_script`（或等价独立失败原因）收口。
+- **正文指纹比对（正文变化）**：计算 `fs_io::file_revision(root, ".lumir/scripts/<script>")`（`src-tauri/src/fs_io.rs:1459-1463`）并与授权记录里的确认指纹逐字比对；不一致 ⇒ 按「运行被跳过」处理（不写 `last_fired`），落 `fingerprint_mismatch`，给一句人话「脚本已改动，确认后才会再运行」。与能力不符（`approval_required_for_script`）分开。
+- **能力比对（授权不符）**：把当前配置意图（`script` 文件名、`interpreter`、`script_args`、`write_dirs`、`net_hosts` 及目标 vault）与授权记录逐项比对；任一不符（含手改配置把 `net_hosts` `[]` → `[x]`、目标 vault 切换、仅改解释器 / 参数、扩大写目录）⇒ `approval_required_for_script`，不发起。限制缩小时只能按「当前意图 ∩ 已授权」生效。
+- **重新确认**：`cron_task_confirm_script` 带新的 `script_body` 与能力清单，采纳后由 Lumir 原子替换脚本文件、重算指纹并更新授权记录。
+- **边界**：指纹只覆盖脚本文件本身；文件超过 `ATTACHMENT_MAX_BYTES`（`fs_io.rs:466`，50 MB）时读不出，按 `script_unreadable` 跳过。正文指纹不是授权、不是签名，只用于运行时比对。
 
 ## 8. 运行记录与失败收口
 
 - 记录写进 living「运行记录」条的同一 `runs` 段（写者仍只有守护线程，本 change 对该条写 MODIFIED）；脚本运行的会话标识为空，失败归类并入该条已有的「失败归类」字段（两级：步骤 + 原因），额外记退出码、耗时、脚本指纹与当次生效的能力清单（vault 相对路径，不含绝对路径）。
 - 失败归类闭集合与 `last_fired` 口径见 `specs/cron/spec.md` 的「脚本运行的记录、超时与失败收口」。
-- 输出只进诊断通道：MUST NOT 落 `cron-state.json`、MUST NOT 落会话留存、MUST NOT 进模型上下文。
+- 输出只进诊断通道：MUST NOT 落 `cron-state.json`、MUST NOT 落会话留存、MUST NOT 进模型上下文。授权记录及其字段 MUST NOT 出现在 `cron-state.json`、日志或通知里；运行记录里的能力清单仍只落 vault 相对路径、MUST NOT 落绝对路径。
 
 
 ## 9. 与在途 change 的衔接
@@ -115,7 +116,7 @@
 前两项探针已于 2026-12-23 完成（`.local/probes/cron-script-policy-dec23/report.md`）：
 
 1. **沙箱按任务收窄可写根：已核实可行**。`(allow file-write* (subpath 声明目录))` 且不追加临时目录即可（`render_strict` 加「不放开临时目录」开关）；声明目录之外的写入（含 `/tmp`、`/var/tmp`、`$TMPDIR`）全部被拒绝，`.git` 只读、`.lumir/` 只读与 deny 块仍盖过可写根。
-2. **按主机限制联网：已核实不可行**（Seatbelt 无按主机 / IP 白名单）。第一版按 §5.2：非空 `net_hosts` 仅主动出站、不受限制（仅声明用途）、空 `net_hosts` 网络关闭。**「网络全关」尚未实测**——探针只测 loopback 主机过滤，未测「不发射网络放行规则时连接确实被拒」；网络关闭时 MUST NOT 静默放行，无法强制时复用 `sandbox_unavailable` 并给清晰原因。
+2. **按主机限制联网：已核实不可行**（Seatbelt 无按主机 / IP 白名单）。第一版按 §5.2：非空 `net_hosts` 仅主动出站、不受限制（仅声明用途）、空 `net_hosts` 网络关闭。离线 loopback 与仅出站已在实现分支实测（`script_offline_cannot_reach_loopback_but_approved_can`，66 passed / 0 failed，证据 `.local/missions/cron-script-network-dec24/report.md`）；**真实网站外联、TLS 握手与真实入站监听仍未实测**；网络关闭时 MUST NOT 静默放行，无法强制时复用 `sandbox_unavailable` 并给清晰原因。
 3. **批准卡载荷**：能力清单 + agent 说明 + 扫描结果 + 脚本全文的载荷大小上限与面板渲染性能（脚本可能很大）。
 4. **`fs_io::file_revision` 读 `.lumir/scripts/...`**：它按 `root` + `rel` 读文件、不依赖 `VaultState`；但要确认它不走 agent 专用闸（脚本指纹是运行器算的，不是 agent 工具调用）。
 5. **越界写入的识别**：从 `cli_run` 结果里已有的「被拒路径」提示可靠识别「写越界」并归类，未实测；识别不出时按退出码收口。

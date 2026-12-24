@@ -9,7 +9,7 @@
 ### Requirement: 通用定时任务机制
 
 系统 SHALL 提供通用定时任务机制：任务只以 `{id, name, vault, at, days?, every_hours?, prompt, executor?, script?,
-script_sha256?, interpreter?, script_args?, timeout?, write_dirs?, net_hosts?, delivery?, session?, model?, paused?}` 声明
+interpreter?, script_args?, timeout?, write_dirs?, net_hosts?, delivery?, session?, model?, paused?}` 声明
 「身份 + 给人看的名称 + 目标 vault + 调度（时刻 + 星期 + 小时间隔）+ 载荷（自然语言或脚本）+ 执行者 + 脚本的能力清单 + 会话形态 + 触达策略 + 可选模型覆盖 + 暂停态」。
 机制 MUST NOT 内置任何具体任务知识——MUST NOT 解析或生成笔记路径、MUST NOT 探测「该建的文件是否
 已存在」、MUST NOT 提供占位符替换或模板实例化、MUST NOT 提供类型化动作枚举或条件表达式，实现代码
@@ -65,7 +65,7 @@ script_sha256?, interpreter?, script_args?, timeout?, write_dirs?, net_hosts?, d
 ### Requirement: 任务定义与配置校验
 
 `[cron]` 配置节 SHALL 为配置即数据形态（ADR 0002 第 5 条）：`tasks` 数组，每项为
-`{id, name, vault, at, days?, every_hours?, prompt, executor?, script?, script_sha256?, interpreter?, script_args?, timeout?, write_dirs?, net_hosts?, delivery?, session?, model?, paused?}`。校验 SHALL 逐项进行——非法项只丢弃
+`{id, name, vault, at, days?, every_hours?, prompt, executor?, script?, interpreter?, script_args?, timeout?, write_dirs?, net_hosts?, delivery?, session?, model?, paused?}`。校验 SHALL 逐项进行——非法项只丢弃
 该项并给一条人话 warning，其余任务照常生效；`tasks` 整键形状非法（非数组）或 `[cron]` 整节形状
 非法 SHALL 走既有解析模型的整文件回落，MUST NOT 发明逐字段类型容忍。未知字段 SHALL 被忽略（与
 既有配置口径一致）。
@@ -86,8 +86,7 @@ MUST NOT 回落到 `id` 或任何替代显示；`paused` 可选，布尔，缺�
 
 脚本字段口径（`executor` 为 `script` 时）：`executor` 可选，闭集合 `agent` / `script`，缺省 `agent`，闭集合外取值
 回落缺省并保留任务 + warning；`script` 必填，是 `.lumir/scripts/` 下的**扁平文件名**（非空、不含 `/`、不含 `..`），
-在任务表内 SHALL 唯一（重名保留首项、丢弃后项并 warning）；`script_sha256` 必填，64 位小写十六进制
-（确认时的脚本内容指纹，由 Lumir 从确认的 `script_body` 计算、不是模型可提交的参数），形状非法按非法项丢弃 + warning；`interpreter` 可选，闭集合 `bash` / `sh` / `zsh` /
+在任务表内 SHALL 唯一（重名保留首项、丢弃后项并 warning）；`interpreter` 可选，闭集合 `bash` / `sh` / `zsh` /
 `python3` / `node`，缺省 `bash`，闭集合外取值回落缺省并保留任务 + warning；`script_args` 可选，字符串数组，
 缺省为空，形状非法按非法项丢弃 + warning；`timeout` 可选，整数秒，闭区间 1–1800，缺省 60，形状非法回落缺省并
 保留任务 + warning。
@@ -96,9 +95,9 @@ MUST NOT 回落到 `id` 或任何替代显示；`paused` 可选，布尔，缺�
 数组，每项非空、不以 `/` 开头、不含 `..` 段，解析后 MUST 落在目标 vault 内（声明 vault 之外的写入范围按非法项丢弃）；
 `net_hosts` 是主机名数组，每项非空且不含空白与 `/`。两项都可以是**空数组**（表示「不写 vault 内任何文件」/「不访问任何主机」）。
 `net_hosts` 非空**仅声明用途、不是白名单**（第一版网络不受限制，见「脚本执行者」）。
-能力清单是用户批准的对象（见「脚本执行者」），装载期只校验形状，MUST NOT 在装载期读脚本文件或解析主机。
+能力清单是用户批准的对象（见「脚本执行者」），装载期只校验形状，MUST NOT 在装载期读脚本文件或解析主机。脚本内容指纹不在任务配置里——它只在独立授权记录 `cron-script-approvals.json`（见「脚本执行者」）。
 
-`executor` 缺省或为 `agent` 的任务出现 `script` / `script_sha256` / `interpreter` / `script_args` / `timeout` /
+`executor` 缺省或为 `agent` 的任务出现 `script` / `interpreter` / `script_args` / `timeout` /
 `write_dirs` / `net_hosts` 任一字段时，该任务按非法项丢弃 + 一条人话 warning（提示「agent 任务不接受脚本字段」），
 MUST NOT 静默忽略。脚本文件是否存在、MUST NOT 在装载期判定（与 `vault` 同口径），运行前按「脚本执行者」的指纹与可读性检查处理。
 
@@ -148,11 +147,10 @@ MUST NOT 静默忽略。脚本文件是否存在、MUST NOT 在装载期判定�
 - **THEN** 该任务被丢弃并给出一条人话 warning（`cron_task_invalid`，`field = name`，提示补上名称）；其余任务照常生效；
   该任务不派发、不出现在任务列表
 
-#### Scenario: 脚本任务缺指纹按非法项丢弃
+#### Scenario: 脚本内容指纹不在任务配置里
 
-- **WHEN** 某任务 `executor` 为 `script`、`script` 合法，但没有 `script_sha256`，或它是 64 位小写十六进制以外的形状
-- **THEN** 该任务被丢弃并给出一条人话 warning（`cron_task_invalid`，`field = script_sha256`，提示脚本任务必须带确认时的内容指纹）；
-  其余任务照常生效
+- **WHEN** 某任务 `executor` 为 `script`、`script` 合法，配置里没有脚本内容指纹字段
+- **THEN** 该任务合法：脚本内容指纹不在任务配置里，而在独立授权记录 `cron-script-approvals.json`（见「脚本执行者」）；配置里若出现 `script_sha256` 字段按未知字段忽略
 
 #### Scenario: 脚本任务缺能力清单按非法项丢弃
 
@@ -228,10 +226,10 @@ MUST NOT 静默忽略。脚本文件是否存在、MUST NOT 在装载期判定�
 `agent` 时必填）与 `days` / `every_hours` / `vault` / `delivery` / `session` / `model` / `executor` / `script` / `script_body` /
 `interpreter` / `script_args` / `timeout` / `write_dirs` / `net_hosts`（可选，缺省同配置口径）；`executor` 为 `script` 时 `script`、
 `script_body`、`write_dirs`、`net_hosts` 必填、`prompt` 不必填；`vault` 缺省时 SHALL 取会话当前的 vault 根并落成绝对路径；
-`script_sha256` MUST NOT 由模型提交——它由 Lumir 在用户确认后从 `script_body` 计算并落盘；
+`script_sha256` MUST NOT 由模型提交、MUST NOT 写进任务配置——它由 Lumir 在用户确认后从 `script_body` 计算并写入独立授权记录 `cron-script-approvals.json`；
 `list` 不接受参数，回执每项 SHALL 含 `name`、`paused`、最近一次运行的摘要（见「运行记录」）与今日 token 用量（见「运行成本与错过留痕」）；`remove` 取 `id`；`pause` 取 `id` 与布尔
 `paused`，语义与界面上的暂停 / 恢复逐字相同（见「任务暂停」）；`confirm_script` 取 `id`，可带新的 `script_body` 与新的
-`write_dirs` / `net_hosts`，SHALL 只更新该任务的脚本文件、`script_sha256` 与能力清单，MUST NOT 改写该任务的任何其他字段。
+`write_dirs` / `net_hosts`，SHALL 只更新该任务的脚本文件、独立授权记录（`script_sha256` 与能力清单）与配置里的能力声明，MUST NOT 改写该任务的任何其他字段。
 `name` 在工具与配置两侧一律必填，校验同一实现。
 
 **脚本正文与能力清单的确认面**：`create`（`executor = script`）与 `confirm_script` 两件工具在任何档位都 SHALL 进入人的批准闸，
@@ -239,7 +237,7 @@ MUST NOT 交给审查模型代批；批准卡以**能力清单**为批准对象�
 SHALL 由 Lumir 进程把 `script_body` 以「读—改—写 + 临时文件原子替换」写入 `<目标 vault>/.lumir/scripts/<script>`，
 再写配置；MUST NOT 由 agent 的写类工具写入该目录（`.lumir/scripts/` 在 agent 写保护名单里，见 harness 的「vault 权限策略文件」）。
 `confirm_script` 的目标不是脚本任务、或 `script_body` 缺失时 SHALL 报 `cron_task_invalid` / `cron_task_not_found`，MUST NOT 写入。
-`remove` 删除脚本任务时 SHALL 一并删除 `.lumir/scripts/<script>`。
+`remove` 删除脚本任务时 SHALL 一并删除 `.lumir/scripts/<script>` 并撤销 `cron-script-approvals.json` 里该任务的授权记录（防同 id 继承）。
 
 工具说明与「定时任务」固定段 SHALL 要求模型在调用 `create` 之前先起草 2–3 个候选名称交给用户选择
 （或由用户自拟），以用户选定的那个作为 `name`；名称 SHALL 让人在通知中心第一眼看懂是什么事，MUST NOT
@@ -253,7 +251,7 @@ SHALL 以结构化错误回执模型（错误码 `cron_task_invalid`，并给出
 
 `create` 写配置时 SHALL 只写调用方实际给出的字段——缺省的可选字段 MUST NOT 被写成显式值（它们
 跟随出厂默认，见配置参考的写回纪律）；`vault` 是例外，缺省时必须落成绝对路径（运行坐标不能在
-运行期重新推导）；`script_sha256` SHALL 由 Lumir 从用户确认的 `script_body` 计算并落盘（它是授权凭据，绑定脚本内容指纹；MUST NOT 由模型提交、MUST NOT 由工具重算调用方的值）；
+运行期重新推导）；`script_sha256` SHALL 由 Lumir 从用户确认的 `script_body` 计算并写入独立授权记录 `cron-script-approvals.json`（它是授权凭据，绑定脚本内容指纹；MUST NOT 由模型提交、MUST NOT 写进任务配置、MUST NOT 由工具重算调用方的值）；
 脚本正文 `script_body` MUST NOT 写进配置文件（它只落在 `.lumir/scripts/<script>`）。
 写入 SHALL 走既有统一写通道（读、改、原子替换在同一把进程内写锁内），MUST NOT 新增第二套配置写入实现。
 工具的 `list` 只读：MUST NOT 写配置文件，MUST NOT 写去重状态文件。
@@ -297,8 +295,8 @@ cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件
 
 - **WHEN** 模型调用 `cron_task_create`（`executor = script`、`script` / `script_body` /
   `write_dirs` / `net_hosts` 在场、`prompt` 缺省），用户在批准卡上采纳
-- **THEN** Lumir 进程把脚本正文写入 `<目标 vault>/.lumir/scripts/<script>`，并由 Lumir 计算 `script_sha256` 落盘，配置里出现该脚本任务；
-  配置文件里 MUST NOT 出现脚本正文；工具回执带生效形态与 `effect`
+- **THEN** Lumir 进程把脚本正文写入 `<目标 vault>/.lumir/scripts/<script>`，并由 Lumir 计算 `script_sha256` 写入独立授权记录 `cron-script-approvals.json`，配置里出现该脚本任务；
+  配置文件里 MUST NOT 出现脚本正文或脚本内容指纹；工具回执带生效形态与 `effect`
 
 #### Scenario: agent 写类工具写不了 .lumir/scripts/
 
@@ -309,7 +307,7 @@ cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件
 
 - **WHEN** 用户在编辑器里改了 `.lumir/scripts/<script>`，模型调用 `cron_task_confirm_script`（`id` +
   新的 `script_body`，能力清单不变），用户在批准卡上采纳
-- **THEN** 脚本文件被原子替换、`script_sha256` 更新；配置里该任务的其他字段逐字不变；此后到点运行按新指纹校验并执行
+- **THEN** 脚本文件被原子替换、独立授权记录里的 `script_sha256` 更新；配置里该任务的其他字段逐字不变；此后到点运行按新指纹校验并执行
 
 #### Scenario: 能力清单变了重新批准新增的能力
 
@@ -319,7 +317,7 @@ cron 交接的工具白名单（`RunSpec.tool_policy.allow`）SHALL 是 **10 件
 #### Scenario: 重新确认不改其他字段
 
 - **WHEN** 模型对一条脚本任务调用 `cron_task_confirm_script`，同时该任务的 `at` / `name` / `delivery` 与配置里不同
-- **THEN** 工具只更新脚本文件、`script_sha256` 与能力清单；`at` / `name` / `delivery` 逐字不变；模型要改这些字段只能用 `remove` + `create`
+- **THEN** 工具只更新脚本文件、独立授权记录（`script_sha256` 与能力清单）与配置里的能力声明；`at` / `name` / `delivery` 逐字不变；模型要改这些字段只能用 `remove` + `create`
 
 #### Scenario: 非法参数不落盘
 
@@ -667,12 +665,14 @@ MUST NOT 重新运行（脚本运行的会话标识为空）。
 （含目标 vault 的其他目录、临时目录、其他 vault、Lumir 配置目录）SHALL 被沙箱拒绝；网络只有两档——`net_hosts` 非空 ⇒
 按最小权限发射 `(allow network-outbound)`（仅主动出站、**不受限制**，可访问任意主机，`net_hosts` 仅声明用途、不是白名单，
 MUST NOT 发射 `(allow network-inbound)` 引入对外监听），`net_hosts` 空 ⇒ 不发射网络放行规则、
-**网络关闭**（已定语义「不访问任何主机」；此档尚未实测，网络关闭时 MUST NOT 静默放行，无法强制时复用 `sandbox_unavailable`
+**网络关闭**（已定语义「不访问任何主机」；离线 loopback 已实测，真实网站外联、TLS 握手与真实入站监听仍未实测，网络关闭时 MUST NOT 静默放行，无法强制时复用 `sandbox_unavailable`
 并给清晰原因、不运行）。
 能力清单只收窄**写与网络**，MUST NOT 收窄读——读仍按 ADR 0011 的沙箱边界（deny 路径不可读、其他已登记 vault 不可见、
 Lumir 配置目录不可读）。
 
-**授权凭据**：联网与写能力是用户确认结果、仅由宿主确认通道写入（Lumir 在用户采纳批准卡后原子写入），MUST NOT 是模型可提交的参数或全局开关；凭据绑定具体任务、目标 vault、脚本内容指纹（`script_sha256`，由 Lumir 从确认的脚本正文计算）与实际权限（`write_dirs` / `net_hosts`）。`net_hosts` 非空但没有有效确认（指纹缺失/不符、或能力清单未经确认通道写入）时 MUST NOT 发起运行；禁止据主机名自动加权——主机名列表本身不授予任何权限。
+**授权凭据（独立宿主侧记录）**：联网与写能力是用户确认结果、仅由宿主确认通道写入，落在独立的 `cron-script-approvals.json`（Lumir 隔离配置根下，与 `cron-state.json` 同级；沙箱对 Lumir 配置目录读写皆拒、agent 写类工具不触及）。MUST NOT 是模型可提交的参数或全局开关，MUST NOT 由 agent、脚本或手改任务配置生成。每条记录以任务 id 为键，只存必要确认字段：任务 id、目标 vault 稳定 id 与规范化根、脚本相对文件名及正文指纹（`script_sha256`，由 Lumir 从确认正文计算）、解释器与参数、实际可写根、实际网络档（`offline` / `outbound_unrestricted`）、批准卡授权版本；MUST NOT 存脚本正文或模型输出。`net_hosts` 非空但没有有效确认（授权记录缺失 / 损坏 / 错配）时 MUST NOT 发起运行；禁止据主机名自动加权——主机名列表本身不授予任何权限。威胁边界：不防同一 OS 用户有意同时直接篡改宿主私有记录，MUST NOT 声称防篡改。
+
+**运行时授权校验**：每次运行前 SHALL 按任务 id 取授权记录并与当前配置意图逐项比对。授权记录缺失、损坏或错配（目标 vault 稳定 id / 规范化根、脚本相对文件名、解释器、参数、实际可写根、实际网络档任一不符）⇒ 按「未确认」处理：不发起、不写 `last_fired`，记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、原因 `approval_required_for_script`），与脚本正文变化（`fingerprint_mismatch`）区别。MUST NOT 仅凭脚本指纹或 `net_hosts` 推断网络授权。限制缩小时只能按「当前意图 ∩ 已授权」生效，MUST NOT 借旧授权记录复得更宽权限。
 
 **判定口径**（ADR 0016 的例外边界）：脚本运行 MUST NOT 调用审查模型、MUST NOT 进入人的批准闸、MUST NOT 因审批档位
 （`review` / `ask` / `full`）产生任何差别。仍然生效的是：目标 vault 命令规则 `forbid` 命中解释器或脚本路径时 SHALL 确定性
@@ -684,8 +684,7 @@ Lumir 配置目录不可读）。
 `sandbox_level_unsupported`），面板按既有失败行呈现（带「看原因」），失败详情给出那句人话（「当前沙箱级别无法按能力清单
 限制写入范围」）。
 
-**运行前指纹兜底**：每次运行前 SHALL 用 `fs_io::file_revision`（文件内容 sha256）计算脚本当前内容，与任务配置里确认时的
-`script_sha256` 比对。两者不一致 ⇒ **拒绝运行**：不写 `last_fired`（当日下一次拉取触发会重新评估），记一条终态为 `failed` 的
+**运行前正文指纹比对（正文变化）**：每次运行前 SHALL 用 `fs_io::file_revision`（文件内容 sha256）计算脚本当前内容，与授权记录里的确认指纹比对。两者不一致 ⇒ **拒绝运行**：不写 `last_fired`（当日下一次拉取触发会重新评估），记一条终态为 `failed` 的
 运行记录（步骤 `start`「未发起」、原因 `fingerprint_mismatch`），落一条诊断事件，面板按既有失败行呈现（带「看原因」）并给出
 那句人话提示「脚本已改动，确认后才会再运行」。重新确认 SHALL 走 `cron_task_confirm_script`
 （同一张批准卡）；脚本内容变了但能力清单不变时是一次确认，能力清单变了时重新批准新增的能力；只收窄不需要重新批准。
@@ -720,8 +719,33 @@ vault 作用域构造与可派发性检查（该能力尚未落地时，脚本�
 
 #### Scenario: 非空 net_hosts 但无有效确认不发起
 
-- **WHEN** 任务的 `net_hosts` 非空，但 `script_sha256` 与脚本当前内容不符（或指纹缺失）
-- **THEN** 该次运行不发起（指纹兜底命中 `fingerprint_mismatch`）；不因 `net_hosts` 非空而授予任何联网能力
+- **WHEN** 任务的 `net_hosts` 非空，但授权记录缺失 / 损坏，或 `script_sha256` 与脚本当前内容不符
+- **THEN** 该次运行不发起（授权记录缺失/错配按 `approval_required_for_script`、正文不符按 `fingerprint_mismatch`）；不因 `net_hosts` 非空而授予任何联网能力；MUST NOT 仅凭脚本指纹或 `net_hosts` 推断网络授权
+
+#### Scenario: 手改配置扩网（[] → [x]）与授权记录不符不发起
+
+- **WHEN** 脚本内容不变，用户手改 `config.json` 把该任务的 `net_hosts` 从 `[]` 改成 `["x"]`，此后任务到点
+- **THEN** 运行时比对发现配置意图（网络档 outbound_unrestricted）与授权记录（offline）不符 ⇒ `approval_required_for_script`、不发起、不写 `last_fired`；必须经确认通道重新批准「离线 → 不受限出站」后才恢复
+
+#### Scenario: 旧任务无授权记录不发起
+
+- **WHEN** 一条脚本任务的 `cron-script-approvals.json` 里没有它的授权记录（或记录损坏），任务到点
+- **THEN** 该次运行按「未确认」处理：不发起、不写 `last_fired`、原因 `approval_required_for_script`
+
+#### Scenario: 复用 id 不继承旧授权
+
+- **WHEN** 用户 `remove` 删除一条脚本任务后，又用同一个 `id` `create` 一条新脚本任务，新任务未经重新确认
+- **THEN** 旧授权记录已随删除撤销；新任务没有授权记录 ⇒ 不发起（`approval_required_for_script`）；MUST NOT 继承旧授权
+
+#### Scenario: 目标 vault 切换与授权记录不符不发起
+
+- **WHEN** 用户把任务的 `vault` 改成另一个 vault（脚本内容与能力清单不变），任务到点
+- **THEN** 授权记录里的 vault 稳定 id / 规范化根与当前目标不符 ⇒ `approval_required_for_script`、不发起
+
+#### Scenario: 仅改解释器 / 参数或扩大写目录与授权记录不符不发起
+
+- **WHEN** 用户只改 `interpreter` 或 `script_args`，或把 `write_dirs` 从 `["logs/"]` 扩大到 `["logs/", "notes/"]`，任务到点
+- **THEN** 授权记录里的解释器 / 参数 / 实际可写根与当前意图不符 ⇒ `approval_required_for_script`、不发起；限制缩小时只能按「当前意图 ∩ 已授权」生效，MUST NOT 借旧授权记录复得更宽权限
 
 #### Scenario: 网络关闭无法强制时不运行
 
@@ -797,8 +821,9 @@ MUST NOT 落会话留存、MUST NOT 进入任何模型上下文。
   `write_out_of_scope`（写入超出能力清单被沙箱拒绝）。这三类是**运行到达终态**：运行被发起（交接被接受）时已写 `last_fired`，
   当日 MUST NOT 自动重试。
 - 步骤 `start`「未发起」：`sandbox_unavailable`、`policy_invalid`、`script_missing`、`script_unreadable`、
-  `fingerprint_mismatch`、`forbidden`、`sandbox_level_unsupported`，以及 `vault_unavailable`——后者与现行原因码 `vault`
-  （目标 vault 打不开 / 不是当前 vault）语义相同，SHALL 复用 `vault`，MUST NOT 另造同义码。这八类是**运行未被发起**：
+  `fingerprint_mismatch`（脚本正文变化）、`approval_required_for_script`（授权记录缺失 / 损坏 / 错配，与正文变化区别）、
+  `forbidden`、`sandbox_level_unsupported`，以及 `vault_unavailable`——后者与现行原因码 `vault`
+  （目标 vault 打不开 / 不是当前 vault）语义相同，SHALL 复用 `vault`，MUST NOT 另造同义码。这些是**运行未被发起**：
   MUST NOT 写 `last_fired`，当日下一次拉取触发会重新评估；记录终态仍为 `failed`（步骤「未发起」），MUST NOT 新增终态档。
 
 **越界写入的呈现**：`write_out_of_scope` 的失败 SHALL 出现在既有的失败可见面——modeline 指示钮的红色数字（未解决的失败

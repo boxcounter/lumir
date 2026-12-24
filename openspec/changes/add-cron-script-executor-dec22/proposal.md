@@ -19,7 +19,7 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 - 任务创建时脚本 MUST 声明**能力**：可写目录（vault 相对路径，必须在目标 vault 内）与可访问的网络主机。
 - 批准卡是**批准能力清单**：能力清单 + agent 写的一段人话说明（标注仅供理解、不是保证）+ 必审清单静态扫描标出的敏感命令（仅提示）+ 脚本全文默认折叠可展开。
 - 运行期不再逐次送 ask / review 判定；**运行时由沙箱按声明强制**：写入范围收窄到声明目录，越界写入失败并作为失败出现在面板「今天」时间线的失败行（带「看原因」）与 modeline 指示钮的红色数字；网络只有两档——非空 `net_hosts` 网络不受限制（仅声明用途），空 `net_hosts` 网络关闭。
-- 沙箱、deny 清单、策略文件保护、命令规则 `forbid` 一律不变；内容指纹保留为兜底。
+- 沙箱、deny 清单、策略文件保护、命令规则 `forbid` 一律不变；内容指纹只用于运行时比对，不是授权。
 
 ## Why
 
@@ -36,7 +36,7 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 
 ## 已定方案（代裁）
 
-以下各条是编排方依据 ADR 0015 / ADR 0016 / Alex 2026-12-22 两项裁决做的代裁，spec 增量已按此写就。**Alex 可在节点 1 逐条否决**；否决哪条，改哪条对应的 spec 增量即可，其余不受影响。D1–D7 直接落 Alex 2026-12-22 的前两项裁决（D4 是核心例外，D7 是裁决一保留的指纹兜底）；D8 与 D15 落 Alex 同日 17:39 的两项裁决；D9–D14 是编排方代裁的配套取舍。
+以下各条是编排方依据 ADR 0015 / ADR 0016 / Alex 2026-12-22 两项裁决做的代裁，spec 增量已按此写就。**Alex 可在节点 1 逐条否决**；否决哪条，改哪条对应的 spec 增量即可，其余不受影响。D1–D7 直接落 Alex 2026-12-22 的前两项裁决（D4 是核心例外，D7 是裁决一保留的独立授权记录 + 指纹比对）；D8 与 D15 落 Alex 同日 17:39 的两项裁决；D9–D14 是编排方代裁的配套取舍。
 
 ### D1 脚本放 `.lumir/scripts/`，由 Lumir 在用户确认后写入
 
@@ -74,11 +74,11 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 - **依据**：Alex 裁决二原文。
 - **被否备选**：任何改动都重新批准全部能力——把「我改了一行注释」表达成重新授权。
 
-### D7 指纹保留为兜底
+### D7 独立授权记录 + 运行时比对（正文指纹不是授权）
 
-- **内容**：`script_sha256` 是授权凭据，由 Lumir 在用户确认后从确认的 `script_body` 计算写入（MUST NOT 由模型提交、MUST NOT 是全局开关）。每次运行前用 `fs_io::file_revision`（内容 sha256）比对脚本当前内容与 `script_sha256`；不一致 ⇒ 拒绝运行（按「运行被跳过」处理，不写 `last_fired`），落诊断，给一句人话「脚本已改动，确认后才会再运行」；重新确认走同一张批准卡。
-- **依据**：ADR 0016 第 1 节第 7 条；`fs_io.rs:1459-1463`。agent 与沙箱内命令都改不了 `.lumir/scripts/`，剩下的改动来源只有用户在编辑器里手改与 Lumir 经确认通道写 ⇒ 指纹是兜底而不是主要防线。
-- **边界**：指纹只覆盖脚本文件本身，不覆盖脚本读到的其他文件与外部状态；文件超过 `ATTACHMENT_MAX_BYTES`（`fs_io.rs:466`，50 MB）读不出时按脚本不可读跳过。
+- **内容**：授权不写在可手改的任务配置里。脚本任务的授权记录落独立的 `cron-script-approvals.json`（Lumir 隔离配置根下，与 `cron-state.json` 同级），仅由宿主确认 / 撤销通道原子写入，MUST NOT 由 agent、脚本或手改任务配置生成。每条记录以任务 id 为键，只存必要确认字段：任务 id、目标 vault 稳定 id 与规范化根、脚本相对文件名及正文指纹（`script_sha256`，由 Lumir 从确认正文计算）、解释器与参数、实际可写根、实际网络档（`offline` / `outbound_unrestricted`）、批准卡授权版本；MUST NOT 存脚本正文或模型输出。删除 / 替换任务 MUST 撤销旧授权、防同 id 继承；任务写入与授权写入非原子事务时任何不一致 MUST 不运行。运行时比对：授权记录缺失 / 损坏 / 错配（写根、网络档、解释器、参数、vault 任一不符）⇒ `approval_required_for_script`，与正文变化（`fingerprint_mismatch`）区别；两者都不发起、不写 `last_fired`。MUST NOT 仅凭脚本指纹或 `net_hosts` 推断网络授权。威胁边界：不防同一 OS 用户有意直接篡改宿主私有记录，MUST NOT 声称防篡改。
+- **依据**：ADR 0016 第 1 节第 7 / 9 条；`fs_io.rs:1459-1463`。正文指纹不是授权、不是签名，只用于运行时比对。
+- **边界**：指纹只覆盖脚本文件本身；文件超过 `ATTACHMENT_MAX_BYTES`（`fs_io.rs:466`，50 MB）读不出时按脚本不可读跳过。
 
 ### D8 脚本任务只在沙箱级别 `strict` 下运行（Alex 已裁）
 
@@ -132,10 +132,10 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 逐条对应 `specs/cron/spec.md` 与 `specs/harness/spec.md` 的增量：
 
 1. **`specs/cron/spec.md` · MODIFIED「通用定时任务机制」**：任务可声明执行者（`executor`：`agent` 缺省 / `script`）；脚本任务的载荷是 `.lumir/scripts/` 下的脚本文件与它的能力清单，不送入任何模型回合。
-2. **`specs/cron/spec.md` · MODIFIED「任务定义与配置校验」**：新增 `executor` / `script` / `script_sha256` / `interpreter` / `script_args` / `timeout` / `write_dirs` / `net_hosts` 八个字段的口径与非法处置。
+2. **`specs/cron/spec.md` · MODIFIED「任务定义与配置校验」**：新增 `executor` / `script` / `interpreter` / `script_args` / `timeout` / `write_dirs` / `net_hosts` 七个字段的口径与非法处置（脚本内容指纹移出配置，进独立授权记录）。
 3. **`specs/cron/spec.md` · MODIFIED「对话式任务注册」**：`cron_task_create` 接受执行者、脚本正文（`script_body`）与能力声明；新增 `cron_task_confirm_script`（重新确认脚本内容与能力清单，仍走人的批准闸）；脚本文件由 Lumir 在采纳后写入 `.lumir/scripts/`。
 4. **`specs/cron/spec.md` · MODIFIED「定时任务能力告知与外部调度器禁令」**：「定时任务」固定段补脚本任务的告知（何时用脚本、脚本必须自包含、能力清单是批准对象、批准卡会折叠展示全文、改动后需重新确认、脚本不调模型、`net_hosts` 非空即网络不受限制）。
-5. **`specs/cron/spec.md` · ADDED「脚本执行者」**：存放位置与写入通道、运行通道、判定口径、能力清单与运行时强制、指纹兜底、沙箱级别限制、跨 vault 依赖、不调模型。
+5. **`specs/cron/spec.md` · ADDED「脚本执行者」**：存放位置与写入通道、运行通道、判定口径、能力清单与运行时强制、独立授权记录与运行时比对、沙箱级别限制、跨 vault 依赖、不调模型。
 6. **`specs/cron/spec.md` · ADDED「脚本运行的记录、超时与失败收口」**：记录字段与闭集合例外、越界写入的失败归类、超时、失败归类闭集合、跳过与终态的 `last_fired` 口径、触达策略收口、无会话的立即运行与结果通知点击。
 7. **`specs/harness/spec.md` · MODIFIED「vault 权限策略文件」**：`.lumir/scripts/` 加入 agent 写保护名单（写类工具以它为目标或目的地时返回 `policy_file_protected`）。
 8. **`specs/harness/spec.md` · ADDED「已确认脚本的执行判定」**：脚本执行者不是模型工具调用，不走越界动作的档位分路；能力清单由沙箱在运行时强制；`forbid`、deny、沙箱、策略文件保护仍然生效；不使用 `escalate`；沙箱不可用 fail-closed。
@@ -162,7 +162,7 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 
 ## AI 入口
 
-- **`cron_task_create`**：`executor = script` 时新增 `script`（`.lumir/scripts/` 下的文件名）、`script_body`（脚本正文）、`interpreter` / `script_args` / `timeout`，以及**能力声明** `write_dirs`（可写目录）与 `net_hosts`（可访问的网络主机）；此时 `prompt` 不必填。`script_sha256` 由 Lumir 从确认的 `script_body` 计算，MUST NOT 由模型提交。
+- **`cron_task_create`**：`executor = script` 时新增 `script`（`.lumir/scripts/` 下的文件名）、`script_body`（脚本正文）、`interpreter` / `script_args` / `timeout`，以及**能力声明** `write_dirs`（可写目录）与 `net_hosts`（可访问的网络主机）；此时 `prompt` 不必填。`script_sha256` 由 Lumir 从确认的 `script_body` 计算并写入独立授权记录 `cron-script-approvals.json`，MUST NOT 由模型提交、MUST NOT 写进任务配置。
 - **`cron_task_confirm_script`**：新增工具，取 `id`，可带新的 `script_body` 与新的能力清单；只更新该任务的脚本文件、指纹与能力清单，不改其他字段；仍走人的批准闸（任何档位），卡片以「新增的能力」为批准对象（能力清单变了时）。
 - **批准卡**：`cron_task_create`（脚本任务）与 `cron_task_confirm_script` 的批准卡以能力清单为批准对象，另展示 agent 的人话说明（标注不是保证）、必审清单静态扫描提示与默认折叠的脚本全文。
 - **「定时任务」固定段**（`src-tauri/src/harness/prompts/cron-reference.md`）：补脚本任务的使用纪律（见 What Changes 第 4 条）。
@@ -172,16 +172,19 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 
 照备忘录 §4.3（226–235 行）并按本 change 的范围调整：
 
-1. **指纹兜底**：改动脚本一个字节后（用户在编辑器里手改），下一次到点运行不执行、记一条终态为 `failed` 的运行记录（步骤「未发起」+ 原因 `fingerprint_mismatch`）、不写 `last_fired`、面板失败行（带「看原因」）出现人话提示；重新确认后当日下一次拉取触发恢复运行。
+1. **正文指纹（正文变化，与授权不符分开）**：改动脚本一个字节后（用户在编辑器里手改），下一次到点运行不执行、记一条终态为 `failed` 的运行记录（步骤「未发起」+ 原因 `fingerprint_mismatch`）、不写 `last_fired`、面板失败行（带「看原因」）出现人话提示；重新确认后当日下一次拉取触发恢复运行。
 2. **写保护名单**：agent 的四件写类工具以 `.lumir/scripts/x.sh` 为目标或目的地时全部返回 `policy_file_protected`、文件不变；`vault_read` 照常可读；沙箱内命令写 `.lumir/scripts/x.sh` 以权限错误失败。
 3. **能力清单强制**：脚本写声明目录之外的文件（含 vault 根下的其他目录、临时目录、其他 vault、配置目录）全部以权限错误失败；该次运行以失败收口并出现在面板「今天」时间线的失败行（带「看原因」）与 modeline 指示钮的红色数字；声明目录内的写入照常成功。
 4. **沙箱边界**（macOS 真实 `sandbox-exec`，进 `cargo test`）：脚本读 deny 路径、写 `.lumir/`、写其他已登记 vault、写配置目录全部以权限错误失败。
 5. **判定口径**：三种 argv 形态（`bash <文件>` / `bash -c` / `python3 <文件>`）在 `review` / `ask` / `full` 三档下的处置各一条断言——脚本执行者一律直接执行、不调审查模型、不进批准闸；`forbid` 命中一律拒绝。
-6. **失败收口**：非零退出码、超时、越界写入、沙箱不可用、策略非法、脚本不存在、脚本不可读、指纹不符、`forbid` 命中、沙箱级别不支持各落一条明确终态（终态一律 `failed`，步骤区分「脚本执行」/「未发起」，原因用脚本失败码集合），且未发起类不写 `last_fired`。
+6. **失败收口**：非零退出码、超时、越界写入、沙箱不可用、策略非法、脚本不存在、脚本不可读、指纹不符（`fingerprint_mismatch`）、授权缺失 / 错配（`approval_required_for_script`）、`forbid` 命中、沙箱级别不支持各落一条明确终态（终态一律 `failed`，步骤区分「脚本执行」/「未发起」，原因用脚本失败码集合），且未发起类不写 `last_fired`。
 7. **不落敏感输出**：`cron-state.json` 与诊断日志里 grep 不到脚本 stdout / stderr / 脚本全文 / vault 绝对路径。
 8. **不调模型**：一次脚本运行前后没有任何模型请求、没有会话建立、没有会话留存写入。
 9. **批准卡**：创建与重新确认两张卡都以能力清单为批准对象；agent 的人话说明带「仅供理解，不是保证」标注；敏感命令被标出（仅提示，不阻断确认）；脚本全文默认折叠、可展开；卡上没有次级动作；`net_hosts` 非空时能力清单处醒目写明「网络不受限制：脚本可访问任意主机」与数据外发风险；`net_hosts` 从空变非空时以「离线 → 不受限出站及外发风险」为批准对象、不是「新增主机」。
 10. **真机验收场景**：脚本任务 `run-then-notify` 一条、`silent-run` 一条、指纹不符一条、越界写入一条。
+11. **独立授权记录**：`cron_task_create` / `cron_task_confirm_script` 被采纳后，`cron-script-approvals.json` 出现以该任务 id 为键的授权快照（含正文指纹、写根、网络档、授权版本）；`cron_task_remove` 删除任务或 `remove` + `create` 替换任务后，旧授权记录被撤销（同 id 不继承）；agent 写类工具与沙箱内命令写不了该文件。
+12. **运行时比对（端到端正反场景）**：脚本内容不变、手改配置把 `net_hosts` `[]` → `[x]` ⇒ 授权记录网络档不符、`approval_required_for_script`、不发起；旧任务无授权记录 ⇒ 未确认、不发起、不写 `last_fired`；复用 id（`remove` + `create`）⇒ 旧授权撤销、新任务需重新确认；目标 vault 切换 ⇒ vault 稳定 id 不符、不发起；仅改 `interpreter` / `script_args` 或扩大 `write_dirs` ⇒ 授权记录不符、不发起；限制缩小时只能按「当前意图 ∩ 已授权」生效，不能复得更宽权限。
+13. **不一致不运行**：`cron-script-approvals.json` 缺失、损坏、或与任务配置错配时，脚本任务不发起、不写 `last_fired`；任务写入与授权写入非原子事务产生的任何不一致状态 MUST 不运行。
 
 ## 与在途 change 的衔接
 
@@ -201,7 +204,7 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 两项**事实性探针**已于 2026-12-23 完成，结论与第一版口径写在 [ADR 0016](../../../docs/adr/0016-script-executor-approval-dec22.md) 第 6 节（探针报告 `.local/probes/cron-script-policy-dec23/report.md`）：
 
 1. 沙箱能否按单个任务把可写根收窄到声明的目录：**已核实可行**（`render_strict` 加「不放开临时目录」开关，声明目录之外含 `/tmp` 的写入被拒）。
-2. 能否按主机限制联网：**已核实不可行**（Seatbelt 无按主机 / IP 白名单）。第一版（技术取舍，Alex 原话只表达「需要联网」）：非空 `net_hosts` 仅主动出站、不受限制（仅声明用途、批准卡醒目风险确认），空 `net_hosts` 网络关闭（「网络全关」本身尚未实测）。
+2. 能否按主机限制联网：**已核实不可行**（Seatbelt 无按主机 / IP 白名单）。第一版（技术取舍，Alex 原话只表达「需要联网」）：非空 `net_hosts` 仅主动出站、不受限制（仅声明用途、批准卡醒目风险确认），空 `net_hosts` 网络关闭（离线 loopback 与仅出站已在实现分支实测，`script_offline_cannot_reach_loopback_but_approved_can`，66 passed / 0 failed，证据 `.local/missions/cron-script-network-dec24/report.md`；真实网站外联、TLS 握手与真实入站监听仍未实测）。
 
 ## 节点 2：归档记录（实现完成后填写）
 
