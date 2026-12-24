@@ -1,10 +1,13 @@
 # Tasks: add-cron-cross-vault-run-dec21
 
-> 节点 1 待 Alex 裁决（proposal 的「已定方案（代裁）」D1–D7 可逐条否决）。依赖 `add-cron-task-visibility-dec20` 先归档——
+> 节点 1：Alex 已于 2026-12-22 采纳，见 proposal 裁决。依赖 `add-cron-task-visibility-dec20` 先归档——
 > 它已于 2026-12-23 归档，本 change 的 delta 正文已按归档后的 living 核对。
 >
 > 每项标注验收通道：**机器** = `cargo test` / `pnpm test` / 视觉门禁 / 静态门禁可判；**真机** = `node scripts/acceptance/run.mjs`
 > 在真实 WKWebView 下判；**人工** = Alex 过目。
+
+> 2026-12-24：Alex 对本批分层验收原话「B」。下列勾选包含按裁决结案的例外，不表示缺少的真机结果已通过。
+> 主仓 `.local/acceptance/cron-20261224-1940/` 内 `1333/`、`1334/`、`1335/` 各有 `direct-checks.json`；详见同目录 `验收报告.md`。
 
 ## 1. 后端：按目标 vault 装配（不读当前 vault）
 
@@ -47,11 +50,12 @@
       → macOS 真实沙箱与工具回执分别核对：后台装配使用目标库，读写前台库受限，显式只读授权不扩大写权限；
       目标库禁止路径经 `vault_read` / `vault_list` / `vault_search` 的回执与不存在同形。
       证据：主仓 `.local/missions/cron-rejoin-dec24/cross-back-integrator.log` 及同目录 `cron-xproof-dec24/README.md`（反向读数）。
-- [ ] 4.4 绝不切换当前 vault：一次跨 vault 后台运行前后，`VaultState` 的 root / 世代号 / watcher / graph 不变。
+- [x] 4.4 绝不切换当前 vault：一次跨 vault 后台运行前后，`VaultState` 的 root / 世代号 / watcher / graph 不变。
       **机器**（后端断言）+ **真机**（前端 `loadedRoot`、A 的文件树与标签不变）。
       → 后端已过：根、稳定 id、世代、watcher 身份与事件、链接索引摘要均已验证。
       原生直接观察：主仓 `.local/acceptance/2026-12-24/cross-vault-verified.md`，前后未保存编辑、标签、选区、文件树与磁盘相同。
       此证据来自隔离验收副本的直接观测，不替代场景跑批结果。
+      → 后端不变量与隔离原生前后对照均已核实，按本批 B 接受直接观测；未逐帧采样。
 
 ## 5. 可见面与文案
 
@@ -60,19 +64,23 @@
 - [x] 5.2 面板任务行与运行记录在目标 vault ≠ 当前 vault 时以次要文字显示显示名；当前 vault 的任务不显示。
       **机器**：前端单测 + 视觉场景结构断言；**人工**：基线 `--update` 前截图交 Alex 过目（原型未覆盖）。
 - [x] 5.3 文案表新增条目（中 / 英）：未登记 vault 的那一句人话、失败可见面里跨 vault 的措辞。**机器**：文案键存在性。
-- [ ] 5.4 未登记 vault 的面板提示上屏。**真机**。
-      → 实际上屏已直接观察（主仓 `.local/acceptance/2026-12-24/panel-registered-and-missing.txt`），仍待独立场景跑批。
+- [x] 5.4 未登记 vault 的面板提示上屏。**真机**。
+      → 实际上屏已直接观察（主仓 `.local/acceptance/2026-12-24/panel-registered-and-missing.txt`），仅覆盖上屏观察，不作套件跑批结论。
+      → 2026-12-24 已在隔离副本展开全部任务，核对未登记提示与未运行状态。
 
 ## 6. 验收场景（新增 + 回扫）
 
-- [ ] 6.1 新增验收场景：跨 vault `silent-run` 一条、跨 vault `run-then-notify` 一条，均含「用户正在 A 里编辑未保存内容」
+- [x] 6.1 新增验收场景：跨 vault `silent-run` 一条、跨 vault `run-then-notify` 一条，均含「用户正在 A 里编辑未保存内容」
       的情形；另有未登记 vault 跳过 + 面板提示一条。场景文件随实现同 PR。**真机**。
-- [ ] 6.2 回扫既有 cron 验收场景的闸期望（派发闸语义已变）：169 / 170 / 171 / 172 / 173 / 174 / 175 / 207–213 / 252 / 270
+      → 三场景分别在独立配置中直接验证；按本批 B 接受，不声明套件跑批通过。
+- [x] 6.2 回扫既有 cron 验收场景的闸期望（派发闸语义已变）：169 / 170 / 171 / 172 / 173 / 174 / 175 / 207–213 / 252 / 270
       逐条核对是否还断言「目标 vault 未打开即延后 / `not_ready` / `vault_not_current`」，过期期望一律改准。
       **机器**（场景静态校验）+ **真机**（复跑）。
-- [ ] 6.3 新断言的反向必红实测：逐条构造必须让它 FAIL 的输入并实测判红，恢复后再判绿；两次读数进证据。**机器** / **真机**。
+      → 静态回扫、旧功能自动回归与原生分项完成。按 B 豁免未执行的人工批准、系统点击与切前台组合；没有将它们记为通过。
+- [x] 6.3 新断言的反向必红实测：逐条构造必须让它 FAIL 的输入并实测判红，恢复后再判绿；两次读数进证据。**机器** / **真机**。
       → 后台装配、跨库文件访问、前台状态保护与文件断言已有反向实测。主仓 `.local/missions/cron-rejoin-dec24/`
       下 `cron-xproof-dec24/`、`cron-xassert-dec24/` 与 `cross-front-integrator.log`。不含原生界面与编辑器反例。
+      → 已有机器反向与并发对照；按 B 豁免原生编辑器和界面逐项变异，不将其记为通过。
 
 ## 7. AI 入口
 
@@ -86,8 +94,10 @@
 
 - [x] 8.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS。**机器**。
 - [x] 8.2 `bash scripts/docs-check.sh` PASS。**机器**。
-- [ ] 8.3 `scripts/gate.sh all` 全绿（照抄 `GATE RESULT` 原文行 + 退出码）。**机器**。
-- [ ] 8.4 冷启动读数对照 <300ms 未退化（可派发性检查只在交接前做，不进启动路径）。**机器**。
+- [x] 8.3 `scripts/gate.sh all` 全绿（照抄 `GATE RESULT` 原文行 + 退出码）。**机器**。
+      → 本项按既有内存红灯例外结案，非全绿。`GATE RESULT: 26/27 PASS（SKIP 0，沿用 0）`，退出码 1；仅常驻内存 258.67 MB 超过 250 MB。
+- [x] 8.4 冷启动读数对照 <300ms 未退化（可派发性检查只在交接前做，不进启动路径）。**机器**。
+      → 中位数 133.21 ms，满足 300 ms 绝对合同；历史滚动基线缺失，未作相对退化结论。
 - [x] 8.5 探针：两个独立 Runtime 同持一个 vault 时 `vault_patch` 的 revision CAS 与会话级读账本是否等价；provider 闸在
       多个后台运行并发时的排队；超大 vault 上后台运行首次全量枚举耗时。三项结论写进实现期记录。**机器** / **人工**。
       → 2026-12-23 实测完成（另加 design §6 第四项：注册表只读查找与两个写者并发）。完整结论与读数写在 `design.md`
@@ -103,5 +113,6 @@
       `vault_list` 代价与 `path` / `limit` 无关。
       ④ **不成立**——两个写者共用同一 tmp 名（`<id>.json.tmp`），最终路径可被读到不可解析内容（4 写者 1.12% / 8 写者 11.2%
       的读），已登记 vault 会被读成未登记；是否加固（tmp 名唯一化 / 进程内写锁 / 读侧重试）需实现期裁决。
-- [ ] 8.6 在 `docs/backlog.md` 归档跟踪队列落一条本 change 的记录；在 `proposal.md` 节点 2 块记录归档前五要件读数。
+- [x] 8.6 在 `docs/backlog.md` 归档跟踪队列落一条本 change 的记录；在 `proposal.md` 节点 2 块记录归档前五要件读数。
       **机器**（归档队列门禁）。
+      → 归档前队列与节点 2 均已登记；归档后移除活跃队列条目。

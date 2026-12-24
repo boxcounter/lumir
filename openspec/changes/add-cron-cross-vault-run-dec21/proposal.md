@@ -225,3 +225,21 @@
 3. **未验证项**（承接备忘录附录 236–241 行）：两个独立 Runtime 同时持有同一 vault 的会话时，`vault_patch` 的 revision CAS
    与会话级读账本是否等价；provider 闸在多个后台运行并发时的排队体验；超大 vault 上后台运行首次 `vault_list` /
    `vault_search` 的全量枚举耗时。三项都未测，实现期须先探针。
+
+## 节点 2 · 归档前（2026-12-24）
+
+本批有序链第 3 环，前为小时级调度，后为脚本执行者。**仅本批的验收例外**：Alex 原话「B」，即接受三项跨库独立原生观测、自动回归和隔离验证，不再重复未变的系统点击路径；未跑的非关键组合如实登记豁免。该选择不替代任何授权，不改长期规则。脚本执行者仍须另验离线写入、本机回环出站两个真实批准闭环。
+
+1. 节点 1：见上方 2026-12-22 的原话。目标库名排版后来已确认。四项探针与写安全收尾见 design 和 tasks。
+2. 独立评审：`xproof-review` 复核至 `6db15dc3`，建议 merge；`xassert-check` 另核文件判据。证据索引及本次增量复核见主仓 `.local/missions/cron-rejoin-dec24/close-review.md`。
+3. 清单 32 项均有处置；4.4、5.4、6.1 接受直接观测；6.2、6.3 仅部分真机复跑或反向实测，剩余部分按 B 豁免，不追认通过。
+4. 测量和真机分列如下。常驻内存沿用 2026-12-23 Alex 原话「1」的既有红灯处理，不上调阈值。该例外和 B 分开记录。
+5. 归档前 `node scripts/openspec-archive-check.mjs`、`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 和 `bash scripts/docs-check.sh` 读数见主仓 `.local/missions/cron-rejoin-dec24/before-archive.log`，归档队列唯一。
+
+| 状态 | 结果与证据（路径相对主仓） |
+|---|---|
+| implemented | 是，主线 `6db15dc3`；后端定向复跑 8 项、文件断言与前端单测 219 + 21 项，见 `.local/missions/cron-rejoin-dec24/` 下 `cross-back-integrator.log` 和 `cross-front-integrator.log`。 |
+| released | 否，本批不打包发布。 |
+| machine PASS | 非全绿。`cross-final-visual.log`：`GATE RESULT: 20/20 PASS（SKIP 0，沿用 1）`，退出码 0。`cross-all-local-target.log`：`GATE RESULT: 26/27 PASS（SKIP 0，沿用 0）`，退出码 1。冷启动中位数 133.21 ms；唯一超阈项常驻内存 258.67 MB（门禁 250 MB）。此前主线推送的 Rust 和性能检查各两次未获 macOS 运行机、零步骤，见同目录 `remote-checks.json`，不视为通过。 |
+| native PASS | 不声明套件 PASS。隔离验收副本使用合成库与模拟模型，分开核验静默运行、完成通知和未登记库。两次运行均仅在目标库留存会话，前台未保存文字、磁盘、标签、选区与焦点前后一致，未登记库未运行。见 `.local/acceptance/cron-20261224-1940/验收报告.md` 及三个场景目录的 `direct-checks.json`。未执行的系统点击、需人审批和前台切换不算通过。 |
+| archived | 归档前：否。归档后以文末实际审计为准。 |
