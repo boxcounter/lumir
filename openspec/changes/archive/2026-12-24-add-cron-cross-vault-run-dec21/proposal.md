@@ -3,9 +3,9 @@
 - Change ID: add-cron-cross-vault-run-dec21
 - 日期: 2026-12-21
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 7 条；落地拆分第 3 项
+- 上位决策: [ADR 0015](../../../../docs/adr/0015-cron-task-delegation.md) 第 7 条；落地拆分第 3 项
 - 依据调查: 本机只读调查备忘录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/cross-vault-run-dec21.md`（241 行，git 外；打开：`open /Users/boxcounter/Code/Boxcounter/lumir/.local/reports/cross-vault-run-dec21.md`）
-- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（见「与在途 change 的衔接」；本 change 的 delta 正文已按归档后的 living 核对）；`add-cron-run-landing-dec22`（提交 f1f2bf86）与 `add-cron-hourly-schedule-dec21`（提交 cd158d82）亦已于 2026-12-23 归档，本 change 的 MODIFIED 底稿含它们并入的内容
+- 依赖: [add-cron-task-visibility-dec20](../../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（见「与在途 change 的衔接」；本 change 的 delta 正文已按归档后的 living 核对）；`add-cron-run-landing-dec22`（提交 f1f2bf86）与 `add-cron-hourly-schedule-dec21`（提交 cd158d82）亦已于 2026-12-23 归档，本 change 的 MODIFIED 底稿含它们并入的内容
 
 ## 先看这里
 
@@ -30,7 +30,7 @@
    104 行）。
 3. **ADR 已经裁决。** ADR 0015 第 7 条：目标 vault 未打开时照常在后台运行，按目标 vault 装配上下文与权限，按目标
    vault 自己的权限档位处理越界动作，MUST NOT 切换用户当前 vault；用户点击 `notify-then-run` 通知时仍可切换。
-   该 ADR 的「落地拆分」第 3 项明写这一项各自走 OpenSpec（[ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 47、67–74 行），
+   该 ADR 的「落地拆分」第 3 项明写这一项各自走 OpenSpec（[ADR 0015](../../../../docs/adr/0015-cron-task-delegation.md) 第 47、67–74 行），
    因此本 change 不新写 ADR。
 4. **安全性由既有机制给出，不需要新写隔离代码。** 沙箱把「其他已登记 vault 的根」整体拒读拒写（备忘录 56–58 行；
    living spec `harness` 的「cli_run 沙箱」条）。后台运行以目标 vault 为根时，用户正打开的 vault 自动落进这一档。
@@ -64,7 +64,7 @@
 - **内容**：要读用户当前 vault，须目标 vault 的策略显式 `grants` 授权；授权后被授权 vault 自己的 `deny` 与 `.lumir/`
   只读保护照常生效。
 - **依据**：ADR 0011 第 4 节沙箱表「其他已登记 vault 的根目录（被 `grants` 授权者除外）」，与 Alex 2026-12-12 裁决采纳的
-  「vault 之间默认互不可见」（[ADR 0011](../../../docs/adr/0011-harness-sandbox-and-auto-review.md) 第 120 行）；
+  「vault 之间默认互不可见」（[ADR 0011](../../../../docs/adr/0011-harness-sandbox-and-auto-review.md) 第 120 行）；
   备忘录 56–58、129–130 行。
 - **被否备选**：① 让后台运行可读当前 vault（要新写跨 vault 授权逻辑，且推翻 ADR 0011 已裁决口径）；② 每次运行弹授权
   （无人值守不能挂起等批准）。

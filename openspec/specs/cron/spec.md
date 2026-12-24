@@ -56,16 +56,24 @@ model?, paused?}` 声明「身份 + 给人看的名称 + 目标 vault + 调度�
 安装、依赖或调用任何系统级守护（launchd / LaunchAgent / 登录项 / 系统 cron daemon）。
 
 守护 SHALL 以「任务未暂停、本地时钟已越过该任务的一个**应触发时刻**、且该时刻尚未触发过」为唯一触发判据，
-判定 MUST NOT 读文件系统、MUST NOT 写盘。应触发时刻集合 SHALL 由 `at` 与 `every_hours` 派生：以 `at` 为相位、每隔
+触发判定 MUST NOT 读文件系统、MUST NOT 写盘。应触发时刻集合 SHALL 由 `at` 与 `every_hours` 派生：以 `at` 为相位、每隔
 `every_hours` 小时的**连续均匀网格**（`at + k × every_hours` 小时，k 为整数，跨日连续）；缺省 `every_hours` 时每天只有
 `at` 一个时刻。`at` 的角色是「相位与分钟对齐」（决定网格落在哪些时刻），不是当天起点；`days` 过滤按每个应触发时刻所在
 本地日期判定。同一任务在同一应触发时刻 MUST NOT 触发多于一次。守护 MUST NOT 提供 cron 表达式、
 秒级触发、分钟级触发或非整小时的任意间隔——小时级由 `at` + `every_hours` 表达（以 `at` 为相位、每隔整数小时），
 更细粒度或不规则的需求由多条任务表达或另立 change。
 
+交接前的**可派发性检查**（目标 vault 是否已登记、目标目录是否可读、目标 vault 的权限策略文件是否可读
+且合法）SHALL 是独立于触发判定的一步：它 MAY 读 vault 注册表与目标 vault 的策略文件，MUST NOT 写盘、
+MUST NOT 写 `last_fired`、MUST NOT 改变任务集；判据与终态见「跨 vault 无人值守后台运行」。
+
 守护 SHALL 在主窗口就绪之后启动，其装载、线程创建与首次评估 MUST NOT 落在冷启动测量路径上
 （ADR 0002 第 6 条：冷启动 <300ms）；周期评估 SHALL 只做本地时钟比较。应用进程不在运行时 MUST NOT
 有任何触达（无通知、无运行、无后台补发）：这是运行时守护的定义，不是缺陷。
+
+「在主窗口就绪之后启动」只约束守护线程自身的启动时点（冷启动合同），MUST NOT 被读成「无人值守运行
+需要主窗口在场」。无人值守运行的发起前提 SHALL 只有「应用进程在运行」：MUST NOT 以主窗口在场、前端
+接线层就绪或当前 vault 已打开为前提，也 MUST NOT 因这三者缺席而落 `not_ready`。
 
 #### Scenario: 暂停的任务不触发
 
@@ -114,6 +122,11 @@ model?, paused?}` 声明「身份 + 给人看的名称 + 目标 vault + 调度�
 
 - **WHEN** 21:00 时应用进程不在运行，随后于 21:30 启动应用
 - **THEN** 21:00 不产生任何通知或运行（无进程）；21:30 启动后经拉取式兜底按同一判据只补最晚一个已过点时刻
+
+#### Scenario: 主窗口不在场时无人值守运行照常发起
+
+- **WHEN** 应用进程在运行、主窗口未创建或已关闭（前端接线层不在场），一条 `silent-run` 任务到点
+- **THEN** 该次运行按目标 vault 在后台发起并完成；不落 `not_ready`；交接被接受时写 `last_fired`
 
 ### Requirement: 拉取式兜底与判定函数共享
 
@@ -208,64 +221,6 @@ MUST NOT 记录该应触发时刻已触发。运行到达终态后 MUST NOT 在�
 
 - **WHEN** `run-then-notify` 任务在 15:00 时刻的运行以失败终态结束
 - **THEN** 15:00 时刻内不自动重试；16:00 时刻照常作为一次新的派发发起运行
-
-### Requirement: 运行装配与会话形态
-
-运行 SHALL 沿用既有 harness 会话装配与发送通道：目标 vault 的既有指令上下文（含 vault 根
-AGENTS.md）照既有规则装配，任务 `prompt` SHALL 作为一条显式用户消息送入，MUST NOT 解析、替换
-占位符或改写其文本。运行 MUST NOT 把 prompt 写入或覆盖用户的 composer 草稿。
-
-`session` SHALL 取 `new`（缺省）或 `dedicated`：`new` 每次触发建立新会话；`dedicated` 每任务复用
-一个专用会话并在后续触发中续写（缺状态时新建）。`model` 在场时 SHALL 作为该次会话的模型覆盖，按
-运行时 `[harness].providers.<provider>.models` 的声明解析；未声明时回落该 provider 默认模型并给一条
-warning，MUST NOT 丢弃任务。
-
-**无人值守运行（`run-then-notify` / `silent-run`）MUST NOT 改写、重置或替换用户的交互会话**：其运行
-槽位与交互会话槽位分离，其事件 MUST NOT 渲染进用户当前会话的 transcript；运行结果仍按既有 per-vault
-布局落会话留存。**用户点击发起的运行**（`notify-then-run`）SHALL 落在交互会话槽位，使用户看见运行
-过程。
-
-同一任务同一时刻 MUST NOT 有多个在途运行。无人值守运行（`run-then-notify` / `silent-run`）遇到越界动作时
-MUST NOT 无限挂起，SHALL 按当前 vault 的档位处理：`review` 档由审查模型代批；`ask` 档、审查模型超时或
-出错、以及策略变更与定时任务的创建 / 删除 SHALL 按拒绝回送模型且本次运行继续——MUST NOT 中止整次运行、
-MUST NOT 自动放行（`full` 档按该档语义直接执行）。
-
-目标 vault 不是当前打开的 vault 时，无人值守运行 MUST NOT 切换用户当前 vault：SHALL 延后到当日
-下一次拉取触发重试，当日始终未打开则当日不运行并落诊断，MUST NOT 跨日补。
-
-#### Scenario: 每次触发新会话
-
-- **WHEN** 任务 `session` 为 `new`，连续两日各触发一次运行
-- **THEN** 两次运行落在两个不同的会话 id；第二天的运行上下文中不含第一天会话的历史消息
-
-#### Scenario: 专用会话续写
-
-- **WHEN** 任务 `session` 为 `dedicated`，第二次触发
-- **THEN** 运行恢复同一专用会话并续写；`cron-state.json` 的 `session_id` 更新为续写后的会话 id
-
-#### Scenario: 模型覆盖
-
-- **WHEN** 任务声明了已在 `[harness].providers.<provider>.models` 中声明的 `model`
-- **THEN** 该次会话按该模型建立（会话留存 `session_open` 记录该模型）；未声明时回落 provider 默认
-  模型并给一条 warning，任务不丢
-
-#### Scenario: 无人值守运行不影响用户当前会话
-
-- **WHEN** 用户在一个会话里有历史消息，`run-then-notify` 任务在后台完成一次运行
-- **THEN** 用户当前会话的内容与槽位不变，后台运行的事件不出现在其 transcript；后台会话可在既有
-  会话历史中列出
-
-#### Scenario: 需批准时中止而不是挂起
-
-- **WHEN** 无人值守运行（`silent-run` / `run-then-notify`）在 `ask` 档发起一次越界动作，或 `review` 档下审查模型超时
-- **THEN** 该调用按拒绝回送模型（`approval_denied` 语义），本次运行继续跑完并按触达策略收尾；
-  MUST NOT 无限挂起等批准，也 MUST NOT 以 `approval_required` 中止整次运行、MUST NOT 自动放行
-
-#### Scenario: 目标 vault 未打开时延后
-
-- **WHEN** `silent-run` 任务到点，但目标 vault 不是当前打开 vault
-- **THEN** 该次运行不发起、不切换 vault、不写 `last_fired`；当日打开目标 vault 或切前台后按同一
-  判定补跑；当日未打开则当日不运行并落一条诊断
 
 ### Requirement: 通知的投递与点击唤起
 
@@ -1143,6 +1098,10 @@ SHALL 写当日种子，当日 MUST NOT 补触发；未过点则当日照常触�
 终态的增量、`new` 会话取会话总量；无模型调用时缺省（`notified` 记录、运行未到模型调用即失败、以及未来不调模型的脚本任务）。
 `missed` SHALL 是该次派发因「只补最近一次」跳过的更早应触发时刻数，仅在大于 0 且来源为 `scheduled` 时在场。
 
+跨 vault 运行的运行记录在上述字段之外 SHALL 额外带目标 vault 的显示名（注册表显示名，即 vault 目录名）：目标 vault 不是
+用户当前打开的 vault 时在场，是当前打开的 vault 时不带。MUST NOT 记 vault 绝对路径，显示名 MUST NOT 成为会话归属或
+派发判定的依据。
+
 #### Scenario: 运行记录随终态更新
 
 - **WHEN** 一次 `run-then-notify` 运行开始，随后完成
@@ -1173,6 +1132,12 @@ SHALL 写当日种子，当日 MUST NOT 补触发；未过点则当日照常触�
 - **WHEN** 一条 `at = "09:00"`、`every_hours = 1` 的任务（`last_fired` 为当日 08:00——08:00 时刻已触发过）因应用未运行
   错过 09:00–14:00，15:00 的补触发被发起
 - **THEN** 该次运行的记录带 `missed = 6`；列表里该次运行显示「补跑，错过 6 次」；更早的 09:00–14:00 不各留一条记录
+
+#### Scenario: 跨 vault 运行的记录带 vault 显示名
+
+- **WHEN** 一次目标 vault 不是用户当前打开的 vault 的无人值守运行到达终态
+- **THEN** 该条运行记录带目标 vault 的显示名（vault 目录名，不是绝对路径）；目标 vault 是用户当前打开的 vault 时不带；
+  记录里检索不到 vault 绝对路径
 
 ### Requirement: modeline cron 指示器与任务面板
 
@@ -1211,6 +1176,10 @@ SHALL 随之关闭。
 任务列表 SHALL 显示每个任务的今日 token 用量（无模型调用时显示空）；小时级任务的调度摘要 SHALL 显示「每 N 小时（自 HH:MM
 起）」；展开一条运行记录 SHALL 显示该次的 `usage`（在场时）与「补跑，错过 N 次」（`missed` 在场时）。「今日 token 用量」的
 派生规则见「运行成本与错过留痕」。
+
+任务行与它展开的每条运行记录，当任务的目标 vault 不是用户当前打开的 vault 时 SHALL 以次要文字显示该 vault 的显示名
+（注册表显示名，即 vault 目录名）；目标 vault 是当前打开的 vault 时 MUST NOT 显示；MUST NOT 改变该行的匹配对象、游标
+空间与既有操作的语义。
 
 状态图标：已完成 SHALL 用 harness pane 工具调用完成态的**同一个**对勾图标资源与同一组颜色 token，MUST NOT 另造
 一份；失败、待处理、接下来、运行中按同一视觉族协调（失败 = 叉、待处理 / 接下来 = 空心环、运行中 = 实心点）。
@@ -1276,6 +1245,12 @@ MUST NOT 另存一份任务表或运行记录。两个计数（今天未解决�
 
 - **WHEN** 打开任务列表，其中一条任务 `at = "09:00"`、`every_hours = 1`
 - **THEN** 该行调度摘要显示「每 1 小时（自 09:00 起）」而非只显示单个时刻；下一次触发显示为最近一个未过点的时刻
+
+#### Scenario: 面板点名非当前 vault
+
+- **WHEN** 任务的目标 vault 不是当前打开的 vault
+- **THEN** 任务行与它的运行记录以次要文字显示该 vault 的显示名（vault 目录名，不是绝对路径）；目标 vault 是当前
+  vault 的任务不显示
 
 ### Requirement: 被拒点击提示的归属与呈现
 
@@ -1584,3 +1559,158 @@ CSS px 三种视口宽下，整卡（含标题、按钮、时间行）SHALL 无�
 - **WHEN** 在 1200、700 与 560 CSS px 视口宽下渲染一条小时级创建批准卡（`every_hours = 1`）
 - **THEN** 整卡（含标题、按钮、时间行）无横向溢出；标题长工具名折行；时刻 `HH:MM` 不被拆成两半；
   每日与删除批准卡的布局与文案不变
+
+### Requirement: 运行装配与会话形态
+
+运行 SHALL 沿用既有 harness 会话装配与发送通道：目标 vault 的既有指令上下文（含 vault 根
+AGENTS.md）照既有规则装配，任务 `prompt` SHALL 作为一条显式用户消息送入，MUST NOT 解析、替换
+占位符或改写其文本。运行 MUST NOT 把 prompt 写入或覆盖用户的 composer 草稿。
+
+`session` SHALL 取 `new`（缺省）或 `dedicated`：`new` 每次触发建立新会话；`dedicated` 每任务复用
+一个专用会话并在后续触发中续写（缺状态时新建）。`model` 在场时 SHALL 作为该次会话的模型覆盖，按
+运行时 `[harness].providers.<provider>.models` 的声明解析；未声明时回落该 provider 默认模型并给一条
+warning，MUST NOT 丢弃任务。
+
+**无人值守运行（`run-then-notify` / `silent-run`）MUST NOT 改写、重置或替换用户的交互会话**：其运行
+槽位与交互会话槽位分离，其事件 MUST NOT 渲染进用户当前会话的 transcript；运行结果仍按既有 per-vault
+布局落会话留存。**用户点击发起的运行**（`notify-then-run`）SHALL 落在交互会话槽位，使用户看见运行
+过程。
+
+同一任务同一时刻 MUST NOT 有多个在途运行。无人值守运行（`run-then-notify` / `silent-run`）遇到越界动作时
+MUST NOT 无限挂起，SHALL 按该次运行绑定的 vault 的档位处理（无人值守运行 = 任务配置的目标 vault）：`review` 档由审查模型代批；`ask` 档、审查模型超时或
+出错、以及策略变更与定时任务的创建 / 删除 SHALL 按拒绝回送模型且本次运行继续——MUST NOT 中止整次运行、
+MUST NOT 自动放行（`full` 档按该档语义直接执行）。
+
+无人值守运行（`run-then-notify` / `silent-run` 的到点触发）SHALL 按任务配置的目标 vault 装配上下文与
+权限：目标 vault 的三层指令上下文与 Skill 索引、`.lumir/permissions.json` 策略、审查环境、沙箱规则、工具
+路径解析与会话留存（`sessions/<目标 vault 的稳定 id>/`）SHALL 全部按目标 vault 取值。目标 vault 不是用户
+当前打开的 vault 时 SHALL 照常在后台运行，且 MUST NOT 切换用户当前 vault、MUST NOT 打开目标 vault。
+可派发性、可见性、并发与失败收口见「跨 vault 无人值守后台运行」；可见面点名见「运行记录」与「modeline cron 指示器与任务面板」。
+
+#### Scenario: 每次触发新会话
+
+- **WHEN** 任务 `session` 为 `new`，连续两日各触发一次运行
+- **THEN** 两次运行落在两个不同的会话 id；第二天的运行上下文中不含第一天会话的历史消息
+
+#### Scenario: 专用会话续写
+
+- **WHEN** 任务 `session` 为 `dedicated`，第二次触发
+- **THEN** 运行恢复同一专用会话并续写；`cron-state.json` 的 `session_id` 更新为续写后的会话 id
+
+#### Scenario: 模型覆盖
+
+- **WHEN** 任务声明了已在 `[harness].providers.<provider>.models` 中声明的 `model`
+- **THEN** 该次会话按该模型建立（会话留存 `session_open` 记录该模型）；未声明时回落 provider 默认
+  模型并给一条 warning，任务不丢
+
+#### Scenario: 无人值守运行不影响用户当前会话
+
+- **WHEN** 用户在一个会话里有历史消息，`run-then-notify` 任务在后台完成一次运行
+- **THEN** 用户当前会话的内容与槽位不变，后台运行的事件不出现在其 transcript；后台会话可在既有
+  会话历史中列出
+
+#### Scenario: 需批准时中止而不是挂起
+
+- **WHEN** 无人值守运行（`silent-run` / `run-then-notify`）在 `ask` 档发起一次越界动作，或 `review` 档下审查模型超时
+- **THEN** 该调用按拒绝回送模型（`approval_denied` 语义），本次运行继续跑完并按触达策略收尾；
+  MUST NOT 无限挂起等批准，也 MUST NOT 以 `approval_required` 中止整次运行、MUST NOT 自动放行
+
+#### Scenario: 目标 vault 未打开时照常后台运行
+
+- **WHEN** `silent-run` 任务到点，目标 vault 不是用户当前打开的 vault（当前打开的是另一个 vault，或
+  当前没有打开任何 vault）
+- **THEN** 该次运行按目标 vault 装配并在后台发起；用户当前 vault 的根、打开世代号、watch、文件树与标签
+  不变；交接被接受时写 `last_fired`；运行结果落在目标 vault 的会话留存里
+
+### Requirement: 跨 vault 无人值守后台运行
+
+无人值守运行（`run-then-notify` / `silent-run` 的到点触发）SHALL 按任务配置的目标 vault 在后台运行，与用户
+当前打开的 vault 无关：运行 MUST NOT 切换用户当前 vault，MUST NOT 打开目标 vault（不写 `VaultState`、不启动
+watch、不做全量枚举与建图、不写 `last_vault`、不写 vault 注册表），MUST NOT 依赖前端接线层就绪或主窗口在场。
+运行槽位 SHALL 自带目标 vault 根：上下文装配、权限策略、审查环境、沙箱规则、工具路径解析与会话留存 SHALL
+全部按目标 vault 取值。
+
+**可见性**：后台跨 vault 运行对用户当前打开的 vault SHALL 默认不可见——该次运行的沙箱按目标 vault 生成规则，
+用户当前打开的 vault 落进「其他已登记 vault」而整体拒读拒写，除非目标 vault 的策略以 `grants` 显式授权
+（授权后被授权 vault 自己的 `deny` 与 `.lumir/` 只读保护照常生效）。用户当前 vault 的面板、vault 切换器行与
+标题栏活动标记 MUST NOT 因后台运行改变。
+
+**可派发性**：交接前 SHALL 做一次独立于触发判定的可派发性检查，每项判据各落一条 `cron_run_skipped`，MUST NOT
+写 `last_fired`、MUST NOT 写 vault 注册表：
+
+- 目标 vault 从未在 Lumir 里打开过（注册表里没有它的稳定 id）⇒ 跳过并落诊断；任务面板 SHALL 给出一个人话
+  提示（「这个 vault 还没在 Lumir 里打开过，打开一次后任务才会运行」）。系统 MUST NOT 后台替它注册——注册会改
+  用户的 vault 列表，是用户没有要求的副作用。该 vault 此后被用户打开一次即获得稳定 id，同日内的下一次拉取
+  触发 SHALL 重新评估并照常运行。
+- 目标目录不存在或不可读 ⇒ 跳过并落诊断。
+- 目标 vault 的权限策略文件不可读或非法 ⇒ 跳过并落诊断（fail-closed，与交互发送同一口径）。
+
+**准入与排队**：可派发性检查与 provider 许可准入 SHALL 在独立的准入线程上执行，不占守护线程（tick /
+点击 / 回执照常处理）。许可准入 SHALL 有上限（10 分钟）：超时即 `provider_queue_timeout`，MUST NOT 建会话、
+MUST NOT 起线程、MUST NOT 写 `last_fired`；被拒或超时前取得的许可 SHALL 归还，MUST NOT 阻塞新任务或
+「立即运行」。
+
+**过期上下文**：provider 许可等待期间任务可能被移除 / 暂停 / 换配置 / 换目标 vault，起跑前（拿到许可之后、
+建会话之前）SHALL 重读配置，把当前任务与发起时刻登记的整份任务配置**逐字段比对**——prompt / model /
+delivery / session / at / days / every_hours / 暂停 / 目标 vault / name 任一变化都判 `task_changed`、取消发起，
+MUST NOT 按过期上下文起跑。取消路径 MUST NOT 产生副作用：不建会话、不写 `last_fired`、不写注册表、不重复执行
+已有副作用的运行。
+
+**失败收口**：可派发性检查未通过时 MUST NOT 发起运行；运行本身失败 SHALL 走既有终态回执
+（`cron_run_finished(ok=false, error=…)`），MUST NOT 在同一本地日期内自动重试。跨 vault 无人值守失败 MUST NOT
+额外弹提示：失败 SHALL 出现在既有的失败可见面——modeline 指示钮的红色数字（未解决的失败次数）与任务面板「今天」时间线的失败行（带「看原因」）；「等你处理」色块只放待处理提醒，失败已在时间线里时 MUST NOT 在那里重复失败详情；
+`run-then-notify` 的结果通知照旧投递；`silent-run` 仍 MUST NOT 投递任何通知。
+
+**并发**：同一任务同一时刻 MUST NOT 有多个在途运行（既有口径）；不同任务 SHALL 允许同时在途，沿用既有
+provider 级并发闸；MUST NOT 新增后台运行总数上限。
+
+**用户在场发起的运行不受本条约束**：点击 `notify-then-run` 通知、面板的「现在运行」与「立即运行」SHALL 一律
+允许经既有 vault 打开链路切到目标 vault（用户在场即意图）。当前 vault 有未保存修改时 MUST NOT 自动丢弃修改，
+SHALL 走既有切换前置门；用户未选择继续时该次运行不落地并给人话提示。
+
+#### Scenario: 用户正在当前 vault 编辑未保存内容时后台运行
+
+- **WHEN** 用户在 vault A 里编辑未保存内容，一次目标 vault 为 B 的无人值守运行到点
+- **THEN** 后台运行按 B 装配并照常发起；A 的未保存内容、当前 vault 根、打开世代号、watch、文件树与标签均不变；
+  A 的会话与 transcript 不出现该次运行的事件
+
+#### Scenario: 目标 vault 的策略与上下文生效
+
+- **WHEN** 目标 vault B 的 `.lumir/permissions.json` 为 `ask` 档且含 `deny` 条目，一次无人值守运行以 B 为根发起
+- **THEN** 该次运行按 B 的档位与 deny 判定越界动作（无人值守按拒绝回送、运行继续）；系统上下文按 B 的三层指令
+  与 Skill 索引装配；会话落在 `sessions/<B 的稳定 id>/`；A 的会话列表不出现该会话
+
+#### Scenario: 用户当前 vault 默认不可见
+
+- **WHEN** 一次后台运行以 B 为根，B 的策略没有 `grants` 授权 A，用户当前打开 A
+- **THEN** 该次运行里读 A 的文件、写 A 的文件、写 A 的 `.lumir/` 全部以权限错误失败；A 的策略文件与 deny 不参与
+  该次运行的规则；只有 B 的策略显式 `grants` 授权 A 时才可读（授权范围内 A 自己的 deny 仍生效）
+
+#### Scenario: 目标 vault 从未打开过
+
+- **WHEN** 任务到点，目标 vault 在注册表里没有稳定 id
+- **THEN** 不发起运行、不写注册表、不写 `last_fired`；落一条 `cron_run_skipped`；任务面板出现「这个 vault 还没在
+  Lumir 里打开过，打开一次后任务才会运行」；该 vault 随后被用户打开一次后，同日的下一次拉取触发重新评估并运行
+
+#### Scenario: 目标目录不存在或策略非法
+
+- **WHEN** 目标目录不存在或不可读，或目标 vault 的权限策略文件不可读 / 非法
+- **THEN** 不发起运行；各落一条原因可区分的 `cron_run_skipped`；`last_fired` 不写；不在同一本地日期内自动重试
+
+#### Scenario: 同一任务不并发、不同任务可并发
+
+- **WHEN** 同一任务的两个触发先后到达，同时另有两条不同任务到点
+- **THEN** 同一任务只保留一个在途运行（第二个落 `busy`）；两条不同任务可同时在途；provider 级并发闸照常生效；
+  不因后台运行新增总数上限
+
+#### Scenario: 跨 vault 失败不上屏额外提示
+
+- **WHEN** 一次跨 vault 无人值守运行以失败终态结束
+- **THEN** 不弹额外提示；失败出现在 modeline 指示钮的红色数字与任务面板「今天」时间线的失败行（带「看原因」），  「等你处理」色块不重复失败详情；`run-then-notify` 照旧投递结果通知、`silent-run` 不投递
+  任何通知；`last_fired` 保持交接被接受时写入的值
+
+#### Scenario: 用户在场发起的运行照旧切 vault
+
+- **WHEN** 用户点击 `notify-then-run` 通知，或点面板的「现在运行」/「立即运行」，而目标 vault 不是当前 vault
+- **THEN** 经既有 vault 打开链路切到目标 vault 并在交互会话槽位运行；当前 vault 有未保存修改时不自动丢弃，走既有
+  切换前置门，用户未选择继续时该次运行不落地并给人话提示
