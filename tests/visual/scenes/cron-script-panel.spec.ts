@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 // Guards: openspec:cron/modeline cron 指示器与任务面板
+// Guards: openspec:cron/脚本运行的记录、超时与失败收口
 
 const DOC = "# Alpha\n\n正文一段。";
 const ALL_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
