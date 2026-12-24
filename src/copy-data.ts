@@ -3740,6 +3740,44 @@ const COPY_TABLE = {
   // 中文无单复数区分、恒用 D1467；英文单数「Every hour」不带数字。
   D1479: { zh: "每 1 小时（自 {time} 起）", en: "Every hour (from {time})" },
 
+  // D1520–D1539（change add-cron-script-executor-dec22 §5.4）：脚本任务在任务面板里的可见面——
+  // 「脚本」标记、退出码与耗时读数、失败归类的人话、写越界被拒位置。
+  D1520: { zh: "脚本", en: "Script" },
+  D1521: { zh: "退出码 {code}", en: "Exit code {code}" },
+  D1522: { zh: "耗时 {duration}", en: "Took {duration}" },
+  D1523: { zh: "{ms} 毫秒", en: "{ms} ms" },
+  D1524: { zh: "{seconds} 秒", en: "{seconds} s" },
+  D1525: { zh: "{minutes} 分 {seconds} 秒", en: "{minutes} min {seconds} s" },
+  D1526: { zh: "脚本以非 0 退出码结束", en: "The script ended with a non-zero exit code" },
+  D1527: { zh: "脚本超过了任务声明的时限，已被终止", en: "The script ran past its time limit and was stopped" },
+  D1528: {
+    zh: "脚本写了声明范围之外的位置，已被拦下",
+    en: "The script tried to write outside its declared folders and was blocked",
+  },
+  D1529: { zh: "沙箱不可用，脚本没有运行", en: "The sandbox is unavailable, so the script did not run" },
+  D1530: {
+    zh: "脚本的权限声明不合法，脚本没有运行",
+    en: "The script's permissions are invalid, so it did not run",
+  },
+  D1531: { zh: "找不到脚本文件，脚本没有运行", en: "The script file is missing, so it did not run" },
+  D1532: { zh: "脚本文件读取不了，脚本没有运行", en: "The script file can't be read, so it did not run" },
+  D1533: {
+    zh: "脚本内容在批准后变了，需要重新确认",
+    en: "The script changed after it was approved. Please confirm it again.",
+  },
+  D1534: {
+    zh: "脚本的权限还没批准或已扩大，需要重新批准",
+    en: "The script's permissions aren't approved or have grown. Please approve them again.",
+  },
+  D1535: { zh: "脚本命令命中了禁止规则，没有运行", en: "The script hit a forbidden-command rule, so it did not run" },
+  D1536: {
+    zh: "沙箱不是严格档，脚本没有运行",
+    en: "The sandbox is not at the strict level, so the script did not run",
+  },
+  D1537: { zh: "被拦下的位置", en: "Blocked location" },
+  D1538: { zh: "目标 vault 之外", en: "Outside the target vault" },
+  D1539: { zh: "脚本执行", en: "Running the script" },
+
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

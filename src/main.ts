@@ -4749,6 +4749,9 @@ async function installCronBridge(): Promise<void> {
         }).catch(() => {});
       },
     ).catch(() => {}),
+    // 脚本任务的结果通知点击（change add-cron-script-executor-dec22 §4.6）：后端发无参事件，只打开
+    // 任务面板并展开「全部任务」；MUST NOT 切 vault、重跑或恢复会话。
+    listen("cron:open_tasks", () => cronUi.openAllTasks()).catch(() => {}),
     listen<CronNoticePayload>("cron:notice", (event) => {
       const text = cronNoticeText(event.payload);
       // 空串不上屏：没有文案的提示等于一条空白 toast（`message` 缺省只可能来自构造疏漏）。

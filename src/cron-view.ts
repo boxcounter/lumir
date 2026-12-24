@@ -36,7 +36,24 @@ export interface CronRun {
   /** 跨 vault 运行的目标 vault 显示名（vault 目录名，不是绝对路径；change
    *  add-cron-cross-vault-run-dec21 D6）：运行发起时目标 vault 不是用户当前打开的 vault 才在场。 */
   vault: string | null;
+  /** 脚本任务的运行事实（后端 `cron_list` 的 `script` 段，change add-cron-script-executor-dec22 §4.1）：
+   *  agent 任务与旧读数缺省。只含退出码、耗时、指纹与 vault 相对路径，不含输出与脚本全文。 */
+  script?: ScriptRun | null;
 }
+
+/** 一次脚本运行的事实（字段与后端 `ScriptRunInfo` 同源）。 */
+export interface ScriptRun {
+  exit_code?: number | null;
+  duration_ms?: number | null;
+  script_sha256?: string | null;
+  write_dirs?: string[];
+  net?: string | null;
+  /** 写越界时被拒的路径：vault 相对路径，或固定标记 `outside_vault`；绝不是绝对路径。 */
+  denied_path?: string | null;
+}
+
+/** 写越界落在目标 vault 之外时后端 `denied_path` 的固定标记。 */
+const OUTSIDE_VAULT = "outside_vault";
 
 export interface CronTask {
   id: string;
@@ -47,6 +64,8 @@ export interface CronTask {
   /** 小时间隔（缺省 = 每日一次）。 */
   every_hours: number | null;
   delivery: string;
+  /** 执行者（`agent` 缺省 / `script`）；旧读数缺键按 agent 处理。 */
+  executor?: string;
   paused: boolean;
   next_fire: { date: string; minutes: number } | null;
   last_run: CronRun | null;
@@ -196,6 +215,8 @@ export interface FailureDetail {
   reason: string;
   /** 已重试几次；推不出（0 次）时为 null，这一项不显示。 */
   retries: number | null;
+  /** 脚本写越界时被拒的位置（vault 相对路径或「目标 vault 之外」）；其它失败为 null。 */
+  deniedPath: string | null;
 }
 
 const FAILURE_STEP_KEY: Record<string, CopyKey> = { start: "D1416", run: "D1417" };
@@ -205,7 +226,59 @@ const FAILURE_REASON_KEY: Record<string, CopyKey> = {
   model: "D1420",
   stopped: "D1421",
   other: "D1422",
+  // 脚本任务的原因码（change add-cron-script-executor-dec22 §4.2）。
+  exit_nonzero: "D1526",
+  timeout: "D1527",
+  write_out_of_scope: "D1528",
+  sandbox_unavailable: "D1529",
+  policy_invalid: "D1530",
+  script_missing: "D1531",
+  script_unreadable: "D1532",
+  fingerprint_mismatch: "D1533",
+  approval_required_for_script: "D1534",
+  forbidden: "D1535",
+  sandbox_level_unsupported: "D1536",
 };
+
+/** 这条任务是脚本任务（执行者 script）。脚本任务没有会话：行与菜单都不给「打开会话」。 */
+export function isScriptTask(task: CronTask): boolean {
+  return task.executor === "script";
+}
+
+/** 这次运行是脚本运行：任务是脚本任务，或记录里带脚本事实。 */
+function isScriptRun(task: CronTask, run: CronRun): boolean {
+  return isScriptTask(task) || (run.script !== undefined && run.script !== null);
+}
+
+/** 耗时的人话（毫秒 / 秒 / 分秒三档；只做显示换算）。 */
+export function durationText(ms: number): string {
+  if (ms < 1000) return t("D1523", { ms: Math.round(ms) });
+  const tenths = Math.round(ms / 100) / 10;
+  if (tenths < 60) return t("D1524", { seconds: Number.isInteger(tenths) ? String(tenths) : tenths.toFixed(1) });
+  const total = Math.round(ms / 1000);
+  return t("D1525", { minutes: Math.floor(total / 60), seconds: total % 60 });
+}
+
+/** 成本读数里的脚本段：退出码与耗时（在场才给；绝不含输出）。 */
+function scriptParts(run: CronRun): string[] {
+  const parts: string[] = [];
+  const script = run.script;
+  if (script === undefined || script === null) return parts;
+  if (script.exit_code !== undefined && script.exit_code !== null) {
+    parts.push(t("D1521", { code: script.exit_code }));
+  }
+  if (script.duration_ms !== undefined && script.duration_ms !== null) {
+    parts.push(t("D1522", { duration: durationText(script.duration_ms) }));
+  }
+  return parts;
+}
+
+/** 被拒路径的显示：vault 外只说「目标 vault 之外」，vault 内给相对路径；缺省为 null。 */
+function deniedPathText(run: CronRun): string | null {
+  const denied = run.script?.denied_path;
+  if (denied === undefined || denied === null || denied === "") return null;
+  return denied === OUTSIDE_VAULT ? t("D1538") : denied;
+}
 
 /** 目标 vault 的次要文字（显示名）：只在目标 vault 不是当前打开的 vault 时给（后端判定）。 */
 function vaultNameOf(task: CronTask): string | null {
@@ -231,12 +304,15 @@ export function failureDetail(task: CronTask, index: number): FailureDetail {
   const retries = laterRuns(task, index).filter(
     (next) => next.retry && dateKey(next.started_at) === dateKey(run.started_at),
   ).length;
+  // 脚本运行的「跑到一半」叫「脚本执行」（change add-cron-script-executor-dec22 §4.2）。
+  const scriptRunStep = isScriptRun(task, run) && run.failure?.step === "run";
   return {
     time: t("D1423", { time: clock(run.started_at) }),
     vault: run.vault === undefined ? null : run.vault,
-    step: stepKey === undefined ? null : t(stepKey),
+    step: scriptRunStep ? t("D1539") : stepKey === undefined ? null : t(stepKey),
     reason: t(FAILURE_REASON_KEY[run.failure?.reason ?? "other"] ?? "D1422"),
     retries: retries > 0 ? retries : null,
+    deniedPath: run.failure?.reason === "write_out_of_scope" ? deniedPathText(run) : null,
   };
 }
 
@@ -267,6 +343,8 @@ export interface TimelineRow {
   detail: FailureDetail | null;
   /** 任务目标 vault 的显示名（目标 vault 不是当前打开的 vault 时在场；当前 vault 为 null）。 */
   vault: string | null;
+  /** 脚本运行：行上显示「脚本」标记；没有会话，也没有任何打开会话的动作。 */
+  script: boolean;
 }
 
 export interface AttentionRow {
@@ -306,6 +384,8 @@ export interface TaskRow {
   unregisteredHint: string | null;
   /** 无人值守运行需要确认的操作不会执行的人话提示（否则 null）。 */
   askTierHint: string | null;
+  /** 脚本任务：行上显示「脚本」标记，菜单没有「打开会话」。 */
+  script: boolean;
   /** 「频率 · 做法」。 */
   line2: string;
   frequency: string;
@@ -330,12 +410,14 @@ function rowOf(flat: FlatRun): TimelineRow {
   const { task, run, index } = flat;
   const key = `${task.id}:${index}`;
   const time = clock(run.started_at);
-  const sessionId = run.session_id;
+  const script = isScriptRun(task, run);
+  // 脚本运行没有会话：即使读数里带了 session_id 也不当作可打开的会话。
+  const sessionId = script ? null : run.session_id;
   // 后端无回报时省略 landing 键（读作 undefined）；这里归一成 null，下游判「无落地目标」。
   const landing = run.landing ?? null;
   // 「补跑，错过 N 次」与单次用量（在场时才显示；两者都由后端记录派生，前端不重算）。单独成段，
   // 不并进 `result`——那一行是单行截断的，成本读数不能被截掉。
-  const cost: string[] = [];
+  const cost: string[] = scriptParts(run);
   if (run.missed !== null && run.missed !== undefined) cost.push(t("D1469", { count: run.missed }));
   if (run.usage !== null && run.usage !== undefined) {
     cost.push(t("D1470", { tokens: run.usage.input_tokens + run.usage.output_tokens }));
@@ -360,6 +442,7 @@ function rowOf(flat: FlatRun): TimelineRow {
       landing,
       detail: null,
       vault: vaultNameOf(task),
+      script,
     };
   }
   if (run.status === "failed") {
@@ -379,6 +462,7 @@ function rowOf(flat: FlatRun): TimelineRow {
       landing: null,
       detail: failureDetail(task, index),
       vault: vaultNameOf(task),
+      script,
     };
   }
   if (run.status === "notified") {
@@ -397,6 +481,7 @@ function rowOf(flat: FlatRun): TimelineRow {
       landing: null,
       detail: null,
       vault: vaultNameOf(task),
+      script,
     };
   }
   return {
@@ -414,6 +499,7 @@ function rowOf(flat: FlatRun): TimelineRow {
     landing: null,
     detail: null,
     vault: vaultNameOf(task),
+    script,
   };
 }
 
@@ -528,6 +614,7 @@ export function taskRows(tasks: readonly CronTask[]): TaskRow[] {
       vault: vaultNameOf(task),
       unregisteredHint: unregisteredHintOf(task),
       askTierHint: askTierHintOf(task),
+      script: isScriptTask(task) || task.runs.some((run) => run.script !== undefined && run.script !== null),
       line2: `${frequency} · ${how}`,
       todayTokens,
       frequency,

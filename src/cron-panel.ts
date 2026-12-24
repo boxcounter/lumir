@@ -15,7 +15,7 @@ import { listen } from "@tauri-apps/api/event";
 import { onRelabel, t } from "./copy";
 import { registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 import { createToolIcon } from "./tool-icon";
-import { buildPanelModel, cronIndicatorView } from "./cron-view";
+import { buildPanelModel, cronIndicatorView, isScriptTask } from "./cron-view";
 import type {
   AttentionRow,
   CronListResponse,
@@ -46,6 +46,9 @@ export interface CronUi {
   /** 打开面板（change fix-cron-rejection-notice-dec21 的「打开定时任务」动作钮调用）。调用前
    *  已判有有效任务（指示钮在场）；面板开着时不重复打开。 */
   open(): void;
+  /** 打开面板并展开「全部任务」（脚本结果通知点击的无参事件 `cron:open_tasks` 调用；只改面板展开态，
+   *  不切 vault、不重跑、不恢复会话）。面板已开时只展开、不重复打开。 */
+  openAllTasks(): void;
   isOpen(): boolean;
 }
 
@@ -246,12 +249,15 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     const items: Array<{ label: string; run: () => void; disabled: boolean }> = [
       { label: task.paused ? t("D1383") : t("D1382"), run: () => togglePause(task), disabled: false },
       { label: t("D1380"), run: () => runNow(task.id), disabled: false },
-      {
+    ];
+    // 脚本任务没有会话：菜单不给「打开会话」。
+    if (!isScriptTask(task)) {
+      items.push({
         label: t("D1381"),
         run: () => openSessionOf(task.id, session),
         disabled: session === null,
-      },
-    ];
+      });
+    }
     items.forEach((item, index) => {
       const item_ = button("cron-menu-item", item.label);
       item_.setAttribute("role", "menuitem");
@@ -287,6 +293,7 @@ export function createCronUi(deps: CronUiDeps): CronUi {
       if (data.vault !== null) detail.append(el("div", "cron-detail-line", t("D1475", { vault: data.vault })));
       if (data.step !== null) add(t("D1411"), data.step);
       add(t("D1412"), data.reason);
+      if (data.deniedPath !== null) add(t("D1537"), data.deniedPath);
       if (data.retries !== null) detail.append(el("div", "cron-detail-line", t("D1413", { count: data.retries })));
     }
     detail.append(list);
@@ -297,7 +304,9 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     // 该次失败没有留下会话时无从「看过程」：与「全部任务」菜单里的打开会话同口径，置灰而不是点了没反应。
     session.disabled = row.sessionId === null;
     session.addEventListener("click", () => openSessionOf(row.taskId, row.sessionId));
-    actions.append(again, session);
+    // 脚本运行没有会话，不给「看过程」。
+    if (row.script) actions.append(again);
+    else actions.append(again, session);
     detail.append(actions);
     return detail;
   }
@@ -310,6 +319,7 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     if (row.action === "why") main.setAttribute("aria-expanded", String(expanded));
     const text = el("span", "cron-row-text");
     const line1 = el("div", "cron-row-l1", row.taskName);
+    if (row.script) line1.append(el("span", "cron-tag", t("D1520")));
     const vault = vaultTag(row.vault);
     if (vault !== null) line1.append(vault);
     text.append(line1, el("div", "cron-row-l2", row.result));
@@ -395,6 +405,7 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     for (const run of row.runs) {
       const item = el("li", "cron-recent-item");
       const recentText = el("span", "cron-recent-text", `${t("D1423", { time: run.time })} · ${run.result}`);
+      if (run.script) recentText.append(el("span", "cron-tag", t("D1520")));
       const vault = vaultTag(run.vault);
       if (vault !== null) recentText.append(vault);
       item.append(iconOf(run.kind), recentText);
@@ -413,6 +424,7 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     main.setAttribute("aria-expanded", String(expanded));
     const text = el("span", "cron-row-text");
     const line1 = el("div", "cron-row-l1", row.name);
+    if (row.script) line1.append(el("span", "cron-tag", t("D1520")));
     if (row.paused) line1.append(el("span", "cron-tag", t("D1378")));
     const vault = vaultTag(row.vault);
     if (vault !== null) line1.append(vault);
@@ -638,5 +650,14 @@ export function createCronUi(deps: CronUiDeps): CronUi {
     },
   ).catch(() => {});
 
-  return { refresh, close, open: show, isOpen: () => open };
+  function openAllTasks(): void {
+    state.tasksOpen = true;
+    if (open) {
+      void refresh();
+      return;
+    }
+    show();
+  }
+
+  return { refresh, close, open: show, openAllTasks, isOpen: () => open };
 }

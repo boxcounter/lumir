@@ -320,6 +320,7 @@ test("失败详情：时间 / 卡在哪一步 / 原因来自闭集合，已重�
     step: "跑到一半",
     reason: "没连上模型服务，或模型报错了",
     retries: 1,
+    deniedPath: null,
   });
   assert.equal(failureDetail(subject, 1).retries, null, "没有重试记录时不显示这一项");
 });
