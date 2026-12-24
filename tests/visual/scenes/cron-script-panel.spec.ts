@@ -1,9 +1,10 @@
 // 脚本任务的任务面板（change add-cron-script-executor-dec22 §4.6 / §5.4）：「脚本」标记、退出码与耗时、
 // 失败归类人话、越界写入的「看原因」、脚本行无会话动作，以及无参事件 `cron:open_tasks` 只打开任务列表。
-// 数据全部合成。**不入像素基线**：没有原型核对过的视觉变化，基线 --update 前须 Alex 过目；
+// 合成数据。锁定已核对的失败详情和任务菜单布局；各主题另外比较实际 SVG 描边。
 // 设 LUMIR_REVIEW_SHOTS_DIR 时把三宽截图写到该目录供过目（默认不写、不进门禁）。
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri } from "./tauri-stub";
 // Guards: openspec:cron/modeline cron 指示器与任务面板
 // Guards: openspec:cron/脚本运行的记录、超时与失败收口
@@ -92,6 +93,10 @@ async function stubCron(page: Page, fixture: unknown = scriptFixture()): Promise
     const calls: Array<[string, unknown]> = [];
     w.__cronCalls = calls;
     w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: any) => {
+      if (cmd === "harness_state") return JSON.stringify({ messages: [], usage: { ctx_pct: 0, cache_pct_session: 0 }, pending_approval: null, warn_ctx_pct: 85 });
+      if (cmd === "harness_list_sessions") return JSON.stringify([]);
+      if (cmd === "harness_send") return null;
+
       if (cmd === "cron_list") return payload;
       if (cmd.startsWith("cron_") && cmd !== "cron_bridge_ready") {
         calls.push([cmd, args]);
@@ -276,6 +281,48 @@ async function expectWhole(page: Page, targets: ReturnType<Page["locator"]>[]): 
   }
 }
 
+// 比较实际绘制路径，不能只读外层 .cron-ic 的 color：内层工具图标曾把勾叉覆盖成灰色。
+test("勾叉描边与工具调用一致，墨水屏保留黑色形状", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await boot(page, detailFixture());
+  await page.locator(".lumir-hp-toggle").click();
+  const composer = page.locator(".lumir-hp-composer .cm-content");
+  await composer.fill("检查合成笔记");
+  await page.locator(".lumir-hp-send").click();
+  await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(1);
+  await page.evaluate(() => {
+    const w = window as unknown as { __fireEvent(name: string, data: unknown): void };
+    for (const [call_id, summary] of [["ok", "成功"], ["failed", "error · not_found: 不存在"]]) {
+      const event = { type: "tool_call", name: "vault_read", call_id };
+      w.__fireEvent("harness:event", { ...event, status: "started", summary: "doc.md" });
+      w.__fireEvent("harness:event", { ...event, status: "done", summary });
+    }
+    w.__fireEvent("harness:event", { type: "done" });
+  });
+  const panel = page.locator("#lumir-cron-popover");
+  await page.locator(".modeline-cron").click();
+  await expect(panel).toBeVisible();
+  for (const theme of ["light", "dark", "eink"]) {
+    await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+    const strokes: string[] = [];
+    for (const [status, tool] of [["ok", "done"], ["fail", "fail"]]) {
+      const actual = panel.locator(`[data-section="today"] .cron-ic.is-${status} svg path`);
+      const reference = page.locator(`.lumir-hp-tool-row.is-${tool} .lumir-hp-tool-ic svg path`);
+      await expect(reference).toHaveCount(1);
+      await expect(actual).toHaveCount(1);
+      const expected = await reference.evaluate((node) => getComputedStyle(node).stroke);
+      const stroke = await actual.evaluate((node) => getComputedStyle(node).stroke);
+      expect.soft(stroke, `${theme} / ${status}`).toBe(expected);
+      expect(await actual.getAttribute("d")).toBe(await reference.getAttribute("d"));
+      strokes.push(stroke);
+    }
+    if (theme === "eink") expect.soft(strokes).toEqual(["rgb(0, 0, 0)", "rgb(0, 0, 0)"]);
+    else expect.soft(strokes[0]).not.toBe(strokes[1]);
+    const dir = process.env.LUMIR_CRON_COLOR_SHOTS;
+    if (dir) await panel.screenshot({ path: `${dir}/${theme}.png` });
+  }
+});
+
 for (const width of [1200, 700, 560]) {
   test(`验收图一（${width}）：未滚动时完整显示脚本标记、退出码与耗时、越界失败展开的被拒路径与「再试一次」`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
@@ -294,6 +341,7 @@ for (const width of [1200, 700, 560]) {
     const retry = detail.getByRole("button", { name: "再试一次" });
     await expect(retry).toBeVisible();
     await expectWhole(page, [rows.nth(0), rows.nth(1), detail, retry]);
+    if (width === 560) await expectScreenshot(panel, "script-panel-detail-560.png");
     const shots = process.env.LUMIR_REVIEW_SHOTS_DIR;
     if (shots) await page.screenshot({ path: `${shots}/script-panel-detail-${width}.png` });
   });
@@ -311,6 +359,7 @@ for (const width of [1200, 700, 560]) {
     const items = panel.locator(".cron-menu .cron-menu-item");
     await expect(items).toHaveText(["暂停", "立即运行"]);
     await expectWhole(page, [scriptRow, panel.locator(".cron-menu")]);
+    if (width === 700) await expectScreenshot(panel, "script-panel-menu-700.png");
     const shots = process.env.LUMIR_REVIEW_SHOTS_DIR;
     if (shots) await page.screenshot({ path: `${shots}/script-panel-menu-${width}.png` });
   });

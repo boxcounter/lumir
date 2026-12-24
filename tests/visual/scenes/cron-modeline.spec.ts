@@ -11,8 +11,8 @@ const DOC = "# Alpha\n\n正文一段。";
 
 const DAY = 24 * 60 * 60 * 1000;
 
-function todayAt(hour: number, minute: number): number {
-  const date = new Date();
+function todayAt(hour: number, minute: number, base = Date.now()): number {
+  const date = new Date(base);
   date.setHours(hour, minute, 0, 0);
   return date.getTime();
 }
@@ -53,8 +53,12 @@ function run(seed: Partial<RunSeed> = {}): RunSeed {
 
 const ALL_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
+// 「近 7 天」会画出昨天的星期。夹具和页面统一用固定的周二，避免仅因运行日期变化就刷新截图。
+const LIST_NOW = new Date(2026, 11, 22, 18, 0).getTime();
+
 function listFixture() {
-  const today = dateKeyOf(Date.now());
+  const today = dateKeyOf(LIST_NOW);
+  const at = (hour: number, minute: number) => todayAt(hour, minute, LIST_NOW);
   return {
     has_tasks: true,
     failed_count: 1,
@@ -72,8 +76,8 @@ function listFixture() {
         next_fire: null,
         last_run: null,
         runs: [
-          run({ started_at: todayAt(8, 31) }),
-          run({ started_at: todayAt(8, 31) - DAY, session_id: "s-synthetic-2" }),
+          run({ started_at: at(8, 31) }),
+          run({ started_at: at(8, 31) - DAY, session_id: "s-synthetic-2" }),
         ],
       },
       {
@@ -88,7 +92,7 @@ function listFixture() {
         last_run: null,
         runs: [
           run({
-            started_at: todayAt(12, 0),
+            started_at: at(12, 0),
             status: "failed",
             session_id: "s-synthetic-3",
             failure: { step: "run", reason: "model" },
@@ -106,7 +110,7 @@ function listFixture() {
         next_fire: null,
         last_run: null,
         runs: [
-          run({ started_at: todayAt(16, 30), status: "notified", session_id: null }),
+          run({ started_at: at(16, 30), status: "notified", session_id: null }),
         ],
       },
       {
@@ -186,6 +190,7 @@ async function stubCronWith(page: Page, list: unknown): Promise<void> {
 }
 
 async function stubCron(page: Page): Promise<void> {
+  await page.clock.setFixedTime(LIST_NOW);
   await stubCronWith(page, listFixture());
 }
 

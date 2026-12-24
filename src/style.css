@@ -1063,6 +1063,10 @@ body {
 .cron-ic.is-fail {
   color: var(--danger);
 }
+/* 共享图标有自己的默认灰色；让 SVG 的 currentColor 取上面定义的任务状态色。 */
+.cron-ic > .lumir-hp-tool-ic {
+  color: inherit;
+}
 .cron-ic.is-wait::before,
 .cron-ic.is-next::before,
 .cron-ic.is-off::before,

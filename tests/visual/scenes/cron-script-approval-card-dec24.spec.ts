@@ -3,9 +3,10 @@
 // 脚本任务批准卡（change add-cron-script-executor-dec22 tasks 5.1–5.3 / 5.5）：真实前端渲染下的行为断言。
 // 卡上只放紧凑摘要 +「查看并确认」+ 拒绝（窄栏也看得清、不可能在卡上误批准）；完整授权事项（可写 / 可读 /
 // 网络风险 / 批准对象 / agent 说明 / 敏感命令 / 折叠全文）在原生模态 <dialog> 宽预览里，采纳只在那里。
-// 预览不全 / 矛盾时采纳禁用只能拒绝；键盘可达；三宽无横向溢出且按钮完整在窗口内。只做结构断言，
-// 不写像素基线。设 LUMIR_SCRIPT_CARD_SHOTS=<目录> 时另存整窗截图（不入 git）。
+// 预览不全时禁止采纳。三宽均验证结构，中文摘要和宽预览另做元素像素对比。
+// 设 LUMIR_SCRIPT_CARD_SHOTS=<目录> 时另存整窗截图（不入 git）。
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 
 const DOC = "# 合成笔记\n\n用于脚本批准卡的合成 fixture。\n";
@@ -233,6 +234,7 @@ for (const language of ["zh", "en"] as const) {
       await card.locator("button[data-act=review]").scrollIntoViewIfNeeded();
       await inViewport(page, card.locator("button[data-act=review]"), `${width} 查看并确认`);
       await shot(page, `${language}-${width}-card.png`);
+      if (language === "zh" && width === 1200) await expectScreenshot(card, "script-approval-card-1200.png");
       const dialog = await openDialog(page, card);
       await noOverflow(dialog, `${width} 预览`);
       await noOverflow(dialog.locator(".lumir-hp-script-dialog-body"), `${width} 预览正文`);
@@ -240,6 +242,7 @@ for (const language of ["zh", "en"] as const) {
       await inViewport(page, dialog.locator(".lumir-hp-script-dialog-actions"), `${width} 预览按钮`);
       await inViewport(page, dialog.locator(".lumir-hp-script-risk"), `${width} 网络风险`);
       await shot(page, `${language}-${width}-dialog.png`);
+      if (language === "zh" && width === 700) await expectScreenshot(dialog, "script-approval-dialog-700.png");
       await dialog.locator(".lumir-hp-script-summary").click();
       await expect(dialog.locator(".lumir-hp-script-pre")).toContainText("SCRIPT-TAIL-MARKER");
       await noOverflow(dialog.locator(".lumir-hp-script-pre"), `${width} 全文`);
