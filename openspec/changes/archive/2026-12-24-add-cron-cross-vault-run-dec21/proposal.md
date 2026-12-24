@@ -243,3 +243,13 @@
 | machine PASS | 非全绿。`cross-final-visual.log`：`GATE RESULT: 20/20 PASS（SKIP 0，沿用 1）`，退出码 0。`cross-all-local-target.log`：`GATE RESULT: 26/27 PASS（SKIP 0，沿用 0）`，退出码 1。冷启动中位数 133.21 ms；唯一超阈项常驻内存 258.67 MB（门禁 250 MB）。此前主线推送的 Rust 和性能检查各两次未获 macOS 运行机、零步骤，见同目录 `remote-checks.json`，不视为通过。 |
 | native PASS | 不声明套件 PASS。隔离验收副本使用合成库与模拟模型，分开核验静默运行、完成通知和未登记库。两次运行均仅在目标库留存会话，前台未保存文字、磁盘、标签、选区与焦点前后一致，未登记库未运行。见 `.local/acceptance/cron-20261224-1940/验收报告.md` 及三个场景目录的 `direct-checks.json`。未执行的系统点击、需人审批和前台切换不算通过。 |
 | archived | 归档前：否。归档后以文末实际审计为准。 |
+
+## 节点 2 · 归档后（2026-12-24）
+
+- archived：是，归档提交 `eab7d8c4`。包装器：`Totals: + 2, ~ 8, - 1, → 1`；`Specs updated successfully.`。完整输出与审计分别见主仓 `.local/missions/cron-rejoin-dec24/cross-archive-run.log`、`after-archive-audit.log`。
+- 归档后修链 4 处，校验 787 条链接全部可达；内置 skill 无变化。
+  - `6：../../../docs/adr/0015-cron-task-delegation.md → ../../../../docs/adr/0015-cron-task-delegation.md`（本提案行号）。
+  - `8：../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md → ../../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md`（本提案行号）。
+  - `33：../../../docs/adr/0015-cron-task-delegation.md → ../../../../docs/adr/0015-cron-task-delegation.md`（本提案行号）。
+  - `67：../../../docs/adr/0011-harness-sandbox-and-auto-review.md → ../../../../docs/adr/0011-harness-sandbox-and-auto-review.md`（本提案行号）。
+- `--archived`：PASS，9 条 MODIFIED，对比 222 段，人工恢复 0 段、声明认领 0 段。已移除本项队列记录；后续脚本增量完整保留跨库显示名条款与场景。

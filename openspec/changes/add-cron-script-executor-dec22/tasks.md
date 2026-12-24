@@ -2,7 +2,7 @@
 
 > 节点 1：Alex 2026-12-22 的两项裁决已并入（脚本放 `.lumir/scripts/` + 写保护名单；批准卡改成批准能力清单、运行时由沙箱按声明强制）。
 > 依赖 `add-cron-task-visibility-dec20` 先归档——它已于 2026-12-23 归档（对 cron 四条 requirement 的 MODIFIED 以归档后的 living 现行正文为基）；
-> 跨 vault 后台运行（`add-cron-cross-vault-run-dec21`）落地后脚本任务才在目标 vault 未打开时运行。本 change 不依赖它即可实现「目标 vault 已打开」的情形。
+> 跨 vault 后台运行已归档，脚本任务直接复用该能力；运行记录保留跨库显示名和场景。
 
 ## 0. 实现前探针（两项未验证事实，探针结论决定第一版口径）
 
@@ -26,7 +26,7 @@
 
 ## 3. 脚本执行者
 
-- [ ] 3.1 脚本运行器：构造目标 vault 的运行上下文 + argv `[interpreter, .lumir/scripts/<script>, ...script_args]` + 任务声明的 `timeout` + **按 `write_dirs` 收窄过的沙箱 spec**，直接调 `cli_run_sandboxed`（不经 turn 的工具调度）；与跨 vault change 共用同一个 vault 作用域构造点（未落地时先按当前 vault 根构造并留注释）
+- [ ] 3.1 脚本运行器：构造目标 vault 的运行上下文 + argv `[interpreter, .lumir/scripts/<script>, ...script_args]` + 任务声明的 `timeout` + **按 `write_dirs` 收窄过的沙箱 spec**，直接调 `cli_run_sandboxed`（不经 turn 的工具调度）；与跨 vault change 共用同一个 vault 作用域构造点
 - [ ] 3.2 判定短路：运行前只跑 `command_rules::evaluate` 的 `forbid` 判定（命中即拒绝），不调用 `decide_layers`、不调审查模型、不进批准闸；MUST NOT 接受 `escalate`
 - [ ] 3.3 能力清单强制：可写根 = `write_dirs`（canonicalize 后必须在目标 vault 内，越界声明按非法项已在装载期丢弃）；网络按探针二结论二选一（按 `net_hosts` 放行 / 不限制但批准卡如实标注）；沙箱级别非 `strict` 时不发起运行（跳过 + 归类 `sandbox_level_unsupported` + 人话）
 - [ ] 3.4 指纹兜底：运行前用 `fs_io::file_revision` 算 `.lumir/scripts/<script>` 的 sha256 并与 `script_sha256` 比对；不一致 ⇒ 跳过（不写 `last_fired`）+ 诊断 + 人话「脚本已改动，确认后才会再运行」；脚本不存在 / 不可读各一条归类

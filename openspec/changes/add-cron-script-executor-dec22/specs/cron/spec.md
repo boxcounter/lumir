@@ -408,6 +408,10 @@ systemd timer / 登录项 / 第三方调度器）；用户要求「应用没运�
 终态的增量、`new` 会话取会话总量；无模型调用时缺省（`notified` 记录、运行未到模型调用即失败、以及未来不调模型的脚本任务）。
 `missed` SHALL 是该次派发因「只补最近一次」跳过的更早应触发时刻数，仅在大于 0 且来源为 `scheduled` 时在场。
 
+跨 vault 运行的运行记录在上述字段之外 SHALL 额外带目标 vault 的显示名（注册表显示名，即 vault 目录名）：目标 vault 不是
+用户当前打开的 vault 时在场，是当前打开的 vault 时不带。MUST NOT 记 vault 绝对路径，显示名 MUST NOT 成为会话归属或
+派发判定的依据。
+
 脚本运行的记录：会话标识字段 SHALL 为空（脚本运行没有会话）；失败归类并入上述「失败归类」字段并扩展其闭集合——步骤沿用现行
 两档闭集合 `start` / `run`（脚本语境下的人话分别是「未发起」/「脚本执行」），原因码闭集合在本 change 扩展为 living 现行五码
 （`busy` / `vault` / `model` / `stopped` / `other`）加上 ADDED「脚本运行的记录、超时与失败收口」列出的脚本码；该 ADDED 条是脚本码的
@@ -448,6 +452,12 @@ vault 绝对路径。
 - **WHEN** 一条 `at = "09:00"`、`every_hours = 1` 的任务（`last_fired` 为当日 08:00——08:00 时刻已触发过）因应用未运行
   错过 09:00–14:00，15:00 的补触发被发起
 - **THEN** 该次运行的记录带 `missed = 6`；列表里该次运行显示「补跑，错过 6 次」；更早的 09:00–14:00 不各留一条记录
+
+#### Scenario: 跨 vault 运行的记录带 vault 显示名
+
+- **WHEN** 一次目标 vault 不是用户当前打开的 vault 的无人值守运行到达终态
+- **THEN** 该条运行记录带目标 vault 的显示名（vault 目录名，不是绝对路径）；目标 vault 是用户当前打开的 vault 时不带；
+  记录里检索不到 vault 绝对路径
 
 #### Scenario: 脚本运行的记录字段
 
@@ -681,7 +691,7 @@ Lumir 配置目录不可读）。
 **不调模型**：脚本运行 MUST NOT 发起任何模型回合、MUST NOT 装配会话、MUST NOT 落会话留存。
 
 **跨 vault**：脚本运行的 vault 根 SHALL 是任务配置的目标 vault。目标 vault 未打开时 SHALL 依赖跨 vault 后台运行能力的
-vault 作用域构造与可派发性检查（该能力尚未落地时，脚本任务在目标 vault 不是当前打开的 vault 时同样不发起运行：记一条终态为 `failed` 的运行记录、步骤 `start`「未发起」、原因复用 `vault`，不写 `last_fired`），MUST NOT 切换用户当前 vault。
+vault 作用域构造与可派发性检查，MUST NOT 切换用户当前 vault。
 
 #### Scenario: 三档下脚本运行都不送审
 
@@ -746,9 +756,8 @@ vault 作用域构造与可派发性检查（该能力尚未落地时，脚本�
 
 #### Scenario: 目标 vault 未打开
 
-- **WHEN** 一条脚本任务到点，目标 vault 不是用户当前打开的 vault，跨 vault 后台运行已落地
-- **THEN** 该次运行按目标 vault 的根、策略与沙箱在后台执行；用户当前 vault 不被切换；跨 vault 后台运行未落地时
-  该次运行不发起：记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、原因复用 `vault`），不写 `last_fired`
+- **WHEN** 一条脚本任务到点，目标 vault 已登记且可派发，但不是用户当前打开的 vault
+- **THEN** 该次运行按目标 vault 的根、策略与沙箱在后台执行；用户当前 vault 不被切换
 
 ### Requirement: 脚本运行的记录、超时与失败收口
 
