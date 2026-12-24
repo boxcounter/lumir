@@ -32,6 +32,7 @@ pub mod policy;
 pub mod reading_position;
 pub mod ready;
 pub mod recovery;
+mod script_dispatch;
 pub mod settings;
 pub mod settings_guard;
 // 只在测试构建里存在：进程级 XDG / HOME 锁 + 复原 + config_dir 出口校验（见模块头）。
@@ -143,6 +144,7 @@ pub fn run() {
         .manage(commands::DirtyState::default())
         .manage(harness::Runtime::default())
         .manage(CronRuntime::new(cron_tx))
+        .manage(load_script_store())
         .invoke_handler(tauri::generate_handler![
             commands::config_get,
             commands::config_set_ui_value,
@@ -1130,6 +1132,17 @@ pub struct CronRuntime {
     usages: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, cron::RunUsage>>>,
 }
 
+type ScriptStore = Result<
+    std::sync::Arc<cron::script_approvals::ScriptApprovals>,
+    cron::script_approvals::StoreError,
+>;
+
+fn load_script_store() -> ScriptStore {
+    use cron::script_approvals::{approvals_path, ScriptApprovals, StoreError};
+    let dir = config::config_dir().map_err(|_| StoreError::Corrupt("无法确定授权目录".into()))?;
+    ScriptApprovals::load(&approvals_path(&dir)).map(std::sync::Arc::new)
+}
+
 struct CronRuntimeInner {
     tx: Sender<CronMessage>,
     last_focus_poke: Option<Instant>,
@@ -1141,6 +1154,7 @@ enum CronMessage {
     Poke(cron::Trigger),
     /// 运行终态回执。
     RunResult(CronRunResult),
+    Script(script_dispatch::Event),
     /// 平台层收到了通知响应（只有 request id）：取走进程内缓冲里的响应并按接收判据处置。
     ///
     /// 载荷刻意只有 id——任务 / 种类 / 快照会话由守护线程按 request id 从**进程内上下文表**或
@@ -1153,12 +1167,19 @@ enum CronMessage {
     /// 任务表可能变了：重读配置并替换任务集（change add-cron-conversational-registration
     /// design §3.1）。**载荷为空**——配置是唯一真源，带任务载荷等于在进程里放第二份任务表。
     /// `ack` 是一次性回执：工具侧 `recv_timeout` 等它，把「已生效 / 未确认」如实写进回执。
-    Reload { ack: Sender<cron::ReloadOutcome> },
+    Reload {
+        ack: Sender<cron::ReloadOutcome>,
+    },
     /// 「立即运行」（列表按钮）：线程内查在途互斥后在交互会话槽位发起（change
     /// add-cron-task-visibility-dec20）。载荷只有任务 id——目标 vault / prompt 由线程按任务集取。
-    RunNow { task_id: String, retry: bool },
+    RunNow {
+        task_id: String,
+        retry: bool,
+    },
     /// 「现在运行」（待处理提醒的主动作）：语义等同点击那条到点通知。
-    RunNotified { task_id: String },
+    RunNotified {
+        task_id: String,
+    },
     /// 无人值守运行的交接前检查与起跑结果（change add-cron-cross-vault-run-dec21）：
     /// `Ok(())` = 起跑被接受（守护线程据此登记在途并写 `last_fired`）；`Err(code)` = 未发起
     /// （原因码进 `cron_run_skipped`，不写 `last_fired`）。消息由准入线程在起跑返回后投递，
@@ -1584,6 +1605,7 @@ fn start_cron(app: &tauri::AppHandle, rx: Receiver<CronMessage>) {
 /// **空任务表不再退出线程**（change add-cron-conversational-registration design §3.2）：
 /// 空表只是空转（零派发、零报错），否则运行期注册的任务没有消费者。
 fn cron_loop(app: &tauri::AppHandle, rx: Receiver<CronMessage>) {
+    let script_guard = cron::script_approvals::management_guard();
     let snapshot = match config::load() {
         Ok(snapshot) => snapshot,
         Err(error) => {
@@ -1599,6 +1621,8 @@ fn cron_loop(app: &tauri::AppHandle, rx: Receiver<CronMessage>) {
         logging::cron_task_invalid(&issue.task, &issue.field, &issue.reason);
     }
     let (tasks, drift) = cron::schedule_of(&snapshot.config.cron.tasks);
+    let scripts = script_dispatch::Jobs::load(&app, &tasks, snapshot.fallback);
+    drop(script_guard);
     for issue in &drift {
         // 校验期已挡过一次；这里只防实现漂移（校验后 at 又被改坏），不静默丢。
         logging::cron_task_invalid(&issue.task, &issue.field, &issue.reason);
@@ -1620,6 +1644,7 @@ fn cron_loop(app: &tauri::AppHandle, rx: Receiver<CronMessage>) {
     let loop_max = snapshot.config.harness.loop_max;
     let mut runner = CronRunner {
         app: app.clone(),
+        scripts,
         tasks,
         state,
         state_path,
@@ -1649,6 +1674,7 @@ fn cron_loop(app: &tauri::AppHandle, rx: Receiver<CronMessage>) {
         match rx.recv_timeout(cron::TICK) {
             Ok(CronMessage::Poke(trigger)) => runner.evaluate(trigger),
             Ok(CronMessage::RunResult(result)) => runner.finish(result),
+            Ok(CronMessage::Script(event)) => runner.script_event(event),
             Ok(CronMessage::DrainClicks) => runner.drain_platform_responses(),
             Ok(CronMessage::BridgeReady) => {
                 runner.replay_pending_click();
@@ -1685,6 +1711,7 @@ const IN_PROCESS_CLICKS: usize = 64;
 /// 写去重状态、落诊断事件。
 struct CronRunner {
     app: tauri::AppHandle,
+    scripts: script_dispatch::Jobs,
     tasks: Vec<ScheduledTask>,
     state: cron::CronState,
     state_path: PathBuf,
@@ -1753,6 +1780,7 @@ impl CronRunner {
     }
 
     fn apply_reload(&mut self) -> cron::ReloadOutcome {
+        let script_guard = cron::script_approvals::management_guard();
         let snapshot = match config::load() {
             Ok(snapshot) if !snapshot.fallback => snapshot,
             Ok(snapshot) => {
@@ -1805,6 +1833,8 @@ impl CronRunner {
             self.persist_state();
         }
         self.tasks = plan.tasks;
+        self.scripts.reconcile(&self.app, &self.tasks);
+        drop(script_guard);
         self.loop_max = plan.loop_max;
         // 取消排队的过期准入（change add-cron-cross-vault-run-dec21 返修）：任务在 provider 许可
         // 等待期间被移除 / 暂停 / 换配置时，及时置取消位并退队——不等到拿许可才退，也不让旧登记
@@ -1889,7 +1919,8 @@ impl CronRunner {
         trigger: cron::Trigger,
     ) {
         let task = &scheduled.task;
-        let inflight = self.inflight.values().any(|run| run.task == task.id);
+        let inflight =
+            self.scripts.busy(&task.id) || self.inflight.values().any(|run| run.task == task.id);
         let pending_start = self.admitting.values().any(|run| run.task == task.id);
         let skipped_moment = self.skipped_moment.get(&task.id).map(String::as_str);
         let plan = cron::plan(&cron::PlanInput {
@@ -1950,6 +1981,9 @@ impl CronRunner {
                         self.record_delivery_failure(&task.id, &moment, &error);
                     }
                 }
+            }
+            cron::Plan::Handoff(dispatch) if task.executor == config::CronExecutor::Script => {
+                self.start_script(scheduled, trigger, Some(&dispatch), false);
             }
             cron::Plan::Handoff(dispatch) => self.begin_unattended(scheduled, trigger, &dispatch),
             cron::Plan::Skip(reason, moment) => {
@@ -2189,7 +2223,16 @@ impl CronRunner {
             landing.clone(),
             usage,
         );
-        // 终态的唯一产出点（design §6.1 / §11）：成功与否只来自这次回执。
+        self.publish_result(&run, result, landing);
+    }
+
+    /// 模型和脚本的终态只在守护线程投递一次。脚本没有会话和落地目标。
+    fn publish_result(
+        &mut self,
+        run: &InflightRun,
+        result: CronRunResult,
+        landing: Option<cron::LandingReport>,
+    ) {
         logging::cron_run_finished(&run.task, result.ok, result.error.as_deref());
         // 提示事件（design §4 第 4 步）：触发源是点击发起或「立即运行」时，给一条带动作的提示；
         // 无人值守运行不发——它的入口是结果通知点击与任务列表行。
@@ -2506,6 +2549,23 @@ impl CronRunner {
             notice(&self.app, "无法唤起 Lumir 窗口，请从程序坞打开后重试");
             return;
         }
+        if task.executor == config::CronExecutor::Script
+            && context.kind != cron::NoticeKind::Trigger
+        {
+            let opened = self.app.emit("cron:open_tasks", ()).is_ok();
+            logging::cron_click(
+                &task.id,
+                opened,
+                "open-tasks",
+                source,
+                (!opened).then_some("emit_failed"),
+                simulated,
+            );
+            if !opened {
+                notice(&self.app, "无法打开定时任务列表");
+            }
+            return;
+        }
         let now = cron::LocalNow::now();
         // 判据的输入全部是这一刻的运行时事实；点击去重按**本地日期**过滤（跨日重新允许）。
         // 通知种类决定「按今天跑没跑判」还是「按上下文快照恢复」（§5.2）：快照来自被点的那条
@@ -2515,12 +2575,15 @@ impl CronRunner {
             .get(&task.id)
             .filter(|clicked| clicked.date == now.date)
             .map(|clicked| clicked.session_id.clone());
-        let state_session_today = cron::state_session_today(&self.state, &task.id, &now);
+        let state_session_today = (task.executor == config::CronExecutor::Agent)
+            .then(|| cron::state_session_today(&self.state, &task.id, &now))
+            .flatten();
         let plan = cron::plan_click(&cron::ClickInput {
             delivery: task.delivery,
             kind: context.kind,
             session_snapshot: context.session_id.as_deref(),
-            inflight: self.inflight.values().any(|run| run.task == task.id),
+            inflight: self.scripts.busy(&task.id)
+                || self.inflight.values().any(|run| run.task == task.id),
             bridge_ready: self.app.state::<CronRuntime>().is_bridge_ready(),
             clicked_today: clicked_today
                 .as_ref()
@@ -2580,6 +2643,11 @@ impl CronRunner {
                 session_id: None,
             },
         );
+        if task.executor == config::CronExecutor::Script {
+            self.start_script(scheduled, cron::Trigger::Click, None, false);
+            logging::cron_click(&task.id, true, "run", source, None, simulated);
+            return;
+        }
         let run_id = cron::new_run_id();
         // 与定时派发同一个纯函数合成点：点击运行的差异只落在契约值上
         // （`Interactive` 槽位 + 交互批准），不在载荷形状或接线层分叉。
@@ -2873,6 +2941,10 @@ impl CronRunner {
             return;
         };
         let task = &scheduled.task;
+        if self.scripts.busy(&task.id) {
+            notice(&self.app, &format!("任务「{}」正在运行中", task.name));
+            return;
+        }
         // 准入中（无人值守运行正在等 provider 许可 / 做可派发性检查，change
         // add-cron-cross-vault-run-dec21）也视为在途：立即运行不得与队列里的同一任务重复起跑。
         if self.admitting.values().any(|run| run.task == task.id) {
@@ -2890,6 +2962,9 @@ impl CronRunner {
             .find(|run| run.task == task.id)
             .map(|run| run.session_id.as_deref());
         match cron::plan_run_now(inflight_session) {
+            cron::RunNowPlan::Start if task.executor == config::CronExecutor::Script => {
+                self.start_script(&scheduled, cron::Trigger::Manual, None, retry);
+            }
             cron::RunNowPlan::Start => self.start_manual_run(&scheduled, retry),
             cron::RunNowPlan::OpenSession(session_id) => self.open_session(
                 &scheduled,
@@ -3006,21 +3081,7 @@ fn admit_unattended(
     gate: &std::sync::Arc<cron::AdmissionGate>,
 ) -> Result<(), String> {
     let root = PathBuf::from(&payload.vault);
-    // 注册表**只读**查找（不注册、不 sweep、不改 `last_opened_at`）；读不到按未登记处理
-    // （fail-closed）。
-    let registered = crate::vault_registry::find_registered(&root)
-        .ok()
-        .flatten()
-        .map(|entry| cron::TargetVault {
-            id: entry.id,
-            name: crate::vault_registry::display_name(&entry.path),
-        });
-    // 策略文件可读且合法（与交互发送同一口径的 fail-closed 闸）。
-    let policy_ok = crate::policy::Policy::load(&root).is_ok();
-    let target = match cron::check_dispatchable(&root, registered, policy_ok) {
-        cron::Dispatchability::Ready(target) => target,
-        cron::Dispatchability::Skip(reason) => return Err(reason.as_str().to_string()),
-    };
+    let target = dispatch_target(&root).map_err(|reason| reason.as_str().to_string())?;
     harness::start_unattended_run(
         app,
         payload.spec.clone(),
@@ -3035,6 +3096,25 @@ fn admit_unattended(
         gate,
     )
     .map_err(|error| error.code)
+}
+
+/// 两种执行者使用同一个只读登记与策略检查，不改变前台库。
+fn dispatch_target(root: &std::path::Path) -> Result<cron::TargetVault, cron::SkipReason> {
+    // 注册表**只读**查找（不注册、不 sweep、不改 `last_opened_at`）；读不到按未登记处理
+    // （fail-closed）。
+    let registered = crate::vault_registry::find_registered(root)
+        .ok()
+        .flatten()
+        .map(|entry| cron::TargetVault {
+            id: entry.id,
+            name: crate::vault_registry::display_name(&entry.path),
+        });
+    // 策略文件可读且合法（与交互发送同一口径的 fail-closed 闸）。
+    let policy_ok = crate::policy::Policy::load(root).is_ok();
+    match cron::check_dispatchable(root, registered, policy_ok) {
+        cron::Dispatchability::Ready(target) => Ok(target),
+        cron::Dispatchability::Skip(reason) => Err(reason),
+    }
 }
 
 /// 通知投递端口（design §4.4 / §9）：标题 = 任务 `name`（`title` 参数；change
@@ -3061,6 +3141,7 @@ fn admit_unattended(
 ///
 /// **本函数不落日志**（M637）：失败的重试节奏与日志量归调用方——`Plan::Notify` 有退避与当日
 /// 上限，只落第一次失败与当日放弃两条 warning；在这里逐次打 warning 会让那个上限失效。
+
 fn deliver_notification(
     app: &tauri::AppHandle,
     task: &str,
