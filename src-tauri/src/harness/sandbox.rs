@@ -39,6 +39,21 @@ pub enum SandboxLevel {
     Off,
 }
 
+/// 命令沙箱的网络档。cli_run 模型命令 = NetworkMode::Open（现状全开）；脚本执行者由
+/// SandboxSpec::script_sandbox 按能力清单显式传入 Offline / NetworkApproved。
+///
+/// MUST NOT 从 net_hosts 列表非空自行推断用户批准——未授权默认 NetworkMode::Offline（不联网）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum NetworkMode {
+    /// 现状：外连与入站全开（ADR 0011 第 4 节；模型命令 / 其他任务）。
+    #[default]
+    Open,
+    /// 不联网：外连与监听都拒绝（脚本任务 net_hosts 为空）。
+    Offline,
+    /// 已明确授权的外连：只放行 outbound、不放行 inbound（net_hosts 非空，仅声明用途、不是白名单）。
+    NetworkApproved,
+}
+
 /// 一条「不可读」路径（目录按子树、文件按单个文件）。
 ///
 /// - 规则同时拒绝改名 / 删除它与它**一直到 `/`** 的各级祖先目录——否则 `mv a b` 能把 `a/finance/` 的内容
@@ -95,6 +110,11 @@ pub struct SandboxSpec {
     /// 严格级别的**单次**提权写路径（`cli_run` 的 `escalate.write_paths`，已批准）：只放宽写，排在 deny 块之前的
     /// 最后一组 allow，因此 deny 读取、`.lumir/` 只读与祖先保护仍然盖过它。
     pub escalate_write: Vec<PathBuf>,
+    /// 网络档：模型命令 NetworkMode::Open；脚本执行者由 SandboxSpec::script_sandbox 显式传入。
+    pub network: NetworkMode,
+    /// 严格级别是否把 /tmp、/var/tmp、std::env::temp_dir() 追加进可写根。模型命令 = true（现状）；
+    /// 脚本执行者 = false（只写声明目录，临时目录一并收窄，探针 1）。
+    pub temp_writable: bool,
 }
 
 impl SandboxSpec {
@@ -110,6 +130,8 @@ impl SandboxSpec {
             deny_write_globs: Vec::new(),
             write_roots: Vec::new(),
             escalate_write: Vec::new(),
+            network: NetworkMode::Open,
+            temp_writable: true,
         }
     }
 
@@ -125,6 +147,8 @@ impl SandboxSpec {
             deny_write_globs: Vec::new(),
             write_roots: Vec::new(),
             escalate_write: Vec::new(),
+            network: NetworkMode::Open,
+            temp_writable: true,
         }
     }
 
@@ -138,6 +162,53 @@ impl SandboxSpec {
         spec.level = SandboxLevel::Strict;
         spec.write_roots = write_roots;
         spec
+    }
+
+    /// 脚本执行者的受限沙箱构造点（opt-in，change add-cron-script-executor-dec22）。在既有
+    /// SandboxSpec（由 super::sandbox_spec::build 装配，带全部 deny / 策略目录 / 祖先链 /
+    /// 委托通道保护）之上收窄，不放宽任何既有保护：
+    ///
+    /// - 只接受 strict：permissive / off 无法按声明强制写入范围（ADR 0016 裁决三），拒绝。
+    /// - 可写根 = write_dirs（canonicalize 后必须落在目标 vault 内），不再追加临时目录、vault 根、
+    ///   写授权（探针 1）。
+    /// - 网络档显式传入：Offline（不联网）或 NetworkApproved（只外连、不监听）。Open 拒绝——
+    ///   脚本不允许隐式全开，MUST NOT 从 net_hosts 非空推断授权，未授权默认不联网。
+    /// - 清空 escalate_write：脚本执行者 MUST NOT 使用 escalate（ADR 0016 第 3 节）。
+    pub fn script_sandbox(
+        mut base: SandboxSpec,
+        vault_root: &Path,
+        write_dirs: &[PathBuf],
+        network: NetworkMode,
+    ) -> Result<SandboxSpec, SandboxError> {
+        if base.level != SandboxLevel::Strict {
+            return Err(SandboxError::new(
+                "脚本执行者只在 strict 沙箱级别下运行：permissive / off 无法按声明强制写入范围",
+            ));
+        }
+        if network == NetworkMode::Open {
+            return Err(SandboxError::new(
+                "脚本执行者必须显式声明网络档（Offline 或 NetworkApproved），不允许 Open",
+            ));
+        }
+        let vault = canonicalize_lenient(vault_root)?;
+        let mut roots: Vec<PathBuf> = Vec::new();
+        for dir in write_dirs {
+            let canonical = canonicalize_lenient(dir)?;
+            if !canonical.starts_with(&vault) {
+                return Err(SandboxError::new(format!(
+                    "脚本声明目录不在目标 vault 内：{}",
+                    dir.display()
+                )));
+            }
+            if !roots.contains(&canonical) {
+                roots.push(canonical);
+            }
+        }
+        base.write_roots = roots;
+        base.temp_writable = false;
+        base.network = network;
+        base.escalate_write.clear();
+        Ok(base)
     }
 }
 
@@ -442,19 +513,22 @@ pub fn render_permissive(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxErr
 #[cfg(any(target_os = "macos", test))]
 const STRICT_BASE_POLICY: &str = include_str!("prompts/seatbelt_base_policy.sbpl");
 
-/// 严格级别的 Lumir 增补（改写自 Codex `seatbelt_network_policy.sbpl`，署名见 `NOTICE`）：
-/// 全盘可读；写入只放行 `write_roots` 与临时目录；网络全开（ADR 0011 第 4 节）；
-/// `TrustEvaluationAgent` 的 mach-lookup 必须放行，否则 `curl` 的 TLS 校验失败（第 2 环探针 P6）。
-/// 固定部分里**不出现** `(allow job-creation)`（放行后 `launchctl submit` 能起沙箱外的任务）。
+/// 严格级别的 Lumir 增补（改写自 Codex seatbelt_network_policy.sbpl，署名见 NOTICE）：全盘可读。
+/// 网络放行本身不在这里写死，由 render_strict 按 NetworkMode 发射。固定部分里不出现
+/// (allow job-creation)（放行后 launchctl submit 能起沙箱外的任务）。
 #[cfg(any(target_os = "macos", test))]
-const STRICT_ADDITIONS: &str = r#"
+const STRICT_ADDITIONS_READ: &str = r#"
 ; ---- Lumir additions (strict level) ----
 ; read: the whole filesystem; deny entries are appended at the very end (last matching rule wins).
 (allow file-read*)
+"#;
 
-; network: unrestricted in phase 1 (ADR 0011 section 4); adapted from Codex seatbelt_network_policy.sbpl.
-(allow network-outbound)
-(allow network-inbound)
+/// 网络引导（改写自 Codex seatbelt_network_policy.sbpl，署名见 NOTICE）：DNS / TLS 校验所需的
+/// mach 服务与 sysctl。这些放行本身不等于联网——真正的联网由 render_strict 按 NetworkMode
+/// 发射的 network-outbound / network-inbound 规则决定；Offline 档不发射这一段。
+/// TrustEvaluationAgent 的 mach-lookup 必须放行，否则 curl 的 TLS 校验失败（第 2 环探针 P6）。
+#[cfg(any(target_os = "macos", test))]
+const STRICT_ADDITIONS_NET_BOOTSTRAP: &str = r#"
 (allow system-socket (require-all (socket-domain AF_SYSTEM) (socket-protocol 2)))
 (allow mach-lookup
   (global-name "com.apple.bsd.dirhelper")
@@ -477,19 +551,44 @@ const STRICT_ADDITIONS: &str = r#"
 #[cfg(any(target_os = "macos", test))]
 pub fn render_strict(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxError> {
     let mut profile = String::from(STRICT_BASE_POLICY);
-    profile.push_str(STRICT_ADDITIONS);
+    profile.push_str(STRICT_ADDITIONS_READ);
+    // 网络档：模型命令全开；脚本任务按显式传入的 Offline / NetworkApproved 发射。
+    match spec.network {
+        NetworkMode::Open => {
+            profile.push_str("\n; network: unrestricted (model commands, ADR 0011 section 4).\n");
+            profile.push_str("(allow network-outbound)\n");
+            profile.push_str("(allow network-inbound)\n");
+            profile.push_str(STRICT_ADDITIONS_NET_BOOTSTRAP);
+        }
+        NetworkMode::NetworkApproved => {
+            profile.push_str("\n; network: outbound only (explicitly approved script task); no inbound listen.\n");
+            profile.push_str("(allow network-outbound)\n");
+            profile.push_str(STRICT_ADDITIONS_NET_BOOTSTRAP);
+        }
+        NetworkMode::Offline => {
+            profile.push_str("\n; network: closed (script task with empty net_hosts); no outbound, no inbound.\n");
+            profile.push_str("(deny network-outbound)\n");
+            profile.push_str("(deny network-inbound)\n");
+        }
+    }
     let mut pool = ParamPool { params: Vec::new() };
-    // 可写根：写授权 / 当前 vault / 临时目录。
+    // 可写根：写授权 / 当前 vault；脚本执行者（temp_writable = false）不追加临时目录。
     let mut writable: Vec<PathBuf> = Vec::new();
     for root in &spec.write_roots {
         writable.push(canonicalize_lenient(root)?);
     }
-    writable.push(canonicalize_lenient(Path::new("/tmp"))?);
-    writable.push(canonicalize_lenient(Path::new("/var/tmp"))?);
-    writable.push(canonicalize_lenient(&std::env::temp_dir())?);
+    if spec.temp_writable {
+        writable.push(canonicalize_lenient(Path::new("/tmp"))?);
+        writable.push(canonicalize_lenient(Path::new("/var/tmp"))?);
+        writable.push(canonicalize_lenient(&std::env::temp_dir())?);
+    }
     writable.dedup();
     let mut seen: Vec<PathBuf> = Vec::new();
-    profile.push_str("\n; write: vault root, write grants and temp dirs only.\n");
+    profile.push_str(if spec.temp_writable {
+        "\n; write: vault root, write grants and temp dirs only.\n"
+    } else {
+        "\n; write: declared script write dirs only (temp dirs narrowed out).\n"
+    });
     for root in &writable {
         if seen.contains(root) {
             continue;
@@ -1015,5 +1114,134 @@ mod tests {
         // 生产后端选择也不含直通。
         let (_, body) = fn_body("pub fn production_backend()", 0);
         assert!(!body.iter().any(|l| l.contains("Passthrough")));
+    }
+
+    #[test]
+    fn render_strict_honors_temp_writable_and_network_mode() {
+        let dir = temp_dir("netmode");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let real_dir = std::fs::canonicalize(&dir).unwrap();
+        let mut spec = SandboxSpec::strict(vec![dir.clone()], vec![], vec![dir.join(".lumir")]);
+        // 缺省：网络全开、临时目录放开。
+        let open = render_strict(&spec).unwrap();
+        assert!(
+            open.profile.contains("(allow network-outbound)"),
+            "{open:?}"
+        );
+        assert!(open.profile.contains("(allow network-inbound)"), "{open:?}");
+        assert!(
+            !open.profile.contains("(deny network-outbound)"),
+            "{open:?}"
+        );
+        let real_tmp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        assert!(
+            open.params
+                .iter()
+                .any(|(k, p)| k.starts_with("WRITE_ROOT") && p == &real_tmp),
+            "缺省必须放开临时目录：{open:?}"
+        );
+        // Offline：外连与入站都 deny，不出现任何 allow 网络。
+        spec.network = NetworkMode::Offline;
+        let offline = render_strict(&spec).unwrap();
+        assert!(
+            offline.profile.contains("(deny network-outbound)"),
+            "{offline:?}"
+        );
+        assert!(
+            offline.profile.contains("(deny network-inbound)"),
+            "{offline:?}"
+        );
+        assert!(
+            !offline.profile.contains("(allow network-outbound)"),
+            "{offline:?}"
+        );
+        assert!(
+            !offline.profile.contains("(allow network-inbound)"),
+            "{offline:?}"
+        );
+        // NetworkApproved：只 outbound，无 inbound，但仍带网络引导。
+        spec.network = NetworkMode::NetworkApproved;
+        let approved = render_strict(&spec).unwrap();
+        assert!(
+            approved.profile.contains("(allow network-outbound)"),
+            "{approved:?}"
+        );
+        assert!(
+            !approved.profile.contains("(allow network-inbound)"),
+            "{approved:?}"
+        );
+        assert!(
+            approved.profile.contains("(allow mach-lookup"),
+            "{approved:?}"
+        );
+        // temp_writable = false：只保留声明的写根，不追加临时目录。
+        spec.temp_writable = false;
+        let narrowed = render_strict(&spec).unwrap();
+        let write_params: Vec<_> = narrowed
+            .params
+            .iter()
+            .filter(|(k, _)| k.starts_with("WRITE_ROOT"))
+            .collect();
+        assert_eq!(write_params.len(), 1, "只保留声明的写根：{narrowed:?}");
+        assert_eq!(write_params[0].1, real_dir, "{narrowed:?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn script_sandbox_narrows_writes_rejects_non_strict_and_open() {
+        let dir = temp_dir("script-sandbox");
+        let vault = dir.join("vault");
+        std::fs::create_dir_all(vault.join(".lumir")).unwrap();
+        let declared = vault.join("logs");
+        std::fs::create_dir_all(&declared).unwrap();
+        let base = SandboxSpec::strict(vec![vault.clone()], vec![], vec![vault.join(".lumir")]);
+        // 非 strict 拒绝。
+        let mut perm = base.clone();
+        perm.level = SandboxLevel::Permissive;
+        assert!(SandboxSpec::script_sandbox(
+            perm,
+            &vault,
+            std::slice::from_ref(&declared),
+            NetworkMode::Offline
+        )
+        .is_err());
+        // 网络档 Open 拒绝（脚本不允许隐式全开）。
+        assert!(SandboxSpec::script_sandbox(
+            base.clone(),
+            &vault,
+            std::slice::from_ref(&declared),
+            NetworkMode::Open
+        )
+        .is_err());
+        // 声明目录在 vault 外拒绝。
+        let outside = dir.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        assert!(SandboxSpec::script_sandbox(
+            base.clone(),
+            &vault,
+            std::slice::from_ref(&outside),
+            NetworkMode::Offline
+        )
+        .is_err());
+        // 合法：收窄到声明目录、关闭临时目录、网络档 = Offline、清空提权、保留 deny / 策略目录。
+        let mut escalated = base.clone();
+        escalated.escalate_write = vec![dir.join("x")];
+        let narrowed = SandboxSpec::script_sandbox(
+            escalated,
+            &vault,
+            std::slice::from_ref(&declared),
+            NetworkMode::Offline,
+        )
+        .unwrap();
+        assert_eq!(
+            narrowed.write_roots,
+            vec![std::fs::canonicalize(&declared).unwrap()]
+        );
+        assert!(!narrowed.temp_writable);
+        assert_eq!(narrowed.network, NetworkMode::Offline);
+        assert!(narrowed.escalate_write.is_empty());
+        assert_eq!(narrowed.policy_dirs, base.policy_dirs);
+        assert_eq!(narrowed.deny_read, base.deny_read);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

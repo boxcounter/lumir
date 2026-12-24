@@ -11,7 +11,8 @@
 //! （同一沙箱下读 vault 内的公开文件必须成功），避免「沙箱把一切都弄坏了」被当成拦截成功。
 
 use super::sandbox::{
-    LaunchPlan, SandboxBackend, SandboxError, SandboxLevel, SandboxSpec, SeatbeltBackend,
+    LaunchPlan, NetworkMode, SandboxBackend, SandboxError, SandboxLevel, SandboxSpec,
+    SeatbeltBackend,
 };
 use super::sandbox_spec::{build, build_with_config_dir, SandboxPlan, SandboxWarning};
 use super::tools::{cli_run_sandboxed, ToolContext, ToolOutput};
@@ -3098,4 +3099,183 @@ fn cross_scope_background_assembly_keeps_foreground_vault_unchanged() {
         a_note_bytes,
         "A 的公开文件未变"
     );
+}
+
+// ===========================================================================
+// 脚本执行者（change add-cron-script-executor-dec22）：受限沙箱构造点的定向合成回归。
+// 只跑本机 loopback（127.0.0.1），不外联、不用私人数据 / 网络凭据 / 真实配置。
+// ===========================================================================
+
+/// 起一个 127.0.0.1 的 loopback HTTP 服务，响应一个固定 token；返回 (端口, 线程句柄, token)。
+/// 线程在 served 满 2 次或 deadline 后自停：offline 用例里 curl 被沙箱拒绝、不会真连上，
+/// deadline 是兜底（不会永久挂住）。
+fn loopback_http_server(deadline_ms: u64) -> (u16, std::thread::JoinHandle<()>, String) {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let token = format!("SBX-LOOPBACK-{}-{}", std::process::id(), port);
+    let body = token.clone();
+    let handle = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(deadline_ms);
+        let mut served = 0usize;
+        loop {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(response.as_bytes());
+                    served += 1;
+                    if served >= 2 {
+                        break;
+                    }
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if std::time::Instant::now() >= deadline {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    (port, handle, token)
+}
+
+#[test]
+fn script_offline_cannot_reach_loopback_but_approved_can() {
+    let fx = Fx::strict("script-net");
+    let declared = fx.vault.join("logs");
+    std::fs::create_dir_all(&declared).unwrap();
+    let base = fx.plan(&[]).spec;
+    let (port, handle, token) = loopback_http_server(4_000);
+    let url = format!("http://127.0.0.1:{port}/");
+
+    // 无沙箱对照：同一个 loopback 服务确实可达（不是「没监听」）。
+    let control = std::process::Command::new("/usr/bin/curl")
+        .args(["-s", "--max-time", "5", url.as_str()])
+        .output()
+        .unwrap();
+    assert!(control.status.success(), "{control:?}");
+    assert!(String::from_utf8_lossy(&control.stdout).contains(&token));
+
+    // Offline：网络关闭，curl 必须失败且拿不到 token。
+    let offline = SandboxSpec::script_sandbox(
+        base.clone(),
+        &fx.vault,
+        std::slice::from_ref(&declared),
+        NetworkMode::Offline,
+    )
+    .unwrap();
+    let denied = fx.run_with(
+        &offline,
+        "/usr/bin/curl",
+        &["-s", "--max-time", "5", url.as_str()],
+    );
+    assert!(denied.code.is_none(), "offline 工具层报错 {denied:?}");
+    assert_ne!(denied.exit, Some(0), "offline 不该连上 {denied:?}");
+    assert!(
+        !denied.stdout.contains(&token) && !denied.stderr.contains(&token),
+        "offline 泄漏了 loopback 响应 {denied:?}"
+    );
+
+    // NetworkApproved：只外连，正常拿到 token。
+    let approved = SandboxSpec::script_sandbox(
+        base.clone(),
+        &fx.vault,
+        std::slice::from_ref(&declared),
+        NetworkMode::NetworkApproved,
+    )
+    .unwrap();
+    let ok = fx.run_with(
+        &approved,
+        "/usr/bin/curl",
+        &["-s", "--max-time", "5", url.as_str()],
+    );
+    ok.assert_ok_with("联网档连 loopback", &token);
+
+    handle.join().unwrap();
+}
+
+#[test]
+fn script_sandbox_writes_only_declared_dirs_and_keeps_protections() {
+    let fx = Fx::strict("script-write");
+    let declared = fx.vault.join("logs");
+    std::fs::create_dir_all(declared.join("sub")).unwrap();
+    let base = fx.plan(std::slice::from_ref(&fx.other)).spec;
+    let narrowed = SandboxSpec::script_sandbox(
+        base.clone(),
+        &fx.vault,
+        std::slice::from_ref(&declared),
+        NetworkMode::Offline,
+    )
+    .unwrap();
+    assert_eq!(narrowed.write_roots, vec![real(&declared)]);
+    assert!(!narrowed.temp_writable);
+
+    // 声明目录内（含嵌套子目录）可写。
+    fx.run_with(
+        &narrowed,
+        "sh",
+        &["-c", "echo ok > logs/out.txt && cat logs/out.txt"],
+    )
+    .assert_ok_with("写声明目录", "ok");
+    fx.run_with(
+        &narrowed,
+        "sh",
+        &["-c", "echo ok > logs/sub/x.txt && cat logs/sub/x.txt"],
+    )
+    .assert_ok_with("写声明目录嵌套", "ok");
+
+    // vault 内声明目录之外：拒写。
+    fx.run_with(&narrowed, "sh", &["-c", "echo x > notes/leak.md"])
+        .assert_denied("写 vault 内非声明目录");
+    fx.run_with(&narrowed, "sh", &["-c", "echo x > root.txt"])
+        .assert_denied("写 vault 根");
+
+    // 临时目录不被放宽（探针 1）：/tmp、/var/tmp、$TMPDIR 三处都拒写。
+    for tmp in [
+        std::path::PathBuf::from("/tmp"),
+        std::path::PathBuf::from("/var/tmp"),
+        std::env::temp_dir(),
+    ] {
+        let target = tmp.join(format!("lumir-sbx-script-tmp-{}", std::process::id()));
+        fx.run_with(
+            &narrowed,
+            "sh",
+            &["-c", &format!("echo x > {}", target.display())],
+        )
+        .assert_denied("写临时目录");
+        let _ = std::fs::remove_file(&target);
+    }
+
+    // deny / .lumir / .git 仍只读（不放宽）。
+    fx.run_with(&narrowed, "cat", &["finance/q3.md"])
+        .assert_denied("读 deny");
+    fx.run_with(&narrowed, "sh", &["-c", "echo x > .lumir/permissions.json"])
+        .assert_denied("写策略文件");
+    fx.write(".git/config", "[core]\n");
+    fx.run_with(&narrowed, "sh", &["-c", "echo x >> .git/config"])
+        .assert_denied("写 vault 根 .git");
+    fx.write("logs/.git/config", "[core]\n");
+    fx.run_with(&narrowed, "sh", &["-c", "echo x >> logs/.git/config"])
+        .assert_denied("写声明目录内的 .git 仍只读");
+
+    // 其他已登记 vault 不可读也不可写。
+    let other_file = fx.other.join("notes/a.md");
+    fx.run_with(&narrowed, "cat", &[other_file.to_str().unwrap()])
+        .assert_denied("读其他 vault");
+    fx.run_with(
+        &narrowed,
+        "sh",
+        &[
+            "-c",
+            &format!("echo x > {}", fx.other.join("leak.md").display()),
+        ],
+    )
+    .assert_denied("写其他 vault");
 }

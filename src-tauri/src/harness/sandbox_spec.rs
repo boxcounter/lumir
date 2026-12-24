@@ -628,6 +628,7 @@ fn home_dir() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::sandbox::NetworkMode;
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
@@ -860,6 +861,34 @@ mod tests {
         set_test_config_dir(None);
         let plain = prepare(&a).unwrap();
         assert!(!plain.spec.deny_read.iter().any(|d| d.path == real_config));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn script_sandbox_composes_with_build_to_narrow_write_roots() {
+        let base = tmp("script-compose");
+        let v = vault(&base, "v", "{}");
+        let declared = v.join("logs");
+        std::fs::create_dir_all(&declared).unwrap();
+        let plan = built(&v, &[]);
+        assert_eq!(plan.spec.level, SandboxLevel::Strict);
+        // build 装配出的可写根是 vault 根；script_sandbox 收窄到声明目录、关闭临时目录、网络 Offline。
+        let narrowed = SandboxSpec::script_sandbox(
+            plan.spec.clone(),
+            &v,
+            std::slice::from_ref(&declared),
+            NetworkMode::Offline,
+        )
+        .unwrap();
+        assert_eq!(
+            narrowed.write_roots,
+            vec![std::fs::canonicalize(&declared).unwrap()]
+        );
+        assert!(!narrowed.temp_writable);
+        assert_eq!(narrowed.network, NetworkMode::Offline);
+        // build 装配出的 deny / 策略目录保护原样保留。
+        assert_eq!(narrowed.policy_dirs, plan.spec.policy_dirs);
+        assert_eq!(narrowed.deny_read, plan.spec.deny_read);
         std::fs::remove_dir_all(&base).ok();
     }
 }
