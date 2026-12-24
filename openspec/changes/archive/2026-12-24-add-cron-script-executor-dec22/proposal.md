@@ -3,9 +3,9 @@
 - Change ID: add-cron-script-executor-dec22
 - 日期: 2026-12-22
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 4 条；落地拆分第 4 项的一半（脚本执行者）；例外口径见 [ADR 0016](../../../docs/adr/0016-script-executor-approval-dec22.md)（accepted）
+- 上位决策: [ADR 0015](../../../../docs/adr/0015-cron-task-delegation.md) 第 4 条；落地拆分第 4 项的一半（脚本执行者）；例外口径见 [ADR 0016](../../../../docs/adr/0016-script-executor-approval-dec22.md)（accepted）
 - 依据调查: 本机只读调查备忘录 `.local/reports/script-executor-landing-dec22.md`（261 行，git 外）
-- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（本 change 的 delta 正文已按归档后的 living 核对，无需重做；`add-cron-run-landing-dec22`（提交 f1f2bf86）与 `add-cron-hourly-schedule-dec21`（提交 cd158d82）归档后已按含落地与小时级内容的 living 重做）；跨 vault 后台运行已在 `eab7d8c4` 归档，运行记录的 MODIFIED 同步保留跨库显示名。
+- 依赖: [add-cron-task-visibility-dec20](../../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（本 change 的 delta 正文已按归档后的 living 核对，无需重做；`add-cron-run-landing-dec22`（提交 f1f2bf86）与 `add-cron-hourly-schedule-dec21`（提交 cd158d82）归档后已按含落地与小时级内容的 living 重做）；跨 vault 后台运行已在 `eab7d8c4` 归档，运行记录的 MODIFIED 同步保留跨库显示名。
 - 裁决: Alex 2026-12-22 四项裁决与 2026-12-24 网络口径裁决已并入（脚本放 `.lumir/scripts/` + 写保护名单；批准卡改成批准能力清单、脚本全文折叠、运行时由沙箱按声明强制；脚本任务只在严格沙箱档位下运行；`.lumir/scripts/` 不在文件树里隐藏；脚本能联网、`net_hosts` 非空仅声明用途不是白名单）
 
 ## 先看这里
@@ -201,7 +201,7 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 
 **无待裁项。** Alex 2026-12-22 的四项裁决已并入 D1–D8 与 D15，Alex 2026-12-24 的网络口径裁决已并入 D2 / D5（脚本能联网、`net_hosts` 非空仅声明用途不是白名单），核心例外按「能力清单 + 运行时强制」的前提接受；其余各条为编排方代裁（D9–D14），Alex 可在节点 1 逐条否决。
 
-两项**事实性探针**已于 2026-12-23 完成，结论与第一版口径写在 [ADR 0016](../../../docs/adr/0016-script-executor-approval-dec22.md) 第 6 节（探针报告 `.local/probes/cron-script-policy-dec23/report.md`）：
+两项**事实性探针**已于 2026-12-23 完成，结论与第一版口径写在 [ADR 0016](../../../../docs/adr/0016-script-executor-approval-dec22.md) 第 6 节（探针报告 `.local/probes/cron-script-policy-dec23/report.md`）：
 
 1. 沙箱能否按单个任务把可写根收窄到声明的目录：**已核实可行**（`render_strict` 加「不放开临时目录」开关，声明目录之外含 `/tmp` 的写入被拒）。
 2. 能否按主机限制联网：**已核实不可行**（Seatbelt 无按主机 / IP 白名单）。第一版（技术取舍，Alex 原话只表达「需要联网」）：非空 `net_hosts` 仅主动出站、不受限制（仅声明用途、批准卡醒目风险确认），空 `net_hosts` 网络关闭（离线 loopback 与仅出站已在实现分支实测，`script_offline_cannot_reach_loopback_but_approved_can`，66 passed / 0 failed，证据 `.local/missions/cron-script-network-dec24/report.md`；真实网站外联、TLS 握手与真实入站监听仍未实测）。
