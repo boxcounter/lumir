@@ -3279,6 +3279,13 @@ pub struct VaultWatcher {
 }
 
 impl VaultWatcher {
+    /// 仅测试：监听器身份（已知路径集的 `Arc` 地址）。同一个监听器恒同值，被替换后必不同——
+    /// 跨 vault 装配测试据此断言前台 watcher 没被换掉（change add-cron-cross-vault-run-dec21 tasks 4.4）。
+    #[cfg(test)]
+    pub(crate) fn identity(&self) -> usize {
+        Arc::as_ptr(&self.known) as usize
+    }
+
     /// 用全量枚举结果播种已知路径集（open 流程：先 watch 再 scan 再 seed，
     /// 消除 scan→watch 之间的事件空窗）。
     pub fn seed(&self, paths: impl IntoIterator<Item = String>) {

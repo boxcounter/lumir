@@ -530,6 +530,21 @@ pub struct LinkGraph {
 }
 
 impl LinkGraph {
+    /// 仅测试：索引内容的确定性指纹（全部文件路径 + 各文档标题数），供「前台索引不变」类断言。
+    #[cfg(test)]
+    pub(crate) fn fingerprint(&self) -> String {
+        let mut docs: Vec<String> = self
+            .docs
+            .iter()
+            .map(|(path, headings)| format!("{path}#{}", headings.len()))
+            .collect();
+        docs.sort();
+        format!(
+            "files={:?};docs={docs:?}",
+            self.files.iter().collect::<Vec<_>>()
+        )
+    }
+
     pub fn new() -> Self {
         Self {
             files: BTreeSet::new(),

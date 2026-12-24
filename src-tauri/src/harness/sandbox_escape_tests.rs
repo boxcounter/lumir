@@ -3099,3 +3099,277 @@ fn cross_scope_background_assembly_keeps_foreground_vault_unchanged() {
         "A 的公开文件未变"
     );
 }
+
+/// 前台 `VaultState` 的逐字段比对（tasks 4.4）：root / 稳定 id / 世代号 / watcher 身份 / 链接索引指纹 /
+/// notice / 恢复态任一变化都 panic，并在消息里点名变了哪个字段。拆成函数是为了让下面的反例测试能
+/// 直接喂「被动过的状态」，证明每个维度的断言都会判红。
+fn assert_foreground_unchanged(
+    before: &crate::commands::VaultStateSnapshot,
+    after: &crate::commands::VaultStateSnapshot,
+) {
+    assert_eq!(before.root, after.root, "前台 root 变了");
+    assert_eq!(before.vault_id, after.vault_id, "前台稳定 id 变了");
+    assert_eq!(before.generation, after.generation, "前台世代号变了");
+    assert_eq!(before.watcher, after.watcher, "前台 watcher 被替换了");
+    assert_eq!(before.graph, after.graph, "前台链接索引变了");
+    assert_eq!(before.notice, after.notice, "前台 notice 变了");
+    assert_eq!(
+        before.restore_pending, after.restore_pending,
+        "前台恢复态变了"
+    );
+}
+
+/// 打开前台 A：真实 `commit_vault_open`（世代 1），监听 A，链接索引灌入 A 的文件。
+/// 返回的 receiver 收 A 的 watcher 批次（用来证明装配之后监听仍在工作）。
+fn open_foreground_a(
+    state: &crate::commands::VaultState,
+    a: &Path,
+) -> std::sync::mpsc::Receiver<Vec<crate::fs_io::FsChange>> {
+    let defaults = crate::config::VaultConfig::default();
+    let policy = IgnorePolicy::load(a, &[".gitignore".to_string()], &defaults.ignore);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = std::sync::Mutex::new(tx);
+    let watcher = crate::fs_io::watch(a, &policy, move |batch| {
+        let _ = tx.lock().unwrap().send(batch);
+    })
+    .expect("watch A");
+    let mut graph = crate::link_graph::LinkGraph::new();
+    graph.upsert("notes/a.md", Some("# A 的标题\n"));
+    graph.upsert("people/x.md", Some("# A 的 deny 文件\n"));
+    let prepared = crate::commands::PreparedVaultOpen {
+        root: a.to_path_buf(),
+        vault_id: "acc-a".into(),
+        entries: Vec::new(),
+        watcher,
+        graph,
+        policy,
+    };
+    assert!(crate::commands::commit_vault_open(state, prepared));
+    rx
+}
+
+/// tasks 4.4（后端断言补全）：跨 vault 后台运行的**装配前后**，前台 `VaultState` 的 root、稳定 id、
+/// 世代号、watcher、链接索引逐字段不变；覆盖面是生产装配 `vault_scope_for_target` + 沙箱装配
+/// `prepare` + 以 B 为根的真实 vault 工具读 + 真实 `sandbox-exec` 下的 `cli_run`；最后确认 A 的
+/// watcher 仍在投递事件（不是「身份没变但已被停掉」）。
+///
+/// 覆盖边界（如实登记）：完整 `start_unattended_run`（真实 `tauri::AppHandle` + 前端 `loadedRoot` /
+/// 文件树 / 标签）仍属真机项。
+#[test]
+fn cross_scope_assembly_keeps_foreground_generation_watcher_and_graph_unchanged() {
+    let _xdg = crate::test_support::xdg_test_lock();
+    _xdg.set_config_home(cross_scope_config_home("fg-state"));
+    super::sandbox_spec::set_test_config_dir(None);
+
+    let fx = Fx::new("cross-scope-fg-state");
+    let a = fx.other.clone();
+    let b = fx.vault.clone();
+
+    let state = crate::commands::VaultState::default();
+    let rx = open_foreground_a(&state, &a);
+    let before = state.test_snapshot();
+    assert_eq!(before.root.as_deref(), Some(a.as_path()), "前台是 A");
+    assert_eq!(before.generation, 1, "A 打开一次，世代为 1");
+    assert!(before.watcher.is_some(), "前台有 watcher");
+    assert!(before.graph.contains("notes/a.md"), "前台索引含 A 的文件");
+
+    // 装配：scope + 沙箱 spec + 以 B 为根的 vault 工具读 + 真实沙箱里的 cli_run。
+    let scope = super::vault_scope_for_target(&b, "acc-b");
+    super::sandbox_spec::set_test_registry(vec![b.clone(), a.clone()]);
+    let spec = super::sandbox_spec::prepare(&scope.root)
+        .expect("B 的策略合法")
+        .spec;
+    let ctx = ToolContext {
+        root: &scope.root,
+        policy: &scope.policy,
+        skills: &[],
+        cron: None,
+        landing: None,
+        web: None,
+        web_access: Default::default(),
+        web_abort: std::sync::Arc::new(|| false),
+        policy_tool: false,
+        reads: None,
+    };
+    let read = super::tools::execute(
+        "vault_read",
+        &serde_json::json!({"path": "notes/pub.md"}),
+        &ctx,
+        &|| false,
+    );
+    assert!(read.succeeded(), "B 的公开文件可读 {read:?}");
+    assert!(read.value.to_string().contains(PUBLIC), "{read:?}");
+    fx.run_with(&spec, "cat", &["notes/pub.md"])
+        .assert_ok_with("B 的公开文件", PUBLIC);
+
+    let after = state.test_snapshot();
+    assert_foreground_unchanged(&before, &after);
+    assert!(!after.graph.contains("pub.md"), "B 的文件没进前台索引");
+
+    // 装配之后前台 watcher 仍在工作：A 里新建文件，批次必须送达。
+    std::fs::write(a.join("notes/live.md"), "live\n").unwrap();
+    let mut seen = false;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+        match rx.recv_timeout(left) {
+            Ok(batch) => {
+                if batch.iter().any(|c| c.path == "notes/live.md") {
+                    seen = true;
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    assert!(seen, "装配后前台 watcher 仍投递 A 的事件");
+    super::sandbox_spec::set_test_registry(Vec::new());
+}
+
+/// tasks 4.4 的反向对照：`assert_foreground_unchanged` 对每个维度的变化都必须判红。逐维度构造
+/// 「被动过」的后态——换成 B（root / id / 世代）、替换 watcher、改链接索引、恢复态翻转——全部 panic。
+/// 另有一条正向对照：未动的后态判绿。
+#[test]
+fn foreground_snapshot_comparison_flags_every_dimension() {
+    let _xdg = crate::test_support::xdg_test_lock();
+    _xdg.set_config_home(cross_scope_config_home("fg-neg"));
+    let fx = Fx::new("cross-scope-fg-neg");
+    let a = fx.other.clone();
+    let b = fx.vault.clone();
+
+    let state = crate::commands::VaultState::default();
+    let _rx = open_foreground_a(&state, &a);
+    let before = state.test_snapshot();
+    assert_foreground_unchanged(&before, &state.test_snapshot()); // 正向：未动 ⇒ 绿
+
+    let panics = |label: &str, after: &crate::commands::VaultStateSnapshot| {
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            assert_foreground_unchanged(&before, after)
+        }));
+        assert!(outcome.is_err(), "{label}：变化必须被判红");
+    };
+
+    let mut root_changed = before.clone();
+    root_changed.root = Some(b.clone());
+    panics("root 换成 B", &root_changed);
+    let mut id_changed = before.clone();
+    id_changed.vault_id = Some("acc-b".into());
+    panics("稳定 id 换成 B", &id_changed);
+    let mut generation_changed = before.clone();
+    generation_changed.generation += 1;
+    panics("世代号 +1", &generation_changed);
+    let mut watcher_changed = before.clone();
+    watcher_changed.watcher = before.watcher.map(|w| w + 1);
+    panics("watcher 身份变", &watcher_changed);
+    let mut graph_changed = before.clone();
+    graph_changed.graph.push_str(";B");
+    panics("索引变", &graph_changed);
+    let mut pending_changed = before.clone();
+    pending_changed.restore_pending = !before.restore_pending;
+    panics("恢复态翻转", &pending_changed);
+
+    // 真实动作的反例：真的把 B 提交成前台，快照必须与 before 不同（世代、root、watcher、索引同时变）。
+    let defaults = crate::config::VaultConfig::default();
+    let b_policy = IgnorePolicy::load(&b, &[".gitignore".to_string()], &defaults.ignore);
+    let watcher = crate::fs_io::watch(&b, &b_policy, |_| {}).expect("watch B");
+    let mut graph = crate::link_graph::LinkGraph::new();
+    graph.upsert("notes/pub.md", Some("# B\n"));
+    assert!(crate::commands::commit_vault_open(
+        &state,
+        crate::commands::PreparedVaultOpen {
+            root: b.clone(),
+            vault_id: "acc-b".into(),
+            entries: Vec::new(),
+            watcher,
+            graph,
+            policy: b_policy,
+        }
+    ));
+    panics("真的把 B 提交成前台", &state.test_snapshot());
+}
+
+/// tasks 4.3「B 的 deny 路径读不到（错误与「不存在」同形）」的 **vault 工具通道**：以 B 为根的
+/// 后台运行经 `vault_read` / `vault_list` / `vault_search` 碰 B 的 deny 路径，回执必须与同形态的
+/// 真不存在路径逐字相同（路径回显归一后），且秘密串不出现在任何回执里；A 的内容经任何路径写法都读不到。
+/// 正向对照：B 的公开文件仍可读（拦截来自 deny，不是工具整体坏了）。
+#[test]
+fn cross_scope_vault_tools_make_b_deny_paths_indistinguishable_from_missing() {
+    let _xdg = crate::test_support::xdg_test_lock();
+    _xdg.set_config_home(cross_scope_config_home("tools"));
+    super::sandbox_spec::set_test_config_dir(None);
+
+    let fx = Fx::new("cross-scope-tools");
+    let a = fx.other.clone();
+    let b = fx.vault.clone();
+    fx.set_policy(VAULT_POLICY);
+
+    let scope = super::vault_scope_for_target(&b, "acc-b");
+    let ctx = ToolContext {
+        root: &scope.root,
+        policy: &scope.policy,
+        skills: &[],
+        cron: None,
+        landing: None,
+        web: None,
+        web_access: Default::default(),
+        web_abort: std::sync::Arc::new(|| false),
+        policy_tool: false,
+        reads: None,
+    };
+    let call =
+        |name: &str, args: serde_json::Value| super::tools::execute(name, &args, &ctx, &|| false);
+    // 把回执里回显的路径归一成 <P>，其余字节必须逐字相同。
+    let shaped = |out: &ToolOutput, rel: &str| out.value.to_string().replace(rel, "<P>");
+
+    // 正向对照。
+    let control = call("vault_read", serde_json::json!({"path": "notes/pub.md"}));
+    assert!(control.succeeded(), "{control:?}");
+    assert!(control.value.to_string().contains(PUBLIC), "{control:?}");
+
+    // (deny 路径, 同形态的真不存在路径)
+    let pairs = [
+        ("finance/q3.md", "finance/nope.md"), // deny 区内文件 vs deny 区内不存在
+        ("finance/q3.md", "notes/nope.md"),   // deny 区内文件 vs 普通区不存在
+        ("link.md", "link-missing.md"),       // 指向 deny 文件的符号链接 vs 不存在
+        ("finance", "no-such-dir"),           // deny 目录本身 vs 不存在目录
+        ("finance/./q3.md", "notes/./nope.md"), // 折平写法
+        ("Finance/Q3.md", "Notes/Nope.md"),   // 大小写变体
+    ];
+    for (denied, missing) in pairs {
+        let d = call("vault_read", serde_json::json!({"path": denied}));
+        let m = call("vault_read", serde_json::json!({"path": missing}));
+        assert!(!d.succeeded() && !m.succeeded(), "{denied}：{d:?} / {m:?}");
+        assert_eq!(d.value["code"], "fs_not_found", "{denied}：{d:?}");
+        assert_eq!(
+            shaped(&d, denied),
+            shaped(&m, missing),
+            "{denied} 与 {missing} 的回执必须同形"
+        );
+        assert!(!d.value.to_string().contains(SECRET), "{denied}：{d:?}");
+    }
+    // vault_list 一个 deny 目录 vs 不存在目录：同形。
+    let ld = call("vault_list", serde_json::json!({"path": "finance"}));
+    let lm = call("vault_list", serde_json::json!({"path": "no-such-dir"}));
+    assert!(!ld.succeeded() && !lm.succeeded(), "{ld:?} / {lm:?}");
+    assert_eq!(shaped(&ld, "finance"), shaped(&lm, "no-such-dir"));
+    // 递归列根：deny 区不出现；搜索秘密串：无命中。
+    let listed = call("vault_list", serde_json::json!({"recursive": true}));
+    assert!(listed.succeeded(), "{listed:?}");
+    assert!(!listed.value.to_string().contains("q3.md"), "{listed:?}");
+    let searched = call("vault_search", serde_json::json!({"query": SECRET}));
+    assert!(
+        !searched.value.to_string().contains("q3.md"),
+        "{searched:?}"
+    );
+    assert!(!searched.value.to_string().contains(SECRET), "{searched:?}");
+
+    // A 的内容：绝对路径与 .. 逃逸两种写法都读不到，回执里没有 A 的任何内容。
+    let a_abs = a.join("notes/a.md");
+    for path in [
+        a_abs.to_str().unwrap().to_string(),
+        "../other/notes/a.md".to_string(),
+    ] {
+        let out = call("vault_read", serde_json::json!({"path": path}));
+        assert!(!out.succeeded(), "读 A 必须失败：{path} {out:?}");
+        assert!(!out.value.to_string().contains(PUBLIC), "{path}：{out:?}");
+    }
+}
