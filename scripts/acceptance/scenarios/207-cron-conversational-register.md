@@ -57,8 +57,8 @@ steps:
         ax: { has: "等待批准" }
       - label: 待决行上屏任务身份 + 时间（卡片要让人看见注册的是什么、什么时候响）
         ax: { has: '/cron_task_create\s*acc-cron-register\s*\d{2}:\d{2}/' }
-      - label: 任务要素块：触达档位默认「到点提醒，点通知后运行」（D525 + D529，缺省 notify-then-run）
-        ax: { has: "到点提醒，点通知后运行" }
+      - label: 任务要素块：触达档位默认「到点先提醒你」（D525 + D529，缺省 notify-then-run）
+        ax: { has: "到点先提醒你" }
       - label: 任务要素块：会话默认「新会话」（D526 + D532）
         ax: { has: "新会话" }
       - label: 任务要素块：目标 vault 行在场（D527）
