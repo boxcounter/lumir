@@ -50,6 +50,42 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 
+/// 串行化授权管理和任务重载的短事务，先于配置/授权文件锁获取。
+/// 禁止持有时等待调度线程响应或实际执行脚本。
+pub(crate) fn management_guard() -> MutexGuard<'static, ()> {
+    static MANAGEMENT: Mutex<()> = Mutex::new(());
+    MANAGEMENT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn active_scripts() -> MutexGuard<'static, BTreeSet<String>> {
+    static ACTIVE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    ACTIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 管理写入方在 management_guard 内检查；执行期间不可换掉正在使用的脚本。
+pub(crate) fn script_in_use(id: &str) -> bool {
+    active_scripts().contains(id)
+}
+
+/// 仅阻止同任务的宿主写入，不在整个运行期间锁住其他任务。
+#[derive(Debug)]
+pub(crate) struct ScriptLease(String);
+
+impl ScriptLease {
+    pub(crate) fn acquire(id: &str) -> Option<Self> {
+        let _guard = management_guard();
+        active_scripts()
+            .insert(id.to_owned())
+            .then(|| Self(id.to_owned()))
+    }
+}
+
+impl Drop for ScriptLease {
+    fn drop(&mut self) {
+        active_scripts().remove(&self.0);
+    }
+}
+
 /// 授权文件 schema 版本：读取时与实现不符即视为损坏（fail-closed，零迁移代码）。
 pub const APPROVALS_VERSION: u32 = 1;
 
@@ -357,6 +393,28 @@ impl ScriptApprovals {
             return Ok(0);
         }
         candidate.approvals.clear();
+        candidate.epoch += 1;
+        persist(&candidate, &self.path).map_err(StoreError::Write)?;
+        *guard = candidate;
+        Ok(count)
+    }
+
+    /// 仅在成功解析整个配置后调用。丢项、删除、改回模型任务均撤销已有授权；
+    /// 外层管理锁确保不能和未写完配置的创建操作交错。一次落盘，失败不提交内存。
+    pub(crate) fn retain_scripts(&self, live: &BTreeSet<&str>) -> Result<usize, StoreError> {
+        let mut guard = self.lock();
+        let count = guard
+            .approvals
+            .keys()
+            .filter(|id| !live.contains(id.as_str()))
+            .count();
+        if count == 0 {
+            return Ok(0);
+        }
+        let mut candidate = (*guard).clone();
+        candidate
+            .approvals
+            .retain(|id, _| live.contains(id.as_str()));
         candidate.epoch += 1;
         persist(&candidate, &self.path).map_err(StoreError::Write)?;
         *guard = candidate;
@@ -684,6 +742,39 @@ mod tests {
 
     fn open(dir: &TempDir) -> ScriptApprovals {
         ScriptApprovals::load(&dir.store_path()).expect("空文件加载成功")
+    }
+
+    #[test]
+    fn execution_lease_excludes_same_task_but_not_other_scripts() {
+        let lease = ScriptLease::acquire("lease-a").unwrap();
+        assert!(script_in_use("lease-a"));
+        assert!(ScriptLease::acquire("lease-a").is_none());
+        let _independent = ScriptLease::acquire("lease-b").unwrap();
+        drop(lease);
+        assert!(!script_in_use("lease-a"));
+        assert!(ScriptLease::acquire("lease-a").is_some());
+    }
+
+    #[test]
+    fn reload_revokes_orphans_without_granting_new_tasks() {
+        let dir = TempDir::new();
+        let store = open(&dir);
+        let keep = store.approve(&approval("keep")).unwrap();
+        store.approve(&approval("deleted")).unwrap();
+        store.approve(&approval("invalid")).unwrap();
+        let live = BTreeSet::from(["keep", "new"]);
+        assert_eq!(store.retain_scripts(&live).unwrap(), 2);
+        let reopened = open(&dir);
+        assert_eq!(reopened.record("keep").unwrap().version, keep);
+        for id in ["new", "deleted", "invalid"] {
+            assert_eq!(
+                reopened.check(&observed(id)).unwrap(),
+                CheckOutcome::Missing
+            );
+        }
+        let epoch = reopened.epoch();
+        assert_eq!(reopened.retain_scripts(&live).unwrap(), 0);
+        assert_eq!(reopened.epoch(), epoch);
     }
 
     fn roots(values: &[&str]) -> Vec<String> {
