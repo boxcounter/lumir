@@ -36,6 +36,8 @@
 //! - **只补最晚一个、跨日不补**：今天之内错过多个应触发时刻只补最晚一个；昨天及更早的时刻一律
 //!   不补、不计入 `missed`。
 
+pub mod script_approvals;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
