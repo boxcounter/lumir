@@ -976,15 +976,15 @@ pub fn approval_preview(
         // 脚本任务的预览额外带 binding revision（端口读盘与解析；预览失败即不进批准闸）。
         "cron_task_create" => {
             let draft = cron::CronTaskDraft::from_args(args, &ctx.root.display().to_string());
-            let mut revision = None;
-            if cron::script_management::wants_script(&draft) {
-                if let Some(port) = ctx.cron {
-                    revision = Some(
-                        port.create_binding(&draft)
-                            .map_err(|error| ToolOutput::err(&error.code, error.message))?,
-                    );
-                }
-            }
+            let revision = if cron::script_management::wants_script(&draft) {
+                let port = cron_port(ctx)?;
+                Some(
+                    port.create_binding(&draft)
+                        .map_err(|error| ToolOutput::err(&error.code, error.message))?,
+                )
+            } else {
+                None
+            };
             Ok(ApprovalPreview {
                 diff: None,
                 argv: None,
@@ -4850,9 +4850,14 @@ mod tests {
             "script": "a.sh", "script_body": "echo hi\n", "write_dirs": ["out"],
             "net_hosts": ["h.example.test"], "explanation": "说明"
         });
-        let preview =
-            approval_preview("cron_task_create", &args, &ctx(&root, &policy, &skills)).unwrap();
-        let task = preview.cron_task.unwrap();
+        let absent = approval_preview("cron_task_create", &args, &ctx(&root, &policy, &skills))
+            .err()
+            .expect("脚本审批需要实际端口");
+        assert_eq!(code_of(&absent), "tool_unknown");
+        let task = cron::create_preview(
+            &cron::CronTaskDraft::from_args(&args, root.to_str().unwrap()),
+            &cron::LocalNow::now(),
+        );
         assert_eq!(task["executor"], "script");
         assert_eq!(task["script"]["network"], "outbound_unrestricted");
         assert_eq!(task["script"]["body"], "echo hi\n");

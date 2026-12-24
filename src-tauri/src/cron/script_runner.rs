@@ -460,7 +460,7 @@ fn make_observed<'a>(
 }
 
 /// 意图写根 → canonicalize 后的绝对路径（必须在 vault 内，形状非法 / 越界返回 None）。
-fn canonical_write_roots(vault: &Path, write_dirs: &[String]) -> Option<Vec<String>> {
+pub(super) fn canonical_write_roots(vault: &Path, write_dirs: &[String]) -> Option<Vec<String>> {
     let mut roots: Vec<String> = Vec::new();
     for dir in write_dirs {
         let rel = Path::new(dir);
