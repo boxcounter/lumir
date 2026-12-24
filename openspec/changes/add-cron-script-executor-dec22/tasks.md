@@ -2,7 +2,7 @@
 
 > 节点 1：Alex 2026-12-22 的两项裁决与 2026-12-24 网络口径裁决已并入（脚本放 `.lumir/scripts/` + 写保护名单；批准卡改成批准能力清单、运行时由沙箱按声明强制；脚本能联网、`net_hosts` 非空仅声明用途不是白名单）。
 > 依赖 `add-cron-task-visibility-dec20` 先归档——它已于 2026-12-23 归档（对 cron 四条 requirement 的 MODIFIED 以归档后的 living 现行正文为基）；
-> 跨 vault 后台运行（`add-cron-cross-vault-run-dec21`）落地后脚本任务才在目标 vault 未打开时运行。本 change 不依赖它即可实现「目标 vault 已打开」的情形。
+> 跨 vault 后台运行已归档，脚本任务直接复用该能力；运行记录保留跨库显示名和场景。
 
 ## 0. 实现前探针（已于 2026-12-23 完成，结论已写回设计 / ADR / 本 tasks）
 
@@ -33,7 +33,7 @@
 
 ## 3. 脚本执行者
 
-- [x] 3.1 脚本运行器：构造目标 vault 的运行上下文 + argv `[interpreter, .lumir/scripts/<script>, ...script_args]` + 任务声明的 `timeout` + **按 `write_dirs` 收窄过的沙箱 spec**，直接调 `cli_run_sandboxed`（不经 turn 的工具调度）；与跨 vault change 共用同一个 vault 作用域构造点（未落地时先按当前 vault 根构造并留注释）
+- [x] 3.1 脚本运行器：构造目标 vault 的运行上下文 + argv `[interpreter, .lumir/scripts/<script>, ...script_args]` + 任务声明的 `timeout` + **按 `write_dirs` 收窄过的沙箱 spec**，直接调 `cli_run_sandboxed`（不经 turn 的工具调度）；与跨 vault change 共用同一个 vault 作用域构造点
 - [x] 3.2 判定短路：运行前只跑 `command_rules::evaluate` 的 `forbid` 判定（命中即拒绝），不调用 `decide_layers`、不调审查模型、不进批准闸；MUST NOT 接受 `escalate`
 - [x] 3.3 能力清单强制：可写根 = `write_dirs`（canonicalize 后必须在目标 vault 内，越界声明按非法项已在装载期丢弃）；网络两档——非空 `net_hosts` 按最小权限发射 `(allow network-outbound)`（仅主动出站、不受限制、仅声明用途，不发射 `(allow network-inbound)`），空 `net_hosts` 不发射网络放行规则、网络关闭；离线 loopback 与仅出站已在实现分支实测（见 0.2），真实网站外联 / TLS / 入站仍未实测；网络关闭时 MUST NOT 静默放行，无法强制时复用 `sandbox_unavailable` 并给清晰原因；授权凭据落在独立授权记录 `cron-script-approvals.json`（`script_sha256` 由 Lumir 从确认的 `script_body` 计算），仅由宿主确认通道写入，`net_hosts` 非空但无有效确认不得发起、禁止据主机名自动加权；沙箱级别非 `strict` 时不发起运行（跳过 + 归类 `sandbox_level_unsupported` + 人话）
 - [x] 3.4 运行时授权校验：先按任务 id 取授权记录并与当前配置意图逐项比对——授权记录缺失 / 损坏 / 当前意图相对授权记录扩或混合扩缩（vault 稳定 id / 脚本文件名 / 解释器 / 参数 / 写根 / 网络档任一扩或变更）⇒ `approval_required_for_script`；纯收窄（同任务 id、同脚本、解释器与参数不变，写目录按真实规范化子目录覆盖、网络按 `offline` ⊂ `outbound_unrestricted`）在加载 / 重载时由宿主先在写锁内原子收窄授权记录并持久化，持久化失败 ⇒ 不运行、重启不可恢复更宽权限；正文变化用 `fs_io::file_revision` 与授权记录里的确认指纹比对 ⇒ `fingerprint_mismatch`（两者分开）。不一致 ⇒ 不发起、不写 `last_fired`；脚本不存在 / 不可读各一条归类

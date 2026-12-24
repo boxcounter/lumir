@@ -3,9 +3,9 @@
 - Change ID: add-cron-cross-vault-run-dec21
 - 日期: 2026-12-21
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 上位决策: [ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 7 条；落地拆分第 3 项
+- 上位决策: [ADR 0015](../../../../docs/adr/0015-cron-task-delegation.md) 第 7 条；落地拆分第 3 项
 - 依据调查: 本机只读调查备忘录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/cross-vault-run-dec21.md`（241 行，git 外；打开：`open /Users/boxcounter/Code/Boxcounter/lumir/.local/reports/cross-vault-run-dec21.md`）
-- 依赖: [add-cron-task-visibility-dec20](../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（见「与在途 change 的衔接」；本 change 的 delta 正文已按归档后的 living 核对）；`add-cron-run-landing-dec22`（提交 f1f2bf86）与 `add-cron-hourly-schedule-dec21`（提交 cd158d82）亦已于 2026-12-23 归档，本 change 的 MODIFIED 底稿含它们并入的内容
+- 依赖: [add-cron-task-visibility-dec20](../../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md) 已于 2026-12-23 归档（见「与在途 change 的衔接」；本 change 的 delta 正文已按归档后的 living 核对）；`add-cron-run-landing-dec22`（提交 f1f2bf86）与 `add-cron-hourly-schedule-dec21`（提交 cd158d82）亦已于 2026-12-23 归档，本 change 的 MODIFIED 底稿含它们并入的内容
 
 ## 先看这里
 
@@ -30,7 +30,7 @@
    104 行）。
 3. **ADR 已经裁决。** ADR 0015 第 7 条：目标 vault 未打开时照常在后台运行，按目标 vault 装配上下文与权限，按目标
    vault 自己的权限档位处理越界动作，MUST NOT 切换用户当前 vault；用户点击 `notify-then-run` 通知时仍可切换。
-   该 ADR 的「落地拆分」第 3 项明写这一项各自走 OpenSpec（[ADR 0015](../../../docs/adr/0015-cron-task-delegation.md) 第 47、67–74 行），
+   该 ADR 的「落地拆分」第 3 项明写这一项各自走 OpenSpec（[ADR 0015](../../../../docs/adr/0015-cron-task-delegation.md) 第 47、67–74 行），
    因此本 change 不新写 ADR。
 4. **安全性由既有机制给出，不需要新写隔离代码。** 沙箱把「其他已登记 vault 的根」整体拒读拒写（备忘录 56–58 行；
    living spec `harness` 的「cli_run 沙箱」条）。后台运行以目标 vault 为根时，用户正打开的 vault 自动落进这一档。
@@ -64,7 +64,7 @@
 - **内容**：要读用户当前 vault，须目标 vault 的策略显式 `grants` 授权；授权后被授权 vault 自己的 `deny` 与 `.lumir/`
   只读保护照常生效。
 - **依据**：ADR 0011 第 4 节沙箱表「其他已登记 vault 的根目录（被 `grants` 授权者除外）」，与 Alex 2026-12-12 裁决采纳的
-  「vault 之间默认互不可见」（[ADR 0011](../../../docs/adr/0011-harness-sandbox-and-auto-review.md) 第 120 行）；
+  「vault 之间默认互不可见」（[ADR 0011](../../../../docs/adr/0011-harness-sandbox-and-auto-review.md) 第 120 行）；
   备忘录 56–58、129–130 行。
 - **被否备选**：① 让后台运行可读当前 vault（要新写跨 vault 授权逻辑，且推翻 ADR 0011 已裁决口径）；② 每次运行弹授权
   （无人值守不能挂起等批准）。
@@ -225,3 +225,31 @@
 3. **未验证项**（承接备忘录附录 236–241 行）：两个独立 Runtime 同时持有同一 vault 的会话时，`vault_patch` 的 revision CAS
    与会话级读账本是否等价；provider 闸在多个后台运行并发时的排队体验；超大 vault 上后台运行首次 `vault_list` /
    `vault_search` 的全量枚举耗时。三项都未测，实现期须先探针。
+
+## 节点 2 · 归档前（2026-12-24）
+
+本批有序链第 3 环，前为小时级调度，后为脚本执行者。**仅本批的验收例外**：Alex 原话「B」，即接受三项跨库独立原生观测、自动回归和隔离验证，不再重复未变的系统点击路径；未跑的非关键组合如实登记豁免。该选择不替代任何授权，不改长期规则。脚本执行者仍须另验离线写入、本机回环出站两个真实批准闭环。
+
+1. 节点 1：见上方 2026-12-22 的原话。目标库名排版后来已确认。四项探针与写安全收尾见 design 和 tasks。
+2. 独立评审：`xproof-review` 复核至 `6db15dc3`，建议 merge；`xassert-check` 另核文件判据。证据索引及本次增量复核见主仓 `.local/missions/cron-rejoin-dec24/close-review.md`。
+3. 清单 32 项均有处置；4.4、5.4、6.1 接受直接观测；6.2、6.3 仅部分真机复跑或反向实测，剩余部分按 B 豁免，不追认通过。
+4. 测量和真机分列如下。常驻内存沿用 2026-12-23 Alex 原话「1」的既有红灯处理，不上调阈值。该例外和 B 分开记录。
+5. 归档前 `node scripts/openspec-archive-check.mjs`、`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 和 `bash scripts/docs-check.sh` 读数见主仓 `.local/missions/cron-rejoin-dec24/before-archive.log`，归档队列唯一。
+
+| 状态 | 结果与证据（路径相对主仓） |
+|---|---|
+| implemented | 是，主线 `6db15dc3`；后端定向复跑 8 项、文件断言与前端单测 219 + 21 项，见 `.local/missions/cron-rejoin-dec24/` 下 `cross-back-integrator.log` 和 `cross-front-integrator.log`。 |
+| released | 否，本批不打包发布。 |
+| machine PASS | 非全绿。`cross-final-visual.log`：`GATE RESULT: 20/20 PASS（SKIP 0，沿用 1）`，退出码 0。`cross-all-local-target.log`：`GATE RESULT: 26/27 PASS（SKIP 0，沿用 0）`，退出码 1。冷启动中位数 133.21 ms；唯一超阈项常驻内存 258.67 MB（门禁 250 MB）。此前主线推送的 Rust 和性能检查各两次未获 macOS 运行机、零步骤，见同目录 `remote-checks.json`，不视为通过。 |
+| native PASS | 不声明套件 PASS。隔离验收副本使用合成库与模拟模型，分开核验静默运行、完成通知和未登记库。两次运行均仅在目标库留存会话，前台未保存文字、磁盘、标签、选区与焦点前后一致，未登记库未运行。见 `.local/acceptance/cron-20261224-1940/验收报告.md` 及三个场景目录的 `direct-checks.json`。未执行的系统点击、需人审批和前台切换不算通过。 |
+| archived | 归档前：否。归档后以文末实际审计为准。 |
+
+## 节点 2 · 归档后（2026-12-24）
+
+- archived：是，归档提交 `eab7d8c4`。包装器：`Totals: + 2, ~ 8, - 1, → 1`；`Specs updated successfully.`。完整输出与审计分别见主仓 `.local/missions/cron-rejoin-dec24/cross-archive-run.log`、`after-archive-audit.log`。
+- 归档后修链 4 处，校验 787 条链接全部可达；内置 skill 无变化。
+  - `6：../../../docs/adr/0015-cron-task-delegation.md → ../../../../docs/adr/0015-cron-task-delegation.md`（本提案行号）。
+  - `8：../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md → ../../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md`（本提案行号）。
+  - `33：../../../docs/adr/0015-cron-task-delegation.md → ../../../../docs/adr/0015-cron-task-delegation.md`（本提案行号）。
+  - `67：../../../docs/adr/0011-harness-sandbox-and-auto-review.md → ../../../../docs/adr/0011-harness-sandbox-and-auto-review.md`（本提案行号）。
+- `--archived`：PASS，9 条 MODIFIED，对比 222 段，人工恢复 0 段、声明认领 0 段。已移除本项队列记录；后续脚本增量完整保留跨库显示名条款与场景。

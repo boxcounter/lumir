@@ -2873,8 +2873,8 @@ MUST NOT 引入常态动画（因此 `prefers-reduced-motion` 无分支）。状
 
 #### Scenario: 无人值守 cron 不参与跨 vault 记录
 
-- **WHEN** 一个无人值守 / 定时 cron 运行针对非当前 vault 到点（后端结构上拒绝跨 vault 派发，隔离 runtime
-  也不发面板事件）
+- **WHEN** 一个无人值守 / 定时 cron 运行针对非当前 vault 到点（后台按目标 vault 装配并运行，隔离 runtime
+  不发面板事件）
 - **THEN** 任何 vault 的行与标题栏钮都不因这次运行改变；其完成提示仍走 cron 既有通知通道
 
 #### Scenario: 浮层收起时行标记不可见
@@ -2984,7 +2984,7 @@ MUST NOT 被改写（`vault_root` 保持原样），也 MUST NOT 重新分桶；
 
 ### Requirement: harness 工作区（vault 绝对根与路径边界）
 
-每个 harness 运行——交互会话、子代理运行、无人值守定时运行——SHALL 绑定一个**当前 vault**，三层语义 SHALL 取同一个 vault 根，MUST NOT 各自推导：上下文层注入绝对根与路径用法边界；执行层让 `cli_run` 子进程以该目录为工作目录；判定层用同一根解释相对写目标。
+每个 harness 运行——交互会话、子代理运行、无人值守定时运行——SHALL 绑定一个 vault 根，三层语义 SHALL 取同一个 vault 根，MUST NOT 各自推导：上下文层注入绝对根与路径用法边界；执行层让 `cli_run` 子进程以该目录为工作目录；判定层用同一根解释相对写目标。绑定的根按运行来源取：交互会话与子代理运行 = 发起时用户当前打开的 vault；无人值守定时运行 = 任务配置的目标 vault（可以不等于用户当前打开的 vault，见 `cron` 的「跨 vault 无人值守后台运行」）。本 capability 其余 requirement 里的「当前 vault」SHALL 按本条解释为**该次运行绑定的 vault 根**，MUST NOT 读成用户界面上当前打开的 vault。
 
 上下文层：装配系统上下文时 SHALL 注入一段「工作区」，逐字节含该 vault 的**绝对根路径**（`VaultScope.root` 的值，不是占位符、不是 `~` 展开形态），并写明两种路径的用法边界——`vault_*` 工具只接受与返回 vault 相对路径；`cli_run` 子进程从该目录启动，其相对路径因此就是 vault 内路径；vault 之外的目标用绝对路径表达。该段 SHALL 走固定段的既有装配路径：正文来自仓内模板 `src-tauri/src/harness/prompts/workspace-reference.md`，运行期代入根路径；装配清单（`session_open.assembly`）SHALL 记一条来源 `workspace`，`path` 为该模板的仓内相对路径（非 `null`、非绝对路径），`exists` 恒为 `true`，`bytes` 为**代入后**注入文本的字节数（因此与模板文件不逐字节相等）。
 
@@ -3012,6 +3012,12 @@ MUST NOT 被改写（`vault_root` 保持原样），也 MUST NOT 重新分桶；
 
 - **WHEN** 先后在 vault A 与 vault B 各发起一次新会话
 - **THEN** A 的运行只含 A 的绝对根、B 的运行只含 B 的绝对根；两次上下文互不出现对方的路径
+
+#### Scenario: 后台定时运行绑定目标 vault
+
+- **WHEN** 一次无人值守定时运行的目标 vault 是 B，而用户当前打开的是 A
+- **THEN** 该次运行的系统上下文只含 B 的绝对根（与该次运行的 `VaultScope.root` 逐字节一致），`cli_run` 的工作
+  目录是 B，权限判定按 B 的策略；A 的绝对根不出现在该次运行的上下文里；用户当前打开的 vault 仍是 A
 
 ### Requirement: 目录与路径发现（`vault_list`）
 
@@ -6693,6 +6699,8 @@ transcript 中的错误行 SHALL 在三个主题下带 ui-design-system「错误
 
 沙箱级别（见「沙箱级别与关闭出口」）不是 `off` 时，每次 `cli_run` SHALL 在 macOS Seatbelt 沙箱内执行：系统 SHALL 按当前 vault 的权限策略生成规则，经 `/usr/bin/sandbox-exec` 启动命令，限制 SHALL 覆盖命令派生的整棵进程树。规则 SHALL 拒绝读取：当前 vault 的 `deny` 路径；其他已登记 vault 的根目录（被 `grants` 授权者除外）；被授权 vault 自己策略文件里的 `deny` 路径。规则 SHALL 拒绝写入当前 vault 的 `.lumir/` 目录与**其他每个已登记 vault 的整个根目录**（含只读授权者：「互不可见」= 不可读也不可写；否则一个 vault 的命令能把另一个 vault 的沙箱关掉、把它的 deny 删掉、往里植入文件。例外：`grants` 以 `write` 授权的范围内（沙箱级别非 `off` 时），普通文件可写，但该 vault 的 `.lumir/` 与它自己的 deny 路径仍拒绝读写；当前 vault 嵌在某个已登记 vault 里时，对后者只拒写其 `.lumir/`）；SHALL 拒绝读取与写入 Lumir 的配置目录（注册表、其他 vault 的会话留存与 provider 密钥都在里面），并对它同样做祖先目录保护；SHALL 拒绝以祖先目录为源的 `clonefile`（它只检查源目录本身，克隆 vault 根或其父目录会把整棵子树带到规则覆盖不到的新路径下）。规则 SHALL 拒绝改名或删除每条 deny 路径、每个其他已登记 vault 的根、每个被授权 vault 的 deny 路径的各级祖先目录（一直到 `/`），使 deny 内容与 vault 之间的隔离不能经移动祖先目录（含 vault 的父目录与更高层目录）换到按旧路径生成的规则覆盖不到的位置下，同一次命令里也不行。规则 SHALL 拦截借助沙箱外程序代为执行的通道（至少包括向其他应用发送 Apple Events、经 LaunchServices 打开应用、提交 launchd 任务）。沙箱外已在运行、经 unix socket 或 TCP 接受命令的服务，以及宽松级别下写入以后会在沙箱外运行的位置，不在本 requirement 的拦截范围内，是已知限制（Alex 2026-12-13 裁决）。路径 SHALL 以参数形式传入规则，MUST NOT 拼接进规则文本。`cli_run` 的工作目录、环境变量处理、登录 shell PATH 注入、进程组与整体超时保持既有口径。沙箱无法建立时（`sandbox-exec` 不存在、规则生成失败、非 macOS 平台），`cli_run` SHALL 返回 `cli_sandbox_unavailable` 且 MUST NOT 执行命令，错误文案 SHALL 提示可由人把沙箱级别设为 `off`；任何批准、规则或档位都 MUST NOT 让命令在级别不是 `off` 时无沙箱执行。网络访问与上述拒绝项以外的读写不在本 requirement 限制之内。
 
+**后台跨 vault 运行**：无人值守定时运行按任务配置的目标 vault 装配沙箱规则——该次运行绑定的 vault（见「harness 工作区（vault 绝对根与路径边界）」）是规则里的「当前 vault」，它的策略文件、它的 `deny`、它的 `.lumir/` 只读保护照常生效；用户界面上当前打开的另一个 vault SHALL 落进「其他已登记 vault」而整体拒读拒写，除非目标 vault 的策略以 `grants` 显式授权（授权后被授权 vault 自己的 `deny` 与 `.lumir/` 只读保护照常生效）。本条 MUST NOT 因「用户正打开另一个 vault」而改用那个 vault 的策略生成规则。
+
 #### Scenario: deny 文件经命令也读不到
 
 - **WHEN** 当前 vault 的 `deny` 含 `finance/`，模型调用 `cli_run("cat", ["finance/q3.md"])`，以及 `cli_run("bash", ["-lc", "cat FINANCE/Q3.md"])`
@@ -6737,6 +6745,12 @@ transcript 中的错误行 SHALL 在三个主题下带 ui-design-system「错误
 
 - **WHEN** 沙箱规则生成失败（或运行平台不是 macOS），模型调用 `cli_run("ls", [])`
 - **THEN** 调用返回 `cli_sandbox_unavailable`，命令未被执行；即使审批档位为 `full` 或有 vault 命令规则 `allow` 命中，也不例外
+
+#### Scenario: 后台运行的沙箱以目标 vault 为当前 vault
+
+- **WHEN** 已登记 vault A 与 B，用户当前打开 A，一次无人值守定时运行以 B 为目标 vault 发起，B 的策略没有授权 A
+- **THEN** 该次运行的 `cli_run` 以 B 为工作目录、按 B 的策略生成规则；读 A 的文件、写 A 的文件、写 A 的 `.lumir/`
+  均以权限错误失败；A 的策略文件与 deny 不参与该次运行的规则；用户当前打开的 vault 仍是 A
 
 ### Requirement: 沙箱级别与关闭出口
 
