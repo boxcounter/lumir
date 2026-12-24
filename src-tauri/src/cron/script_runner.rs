@@ -32,8 +32,7 @@ use crate::harness::sandbox_spec;
 use crate::harness::tools::{cli_interpreter_available, cli_run_sandboxed_notify, ToolContext};
 use crate::policy::{Policy, SandboxMode};
 
-/// 脚本在目标库内的相对目录。
-const SCRIPT_DIR_REL: &str = ".lumir/scripts";
+use crate::fs_io::script_files;
 
 /// 目标库：根路径与稳定 id（由调用方按统一 vault 作用域构造点给出）。
 #[derive(Debug, Clone, Copy)]
@@ -223,7 +222,9 @@ pub(crate) fn run_script_in(
         return out.start_fail(C::SandboxLevelUnsupported);
     }
     // 3 forbid 短路（review 结论忽略，不接受 escalate）。
-    let script_rel = format!("{SCRIPT_DIR_REL}/{}", task.script);
+    let Ok(script_rel) = script_files::script_rel(&task.script) else {
+        return out.start_fail(C::ScriptUnreadable);
+    };
     let interpreter = task.interpreter.as_str();
     let mut argv = vec![interpreter.to_string(), script_rel.clone()];
     argv.extend(task.script_args.iter().cloned());
@@ -472,10 +473,13 @@ fn canonical_write_roots(vault: &Path, write_dirs: &[String]) -> Option<Vec<Stri
             return None;
         }
         let canonical = canonicalize_lenient(&vault.join(rel)).ok()?;
-        if !canonical.starts_with(vault) {
+        if canonical == vault
+            || !canonical.starts_with(vault)
+            || canonical.starts_with(vault.join(".lumir"))
+        {
             return None;
         }
-        let text = canonical.to_string_lossy().to_string();
+        let text = canonical.to_str()?.to_owned();
         if !roots.contains(&text) {
             roots.push(text);
         }
@@ -483,21 +487,10 @@ fn canonical_write_roots(vault: &Path, write_dirs: &[String]) -> Option<Vec<Stri
     Some(roots)
 }
 
-/// 脚本正文指纹：拒绝符号链接与非常规文件，读取走 fs_io::file_revision（含 50MB 上限）。
+/// 和宿主写入通道共用同一条指纹读取路径：逐段拒绝链接、文件类型检查与大小上限。
 fn script_fingerprint(vault: &Path, script: &str) -> Result<String, ScriptFailureCode> {
-    let rel = format!("{SCRIPT_DIR_REL}/{script}");
-    match std::fs::symlink_metadata(vault.join(&rel)) {
-        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
-            return Err(ScriptFailureCode::ScriptUnreadable)
-        }
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(ScriptFailureCode::ScriptMissing)
-        }
-        Err(_) => return Err(ScriptFailureCode::ScriptUnreadable),
-    }
-    crate::fs_io::file_revision(vault, &rel).map_err(|error| {
-        if error.code == "fs_not_found" {
+    crate::fs_io::script_files::script_revision(vault, script).map_err(|e| {
+        if e.code == "fs_not_found" {
             ScriptFailureCode::ScriptMissing
         } else {
             ScriptFailureCode::ScriptUnreadable
@@ -899,6 +892,22 @@ mod tests {
         assert!(!fx.vault.join("logs/o.txt").exists());
         fx.approve(&task);
         assert!(fx.run(&task).succeeded());
+    }
+
+    #[test]
+    fn script_directory_must_remain_the_managed_directory() {
+        let fx = Fx::new("script-dir");
+        let task = fx.task("a.sh", &["logs"], &[]);
+        fx.script("a.sh", "printf done > logs/result\n");
+        fx.approve(&task);
+        let dir = fx.vault.join(".lumir/scripts");
+        let other = fx.vault.join("other-scripts");
+        std::fs::rename(&dir, &other).unwrap();
+        std::os::unix::fs::symlink(&other, &dir).unwrap();
+        let result = fx.run(&task);
+        assert_eq!(code(&result), Some(ScriptFailureCode::ScriptUnreadable));
+        assert!(!result.started);
+        assert!(!fx.vault.join("logs/result").exists());
     }
 
     #[test]
