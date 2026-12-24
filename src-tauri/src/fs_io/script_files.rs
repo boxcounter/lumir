@@ -43,17 +43,17 @@ pub struct ScriptSnapshot {
     pub revision: String,
 }
 
-/// 脚本名形状校验：非空、不含 `/` 与 `\\`、不是 `.` / `..`、不以 `.` 开头（避开 dotfile 与
-/// 写核心的 `.{name}.lumir-…` tmp 名空间）、不含 NUL 与控制字符、长度不超过上限。
-/// 与任务配置装载期的校验（tasks 1.2）是两道独立防线：本函数是文件层的最后一道。
+/// 脚本名形状校验。先按配置层定义（tasks 1.2：非空、不含 `/`、不含 `..`——任意位置的子串都算）
+/// 收口；集成时改为共用配置层的同一函数。文件层额外保护：不含任何空白（含首尾与全角空格）、
+/// 不含 `\\`、不以 `.` 开头（避开 dotfile 与写核心的 `.{name}.lumir-…` tmp 名空间）、不含控制字符、
+/// 长度不超过上限。
 pub fn validate_script_name(name: &str) -> Result<(), CommandError> {
-    let invalid = name.is_empty()
+    let config_layer_invalid = name.is_empty() || name.contains('/') || name.contains("..");
+    let invalid = config_layer_invalid
         || name.len() > SCRIPT_NAME_MAX_BYTES
-        || name == "."
-        || name == ".."
         || name.starts_with('.')
-        || name.contains(['/', '\\'])
-        || name.chars().any(|c| c.is_control());
+        || name.contains('\\')
+        || name.chars().any(|c| c.is_control() || c.is_whitespace());
     if invalid {
         return Err(CommandError::new(
             "fs_name_invalid",
@@ -320,6 +320,17 @@ pub fn delete_script(
     name: &str,
     expected_revision: &str,
 ) -> Result<DeleteOutcome, CommandError> {
+    delete_script_inner(root, name, expected_revision, &|_, _| {})
+}
+
+/// [`delete_script`] 的本体。`after_park(parked, target)` 在「改名到 tmp」之后、「复核内容」之前
+/// 调用：生产传空操作；单测借它在这个窗口里模拟外部改写 / 原名被新建。
+fn delete_script_inner(
+    root: &Path,
+    name: &str,
+    expected_revision: &str,
+    after_park: &dyn Fn(&Path, &Path),
+) -> Result<DeleteOutcome, CommandError> {
     let _cas = cas_write_guard();
     let target = match existing_script(root, name) {
         Ok(target) => target,
@@ -342,6 +353,7 @@ pub fn delete_script(
         }
         return Err(io_failed("document_write_failed", name, e));
     }
+    after_park(&parked, &target);
     let recheck = std::fs::symlink_metadata(&parked)
         .ok()
         .filter(|m| m.file_type().is_file())
@@ -358,16 +370,41 @@ pub fn delete_script(
             Err(conflict())
         }
         Err(_) => {
-            let kept = parked
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            Err(CommandError::new(
-                "document_conflict",
-                format!("脚本 {name} 已被外部修改且原名已被占用，改动后的内容保留在 {kept}"),
-            ))
+            // 原名已被别人新建：不覆盖它。改动后的内容不能留在隐藏 tmp 名下（tmp 命中忽略集、
+            // 还会被超龄 ghost 清扫删掉），排他挂到同目录**可见**的恢复名上，再删 tmp。
+            match park_visible(dir, name, &parked) {
+                Some(recovered) => Err(CommandError::new(
+                    "document_conflict",
+                    format!(
+                        "脚本 {name} 已被外部修改，且原名已被新文件占用；未删除任何内容，改动后的内容已保存为 {SCRIPTS_DIR_REL}/{recovered}"
+                    ),
+                )),
+                None => Err(CommandError::new(
+                    "document_conflict",
+                    format!(
+                        "脚本 {name} 已被外部修改，且原名已被新文件占用；未删除任何内容，但无法另存为可见文件，改动后的内容仍在脚本目录的临时文件中"
+                    ),
+                )),
+            }
         }
     }
+}
+
+/// 把 `parked` 排他挂到 `<name>.recovered-<随机段>`（可见、不覆盖），成功后删除 `parked`，
+/// 返回恢复文件名。全部尝试失败 ⇒ `None`，`parked` 原样保留。
+fn park_visible(dir: &Path, name: &str, parked: &Path) -> Option<String> {
+    for _ in 0..16 {
+        let recovered = format!("{name}.recovered-{:08x}", rand::random::<u32>());
+        match std::fs::hard_link(parked, dir.join(&recovered)) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(parked);
+                return Some(recovered);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 #[cfg(test)]

@@ -54,6 +54,14 @@ fn names_must_be_flat_visible_and_bounded() {
         "a\\b",
         "x\0.sh",
         "x\n.sh",
+        "a..b.sh",
+        "x.sh..",
+        " ",
+        " x.sh",
+        "x.sh ",
+        "my script.sh",
+        "x\t.sh",
+        "x\u{3000}.sh",
         &long,
     ] {
         let err = validate_script_name(bad).unwrap_err();
@@ -257,4 +265,102 @@ fn script_directory_is_not_hidden_from_the_tree_scan() {
         crate::fs_io::IgnorePolicy::load(&v.0, &[".gitignore".to_string()], &defaults.ignore);
     assert!(!policy.hidden_hit(".lumir/scripts", true));
     assert!(!policy.hidden_hit(".lumir/scripts/x.sh", false));
+}
+
+/// 删除复核窗口内被外部改写：内容挂回原名，可恢复，错误明确为冲突。
+#[test]
+fn delete_recheck_mismatch_restores_the_original_name() {
+    let v = Vault::new();
+    let rev = create_script(&v.0, "x.sh", "v1\n").unwrap();
+    let err = delete_script_inner(&v.0, "x.sh", &rev, &|parked, _| {
+        std::fs::write(parked, "USER EDIT IN WINDOW\n").unwrap();
+    })
+    .unwrap_err();
+    assert_eq!(err.code, "document_conflict");
+    assert_eq!(
+        std::fs::read_to_string(v.scripts().join("x.sh")).unwrap(),
+        "USER EDIT IN WINDOW\n"
+    );
+    assert_eq!(v.entries(), vec!["x.sh".to_string()], "不留 tmp");
+}
+
+/// 复核不符且原名已被新建：两份内容都保留，改动后的内容落在可见的恢复名上，错误里点名。
+#[test]
+fn delete_recheck_mismatch_with_occupied_name_keeps_both_visible() {
+    let v = Vault::new();
+    let rev = create_script(&v.0, "x.sh", "v1\n").unwrap();
+    let err = delete_script_inner(&v.0, "x.sh", &rev, &|parked, target| {
+        std::fs::write(parked, "USER EDIT IN WINDOW\n").unwrap();
+        std::fs::write(target, "NEWCOMER\n").unwrap();
+    })
+    .unwrap_err();
+    assert_eq!(err.code, "document_conflict");
+    assert_eq!(
+        std::fs::read_to_string(v.scripts().join("x.sh")).unwrap(),
+        "NEWCOMER\n"
+    );
+    let names = v.entries();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(
+        names.iter().all(|n| !n.starts_with('.')),
+        "不留隐藏 tmp：{names:?}"
+    );
+    let recovered = names
+        .iter()
+        .find(|n| n.starts_with("x.sh.recovered-"))
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(v.scripts().join(recovered)).unwrap(),
+        "USER EDIT IN WINDOW\n"
+    );
+    assert!(err.message.contains(recovered.as_str()), "{}", err.message);
+}
+
+/// 写保护闸的分类参数：脚本类 `protected_kind=script`、策略类 `policy`，参数值不含路径；
+/// 别名链接与大小写变体按折平后的有效路径分类，不会落进另一类。`.lumir/agents` 不受保护。
+#[test]
+fn gate_reports_protected_kind_without_paths() {
+    let v = Vault::new();
+    create_script(&v.0, "x.sh", "echo\n").unwrap();
+    std::fs::write(v.0.join(".lumir/permissions.json"), "{\"deny\": []}").unwrap();
+    std::os::unix::fs::symlink(v.scripts(), v.0.join("alias")).unwrap();
+    std::os::unix::fs::symlink(v.0.join(".lumir"), v.0.join("lnk")).unwrap();
+    let kind = |rel: &str| {
+        crate::fs_io::gate_policy_file_for_agent(&v.0, rel)
+            .err()
+            .map(|e| {
+                assert_eq!(e.code, "policy_file_protected");
+                e.params.get("protected_kind").cloned().unwrap()
+            })
+    };
+    for rel in [
+        ".lumir/scripts/x.sh",
+        ".lumir/scripts",
+        "alias/x.sh",
+        "alias",
+        "lnk/scripts/new.sh",
+    ] {
+        assert_eq!(kind(rel).as_deref(), Some("script"), "{rel}");
+        let err = crate::fs_io::gate_policy_file_for_agent(&v.0, rel).unwrap_err();
+        assert!(
+            !err.message.contains("permissions_update"),
+            "{rel}: {}",
+            err.message
+        );
+    }
+    for rel in [
+        ".lumir/permissions.json",
+        ".lumir",
+        "lnk/permissions.json",
+        "lnk",
+    ] {
+        assert_eq!(kind(rel).as_deref(), Some("policy"), "{rel}");
+    }
+    for rel in [
+        ".lumir/agents/a.md",
+        "notes/x.sh",
+        ".lumir/scripts-old/x.sh",
+    ] {
+        assert_eq!(kind(rel), None, "{rel}");
+    }
 }

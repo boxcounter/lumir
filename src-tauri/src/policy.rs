@@ -1111,16 +1111,47 @@ pub fn subtree_has_denied(root: &Path, canon_dir: &Path) -> bool {
 /// （ADR 0016 第 2 节）。大小写不敏感，符号链接折平（经 [`effective_rel`]）——经别名链接指向
 /// 脚本目录的路径同样命中。只判路径，不判存在性：尚不存在的目的地照样拦。
 pub fn is_policy_file_or_ancestor(root: &Path, rel: &str) -> bool {
-    match effective_rel(root, rel) {
-        Some((effective, _)) => [fold(&effective), fold_legacy(&effective)]
-            .iter()
-            .any(|lowered| {
-                lowered == POLICY_REL
-                    || lowered == POLICY_DIR_REL
-                    || is_scripts_dir_or_descendant(lowered)
-            }),
-        None => false,
+    protected_kind(root, rel).is_some()
+}
+
+/// 写保护命中的类别：决定 `policy_file_protected` 的人话与 `protected_kind` 参数。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProtectedKind {
+    /// 策略文件或它的祖先目录 `.lumir`：经 `permissions_update` 变更。
+    Policy,
+    /// 宿主托管脚本目录及其后代：经定时任务的脚本确认入口变更。
+    Script,
+}
+
+impl ProtectedKind {
+    /// 给前端判别用的稳定参数值（不含任何路径）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Policy => "policy",
+            Self::Script => "script",
+        }
     }
+}
+
+/// 与 [`is_policy_file_or_ancestor`] 同一份判定（同一个 [`effective_rel`] 与 fold 结果），
+/// 只多回答「命中的是哪一类」。分类只在折平后的有效路径上做，别名链接 / 大小写变体不会
+/// 因字符串形态不同而落进另一类。策略类优先于脚本类（两者不可能同时命中，排序只作兜底）。
+pub fn protected_kind(root: &Path, rel: &str) -> Option<ProtectedKind> {
+    let (effective, _) = effective_rel(root, rel)?;
+    let folded = [fold(&effective), fold_legacy(&effective)];
+    if folded
+        .iter()
+        .any(|lowered| lowered == POLICY_REL || lowered == POLICY_DIR_REL)
+    {
+        return Some(ProtectedKind::Policy);
+    }
+    if folded
+        .iter()
+        .any(|lowered| is_scripts_dir_or_descendant(lowered))
+    {
+        return Some(ProtectedKind::Script);
+    }
+    None
 }
 
 /// 已折叠（小写化）的有效相对路径是否为 [`SCRIPTS_DIR_REL`] 本身或其后代。

@@ -6469,6 +6469,13 @@ mod tests {
                     || (args["path"] == ".LUMIR/Permissions.json" && code == "fs_not_found"),
                 "{tool} {args}: {out:?}"
             );
+            if code == "policy_file_protected" {
+                let message = out.value["message"].as_str().unwrap_or("");
+                assert!(
+                    message.contains("permissions_update"),
+                    "{tool} {args}: {message}"
+                );
+            }
         }
         assert_eq!(
             std::fs::read_to_string(root.join(".lumir/permissions.json")).unwrap(),
@@ -6589,6 +6596,19 @@ mod tests {
                     || (args["path"] == ".LUMIR/Scripts/X.SH" && code == "fs_not_found"),
                 "{tool} {args}: {out:?}"
             );
+            if code == "policy_file_protected" {
+                // 回送模型的人话按脚本类：不称策略文件、不指引 permissions_update。
+                let message = out.value["message"].as_str().unwrap_or("");
+                assert!(message.contains("定时任务脚本"), "{tool} {args}: {message}");
+                assert!(
+                    !message.contains("permissions_update"),
+                    "{tool} {args}: {message}"
+                );
+                assert!(
+                    !message.contains("权限策略文件"),
+                    "{tool} {args}: {message}"
+                );
+            }
         }
         assert_eq!(snapshot(), before, "脚本与移动源不得被改动");
         assert!(!root.join(".lumir/scripts/new.sh").exists());
@@ -6614,6 +6634,75 @@ mod tests {
             list.value.to_string().contains(".lumir/scripts/x.sh"),
             "{list:?}"
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// deny 与脚本目录重叠：deny 优先——读与既有目标按不存在（fs_not_found），新建目标按
+    /// policy_denied_path，不暴露「这是受保护脚本」；未被 deny 覆盖的脚本仍按脚本类保护。
+    #[test]
+    fn deny_overlapping_scripts_dir_stays_invisible() {
+        let (root, policy) = policy_vault("scripts-deny", &[".lumir/scripts/secret*"]);
+        let ctx = ctx(&root, &policy, &[]);
+        std::fs::create_dir_all(root.join(".lumir/scripts")).unwrap();
+        std::fs::write(
+            root.join(".lumir/scripts/secret.sh"),
+            "echo SECRET-SCRIPT\n",
+        )
+        .unwrap();
+        std::fs::write(root.join(".lumir/scripts/plain.sh"), "echo plain\n").unwrap();
+        let read = vault_read(
+            &serde_json::json!({"path": ".lumir/scripts/secret.sh"}),
+            &ctx,
+        );
+        assert_eq!(code_of(&read), "fs_not_found", "{read:?}");
+        let patch = execute(
+            "vault_patch",
+            &serde_json::json!({"path": ".lumir/scripts/secret.sh", "edits": [{"old_string": "echo", "new_string": "rm"}]}),
+            &ctx,
+            &|| false,
+        );
+        assert_eq!(code_of(&patch), "fs_not_found", "{patch:?}");
+        for (tool, args) in [
+            (
+                "vault_delete",
+                serde_json::json!({"path": ".lumir/scripts/secret.sh"}),
+            ),
+            (
+                "vault_move",
+                serde_json::json!({"path": ".lumir/scripts/secret.sh", "new_path": "x.sh"}),
+            ),
+        ] {
+            let out = execute(tool, &args, &ctx, &|| false);
+            assert_eq!(code_of(&out), "fs_not_found", "{tool}: {out:?}");
+        }
+        let create = execute(
+            "vault_create",
+            &serde_json::json!({"path": ".lumir/scripts/secret2.sh", "content": "x"}),
+            &ctx,
+            &|| false,
+        );
+        assert_eq!(code_of(&create), "policy_denied_path", "{create:?}");
+        let list = execute(
+            "vault_list",
+            &serde_json::json!({"path": ".lumir/scripts"}),
+            &ctx,
+            &|| false,
+        );
+        let listed = list.value.to_string();
+        assert!(!listed.contains("secret"), "{listed}");
+        assert!(listed.contains("plain.sh"), "{listed}");
+        let plain = execute(
+            "vault_delete",
+            &serde_json::json!({"path": ".lumir/scripts/plain.sh"}),
+            &ctx,
+            &|| false,
+        );
+        assert_eq!(code_of(&plain), "policy_file_protected", "{plain:?}");
+        assert_eq!(
+            std::fs::read_to_string(root.join(".lumir/scripts/secret.sh")).unwrap(),
+            "echo SECRET-SCRIPT\n"
+        );
+        assert!(root.join(".lumir/scripts/plain.sh").exists());
         std::fs::remove_dir_all(&root).ok();
     }
 

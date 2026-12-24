@@ -1017,19 +1017,25 @@ pub fn gate_subtree_for_agent(root: &Path, rel: &str) -> Result<(), CommandError
 /// 目录 `.lumir/scripts/` 及其后代（ADR 0016）⇒ `policy_file_protected`（不变量 2：agent 不能绕过人
 /// 改策略与已确认脚本）。读不受限，只拦写类工具。
 ///
-/// 文案沿用 D1238 原句（与 `src/copy-data.ts` 同源，本分支不动前端文案表）；脚本目录命中时句中
-/// 「permissions_update」的指引不准确，文案改写留给接入批准卡的那一批。
+/// 错误码两类共用；人话按 [`crate::policy::protected_kind`] 分类：策略类沿用 D1238 原句，脚本类
+/// 不提策略文件、不指引 `permissions_update`。`protected_kind`（`policy` / `script`）参数供前端
+/// 可靠判别，不含路径。
 pub fn gate_policy_file_for_agent(root: &Path, rel: &str) -> Result<(), CommandError> {
-    if crate::policy::is_policy_file_or_ancestor(root, rel) {
-        return Err(CommandError::new(
-            "policy_file_protected",
-            format!(
-                "{rel} 是权限策略文件（或其所在目录），写类工具不能改动它；请用 permissions_update 提出变更"
-            ),
-        )
-        .param("rel", rel));
-    }
-    Ok(())
+    use crate::policy::ProtectedKind;
+    let Some(kind) = crate::policy::protected_kind(root, rel) else {
+        return Ok(());
+    };
+    let message = match kind {
+        ProtectedKind::Policy => format!(
+            "{rel} 是权限策略文件（或其所在目录），写类工具不能改动它；请用 permissions_update 提出变更"
+        ),
+        ProtectedKind::Script => format!(
+            "{rel} 属于受保护的定时任务脚本，写类工具不能改动它；请通过定时任务的脚本确认入口提交修改"
+        ),
+    };
+    Err(CommandError::new("policy_file_protected", message)
+        .param("rel", rel)
+        .param("protected_kind", kind.as_str()))
 }
 
 /// 路径的父段（vault 相对，`/` 分隔）：`a/b/c` → `a/b`，无父段则空串。
