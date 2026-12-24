@@ -6488,6 +6488,14 @@ mod tests {
     /// 运行的 vault 工具据此在 B 内解析相对路径，A 的内容不在运行坐标里。
     #[test]
     fn vault_scope_for_target_binds_b_and_never_touches_a() {
+        // `vault_scope_for_target` 读配置（`config::load`）：必须隔离到临时 XDG 目录，不碰真实配置目录
+        // （缺这一步时本用例在无 XDG 环境下被 test_support 的真实目录守卫判红，与被测行为无关）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(std::env::temp_dir().join(format!(
+            "lumir-scope-for-target-xdg-{}-{:016x}",
+            std::process::id(),
+            rand::random::<u64>()
+        )));
         let a = policy_vault("scope-a", None);
         let b = policy_vault("scope-b", None);
         std::fs::write(a.join("a.md"), "A 的内容").unwrap();

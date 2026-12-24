@@ -6160,3 +6160,93 @@ test("do: simulateNotificationTap（动作级）：从台账取 request_id → �
     else process.env.LUMIR_ACCEPTANCE_BUNDLE = previousBundle;
   }
 });
+
+// ---------------------------------------------------------------------------
+// 场景 1333–1335（change add-cron-cross-vault-run-dec21 §6.3）新文件断言的反向必红实测（离线）。
+// 判定本体与真机同一条：file.jsonl → findJsonlRecord（字段序无关）、file.count → matcher + 行计数、
+// file.has → matcher 子串。逐条：正确合成输入判绿、必须让它 FAIL 的变异输入判红，两次读数进证据。
+// 全在 os.tmpdir() 下跑，不碰真机 / 验收 vault。
+// ---------------------------------------------------------------------------
+
+/** 一条 JSONL 日志行（logging.rs 的 field_text 把布尔/数值转字符串，字段按字母序落盘）。 */
+function cronLogLine(fields) {
+  return `${JSON.stringify(fields)}\n`;
+}
+
+/** 红/绿对子：同一判据分别喂正确输入（判绿）与变异输入（判红）。 */
+async function redGreen(root, label, expectSpec, { green, red }) {
+  const runCase = (name, content) =>
+    drive(root, {
+      steps: [
+        { name, do: "vaultWrite", file: "probe.jsonl", content },
+        { name: label, expect: [{ label, file: { path: "probe.jsonl", ...expectSpec } }] },
+      ],
+    });
+  const g = await runCase("正确输入", green);
+  assert.equal(g.status, "PASS", `${label}：正确输入应判绿，实际 ${JSON.stringify(g.records)}`);
+  const r = await runCase("变异输入", red);
+  assert.equal(r.status, "FAIL", `${label}：变异输入必须判红，实际 ${JSON.stringify(r.records)}`);
+  assert.ok(r.records.some((rec) => !rec.ok), `${label}：应有一条 FAIL 记录`);
+}
+
+test("反向必红 1333：cron_run_started / cron_run_finished 的 jsonl 判据（task 错 / ok 不符都判红）", async () => {
+  const root = tmpRoot("rr-1333-run");
+  useTmpEnv(root);
+  await redGreen(root, "cron_run_started", { jsonl: { event: "cron_run_started", task: "acc-cron-cross-silent" } }, {
+    green: cronLogLine({ event: "cron_run_started", task: "acc-cron-cross-silent" }),
+    red: cronLogLine({ event: "cron_run_started", task: "acc-cron-cross-run" }),
+  });
+  await redGreen(root, "cron_run_finished ok=true", { jsonl: { event: "cron_run_finished", task: "acc-cron-cross-silent", ok: "true" } }, {
+    green: cronLogLine({ event: "cron_run_finished", ok: "true", task: "acc-cron-cross-silent" }),
+    red: cronLogLine({ event: "cron_run_finished", ok: "false", task: "acc-cron-cross-silent" }),
+  });
+});
+
+test("反向必红 1333：silent 零通知 count=0、A 目录不含 prompt count=0、会话留存含 prompt（注入即红）", async () => {
+  const root = tmpRoot("rr-1333-count");
+  useTmpEnv(root);
+  await redGreen(root, "全程零 cron_notified", { count: { pattern: '"event":"cron_notified"', exact: 0 } }, {
+    green: cronLogLine({ event: "cron_run_started", task: "t" }) + cronLogLine({ event: "cron_run_finished", ok: "true", task: "t" }),
+    red: cronLogLine({ event: "cron_notified", kind: "result", task: "t" }),
+  });
+  await redGreen(root, "A 目录不含跨 vault prompt", { count: { pattern: "CRON-CROSS-SILENT-PROBE", exact: 0 } }, {
+    green: cronLogLine({ event: "cron_run_finished", ok: "true", task: "t" }),
+    red: '"CRON-CROSS-SILENT-PROBE" 落进 A 的会话\n',
+  });
+  await redGreen(root, "会话留存含 prompt（has）", { has: "CRON-CROSS-SILENT-PROBE" }, {
+    green: '{"text":"CRON-CROSS-SILENT-PROBE 在 B 里运行"}\n',
+    red: '{"text":"别的 prompt"}\n',
+  });
+});
+
+test("反向必红 1334：cron_notified(kind=result) 命中，kind=trigger 正则与 result 有区分度", async () => {
+  const root = tmpRoot("rr-1334-notify");
+  useTmpEnv(root);
+  await redGreen(root, "结果通知 kind=result", { jsonl: { event: "cron_notified", kind: "result" } }, {
+    green: cronLogLine({ event: "cron_notified", kind: "result", task: "acc-cron-cross-run" }),
+    red: cronLogLine({ event: "cron_notified", kind: "trigger", task: "acc-cron-cross-run" }),
+  });
+  // 1334 的「不投到点通知」用正则 count=0：正则必须命中 trigger、放过 result（区分度）。
+  const triggerCount = { count: { pattern: '/^.*"event":"cron_notified".*"kind":"trigger".*$/', exact: 0 } };
+  await redGreen(root, "无到点通知（正则 count=0）", triggerCount, {
+    green: cronLogLine({ event: "cron_notified", kind: "result", task: "acc-cron-cross-run" }),
+    red: cronLogLine({ event: "cron_notified", kind: "trigger", task: "acc-cron-cross-run" }),
+  });
+});
+
+test("反向必红 1335：cron_run_skipped(vault_unregistered)、零 started、零 last_fired", async () => {
+  const root = tmpRoot("rr-1335-skip");
+  useTmpEnv(root);
+  await redGreen(root, "未登记跳过", { jsonl: { event: "cron_run_skipped", task: "acc-cron-cross-fresh", reason: "vault_unregistered" } }, {
+    green: cronLogLine({ event: "cron_run_skipped", reason: "vault_unregistered", task: "acc-cron-cross-fresh" }),
+    red: cronLogLine({ event: "cron_run_skipped", reason: "busy", task: "acc-cron-cross-fresh" }),
+  });
+  await redGreen(root, "不发起运行（零 started）", { count: { pattern: '"event":"cron_run_started"', exact: 0 } }, {
+    green: cronLogLine({ event: "cron_run_skipped", reason: "vault_unregistered", task: "t" }),
+    red: cronLogLine({ event: "cron_run_started", task: "t" }),
+  });
+  await redGreen(root, "不写 last_fired（零）", { count: { pattern: '"last_fired"', exact: 0 } }, {
+    green: '{"tasks":{}}\n',
+    red: '{"last_fired":"2026-12-21","tasks":{}}\n',
+  });
+});

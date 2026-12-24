@@ -232,7 +232,35 @@ impl VaultInner {
     }
 }
 
+/// 仅测试：前台 vault 状态的可比快照（root / 稳定 id / 世代号 / watcher 身份 / 链接索引指纹 / 启动恢复态）。
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct VaultStateSnapshot {
+    pub root: Option<PathBuf>,
+    pub vault_id: Option<String>,
+    pub generation: u64,
+    pub watcher: Option<usize>,
+    pub graph: String,
+    pub notice: Option<String>,
+    pub restore_pending: bool,
+}
+
 impl VaultState {
+    /// 仅测试：一次持锁取全部前台字段（跨 vault 后台运行装配前后各取一次，断言逐字段相等）。
+    #[cfg(test)]
+    pub(crate) fn test_snapshot(&self) -> VaultStateSnapshot {
+        let inner = self.inner.lock().expect("vault state poisoned");
+        VaultStateSnapshot {
+            root: inner.vault.as_ref().map(|v| v.root.clone()),
+            vault_id: inner.vault.as_ref().map(|v| v.vault_id.clone()),
+            generation: inner.generation,
+            watcher: inner.watcher.as_ref().map(|w| w.identity()),
+            graph: inner.graph.fingerprint(),
+            notice: inner.notice.clone(),
+            restore_pending: inner.restore_pending,
+        }
+    }
+
     /// 进入恢复进行态并记下当前世代（启动恢复线程的起点）。
     pub fn begin_restore(&self) -> u64 {
         let mut inner = self.inner.lock().expect("vault state poisoned");

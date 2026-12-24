@@ -465,3 +465,32 @@ test("跨 vault：时间线行带目标 vault 显示名，失败详情带该次�
   const local = task([run({ status: "failed", failure: { step: "run", reason: "model" } })]);
   assert.equal(failureDetail(local, 0).vault, null);
 });
+
+// 反向必红（change add-cron-cross-vault-run-dec21 D6 可见面）：显示名 / 未登记 / ask 档三条判据
+// 各配正反输入；旧读数缺键（vault_name / run.vault 为 undefined）归一成 null，不 crash 也不误显。
+test("跨 vault 可见面反向必红：三条判据的正反输入与旧读数缺键归一", () => {
+  // 显示名：目标 vault ≠ 当前 vault（vault_name 在场）→ 显示；null（当前 vault）→ 不显示。
+  assert.equal(taskRows([task([], { id: "cross", name: "跨库", vault_name: "另一个库" })])[0].vault, "另一个库");
+  assert.equal(taskRows([task([], { id: "cur", name: "当前库", vault_name: null })])[0].vault, null);
+  // 旧读数缺键（后端旧版本不产 vault_name）→ 归一 null，不误显、不 crash。
+  const legacyTask = task([], { id: "legacy", name: "旧读数" });
+  delete (legacyTask as { vault_name?: string | null }).vault_name;
+  assert.equal(taskRows([legacyTask])[0].vault, null);
+
+  // 未登记人话：true 在场、false 缺席。
+  const fresh = taskRows([task([], { id: "f", name: "x", vault_unregistered: true })])[0];
+  assert.equal(fresh.unregisteredHint, "这个 vault 还没在 Lumir 里打开过，打开一次后任务才会运行");
+  assert.equal(taskRows([task([], { id: "g", name: "y" })])[0].unregisteredHint, null);
+
+  // ask 档人话：true 在场、false 缺席。
+  const ask = taskRows([task([], { id: "h", name: "z", vault_ask_tier: true })])[0];
+  assert.equal(ask.askTierHint, "后台运行时，需要你确认的操作不会执行");
+  assert.equal(taskRows([task([], { id: "i", name: "w" })])[0].askTierHint, null);
+
+  // 失败详情 / 时间线的 vault：run.vault 在场即点名、缺键（旧读数）归一 null。
+  const failed = task([run({ started_at: at(9, 0), status: "failed", failure: { step: "run", reason: "model" }, vault: "另一个库" })]);
+  assert.equal(failureDetail(failed, 0).vault, "另一个库");
+  const legacyRunTask = task([run({ started_at: at(9, 0), status: "failed", failure: { step: "run", reason: "model" } })]);
+  delete (legacyRunTask.runs[0] as { vault?: string | null }).vault;
+  assert.equal(failureDetail(legacyRunTask, 0).vault, null);
+});
