@@ -3739,6 +3739,37 @@ const COPY_TABLE = {
   // D1479（change add-hourly-approval-card-schedule-dec23）：小时级调度摘要的英文单数——
   // 中文无单复数区分、恒用 D1467；英文单数「Every hour」不带数字。
   D1479: { zh: "每 1 小时（自 {time} 起）", en: "Every hour (from {time})" },
+  // D1490–D1519（change add-cron-script-executor-dec22）：脚本任务批准卡与行内摘要。
+  D1490: { zh: "定时任务变更：批准的是能力清单；确认后运行期不再逐次询问", en: "Scheduled task change: you are approving the capability list; once confirmed, runs will not ask again." },
+  D1491: { zh: "能力清单", en: "Capabilities" },
+  D1492: { zh: "可写目录", en: "Writable folders" },
+  D1493: { zh: "运行时强制", en: "Enforced at run time" },
+  D1494: { zh: "不可写入任何目录（运行时强制）", en: "No writable folders (enforced at run time)" },
+  D1495: { zh: "网络", en: "Network" },
+  D1496: { zh: "网络关闭（运行时强制）", en: "Network off (enforced at run time)" },
+  D1497: { zh: "网络不受限制：脚本可访问任意主机", en: "Network unrestricted: the script can reach any host" },
+  D1498: { zh: "对可读数据的外发风险：脚本能读到的内容可能被发往任意主机", en: "Exfiltration risk: anything the script can read may be sent to any host" },
+  D1499: { zh: "声明的用途主机（仅说明用途，不是白名单，运行时不限制）：{hosts}", en: "Declared hosts (purpose only, not an allowlist, not enforced): {hosts}" },
+  D1500: { zh: "agent 说明", en: "Agent's explanation" },
+  D1501: { zh: "仅供理解，不是保证", en: "For understanding only, not a guarantee" },
+  D1502: { zh: "敏感命令（仅提示，不阻断确认）", en: "Sensitive commands (notice only, does not block)" },
+  D1503: { zh: "未发现敏感命令", en: "No sensitive commands found" },
+  D1504: { zh: "扫描失败（仅提示，不阻断）：请自行查看脚本全文", en: "Scan failed (notice only): review the full script yourself" },
+  D1505: { zh: "第 {line} 行：{command}", en: "Line {line}: {command}" },
+  D1506: { zh: "脚本全文", en: "Full script" },
+  D1507: { zh: "脚本", en: "Script" },
+  D1508: { zh: "解释器", en: "Interpreter" },
+  D1509: { zh: "参数", en: "Arguments" },
+  D1510: { zh: "超时", en: "Timeout" },
+  D1511: { zh: "{seconds} 秒", en: "{seconds} s" },
+  D1512: { zh: "批准对象", en: "What you approve" },
+  D1513: { zh: "新建脚本任务及上面的全部能力", en: "A new script task with all capabilities above" },
+  D1514: { zh: "内容变更（能力清单不变）", en: "Content change (capabilities unchanged)" },
+  D1515: { zh: "新增的能力", en: "Added capabilities" },
+  D1516: { zh: "新增可写目录：{dirs}", en: "New writable folders: {dirs}" },
+  D1517: { zh: "网络：离线 → 不受限出站（可访问任意主机，有外发风险）", en: "Network: offline → unrestricted outbound (any host, exfiltration risk)" },
+  D1518: { zh: "批准信息不完整或互相矛盾，不能采纳，只能拒绝", en: "Approval details are incomplete or inconsistent. You can only reject it." },
+  D1519: { zh: "联网不受限", en: "network unrestricted" },
 
   // D1520–D1539（change add-cron-script-executor-dec22 §5.4）：脚本任务在任务面板里的可见面——
   // 「脚本」标记、退出码与耗时读数、失败归类的人话、写越界被拒位置。

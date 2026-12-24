@@ -1284,6 +1284,114 @@
   font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
   color: var(--text-3);
 }
+/* 脚本任务批准卡（change add-cron-script-executor-dec22）：按卡实际宽度（container query）
+   适配窄列；网络不受限用既有警示色醒目呈现。**不新增配色、不引入 overflow 容器**——脚本全文
+   软换行（不横滚），以免新增未登记的滚动面。 */
+.lumir-hp-approval[data-cron-script] {
+  container-type: inline-size;
+}
+.lumir-hp-approval[data-cron-script] .lumir-hp-approval-title,
+.lumir-hp-approval[data-cron-script] .lumir-hp-cron-kv dd {
+  overflow-wrap: anywhere;
+}
+.lumir-hp-approval[data-cron-script] .lumir-hp-approval-actions {
+  flex-wrap: wrap;
+}
+.lumir-hp-approval[data-cron-script] .lumir-hp-approval-actions button {
+  white-space: nowrap;
+}
+.lumir-hp-approval-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.lumir-hp-script-caps,
+.lumir-hp-script-subject,
+.lumir-hp-script-explain,
+.lumir-hp-script-scan {
+  margin: 0 0 var(--sp-3);
+  font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
+}
+.lumir-hp-script-head {
+  margin-bottom: 2px;
+  color: var(--text-2);
+  font-weight: var(--fw-semibold);
+}
+.lumir-hp-script-disclaimer {
+  margin-left: var(--sp-2);
+  font-weight: var(--fw-regular);
+  color: var(--text-3);
+}
+.lumir-hp-script-cap-list,
+.lumir-hp-script-scan-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lumir-hp-script-cap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-2);
+  align-items: baseline;
+}
+.lumir-hp-script-cap-kind,
+.lumir-hp-script-cap-tag {
+  color: var(--text-3);
+}
+.lumir-hp-script-cap-val,
+.lumir-hp-script-hit {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.lumir-hp-script-net {
+  margin-top: 2px;
+}
+.lumir-hp-script-risk,
+.lumir-hp-script-invalid {
+  margin-top: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--r6);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.lumir-hp-script-invalid {
+  margin: 0 0 var(--sp-3);
+  font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
+}
+.lumir-hp-script-risk-main {
+  display: block;
+}
+.lumir-hp-script-hosts {
+  color: var(--text-2);
+}
+.lumir-hp-script-subject-item.is-risk {
+  color: var(--danger);
+}
+.lumir-hp-script-body {
+  margin: 0 0 var(--sp-2);
+  font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
+}
+.lumir-hp-script-summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+.lumir-hp-script-pre {
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2) var(--sp-3);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--content-bg);
+  border-radius: var(--r6);
+}
+@container (max-width: 240px) {
+  .lumir-hp-approval[data-cron-script] .lumir-hp-cron-kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lumir-hp-approval[data-cron-script] .lumir-hp-cron-kv dt {
+    text-align: left;
+  }
+}
 /* 策略变更批准卡（change add-vault-permission-policy-dec12 design §5.2）：判定依据行之后的逐条
    「变更 + 效果」列表。一条一行（模式原样等宽，长模式软换行不撑出横向滚动）；零匹配的拼写提示
    是次级灰一行。**不新增配色、不引入 overflow 容器**。 */

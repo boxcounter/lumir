@@ -132,7 +132,7 @@ export const CONTROLS: readonly Control[] = [
   ]),
   ...controls("harness transcript 里的折叠头 / 复制钮 / 撤回钮（消息 chrome，不是消息内容）", [
     ".lumir-hp-tool-summary", ".lumir-hp-compact summary", ".lumir-hp-think-head", ".lumir-hp-termwrap > .lumir-hp-tool-row[role=\"button\"]",
-    ".lumir-hp-web-detail-toggle", ".lumir-hp-copy", ".lumir-hp-withdraw", ".lumir-hp-withdraw-yes", ".lumir-hp-withdraw-no",
+    ".lumir-hp-web-detail-toggle", ".lumir-hp-script-summary", ".lumir-hp-copy", ".lumir-hp-withdraw", ".lumir-hp-withdraw-yes", ".lumir-hp-withdraw-no",
   ]),
   ...controls("cron 任务面板的行主动作、行尾菜单、折叠头与失败详情动作（<button>）", [
     ".cron-row-main",

@@ -1347,7 +1347,7 @@ function webHealthText(metadata: WebAuditMetadata): string | null {
  *  自己的时钟算好的结果，MUST NOT 在前端重算。`op = "remove"` 时只有 `id` 与 `at`
  *  （任务可能已不存在 ⇒ `at` 缺席）。 */
 export interface CronTaskPreview {
-  op: "create" | "remove";
+  op: "create" | "remove" | "confirm_script";
   id: string;
   at?: string | undefined;
   days?: string[] | undefined;
@@ -1357,6 +1357,108 @@ export interface CronTaskPreview {
   vault?: string | undefined;
   prompt?: string | undefined;
   skip_today?: boolean | undefined;
+  /** 脚本任务预览（change add-cron-script-executor-dec22，与 script-consent 约定的形状）：
+   *  `executor = "script"` 时在场；形状不全或互相矛盾时 `invalid = true`——卡片 MUST 禁用采纳、
+   *  只留拒绝（关键授权说明缺失时不降级呈现）。 */
+  script?: ScriptTaskPreview | undefined;
+}
+
+export type ScriptNetwork = "offline" | "outbound_unrestricted";
+export interface ScriptTaskPreview {
+  invalid: boolean;
+  name: string;
+  interpreter: string;
+  args: string[];
+  timeout: number | undefined;
+  write_dirs: string[];
+  net_hosts: string[];
+  network: ScriptNetwork;
+  explanation: string;
+  scan: { status: "ok" | "failed"; hits: { line: number; command: string }[] };
+  body: string;
+  change?: {
+    kind: "new" | "content" | "expand";
+    added_write_dirs: string[];
+    network_from: ScriptNetwork;
+    network_to: ScriptNetwork;
+  } | undefined;
+}
+
+function stringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.every((item) => typeof item === "string") ? (value as string[]) : undefined;
+}
+function scriptNetwork(value: unknown): ScriptNetwork | undefined {
+  return value === "offline" || value === "outbound_unrestricted" ? value : undefined;
+}
+
+/** 脚本预览解析：权限字段（write_dirs / net_hosts / network）、脚本名与正文缺一即 invalid；
+ *  network 与 net_hosts 空 / 非空不一致、change 与 network 不一致也判 invalid。invalid 时网络一律按
+ *  「不受限」呈现（宁严）。扫描缺失或失败只是提示，不影响 invalid。 */
+export function parseScriptTaskPreview(value: unknown, op: CronTaskPreview["op"]): ScriptTaskPreview {
+  const raw = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+  let invalid = typeof value !== "object" || value === null;
+  const name = typeof raw.name === "string" ? raw.name : "";
+  const body = typeof raw.body === "string" ? raw.body : "";
+  if (name === "" || typeof raw.body !== "string") invalid = true;
+  const writeDirs = stringArray(raw.write_dirs);
+  const netHosts = stringArray(raw.net_hosts);
+  const declared = scriptNetwork(raw.network);
+  if (writeDirs === undefined || netHosts === undefined || declared === undefined) invalid = true;
+  if (declared !== undefined && netHosts !== undefined) {
+    if ((declared === "offline") !== (netHosts.length === 0)) invalid = true;
+  }
+  const args = stringArray(raw.args ?? []);
+  if (args === undefined) invalid = true;
+  const timeout =
+    typeof raw.timeout === "number" && Number.isInteger(raw.timeout) && raw.timeout >= 1 && raw.timeout <= 1800
+      ? raw.timeout
+      : undefined;
+  if (raw.timeout !== undefined && timeout === undefined) invalid = true;
+  const scanRaw = typeof raw.scan === "object" && raw.scan !== null ? (raw.scan as Record<string, unknown>) : {};
+  const hits = Array.isArray(scanRaw.hits)
+    ? scanRaw.hits.flatMap((hit) => {
+        if (typeof hit !== "object" || hit === null) return [];
+        const h = hit as Record<string, unknown>;
+        return typeof h.line === "number" && typeof h.command === "string"
+          ? [{ line: h.line, command: h.command }]
+          : [];
+      })
+    : [];
+  const scanStatus = scanRaw.status === "ok" && Array.isArray(scanRaw.hits) ? "ok" : "failed";
+  let change: ScriptTaskPreview["change"];
+  if (raw.change !== undefined) {
+    const c = typeof raw.change === "object" && raw.change !== null ? (raw.change as Record<string, unknown>) : {};
+    const kind = c.kind === "new" || c.kind === "content" || c.kind === "expand" ? c.kind : undefined;
+    const added = stringArray(c.added_write_dirs ?? []);
+    const from = scriptNetwork(c.network_from);
+    const to = scriptNetwork(c.network_to);
+    if (kind === undefined || added === undefined || from === undefined || to === undefined) {
+      invalid = true;
+    } else {
+      if (declared !== undefined && to !== declared) invalid = true;
+      if (kind === "content" && (added.length > 0 || from !== to)) invalid = true;
+      if (kind === "expand" && added.length === 0 && !(from === "offline" && to === "outbound_unrestricted")) invalid = true;
+      change = { kind, added_write_dirs: added, network_from: from, network_to: to };
+    }
+  } else if (op === "confirm_script") {
+    // 重新确认必须带宿主算好的批准对象；缺了就说不清在批什么。
+    invalid = true;
+  }
+  return {
+    invalid,
+    name,
+    interpreter: typeof raw.interpreter === "string" ? raw.interpreter : "",
+    args: args ?? [],
+    timeout,
+    write_dirs: writeDirs ?? [],
+    net_hosts: netHosts ?? [],
+    network: invalid ? "outbound_unrestricted" : (declared ?? "outbound_unrestricted"),
+    explanation: typeof raw.explanation === "string" ? raw.explanation : "",
+    scan: { status: scanStatus, hits },
+    body,
+    change,
+  };
 }
 
 /** 定时任务预览的宽容解析（事件 / 快照两条入口同一份）：形状不合 / 未知 op ⇒ `undefined`
@@ -1364,9 +1466,18 @@ export interface CronTaskPreview {
 export function parseCronTaskPreview(value: unknown): CronTaskPreview | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const raw = value as Record<string, unknown>;
-  const op = raw.op === "create" ? "create" : raw.op === "remove" ? "remove" : undefined;
+  const op =
+    raw.op === "create"
+      ? "create"
+      : raw.op === "remove"
+        ? "remove"
+        : raw.op === "confirm_script"
+          ? "confirm_script"
+          : undefined;
   if (op === undefined) return undefined;
+  const isScript = raw.executor === "script" || raw.script !== undefined || op === "confirm_script";
   return {
+    script: isScript ? parseScriptTaskPreview(raw.script, op) : undefined,
     op,
     id: typeof raw.id === "string" ? raw.id : "",
     at: typeof raw.at === "string" ? raw.at : undefined,
@@ -1794,11 +1905,26 @@ function renderCronTaskBlock(el: HTMLElement, preview: CronTaskPreview): void {
         : cronValueLabel(CRON_SESSION_COPY, preview.session),
     );
     addRow("D527", preview.vault);
+  } else if (preview.op === "confirm_script") {
+    addRow("D528", preview.id);
+    addRow("D527", preview.vault);
   } else {
     addRow("D528", preview.id);
     addRow("D523", preview.at);
   }
+  const script = preview.script;
+  if (script !== undefined) {
+    addRow("D1507", script.name);
+    addRow("D1508", script.interpreter);
+    addRow("D1509", script.args.length > 0 ? formatArgv(script.args) : undefined);
+    addRow("D1510", script.timeout === undefined ? undefined : t("D1511", { seconds: script.timeout }));
+  }
   if (kv.childElementCount > 0) nodes.push(kv);
+  if (script !== undefined) {
+    nodes.push(...renderScriptBlock(el, script));
+    el.replaceChildren(...nodes);
+    return;
+  }
   if (preview.op === "create" && preview.prompt !== undefined && preview.prompt !== "") {
     const pre = document.createElement("pre");
     pre.className = "lumir-hp-argv lumir-hp-cron-prompt";
@@ -1825,6 +1951,99 @@ function renderCronTaskBlock(el: HTMLElement, preview: CronTaskPreview): void {
     nodes.push(note);
   }
   el.replaceChildren(...nodes);
+}
+
+/** 脚本任务批准块（change add-cron-script-executor-dec22，spec「脚本任务的批准卡呈现」四项）：
+ *  能力清单（逐项标注是否运行时强制；不受限网络醒目警示，主机列表只作用途声明）→ 批准对象 →
+ *  agent 说明（固定标注）→ 敏感命令提示（仅提示）→ 默认折叠的脚本全文（原生 <details>）。
+ *  纯呈现：取值只来自批准载荷。随语言重跑时保留全文展开态。 */
+function renderScriptBlock(host: HTMLElement, script: ScriptTaskPreview): Node[] {
+  const wasOpen = host.querySelector<HTMLDetailsElement>(".lumir-hp-script-body")?.open ?? false;
+  const nodes: Node[] = [];
+  const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
+    const node = document.createElement(tag);
+    node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  if (script.invalid) {
+    const bad = mk("div", "lumir-hp-script-invalid", t("D1518"));
+    bad.setAttribute("role", "alert");
+    nodes.push(bad);
+  }
+  // 能力清单
+  const caps = mk("section", "lumir-hp-script-caps");
+  caps.append(mk("div", "lumir-hp-script-head", t("D1491")));
+  const list = mk("ul", "lumir-hp-script-cap-list");
+  if (script.write_dirs.length === 0) {
+    list.append(mk("li", "lumir-hp-script-cap is-enforced", t("D1494")));
+  } else {
+    for (const dir of script.write_dirs) {
+      const li = mk("li", "lumir-hp-script-cap is-enforced");
+      li.dataset.cap = "write";
+      li.append(
+        mk("span", "lumir-hp-script-cap-kind", t("D1492")),
+        mk("code", "lumir-hp-script-cap-val", dir),
+        mk("span", "lumir-hp-script-cap-tag", t("D1493")),
+      );
+      list.append(li);
+    }
+  }
+  caps.append(list);
+  if (script.network === "offline") {
+    const net = mk("div", "lumir-hp-script-net is-offline", t("D1496"));
+    net.dataset.network = "offline";
+    caps.append(net);
+  } else {
+    const risk = mk("div", "lumir-hp-script-risk");
+    risk.dataset.network = "outbound_unrestricted";
+    risk.append(mk("strong", "lumir-hp-script-risk-main", t("D1497")), mk("div", "lumir-hp-script-risk-sub", t("D1498")));
+    if (script.net_hosts.length > 0) {
+      risk.append(mk("div", "lumir-hp-script-hosts", t("D1499", { hosts: script.net_hosts.join(", ") })));
+    }
+    caps.append(risk);
+  }
+  nodes.push(caps);
+  // 批准对象（重新确认时由宿主比对授权记录算好；创建卡缺 change 时即「新建」）
+  const kind = script.change?.kind ?? "new";
+  const subject = mk("section", "lumir-hp-script-subject");
+  subject.dataset.kind = kind;
+  subject.append(mk("div", "lumir-hp-script-head", t("D1512")));
+  if (kind === "new") subject.append(mk("div", "lumir-hp-script-subject-item", t("D1513")));
+  else if (kind === "content") subject.append(mk("div", "lumir-hp-script-subject-item", t("D1514")));
+  else {
+    subject.append(mk("div", "lumir-hp-script-subject-item", t("D1515")));
+    const added = script.change?.added_write_dirs ?? [];
+    if (added.length > 0) subject.append(mk("div", "lumir-hp-script-subject-item is-added", t("D1516", { dirs: added.join(", ") })));
+    if (script.change?.network_from === "offline" && script.change.network_to === "outbound_unrestricted") {
+      subject.append(mk("div", "lumir-hp-script-subject-item is-added is-risk", t("D1517")));
+    }
+  }
+  nodes.push(subject);
+  // agent 说明
+  const explain = mk("section", "lumir-hp-script-explain");
+  const head = mk("div", "lumir-hp-script-head", t("D1500"));
+  head.append(mk("span", "lumir-hp-script-disclaimer", t("D1501")));
+  explain.append(head, mk("div", "lumir-hp-script-explain-text", script.explanation === "" ? "—" : script.explanation));
+  nodes.push(explain);
+  // 敏感命令（仅提示）
+  const scan = mk("section", "lumir-hp-script-scan");
+  scan.dataset.status = script.scan.status;
+  scan.append(mk("div", "lumir-hp-script-head", t("D1502")));
+  if (script.scan.status === "failed") scan.append(mk("div", "lumir-hp-script-scan-note", t("D1504")));
+  else if (script.scan.hits.length === 0) scan.append(mk("div", "lumir-hp-script-scan-note", t("D1503")));
+  else {
+    const ul = mk("ul", "lumir-hp-script-scan-list");
+    for (const hit of script.scan.hits) ul.append(mk("li", "lumir-hp-script-hit", t("D1505", { line: hit.line, command: hit.command })));
+    scan.append(ul);
+  }
+  nodes.push(scan);
+  // 脚本全文：默认折叠（原生 details，可被页内查找命中）
+  const details = mk("details", "lumir-hp-script-body");
+  details.open = wasOpen;
+  details.append(mk("summary", "lumir-hp-script-summary", t("D1506")), mk("pre", "lumir-hp-script-pre", script.body));
+  nodes.push(details);
+  return nodes;
 }
 
 /** 命令拆段时的连接符（长者在前：`&&` 必须先于 `&`、`||` 先于 `|` 命中）。 */
@@ -2653,9 +2872,13 @@ export function approvalArgsText(request: {
   if (request.argv !== undefined) return formatArgv(request.argv);
   if (request.diff !== undefined) return diffPathOf(request.diff) ?? "";
   if (request.cronTask !== undefined) {
-    const { id } = request.cronTask;
+    const { id, script } = request.cronTask;
     const schedule = cronScheduleLabel(request.cronTask);
-    return schedule !== undefined ? `${id} ${schedule}` : id;
+    const base = schedule !== undefined ? `${id} ${schedule}` : id;
+    if (script === undefined) return base;
+    // 脚本任务：行内摘要带脚本名；网络不受限（含载荷不全按宁严处理）时加醒目后缀，与卡内同源。
+    const named = script.name !== "" ? `${base} ${script.name}` : base;
+    return script.network === "outbound_unrestricted" ? `${named} · ${t("D1519")}` : named;
   }
   // 策略变更：行上给出增删的模式（`+finance/ -people/`），与批准卡逐条列表同源。
   if (request.policyChange !== undefined) {
@@ -10598,7 +10821,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 判定依据行（M459）是 chrome 文案（档名 / 档释义 / 包装器句式都要译文），随语言重取；
     // 元素只在构建时按「有依据」决定建不建（不伪造），这里只重写文本。
     const basis = pending.element.querySelector(".lumir-hp-approval-basis");
-    const basisText = approvalReasonText(pending.reason);
+    const basisText =
+      pending.cronTask?.script !== undefined && pending.reason?.kind === "cron_change"
+        ? t("D1490")
+        : approvalReasonText(pending.reason);
     if (basis !== null && basisText !== null) basis.textContent = basisText;
     // 定时任务要素块的键名 / 档位词 / 注册日口径都是 chrome 文案，随语言重跑（元素不重建）。
     const cronEl = pending.element.querySelector<HTMLElement>(".lumir-hp-approval-cron");
@@ -10616,7 +10842,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 待决行的「等待批准」尾注同口径重取（行是交互中的 UI，不是历史记录）。argsText 大部分
     // 是数据（命令 / 文件名）不译文；但小时级调度摘要（D1467/D1479）是 chrome 文案、随语言
     // 变化——小时级创建条目在 relabel 时用 approvalArgsText 重算缓存（任务原始 id 仍不译文）。
-    if (pending.cronTask?.every_hours !== undefined) {
+    if (pending.cronTask?.every_hours !== undefined || pending.cronTask?.script !== undefined) {
       pending.argsText = approvalArgsText(pending);
     }
     pending.row.replaceChildren(
@@ -10660,7 +10886,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     decidedAt: number,
   ): void {
     const card = pending.element;
-    const pre = card.querySelector(".lumir-hp-diff, .lumir-hp-argv");
+    // 脚本任务：整块（能力清单 + 说明 + 扫描 + 全文）移进默认折叠的终态详情，全文仍折叠。
+    const scriptBlock =
+      pending.cronTask?.script !== undefined ? card.querySelector<HTMLElement>(".lumir-hp-approval-cron") : null;
+    scriptBlock?.querySelector<HTMLDetailsElement>(".lumir-hp-script-body")?.removeAttribute("open");
+    const pre = scriptBlock ?? card.querySelector(".lumir-hp-diff, .lumir-hp-argv");
     const row = pending.row;
     card.remove();
     row.classList.remove("is-running", "is-waiting");
@@ -10875,6 +11105,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 小时级创建卡的窄卡容器查询标记（change add-hourly-approval-card-schedule-dec23）：
     // 每日与删除卡不带此标记，窄卡适配只作用域小时级创建。
     if (request.cronTask?.every_hours !== undefined) el.dataset.cronHourly = "";
+    // 脚本任务卡（change add-cron-script-executor-dec22）：窄卡容器查询标记 + 网络档标记。
+    if (request.cronTask?.script !== undefined) {
+      el.dataset.cronScript = request.cronTask.script.network;
+      if (request.cronTask.script.invalid) el.dataset.cronScriptInvalid = "";
+    }
     const titleEl = document.createElement("div");
     titleEl.className = "lumir-hp-approval-title";
     el.append(titleEl);
@@ -10971,6 +11206,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const reject = document.createElement("button");
     reject.type = "button";
     reject.dataset.act = "reject";
+    // 脚本预览不全 / 互相矛盾：采纳禁用（关键授权说明缺失时不可确认），只留拒绝。
+    if (request.cronTask?.script?.invalid === true) approve.disabled = true;
     actions.append(approve, reject);
     el.append(reason, actions);
 
@@ -11009,6 +11246,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 发第二次（pendingApprovals.delete 只兑现一次）；决策后同一行就地收敛为终态记录
     // （settleApprovalRecord），元素留在 transcript 里作决策记录。
     const decide = (approved: boolean): void => {
+      if (approved && approve.disabled) return;
       if (!pendingApprovals.delete(request.id)) return;
       const reasonText = reason.value.trim();
       settleApprovalRecord(pending, approved, reasonText === "" ? undefined : reasonText, Date.now());
