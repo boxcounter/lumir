@@ -37,7 +37,7 @@
 ## 4. 记录、超时与失败收口
 
 - [ ] 4.1 脚本运行写进 living「运行记录」条的同一 `runs` 段（本 change 对该条写 MODIFIED）：会话标识为空，失败归类并入该条已有的「失败归类」字段（两级：步骤 `start` / `run` + 原因码），额外记退出码、耗时、脚本指纹与当次生效的能力清单（vault 相对路径）；MUST NOT 记 stdout / stderr、脚本全文、vault 绝对路径
-- [ ] 4.2 失败归类两级映射（步骤 `run`「脚本执行」：`exit_nonzero` / `timeout` / `write_out_of_scope`；步骤 `start`「未发起」：`sandbox_unavailable` / `policy_invalid` / `script_missing` / `script_unreadable` / `fingerprint_mismatch`（正文变化）/ `approval_required_for_script`（授权缺失 / 扩或混合扩缩）/ `forbidden` / `sandbox_level_unsupported` / `vault_unavailable`→复用现行原因码 `vault`）与 `last_fired` 口径（运行到达终态写、未发起类不写、当日不自动重试）；终态一律 `failed`，不新增终态档
+- [ ] 4.2 失败归类两级映射（步骤 `run`「脚本执行」：`exit_nonzero` / `timeout` / `write_out_of_scope`；步骤 `start`「未发起」：`sandbox_unavailable` / `policy_invalid` / `script_missing` / `script_unreadable` / `fingerprint_mismatch`（正文变化）/ `approval_required_for_script`（授权缺失 / 扩或混合扩缩）/ `forbidden` / `sandbox_level_unsupported` / `vault_unavailable`→复用现行原因码 `vault`）与 `last_fired` 口径（定时运行到达终态写、当日不自动重试；未发起类不写、下一次拉取重新评估，同一时刻同一拒绝不反复投递）；终态一律 `failed`，不新增终态档
 - [ ] 4.3 越界写入：从 `cli_run` 结果里已有的「被拒路径」提示识别写越界，归类 `write_out_of_scope` 并在面板「今天」时间线的失败行（带「看原因」）显示被拒路径（vault 内显示相对路径，vault 外只显示「目标 vault 之外」，不落绝对路径）；识别不出时按退出码收口
 - [ ] 4.4 超时：沿用整次调用截止时间 + 进程组清理，缺省 60 秒，任务可声明 1–1800 秒；超时按 `timeout` 归类收口
 - [ ] 4.5 输出只进诊断通道：不落 `cron-state.json`、不落会话留存、不进模型上下文

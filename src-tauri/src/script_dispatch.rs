@@ -27,6 +27,7 @@ pub(super) enum Event {
 pub(super) struct Jobs {
     running: HashMap<String, Job>,
     blocked: BTreeSet<String>,
+    rejected: HashMap<String, (String, Reason)>,
     unavailable: bool,
 }
 
@@ -127,6 +128,22 @@ impl Job {
 }
 
 impl Jobs {
+    /// 失效的授权可在下次拉取时重新核实，但同一时刻同一拒绝不应刷屏。
+    /// 手动、点击与实际已经启动过的进程始终保留独立回执。
+    fn repeated_rejection(&mut self, job: &Job, result: &Result<ScriptOutcome, Reason>) -> bool {
+        let id = &job.scheduled.task.id;
+        let (Some(moment), Err(reason), false) = (&job.moment, result, job.spawned) else {
+            self.rejected.remove(id);
+            return false;
+        };
+        let rejection = (moment.clone(), *reason);
+        if self.rejected.get(id) == Some(&rejection) {
+            return true;
+        }
+        self.rejected.insert(id.clone(), rejection);
+        false
+    }
+
     pub(super) fn busy(&self, id: &str) -> bool {
         self.running.values().any(|job| job.scheduled.task.id == id)
     }
@@ -151,7 +168,8 @@ impl Jobs {
         let scripts = tasks
             .iter()
             .filter(|s| s.task.executor == config::CronExecutor::Script);
-        let live = scripts.clone().map(|s| s.task.id.as_str()).collect();
+        let live: BTreeSet<_> = scripts.clone().map(|s| s.task.id.as_str()).collect();
+        self.rejected.retain(|id, _| live.contains(id.as_str()));
         if store.retain_scripts(&live).is_err() {
             logging::config_warning("cron", "撤销失效脚本授权失败，本轮不运行脚本");
             return;
@@ -232,7 +250,7 @@ fn execute(
     let spawned = || runtime.send(CronMessage::Script(Event::Spawned(id.to_owned())));
     let result = runner::run_script(&scheduled.task, &target, store, &|| false, &ready, &spawned);
     let failure = result.failure.map(|failure| reason(failure.code));
-    if !result.started {
+    if !result.started || !cron::script_reaches_terminal(failure) {
         return Err(failure.unwrap_or(Reason::SandboxUnavailable));
     }
     Ok(ScriptOutcome {
@@ -349,6 +367,10 @@ impl CronRunner {
                         self.clicked_today.remove(&task.id);
                     }
                 }
+                if self.scripts.repeated_rejection(&job, &result) {
+                    return;
+                }
+
                 let failure = job.settle(&mut self.state, result);
                 let run = InflightRun {
                     task: task.id.clone(),
@@ -404,6 +426,21 @@ mod tests {
             previous: None,
             started: Instant::now(),
         }
+    }
+
+    #[test]
+    fn pull_rechecks_without_repeating_the_same_failure_notice() {
+        let mut jobs = Jobs::default();
+        let mut run = job(Trigger::Timer);
+        let rejected = Err(Reason::FingerprintMismatch);
+        assert!(!jobs.repeated_rejection(&run, &rejected));
+        run.trigger = Trigger::Focus;
+        assert!(jobs.repeated_rejection(&run, &rejected));
+        assert!(!jobs.repeated_rejection(&run, &Err(Reason::ScriptMissing)));
+        run.moment = Some("2026-12-24 10:00".into());
+        assert!(!jobs.repeated_rejection(&run, &Err(Reason::ScriptMissing)));
+        assert!(!jobs.repeated_rejection(&job(Trigger::Manual), &rejected));
+        assert!(!jobs.repeated_rejection(&job(Trigger::Click), &rejected));
     }
 
     #[test]
