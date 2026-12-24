@@ -7,7 +7,7 @@
 | 字段 | 形状 | 缺省 | 说明 |
 |---|---|---|---|
 | `executor` | `"agent"` / `"script"` | `agent` | 执行者；闭集合外回落缺省 + warning |
-| `script` | 文件名（扁平） | 无（`script` 时必填） | 落在 `.lumir/scripts/` 下；不含 `/`、不含 `..`；任务表内唯一 |
+| `script` | 文件名（扁平） | 无（`script` 时必填） | 落在 `.lumir/scripts/` 下；非空、最多 128 个 UTF-8 字节、不以 `.` 开头、不含空白、控制字符、路径分隔符或 `..`；任务表内唯一 |
 | `interpreter` | `bash` / `sh` / `zsh` / `python3` / `node` | `bash` | 闭集合外回落缺省 + warning |
 | `script_args` | 字符串数组 | `[]` | 传给脚本的参数 |
 | `timeout` | 整数秒，1–1800 | `60` | 整次调用截止时间 |

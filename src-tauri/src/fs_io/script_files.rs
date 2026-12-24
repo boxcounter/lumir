@@ -33,8 +33,8 @@ use super::{
 use crate::commands::CommandError;
 use crate::policy::SCRIPTS_DIR_REL;
 
-/// 脚本文件名长度上限（字节）。APFS 单段上限 255；留出 tmp 名的前后缀余量。
-const SCRIPT_NAME_MAX_BYTES: usize = 128;
+#[cfg(test)]
+use crate::config::SCRIPT_NAME_MAX_BYTES;
 
 /// 已确认脚本的一次快照：正文与内容版本（sha256 十六进制，与 [`super::file_revision`] 同口径）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,25 +43,12 @@ pub struct ScriptSnapshot {
     pub revision: String,
 }
 
-/// 脚本名形状校验。先按配置层定义（tasks 1.2：非空、不含 `/`、不含 `..`——任意位置的子串都算）
-/// 收口；集成时改为共用配置层的同一函数。文件层额外保护：不含任何空白（含首尾与全角空格）、
-/// 不含 `\\`、不以 `.` 开头（避开 dotfile 与写核心的 `.{name}.lumir-…` tmp 名空间）、不含控制字符、
-/// 长度不超过上限。
+/// 与配置装载、批准授权共用校验规则；只在这里转换为文件操作的错误。
 pub fn validate_script_name(name: &str) -> Result<(), CommandError> {
-    let config_layer_invalid = name.is_empty() || name.contains('/') || name.contains("..");
-    let invalid = config_layer_invalid
-        || name.len() > SCRIPT_NAME_MAX_BYTES
-        || name.starts_with('.')
-        || name.contains('\\')
-        || name.chars().any(|c| c.is_control() || c.is_whitespace());
-    if invalid {
-        return Err(CommandError::new(
-            "fs_name_invalid",
-            format!("脚本文件名无效（只允许扁平文件名，不含路径分隔符、不以 . 开头）：{name}"),
-        )
-        .param("rel", rel_of(name)));
-    }
-    Ok(())
+    crate::config::validate_script_name(name).map_err(|reason| {
+        CommandError::new("fs_name_invalid", format!("脚本文件名无效（{reason}）"))
+            .param("rel", rel_of(name))
+    })
 }
 
 /// 脚本的 vault 相对路径（`.lumir/scripts/<name>`），给调用方写授权记录 / 运行 argv 用。

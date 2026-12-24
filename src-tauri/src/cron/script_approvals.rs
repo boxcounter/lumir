@@ -484,12 +484,8 @@ fn validate_approval(approval: &Approval) -> Result<ApprovalRecord, StoreError> 
 }
 
 fn validate_flat_script(script: &str) -> Result<(), StoreError> {
-    if script.is_empty() || script.contains('/') || script.contains("..") {
-        return Err(StoreError::Invalid(format!(
-            "脚本必须是 .lumir/scripts/ 下的扁平文件名（非空、不含 /、不含 ..）：{script}"
-        )));
-    }
-    Ok(())
+    crate::config::validate_script_name(script)
+        .map_err(|reason| StoreError::Invalid(format!("脚本文件名无效（{reason}）")))
 }
 
 fn validate_fingerprint(fingerprint: &str) -> Result<(), StoreError> {

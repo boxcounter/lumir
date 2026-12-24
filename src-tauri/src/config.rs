@@ -3171,10 +3171,10 @@ pub(crate) struct ValidatedCronTask {
     pub degraded: Vec<CronTaskIssue>,
 }
 
-/// 脚本文件名的形状校验（**唯一入口**，装载期与脚本文件写入原语共用——change
-/// add-cron-script-executor-dec22 与独立文件原语互通，接入时统一调用本函数）：扁平文件名——
-/// 非空、不含空白、不含控制字符（含 NUL）、不含路径分隔符（`/` 与 `\`）、不含 `..`、且
-/// 不是 `.`（不能指向 `.lumir/scripts/` 之外）。装载期只判形状，不查盘、不联网。
+/// 给同目录下的临时文件名与冲突恢复后缀留出空间。
+pub(crate) const SCRIPT_NAME_MAX_BYTES: usize = 128;
+
+/// 装载配置、批准授权和脚本文件操作共用。只判形状，不查盘、不联网。
 pub(crate) fn validate_script_name(name: &str) -> Result<(), &'static str> {
     if name.is_empty() {
         return Err("为空");
@@ -3188,8 +3188,11 @@ pub(crate) fn validate_script_name(name: &str) -> Result<(), &'static str> {
     if name.chars().any(|c| c == '/' || c == '\\') {
         return Err("含路径分隔符");
     }
-    if name == "." || name.contains("..") {
-        return Err("是 . 或含 ..");
+    if name.starts_with('.') || name.contains("..") {
+        return Err("以 . 开头或含 ..");
+    }
+    if name.len() > SCRIPT_NAME_MAX_BYTES {
+        return Err("超过 128 字节");
     }
     Ok(())
 }
@@ -9013,6 +9016,10 @@ mod tests {
             assert!(validate_script_name(bad).is_err(), "{bad:?} 应被拒");
         }
         assert!(validate_script_name(r"a\b").is_err());
+        assert!(validate_script_name(".hidden.sh").is_err());
+        let at_limit = "界".repeat(42) + "ab";
+        assert!(validate_script_name(&at_limit).is_ok());
+        assert!(validate_script_name(&(at_limit + "c")).is_err());
         for good in ["sync.sh", "fetch-data.py", "run"] {
             assert!(validate_script_name(good).is_ok(), "{good:?} 应通过");
         }

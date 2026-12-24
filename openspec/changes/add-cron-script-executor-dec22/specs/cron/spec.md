@@ -85,7 +85,7 @@ MUST NOT 回落到 `id` 或任何替代显示；`paused` 可选，布尔，缺�
 （漏跑或跑飞）比丢弃更差，与 `at` 同口径。
 
 脚本字段口径（`executor` 为 `script` 时）：`executor` 可选，闭集合 `agent` / `script`，缺省 `agent`，闭集合外取值
-回落缺省并保留任务 + warning；`script` 必填，是 `.lumir/scripts/` 下的**扁平文件名**（非空、不含 `/`、不含 `..`），
+回落缺省并保留任务 + warning；`script` 必填，是 `.lumir/scripts/` 下的**扁平文件名**（非空、最多 128 个 UTF-8 字节、不以 `.` 开头、不含空白、控制字符、路径分隔符或 `..`），
 在任务表内 SHALL 唯一（重名保留首项、丢弃后项并 warning）；`interpreter` 可选，闭集合 `bash` / `sh` / `zsh` /
 `python3` / `node`，缺省 `bash`，闭集合外取值回落缺省并保留任务 + warning；`script_args` 可选，字符串数组，
 缺省为空，形状非法按非法项丢弃 + warning；`timeout` 可选，整数秒，闭区间 1–1800，缺省 60，形状非法回落缺省并

@@ -13,7 +13,7 @@
 ## 1. 配置与校验
 
 - [ ] 1.1 `CronTask` 增加 `executor` / `script` / `interpreter` / `script_args` / `timeout` / `write_dirs` / `net_hosts` 七字段；`prompt` 在 `executor = script` 时改为可选；ts-rs 重导出 `src/bindings/**`（脚本内容指纹不在任务配置里，进独立授权记录 `cron-script-approvals.json`）
-- [ ] 1.2 单条任务校验加脚本字段口径（与装载期同一实现、同一文案）：`script` 必须是扁平文件名（非空、不含 `/`、不含 `..`）、任务表内唯一（重名丢弃后项 + warning）；`write_dirs` 与 `net_hosts` 必填（缺任一丢项 + warning）、`write_dirs` 每项必须是目标 vault 内的相对路径（不以 `/` 开头、不含 `..`、非空串），形状非法丢项；`interpreter` 与 `timeout` 闭集合外回落缺省 + warning；agent 任务带脚本字段丢项
+- [ ] 1.2 单条任务校验加脚本字段口径（与装载期同一实现、同一文案）：`script` 必须是扁平文件名（非空、最多 128 个 UTF-8 字节、不以 `.` 开头、不含空白、控制字符、路径分隔符或 `..`）、任务表内唯一（重名丢弃后项 + warning）；`write_dirs` 与 `net_hosts` 必填（缺任一丢项 + warning）、`write_dirs` 每项必须是目标 vault 内的相对路径（不以 `/` 开头、不含 `..`、非空串），形状非法丢项；`interpreter` 与 `timeout` 闭集合外回落缺省 + warning；agent 任务带脚本字段丢项
 - [ ] 1.3 单测：七字段各自的口径各一条；`write_dirs` / `net_hosts` 缺失丢项；agent 任务带脚本字段丢项且 warning 点名；`prompt` 在脚本任务下缺省不丢项；`script` 重名丢后项
 
 ## 2. 脚本存放、写入通道与写保护名单
