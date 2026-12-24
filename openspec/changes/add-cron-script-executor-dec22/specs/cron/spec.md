@@ -421,7 +421,7 @@ systemd timer / 登录项 / 第三方调度器）；用户要求「应用没运�
 两档闭集合 `start` / `run`（脚本语境下的人话分别是「未发起」/「脚本执行」），原因码闭集合在本 change 扩展为 living 现行五码
 （`busy` / `vault` / `model` / `stopped` / `other`）加上 ADDED「脚本运行的记录、超时与失败收口」列出的脚本码；该 ADDED 条是脚本码的
 唯一真源，本 MODIFIED 不重复列举。MUST NOT 另立一个失败归类字段；除此之外 SHALL 额外记：退出码、耗时、确认时的脚本指纹、当次生效的能力清单（可写目录
-与网络主机，vault 相对路径，MUST NOT 含绝对路径）。脚本运行的记录 MUST NOT 记脚本 stdout / stderr、脚本全文、脚本路径或
+与实际网络档（离线 / 不受限主动出站）；可写目录只记 vault 相对路径，MUST NOT 含绝对路径）。脚本运行的记录 MUST NOT 记脚本 stdout / stderr、脚本全文、脚本路径或
 vault 绝对路径。
 
 脚本运行未被发起时 SHALL 记一条终态为 `failed` 的运行记录（步骤 `start`「未发起」、带对应原因码），MUST NOT 新增第五种终态；
