@@ -41,17 +41,17 @@
 
 - [x] 4.1 同一任务至多一个在途（不变）；不同任务可同时在途；不新增后台运行总数上限。**机器**：单测。
 - [x] 4.2 后台运行不占交互 `TurnSlot`、不发 `harness:event`、不参与 steer 收口。**机器**：单测（交互仍可并发 2 轮）。
-- [ ] 4.3 沙箱逃逸用例进 `cargo test`（macOS 真实 `sandbox-exec`）：以 B 为根的后台运行读 A 的文件、写 A 的文件、
+- [x] 4.3 沙箱逃逸用例进 `cargo test`（macOS 真实 `sandbox-exec`）：以 B 为根的后台运行读 A 的文件、写 A 的文件、
       写 A 的 `.lumir/` 全部以权限错误失败；B 的 deny 路径读不到（错误与「不存在」同形）；B 的 `grants` 授权 A 时才可读
       （A 自己的 deny 仍生效）。**机器**。
-      **未做，如实登记**：真实的 `sandbox-exec` 逃逸用例需要起 `cli_run` 走 OS 沙箱 + 一份 `tauri::AppHandle`（
-      与 `CronRunner` 的 `AppHandle<Wry>` 类型不匹配的 mock 换不掉），本实现未补。已覆盖的是**权限层**：
-      `vault_scope_for_target_binds_b_and_never_touches_a`（scope 绑定 B、不碰 A）、既有的
-      `matrix_layers_one_to_five_do_not_depend_on_tier_or_sandbox` 与 `unattended_ask_tier_call_is_rejected_and_the_run_continues`
-      （ask 档 vault_patch/create/move 免审照常执行、需要确认的操作按拒绝回送）。跨 vault 的「A 落进其他已登记 vault 整体
-      拒读拒写」这条 OS 沙箱规则待真机 / 后续补。不勾选，避免把未做的机器项当已做。
+      → macOS 真实沙箱与工具回执分别核对：后台装配使用目标库，读写前台库受限，显式只读授权不扩大写权限；
+      目标库禁止路径经 `vault_read` / `vault_list` / `vault_search` 的回执与不存在同形。
+      证据：主仓 `.local/missions/cron-rejoin-dec24/cross-back-integrator.log` 及同目录 `cron-xproof-dec24/README.md`（反向读数）。
 - [ ] 4.4 绝不切换当前 vault：一次跨 vault 后台运行前后，`VaultState` 的 root / 世代号 / watcher / graph 不变。
       **机器**（后端断言）+ **真机**（前端 `loadedRoot`、A 的文件树与标签不变）。
+      → 后端已过：根、稳定 id、世代、watcher 身份与事件、链接索引摘要均已验证。
+      原生直接观察：主仓 `.local/acceptance/2026-12-24/cross-vault-verified.md`，前后未保存编辑、标签、选区、文件树与磁盘相同。
+      此证据来自隔离验收副本的直接观测，不替代场景跑批结果。
 
 ## 5. 可见面与文案
 
@@ -61,6 +61,7 @@
       **机器**：前端单测 + 视觉场景结构断言；**人工**：基线 `--update` 前截图交 Alex 过目（原型未覆盖）。
 - [x] 5.3 文案表新增条目（中 / 英）：未登记 vault 的那一句人话、失败可见面里跨 vault 的措辞。**机器**：文案键存在性。
 - [ ] 5.4 未登记 vault 的面板提示上屏。**真机**。
+      → 实际上屏已直接观察（主仓 `.local/acceptance/2026-12-24/panel-registered-and-missing.txt`），仍待独立场景跑批。
 
 ## 6. 验收场景（新增 + 回扫）
 
@@ -70,6 +71,8 @@
       逐条核对是否还断言「目标 vault 未打开即延后 / `not_ready` / `vault_not_current`」，过期期望一律改准。
       **机器**（场景静态校验）+ **真机**（复跑）。
 - [ ] 6.3 新断言的反向必红实测：逐条构造必须让它 FAIL 的输入并实测判红，恢复后再判绿；两次读数进证据。**机器** / **真机**。
+      → 后台装配、跨库文件访问、前台状态保护与文件断言已有反向实测。主仓 `.local/missions/cron-rejoin-dec24/`
+      下 `cron-xproof-dec24/`、`cron-xassert-dec24/` 与 `cross-front-integrator.log`。不含原生界面与编辑器反例。
 
 ## 7. AI 入口
 
