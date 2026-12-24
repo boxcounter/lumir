@@ -733,6 +733,86 @@ mod tests {
         out.failure.map(|f| f.code)
     }
 
+    /// 从宿主创建到真实沙箱执行，不直接填授权记录。仅访问本地临时监听器。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn managed_task_reloads_runs_and_cannot_regain_revoked_network() {
+        use crate::cron::{self, script_management, CronTaskDraft};
+        use std::net::TcpListener;
+        let mut fx = Fx::new("host-network-chain");
+        let cfg = fx.base.join("cfg/config.json");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let body = format!(
+            "printf ping >/dev/tcp/127.0.0.1/{port} || exit 7\nprintf done > logs/result\n"
+        );
+        let input = serde_json::json!({
+            "id":"t1", "name":"合成任务", "at":"09:00", "delivery":"silent-run",
+            "executor":"script", "script":"check.sh", "interpreter":"bash",
+            "script_body":body, "explanation":"仅连接本机回环测试服务",
+            "write_dirs":["logs"], "net_hosts":["127.0.0.1"]
+        });
+        let draft = CronTaskDraft::from_args(&input, fx.vault.to_str().unwrap());
+        let preview = cron::create_preview(&draft, &cron::LocalNow::now());
+        assert_eq!(preview["script"]["network"], "outbound_unrestricted");
+        assert_eq!(preview["script"]["body"], body);
+        assert!(!cfg.exists());
+        assert!(fx.approvals.record("t1").is_none());
+        let env = script_management::Env {
+            config_path: &cfg,
+            approvals: &fx.approvals,
+            stable_id_of: &|_| Some("stable-1".to_owned()),
+        };
+        let created = script_management::create(&env, &draft).unwrap();
+        let config_text = std::fs::read_to_string(&cfg).unwrap();
+        assert!(!config_text.contains("printf"));
+        let mut task = crate::config::read_cron_tasks_at(&cfg).remove(0);
+        assert_eq!(created, task);
+        let row = cron::list_tasks_at(&cfg, &fx.base.join("state.json"))
+            .remove(0)
+            .to_json();
+        assert_eq!(row["executor"], "script");
+        assert_eq!(row["network"], "outbound_unrestricted");
+        assert!(row.get("script_body").is_none());
+        let approval_path = fx.base.join("cfg/approvals.json");
+        fx.approvals = ScriptApprovals::load(&approval_path).unwrap();
+        let run = fx.run(&task);
+        assert!(run.succeeded(), "{run:?}");
+        assert!(listener.accept().is_ok());
+        assert_eq!(
+            std::fs::read_to_string(fx.vault.join("logs/result")).unwrap(),
+            "done"
+        );
+        task.net_hosts.clear();
+        let target = ScriptTarget {
+            root: &fx.vault,
+            stable_id: "stable-1",
+        };
+        assert!(matches!(
+            reconcile_on_load(&task, &target, &fx.approvals),
+            LoadReconcile::Narrowed
+        ));
+        fx.approvals = ScriptApprovals::load(&approval_path).unwrap();
+        let offline = fx.run(&task);
+        assert_eq!(offline.exit_code, Some(7), "{offline:?}");
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        task.net_hosts.push("127.0.0.1".into());
+        let refused = fx.run(&task);
+        assert!(!refused.started);
+        assert_eq!(
+            code(&refused),
+            Some(ScriptFailureCode::ApprovalRequiredForScript)
+        );
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+
     #[test]
     fn approved_script_runs_in_declared_scope_without_leaking_output_or_paths() {
         let fx = Fx::new("ok");
