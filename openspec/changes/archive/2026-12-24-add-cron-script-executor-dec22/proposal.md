@@ -223,3 +223,13 @@ ADR 0015 第 4 条要的是另一条路：**规则固定的工作交给脚本，
 | machine PASS | 非全绿。`GATE RESULT: 26/27 PASS（SKIP 0，沿用 0）`，退出码 1。`.local/missions/cron-rejoin-dec24/b-script-all.log`：冷启动中位数 129.40 ms，缺相对滚动基线；视觉两跑道 2398 + 1205 通过。常驻内存 282.03 MB 超 250 MB；按 Alex 2026-12-23「1」的既有红灯处理，不修改阈值。同机交错重测四轮均无污染，主线峰值 269.98 / 269.39 MB，候选 267.84 / 270.58 MB；见同目录 `paired-memory/`。 |
 | native PASS | B 要求的两项实机直接验证通过，非完整套件 PASS。本人采纳后，离线写出标记（22 ms），联网脚本收到本机固定回复（27 ms），桩恰好收到一次连接；均退出 0。见 `.local/acceptance/cron-live-b-2152/验收报告.md` 及 `b-result.json`。未测试公网或入站。 |
 | archived | 归档前：否。以归档后正式 `--archived` 结果为准。 |
+
+## 节点 2 · 归档后（2026-12-24）
+
+- archived：是，归档提交 `6accfbb8`。归档前最终实机与文档证据由 `review-real-consent` 对 `afde4030` 独立复核为 clean / merge。最后视觉档 `GATE RESULT: 20/20 PASS（SKIP 0，沿用 1）`，退出码 0，见主仓 `.local/missions/cron-rejoin-dec24/final-accepted-visual.log`。
+- `Totals: + 4, ~ 8, - 0, → 0`；`Specs updated successfully.`。归档后修链 4 处，校验 783 条相对链接全部可达，内置 skill 无变化并通过自验。
+  - `6：../../../docs/adr/0015-cron-task-delegation.md → ../../../../docs/adr/0015-cron-task-delegation.md`（本提案行号）。
+  - `6：../../../docs/adr/0016-script-executor-approval-dec22.md → ../../../../docs/adr/0016-script-executor-approval-dec22.md`（本提案行号）。
+  - `8：../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md → ../../archive/2026-12-23-add-cron-task-visibility-dec20/proposal.md`（本提案行号）。
+  - `204：../../../docs/adr/0016-script-executor-approval-dec22.md → ../../../../docs/adr/0016-script-executor-approval-dec22.md`（本提案行号）。
+- `--archived` 审计 PASS：8 条 MODIFIED、154 段，人工恢复 0 段、声明认领 0 段。12 条新增或修改的 requirement 归档前后逐条对照，11 条逐字相同，另一条仅空行数量变化；「运行记录」8 个场景均在且无重复。输出见同目录 `script-archive-run.log`、`script-parity-after.json` 和 `script-final-docs.log`。
