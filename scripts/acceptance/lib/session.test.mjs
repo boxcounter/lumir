@@ -8,7 +8,7 @@ import { Evidence } from "./evidence.mjs";
 import { runScenario } from "./execute.mjs";
 import { InfraError, repoRoot } from "./util.mjs";
 import { AGENT_MODE_ENV, DRIVER_ENV } from "./cu.mjs";
-import { sessionIds, sessionPlan, sessionRequested } from "./session-plan.mjs";
+import { sessionGuards, sessionIds, sessionPlan, sessionRequested } from "./session-plan.mjs";
 
 async function temp(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), "session-check-"));
@@ -82,6 +82,12 @@ test("正式入口：未经审查的场景在桌面探测前拒绝，锁屏只�
   assert.equal((await readFile(path.join(result.results, id, "status.txt"), "utf8")).trim(), "INVALID");
 });
 
+test("会话目录偏离时失败，所有外部前台与系统输入兜底均被拒绝", async () => {
+  const { verifySession, ...blocked } = sessionGuards({ vault: "not-an-absolute-vault", verify: assert.fail });
+  await assert.rejects(verifySession, /隔离路径/);
+  for (const fallback of Object.values(blocked)) assert.throws(fallback, InfraError);
+});
+
 test("会话输入不进入前台补救路径；失败和无效读数不会误判通过", async (t) => {
   const root = await temp(t);
   const calls = [];
@@ -89,6 +95,7 @@ test("会话输入不进入前台补救路径；失败和无效读数不会误�
     pressKey: async (_, chord) => { calls.push(chord); return { json: { dispatched: true } }; } };
   const evidence = new Evidence(root);
   const ctx = { cu, pid: 12, evidence, repoRoot: root, sessionInput: { focusOnly: true },
+    verifySession: async () => {},
     readFrontmostPid() { throw Error("不允许抢前台"); } };
   const run = (steps) => runScenario(ctx, { id: "mock", item: 0, title: "check", file: path.join(root, "sample"), steps });
   const readStatus = async () => (await readFile(path.join(root,"mock/status.txt"),"utf8")).trim();

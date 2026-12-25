@@ -4370,6 +4370,7 @@ export async function runScenario(ctx, scenario) {
         }
         // 动作前采样：把「前台在这一步之前就已是被测实例」与「这一步把它变成前台」分开归因。
         guardFront(step, "之前");
+        if (ctx.sessionInput) await ctx.verifySession();
         await doAction(step, { ctx, scenario, vars, pid: () => ctx.pid, evidence, cu });
         // 后台跑道的前台守卫（README「输入投递」节）：动作之后再采一次（动作前的采样在循环顶部）。
         guardFront(step, "之后");

@@ -5,7 +5,7 @@ import { Evidence, writeSummary } from "./lib/evidence.mjs";
 import { checkScenario, loadScenario, runScenario } from "./lib/execute.mjs?session";
 import { waitAppReady, waitUntil } from "./lib/drive.mjs";
 import { InfraError, repoRoot } from "./lib/util.mjs";
-import { sessionIds, sessionPlan, sessionRequested } from "./lib/session-plan.mjs";
+import { sessionGuards, sessionIds, sessionPlan, sessionRequested } from "./lib/session-plan.mjs";
 import { withSessionFixture } from "./lib/session-fixture.mjs";
 
 export async function sessionScenario(id) {
@@ -98,12 +98,17 @@ export async function runSessionAcceptance({ driver, id, appPath, bundleId, evid
   const started = Date.now();
   try {
     await driver.ready();
+    if (!path.isAbsolute(appPath) || !appPath.endsWith(".app") || await realpath(appPath) !== appPath) {
+      throw new InfraError("只接受专用验收包的规范绝对路径");
+    }
     await withSessionFixture({ appPath, bundleId, scenario, sessionRoot }, async (fixture) => {
-      const cu = await driver.connect(fixture, scenario, record);
+      const guards = sessionGuards(fixture);
+      await guards.verifySession();
+      const cu = await driver.connect({ ...fixture, verify: guards.verifySession }, scenario, record);
       try {
         await waitAppReady(cu, cu.pid);
         const save = plan.focusOnly ? await observeSave(fixture, scenario, evidence) : null;
-        await runScenario({ cu, pid: cu.pid, repoRoot: repoRoot(), evidence,
+        await runScenario({ ...guards, cu, pid: cu.pid, repoRoot: repoRoot(), evidence,
           sessionInput: { ...plan, beforeKey: save?.before } }, scenario);
         if (save && !evidence.failures.length) {
           try { await save.saved(); } catch (e) {
@@ -113,7 +118,7 @@ export async function runSessionAcceptance({ driver, id, appPath, bundleId, evid
         const expected = scenario.steps.flatMap((s) => s.expect ?? []).length;
         const actual = evidence.records.filter((r) => r.kind === "assert").length;
         if (!evidence.failures.length && (!expected || actual !== expected)) throw new InfraError("断言执行数不符");
-        await fixture.verify();
+        await guards.verifySession();
       } finally {
         await cu.close();
       }

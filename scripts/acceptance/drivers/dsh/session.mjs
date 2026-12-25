@@ -17,7 +17,7 @@ function unique(nodes, match, label) {
 // 身份、窗口与控件都只在本次观察中有效。只有明确标注为聚焦的动作才可用 AXPress。
 export function sessionDriver({ cua, toolVersion }) {
   const driver = "dsh-session";
-  async function ready() {
+  async function checkCapabilities() {
     const caps = await cua.getCapabilities();
     requireState(caps.sessionLocked === false, "桌面锁定或状态未知，停止会话验收");
     requireState(caps.platform === "macos" && caps.permissions.accessibility && caps.permissions.screenRecording,
@@ -29,16 +29,32 @@ export function sessionDriver({ cua, toolVersion }) {
     requireState(caps.keyboard.includes("app") && caps.appLevelAccessibility, "会话不支持应用定向操作");
   }
 
+  // 这个通道没有后台跑道认证，按严格的外来实例规则拒跑。只查应用身份，不查其他窗口。
+  async function instances(own = () => false) {
+    const apps = await cua.listApps();
+    const foreign = apps.some((a) => !own(a) && (
+      a.id === "com.lumir.app" || a.id?.startsWith("com.lumir.app.") ||
+      a.displayName?.toLowerCase() === "lumir" || /\/lumir(?:\.app)?$/i.test(a.identity ?? "")
+    ));
+    requireState(!foreign, "其他 Lumir 实例仍在运行，会话未获后台跑道认证，拒绝执行");
+    return apps;
+  }
+
+  async function ready() {
+    await checkCapabilities();
+    await instances();
+  }
+
   async function connect(fixture, scenario, record) {
     const { appPath, bundleId, vault, verify } = fixture;
     const vaultName = path.basename(vault);
     const expected = (a) => a.identity === appPath && a.id === bundleId;
     await ready();
     await verify();
-    const occupied = (await cua.listApps()).some((a) => a.id === bundleId || a.identity === appPath);
+    const occupied = (await instances()).some((a) => a.id === bundleId || a.identity === appPath);
     requireState(!occupied, "目标验收副本已经在运行，不接管已有窗口");
     const app = await cua.getApp(appPath);
-    const launched = (await cua.listApps()).filter(expected);
+    const launched = (await instances(expected)).filter(expected);
     requireState(launched.length === 1 && Number.isSafeInteger(launched[0].pid) && launched[0].pid > 0,
       "启动后无法锁定唯一的验收进程");
     const { pid } = launched[0];
@@ -50,9 +66,9 @@ export function sessionDriver({ cua, toolVersion }) {
     async function check(pidArg) {
       if (failure) throw failure; // 清理前的复核不能吞掉锁屏、拒绝授权等原始原因。
       requireState(!stopped && pidArg === pid, "会话已停用或目标进程不符");
-      await ready();
+      await checkCapabilities();
       await verify();
-      const running = (await cua.listApps()).filter(expected);
+      const running = (await instances(expected)).filter(expected);
       requireState(running.length === 1 && running[0].pid === pid, "验收实例已更换");
       const windows = (await app.getWindows()).filter((w) => w.isOnScreen);
       requireState(windows.length === 1 && windows[0].title === "Lumir" && (!win || windows[0].windowId === win.windowId),
@@ -160,8 +176,8 @@ export function sessionDriver({ cua, toolVersion }) {
         stopped = true;
         for (let i = 0; i < 25; i++) {
           await sleep(200);
-          await ready();
-          if (!(await cua.listApps()).some((a) => a.pid === pid || expected(a))) {
+          await checkCapabilities();
+          if (!(await instances(expected)).some((a) => a.pid === pid || expected(a))) {
             record({ operation: "exited", pid });
             return;
           }

@@ -175,7 +175,7 @@ export function restoreEnv(saved, envObject = process.env) {
 /** 同目录临时文件 + rename 原子替换（rename 同文件系统原子；失败清理临时文件，目标保持不变）。 */
 async function atomicReplace(tokenFile, content, { writeFile, rename, rm }) {
   const tmp = `${tokenFile}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  await writeFile(tmp, content, "utf8");
+  await writeFile(tmp, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
   try {
     await rename(tmp, tokenFile);
   } catch (e) {
@@ -232,9 +232,12 @@ export async function takeoverIsolationToken(
   const round = { dev: roundSt.dev, ino: roundSt.ino, value: `${value}\n` };
 
   const restore = async () => {
-    const cur = await lstat(tokenFile);
-    const curContent = await readFile(tokenFile, "utf8");
-    const ours = cur.dev === round.dev && cur.ino === round.ino && curContent === round.value;
+    // 先核文件身份；第三方换成链接、目录或已删除时不读入替代文件。
+    const cur = await lstat(tokenFile).catch((e) => {
+      if (e.code !== "ENOENT") throw e;
+      return null;
+    });
+    const ours = cur?.dev === round.dev && cur.ino === round.ino && (await readFile(tokenFile, "utf8")) === round.value;
     if (ours) {
       if (!hadLegacy) {
         await unlink(tokenFile);
@@ -272,8 +275,7 @@ export async function verifyStillOwned({
   readBundleId: rbid = readBundleId,
 } = {}) {
   const cur = await lstat(tokenFile);
-  const curContent = await readFile(tokenFile, "utf8");
-  if (cur.dev !== round.dev || cur.ino !== round.ino || curContent !== round.value) {
+  if (cur.dev !== round.dev || cur.ino !== round.ino || (await readFile(tokenFile, "utf8")) !== round.value) {
     throw new InfraError("隔离 token 已被外部替换（inode 或内容与接管时不同）：本轮读数作废");
   }
   const vst = await lstat(vault);
