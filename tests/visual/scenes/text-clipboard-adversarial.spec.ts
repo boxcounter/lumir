@@ -1528,4 +1528,3 @@ pageTest("图片落盘期间同一文档继续输入：仍按最新选区插入"
   await expect.poll(async () => (await bodyState(page)).doc).toContain("![[pasted-0123456789abcdef.webp]]");
   expect((await bodyState(page)).doc.startsWith("alphaX")).toBe(true);
 });
-
