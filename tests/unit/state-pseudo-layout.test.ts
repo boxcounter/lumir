@@ -85,9 +85,8 @@ interface LayoutException {
 // 状态 class / 属性规则的显式例外：键是规范化选择器（空白折成单空格），只豁免 props 列出的
 // 布局属性；同一选择器将来新增别的布局属性仍判红。每条都写理由；选择器或任一所列属性不再
 // 被判红时由「无僵尸条目」测试报出，迫使删掉这条豁免。
-// 依据 audit-state-layout-dec17 的逐条审计：状态本身即布局变化 / 不在原位切换 / 固定盒内变化 /
-// 随状态整体换内容 / 字宽已由同名占位补齐（.tab.is-active）归为合法例外；需产品裁决的 C 类
-// 注明「暂豁免」。
+// 有意改变排布、固定尺寸内切换和不在原位切换的规则可登记例外。另列四组现存的暂豁免，
+// 范围见 ui-design-system「状态切换不改变盒几何」；激活标签需要验证占位，不在此表放行。
 const CLASS_STATE_LAYOUT_ALLOW = new Map<string, LayoutException>([
   [".lumir-hp-toggle[data-activity=\"idle\"] .lumir-hp-toggle-dot", { props: ["display"], reason: "活动圆点绝对定位、border-box 固定 6×6，显隐不进流" }],
   [".lumir-hp-toggle:not([data-activity]) .lumir-hp-toggle-dot", { props: ["display"], reason: "同上" }],
@@ -98,12 +97,12 @@ const CLASS_STATE_LAYOUT_ALLOW = new Map<string, LayoutException>([
   [".lumir-hp-script-compact-net.is-risk", { props: ["font-weight"], reason: "脚本授权范围在创建时定死（联网 / 离线两套摘要），不原位切换" }],
   [":root[data-theme=\"eink\"] .lumir-hp-perm-mark.is-off", { props: ["font-weight"], reason: "切到「无沙箱」时文字本身改变；加粗是 eink 第二通道" }],
   [".lumir-hp-ctx.is-warn", { props: ["font-weight"], reason: "等宽字体加粗不改字形步进" }],
-  [".lumir-hp-copy.is-copied", { props: ["width", "padding", "white-space"], reason: "「已复制」反馈会临时撑宽：审计 C 类，待产品裁决，本 change 不修，暂豁免" }],
+  [".lumir-hp-copy.is-copied", { props: ["width", "padding", "white-space"], reason: "「已复制」反馈会临时撑宽：存量例外，待产品裁决" }],
   [".lumir-hp-copy.is-copied::before", { props: ["left", "right", "width"], reason: "同上（底板随反馈宽度铺满）" }],
   [".lumir-hp-composer-box.is-expanded .lumir-hp-composer", { props: ["height"], reason: "composer 展开 / 收起：状态本身就是高度切换（40% ↔ 80%）" }],
   [".lumir-hp-composer.is-empty::before", { props: ["position", "top", "left"], reason: "空态占位提示：绝对定位，不进流" }],
   [".lumir-tp.is-collapsed .lumir-tp-list", { props: ["display"], reason: "折叠 / 展开" }],
-  [".lumir-tp-plan-item.is-in_progress .lumir-tp-plan-text", { props: ["font-weight"], reason: "计划步骤进行中加粗：折行边界可能多一行：审计 C 类，待产品裁决，本 change 不修，暂豁免" }],
+  [".lumir-tp-plan-item.is-in_progress .lumir-tp-plan-text", { props: ["font-weight"], reason: "计划步骤进行中加粗：折行边界可能多一行：存量例外，待产品裁决" }],
   [".lumir-tp-run.is-waiting .lumir-tp-state", { props: ["font-weight"], reason: "运行状态切换同时换状态文字，宽度变化来自内容" }],
   [".lumir-tp-run.is-partial .lumir-tp-state", { props: ["font-weight"], reason: "同上" }],
   [".lumir-tp-run.is-failed .lumir-tp-state", { props: ["font-weight"], reason: "同上" }],
@@ -116,7 +115,6 @@ const CLASS_STATE_LAYOUT_ALLOW = new Map<string, LayoutException>([
   [".lumir-hp-sesspop-row.is-queued .lumir-hp-sesspop-st", { props: ["font-weight"], reason: "同上" }],
   [".lumir-set-banner.is-danger", { props: ["border-left-width"], reason: "色调变体：横幅按色调创建，不原位切换" }],
   [".lumir-set-banner-slot.is-sticky", { props: ["position", "top", "display"], reason: "粘顶容器：横幅出现时才挂，属布局事件" }],
-  [".tab.is-active", { props: ["font-weight"], reason: "激活字重由 .tab-name::after 同名占位（content: attr(data-label) + font-weight: var(--fw-medium)）预留宽度，标签盒不变" }],
   [".tab.is-dirty:not(.is-readonly)", { props: ["min-width"], reason: "只改收缩下限，为 dirty 点预留；空间充足时不生效" }],
   [".tab.is-readonly", { props: ["min-width"], reason: "同上（只读锁）" }],
   [".tab.is-dirty.is-readonly", { props: ["min-width"], reason: "同上（组合态）" }],
@@ -136,17 +134,17 @@ const CLASS_STATE_LAYOUT_ALLOW = new Map<string, LayoutException>([
   [".app-shell.is-sidebar-hidden .pane-filetree", { props: ["display"], reason: "同上" }],
   [".app-shell.is-sidebar-hidden .titlebar-traffic", { props: ["width"], reason: "同上" }],
   [".app-shell.is-sidebar-hidden .sidebar-divider", { props: ["display"], reason: "同上" }],
-  [".lumir-set-banner.is-danger > :first-child::before", { props: ["font-weight", "margin-right"], reason: "同上（错误前缀）" }],
+  [".lumir-set-banner.is-danger > :first-child::before", { props: ["font-weight", "margin-right"], reason: "设置错误横幅创建时带错误前缀，不原位切换" }],
   [".ft-row.is-current", { props: ["font-weight"], reason: "行宽 100%、名称 flex:1 + 省略号；行盒与名称盒不变" }],
   [".lumir-bindings-capture-state.is-waiting", { props: ["padding-bottom", "border-bottom"], reason: "等待态与已捕获态是两套内容，属内容切换" }],
-  [":root[data-theme=\"eink\"] .lumir-bindings-scope-button.is-selected", { props: ["border-width", "font-weight"], reason: "中文标签实测 Δ0，但写法同形潜在位移：审计 C 类，待产品裁决，本 change 不修，暂豁免" }],
+  [":root[data-theme=\"eink\"] .lumir-bindings-scope-button.is-selected", { props: ["border-width", "font-weight"], reason: "中文标签实测 Δ0，但写法同形潜在位移：存量例外，待产品裁决" }],
   [".lumir-bindings-key.is-unbound", { props: ["border"], reason: "静态数据变体（命令是否有键），非交互切换；常态同为 1px" }],
   [":root[data-theme=\"eink\"] .lumir-bindings-key.is-unbound", { props: ["border-width"], reason: "同上" }],
   [".cm-lp-table.is-wrapped", { props: ["grid-template-columns", "inline-size"], reason: "表格换行模式" }],
   [".cm-lp-table.is-wrapped .cm-lp-table-cell", { props: ["min-inline-size"], reason: "同上" }],
   [".cm-lp-table.is-wrapped .cm-lp-table-row:not(:first-child) .cm-lp-table-cell[aria-colindex=\"1\"]", { props: ["white-space"], reason: "同上" }],
   [".lumir-toc-item.is-current", { props: ["font-weight"], reason: "块级行、固定高、省略号、无同行邻居；盒不变" }],
-  [".vault-row.is-current .vault-row-name", { props: ["font-weight"], reason: "邻居不动，只改省略号截断点约 3px：审计 C 类，待产品裁决，本 change 不修，暂豁免" }],
+  [".vault-row.is-current .vault-row-name", { props: ["font-weight"], reason: "邻居不动，只改省略号截断点约 3px：存量例外，待产品裁决" }],
   [".vault-row-activity[data-activity=\"inflight\"]", { props: ["border"], reason: "border-box 固定 6×6，描边在盒内" }],
   [".ft-row.is-editing", { props: ["height", "min-height"], reason: "进入行内改名：错误句需要第二行，属布局事件" }],
 ]);
@@ -180,6 +178,11 @@ function auditClassStateCss(
   allow: ReadonlyMap<string, LayoutException> = CLASS_STATE_LAYOUT_ALLOW,
 ): Violation[] {
   const rules = parseCss(css, source);
+  // 只有实际存在同名字重占位，才允许激活标签加粗。运行时由分布测试核对数据与布局。
+  const reservation = rules.find((r) => r.selectors.includes(".tab-name::after"));
+  const props = new Map(reservation?.decls.map((d) => [d.prop, d.value]));
+  const reservedWeight = props.get("content") === "attr(data-label)" && props.get("display") === "block"
+    && props.get("height") === "0" && props.get("visibility") === "hidden" ? props.get("font-weight") : undefined;
   const out: Violation[] = [];
   for (const rule of rules) {
     for (const raw of rule.selectors) {
@@ -190,6 +193,7 @@ function auditClassStateCss(
         const prop = decl.prop.toLowerCase();
         if (!LAYOUT_PROPS.has(prop)) continue;
         if (exception?.props.includes(prop)) continue;
+        if (selector === ".tab.is-active" && prop === "font-weight" && decl.value === reservedWeight) continue;
         out.push({ source, selector, prop, value: decl.value });
       }
     }
@@ -314,7 +318,7 @@ const CLASS_RED_CASES: Array<{ name: string; css: string; prop: string }> = [
   { name: "aria-current 改字重", css: '.h[aria-current="true"] { font-weight: 600; }', prop: "font-weight" },
   { name: "data-activity 改尺寸", css: '.d[data-activity="inflight"] { width: 8px; }', prop: "width" },
   { name: "白名单选择器的近似变体不豁免", css: ".lumir-tp.is-collapsed .lumir-tp-list-extra { display: none; }", prop: "display" },
- { name: "白名单选择器的未列属性仍判红", css: ".lumir-hp-copy.is-copied { border-width: 2px; }", prop: "border-width" },
+  { name: "白名单选择器的未列属性仍判红", css: ".lumir-hp-copy.is-copied { border-width: 2px; }", prop: "border-width" },
   { name: ".tab.is-active 只豁免 font-weight，其他属性仍判红", css: ".tab.is-active { width: 10px; }", prop: "width" },
   { name: "未登记变体的字重仍判红", css: ".tab.is-active .tab-name { font-weight: 600; }", prop: "font-weight" },
 ];
@@ -336,7 +340,15 @@ test("反向对照（状态 class / 属性）：paint-only 写法与非状态选
   assert.deepEqual(auditClassStateCss(css, "fixture.css"), []);
 });
 
-test("反向对照（已登记例外）：.tab.is-active 的 font-weight 由 .tab-name::after 同名占位预留宽度，不判红", () => {
-  const css = ".tab.is-active { font-weight: var(--fw-medium); color: var(--text); box-shadow: var(--shadow-pop); }";
-  assert.deepEqual(auditClassStateCss(css, "fixture.css"), []);
+test("标签字重例外需要同名、同字重的零高占位，不能仅凭选择器放行", () => {
+  const active = ".tab.is-active { font-weight: var(--fw-medium); }";
+  const reserve = ".tab-name::after { display: block; height: 0; visibility: hidden; content: attr(data-label); font-weight: var(--fw-medium); }";
+  assert.deepEqual(auditClassStateCss(active + reserve, "fixture.css"), []);
+  for (const invalid of [
+    "", reserve.replace("data-label", "data-other"), reserve.replace("var(--fw-medium)", "400"),
+    reserve.replace("block", "none"), reserve.replace("height: 0", "height: 2px"),
+  ]) {
+    const errors = auditClassStateCss(active + invalid, "fixture.css");
+    assert.deepEqual(errors.map((v) => v.prop), ["font-weight"], invalid);
+  }
 });
