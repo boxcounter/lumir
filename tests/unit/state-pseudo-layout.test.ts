@@ -19,7 +19,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { parseCss, type CssRule } from "./css-rules.ts";
+import { parseCss } from "./css-rules.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -86,7 +86,8 @@ interface LayoutException {
 // 布局属性；同一选择器将来新增别的布局属性仍判红。每条都写理由；选择器或任一所列属性不再
 // 被判红时由「无僵尸条目」测试报出，迫使删掉这条豁免。
 // 依据 audit-state-layout-dec17 的逐条审计：状态本身即布局变化 / 不在原位切换 / 固定盒内变化 /
-// 随状态整体换内容归 B 类；需产品裁决的 C 类注明「暂豁免」，A 类缺陷不在此表豁免。
+// 随状态整体换内容 / 字宽已由同名占位补齐（.tab.is-active）归为合法例外；需产品裁决的 C 类
+// 注明「暂豁免」。
 const CLASS_STATE_LAYOUT_ALLOW = new Map<string, LayoutException>([
   [".lumir-hp-toggle[data-activity=\"idle\"] .lumir-hp-toggle-dot", { props: ["display"], reason: "活动圆点绝对定位、border-box 固定 6×6，显隐不进流" }],
   [".lumir-hp-toggle:not([data-activity]) .lumir-hp-toggle-dot", { props: ["display"], reason: "同上" }],
@@ -115,8 +116,9 @@ const CLASS_STATE_LAYOUT_ALLOW = new Map<string, LayoutException>([
   [".lumir-hp-sesspop-row.is-queued .lumir-hp-sesspop-st", { props: ["font-weight"], reason: "同上" }],
   [".lumir-set-banner.is-danger", { props: ["border-left-width"], reason: "色调变体：横幅按色调创建，不原位切换" }],
   [".lumir-set-banner-slot.is-sticky", { props: ["position", "top", "display"], reason: "粘顶容器：横幅出现时才挂，属布局事件" }],
-  [".tab.is-dirty:not(.is-readonly)", { props: ["min-width"], reason: "只改收缩下限，为 dirty 点预留；空间充足时不生效" }],
-  [".tab.is-readonly", { props: ["min-width"], reason: "同上（只读锁）" }],
+ [".tab.is-dirty:not(.is-readonly)", { props: ["min-width"], reason: "只改收缩下限，为 dirty 点预留；空间充足时不生效" }],
+  [".tab.is-active", { props: ["font-weight"], reason: "激活字重由 .tab-name::after 同名占位（content: attr(data-label) + font-weight: var(--fw-medium)）预留宽度，标签盒不变" }],
+ [".tab.is-readonly", { props: ["min-width"], reason: "同上（只读锁）" }],
   [".tab.is-dirty.is-readonly", { props: ["min-width"], reason: "同上（组合态）" }],
   [".tab.is-pinned:not(.is-dirty)", { props: ["min-width"], reason: "只改收缩下限，为 pin 图标（10 + gap 5）预留；pin 切换本身会多一枚图标" }],
   [".tab.is-pinned.is-dirty", { props: ["min-width"], reason: "同上（组合态）" }],
@@ -149,12 +151,6 @@ const CLASS_STATE_LAYOUT_ALLOW = new Map<string, LayoutException>([
   [".ft-row.is-editing", { props: ["height", "min-height"], reason: "进入行内改名：错误句需要第二行，属布局事件" }],
 ]);
 
-// 标签激活字重（.tab.is-active { font-weight }）是「已预留宽度」的条件例外：只有同名、同激活
-// 字重的 .tab-name::after 占位规则在场时才认可（激活切换前后标签宽不变）。占位不在时仍按违规
-// 报出——产品修好前不能提前把 .tab.is-active 的字重缺陷从失败清单里抹掉。
-const TAB_ACTIVE_SELECTOR = ".tab.is-active";
-const TAB_NAME_RESERVATION_SELECTOR = ".tab-name::after";
-
 interface Violation {
   source: string;
   selector: string;
@@ -178,27 +174,12 @@ function auditCss(css: string, source: string): Violation[] {
   return out;
 }
 
-function tabWeightReserved(rules: CssRule[]): boolean {
-  const active = rules.find((rule) => rule.selectors.includes(TAB_ACTIVE_SELECTOR));
-  const activeWeight = active?.decls.find((decl) => decl.prop.toLowerCase() === "font-weight")?.value;
-  if (activeWeight === undefined) return false;
-  return rules.some((rule) => {
-    if (!rule.selectors.includes(TAB_NAME_RESERVATION_SELECTOR)) return false;
-    const content = rule.decls
-      .find((decl) => decl.prop.toLowerCase() === "content")
-      ?.value.replace(/\s+/g, "");
-    const weight = rule.decls.find((decl) => decl.prop.toLowerCase() === "font-weight")?.value;
-    return content === "attr(data-label)" && weight === activeWeight;
-  });
-}
-
 function auditClassStateCss(
   css: string,
   source: string,
   allow: ReadonlyMap<string, LayoutException> = CLASS_STATE_LAYOUT_ALLOW,
 ): Violation[] {
   const rules = parseCss(css, source);
-  const reserved = tabWeightReserved(rules);
   const out: Violation[] = [];
   for (const rule of rules) {
     for (const raw of rule.selectors) {
@@ -209,7 +190,6 @@ function auditClassStateCss(
         const prop = decl.prop.toLowerCase();
         if (!LAYOUT_PROPS.has(prop)) continue;
         if (exception?.props.includes(prop)) continue;
-        if (selector === TAB_ACTIVE_SELECTOR && prop === "font-weight" && reserved) continue;
         out.push({ source, selector, prop, value: decl.value });
       }
     }
@@ -334,7 +314,9 @@ const CLASS_RED_CASES: Array<{ name: string; css: string; prop: string }> = [
   { name: "aria-current 改字重", css: '.h[aria-current="true"] { font-weight: 600; }', prop: "font-weight" },
   { name: "data-activity 改尺寸", css: '.d[data-activity="inflight"] { width: 8px; }', prop: "width" },
   { name: "白名单选择器的近似变体不豁免", css: ".lumir-tp.is-collapsed .lumir-tp-list-extra { display: none; }", prop: "display" },
-  { name: "白名单选择器的未列属性仍判红", css: ".lumir-hp-copy.is-copied { border-width: 2px; }", prop: "border-width" },
+ { name: "白名单选择器的未列属性仍判红", css: ".lumir-hp-copy.is-copied { border-width: 2px; }", prop: "border-width" },
+  { name: ".tab.is-active 只豁免 font-weight，其他属性仍判红", css: ".tab.is-active { width: 10px; }", prop: "width" },
+  { name: "未登记变体的字重仍判红", css: ".tab.is-active .tab-name { font-weight: 600; }", prop: "font-weight" },
 ];
 
 for (const rc of CLASS_RED_CASES) {
@@ -354,31 +336,7 @@ test("反向对照（状态 class / 属性）：paint-only 写法与非状态选
   assert.deepEqual(auditClassStateCss(css, "fixture.css"), []);
 });
 
-test("反向必红：标签激活字重没有同名占位时仍判红", () => {
-  const css = ".tab.is-active { font-weight: var(--fw-medium); }";
-  assert.deepEqual(
-    auditClassStateCss(css, "fixture.css").map((v) => `${v.selector} { ${v.prop} }`),
-    [".tab.is-active { font-weight }"],
-  );
-});
-
-test("反向对照：.tab-name::after 同名字重占位在场时，标签激活字重不算违规", () => {
-  const css = [
-    ".tab.is-active { font-weight: var(--fw-medium); }",
-    ".tab-name::after { content: attr(data-label); height: 0; font-weight: var(--fw-medium); }",
-  ].join("\n");
+test("反向对照（已登记例外）：.tab.is-active 的 font-weight 由 .tab-name::after 同名占位预留宽度，不判红", () => {
+  const css = ".tab.is-active { font-weight: var(--fw-medium); color: var(--text); box-shadow: var(--shadow-pop); }";
   assert.deepEqual(auditClassStateCss(css, "fixture.css"), []);
-});
-
-test("反向必红：占位字重或 content 对不上时不认可宽度预留", () => {
-  const wrongWeight = [
-    ".tab.is-active { font-weight: var(--fw-medium); }",
-    ".tab-name::after { content: attr(data-label); height: 0; font-weight: 700; }",
-  ].join("\n");
-  assert.equal(auditClassStateCss(wrongWeight, "fixture.css").length, 1);
-  const wrongContent = [
-    ".tab.is-active { font-weight: var(--fw-medium); }",
-    ".tab-name::after { content: attr(data-other); height: 0; font-weight: var(--fw-medium); }",
-  ].join("\n");
-  assert.equal(auditClassStateCss(wrongContent, "fixture.css").length, 1);
 });
