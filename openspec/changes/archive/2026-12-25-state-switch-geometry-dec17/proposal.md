@@ -33,3 +33,9 @@
 - `pre-archive.log`：archive-check PASS，1 份 ADDED 增量，0 条 MODIFIED，归档队列 1 项且唯一；`validate --all --strict` 34 项通过。
 - 测试夹具问题：首轮普通点击替换标签，不能作为复现依据，改用多标签手势。产品缺陷：原版标签与捕获 26 项、图片卡 6 项在几何处判红；`red-tabs-real.log`、`red-img.log` 可复核。
 - 新版：`final-geometry.log` 两引擎三主题 36 项通过；`static-original.log` 与 `static-fixed.log` 以相同最终规则比对原版和修复版，前者报 5 处违规，后者 35 项通过。无基线更新。
+
+## 归档后审计
+
+- 归档提交 `8546739143d08d0da65591296fa14858cb14ca4f`。包装器：`Task status: ✓ Complete`；`Totals: + 1, ~ 0, - 0, → 0`；`Specs updated successfully.`；`归档后修链 0 处`，836 条仓内链接通过，`openspec-archive: lumir skill 无变化`。
+- archived：是。2026-12-25 16:56 CST，`openspec-archive-check: PASS（openspec/changes/archive/2026-12-25-state-switch-geometry-dec17：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`。该审计只计 MODIFIED；另逐字比对新增 requirement 与三条场景，均原样进入 `openspec/specs/ui-design-system/spec.md`。
+- 本地证据：`.local/missions/stable-ui-dec25/archive.log`、`.local/missions/stable-ui-dec25/audited.log`。
