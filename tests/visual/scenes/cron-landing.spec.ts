@@ -180,13 +180,10 @@ test("并发 vault 重载让落地的打开失效时，必须给一句人话（�
           const index = w.__landingSwitchCalls++;
           const delay = delays[index] ?? 0;
           if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-          const info = (await invoke("vault_current", {})) as any;
-          return {
-            root: canonical,
-            entries: info.vault.entries,
-            vault_id: info.vault.vault_id,
-            remap_candidates: [],
-          };
+          // 经正常桩准备（返回 ticket / generation），只把根改写成规范化拼写；
+          // 前端随后拿同一张 ticket 走 vault_commit_open。
+          const info = (await invoke("vault_open_path", { ...args, path: canonical })) as any;
+          return { ...info, root: canonical };
         }
         if (cmd === "harness_resume_session") return { switched: true };
         return invoke(cmd, args);
@@ -274,3 +271,75 @@ for (const width of [700, 560]) {
     expect(metrics.buttonHeight).toBeLessThanOrEqual(metrics.singleLineHeight + 2);
   });
 }
+
+// ---------------------------------------------------------------------------
+// 落地动作的有效期（change preserve-vault-handoff-dec25）：为 A 读目标文件的指纹期间用户切到
+// B，而 B 里恰有同名文件。迟到的落地不得打开 / 定位 B 的同名文档，也不得擅自切回 A，且必须
+// 给一句人话。对照：不切库时同一事件照常落地。
+// ---------------------------------------------------------------------------
+
+const HOLD_A_ROOT = "/tmp/synthetic-landing-A";
+const HOLD_B_ROOT = "/tmp/synthetic-landing-B";
+const HOLD_DOC_B = "# 另一个库\n\nB 库的同名文档。\n";
+
+async function landingTwoVaults(page: Page): Promise<void> {
+  const rows = [
+    { id: "land-a", path: HOLD_A_ROOT, name: "land-A", available: true, last_opened_at: 2, tab_count: 0 },
+    { id: "land-b", path: HOLD_B_ROOT, name: "land-B", available: true, last_opened_at: 1, tab_count: 0 },
+  ];
+  const mk = (id: string, root: string, doc: string) => ({
+    root,
+    vault_id: id,
+    entries: [{ path: LANDING_TARGET, kind: "file" as const, size: doc.length, mtime_ms: 0 }],
+    files: { [LANDING_TARGET]: doc },
+    vaults: rows,
+  });
+  await stubTauri(page, { ...mk("land-a", HOLD_A_ROOT, LANDING_DOC), switchTo: mk("land-b", HOLD_B_ROOT, HOLD_DOC_B) });
+  // 第一次读目标文件（落地取指纹）：先执行、应答被挂住，直到场景放行。
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, any>;
+    const invoke = w.__TAURI_INTERNALS__.invoke as (cmd: string, args: any) => Promise<unknown>;
+    w.__landingHold = { armed: false, release: null as null | (() => void), held: 0 };
+    w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: any) => {
+      const result = await invoke(cmd, args);
+      if (cmd === "fs_read_snapshot" && w.__landingHold.armed) {
+        w.__landingHold.armed = false;
+        w.__landingHold.held += 1;
+        await new Promise<void>((resolve) => (w.__landingHold.release = resolve));
+      }
+      return result;
+    };
+  });
+  await page.goto("/");
+  await expect(page.locator(".ft-row[title=\"" + LANDING_TARGET + "\"]")).toBeVisible();
+}
+
+test("落地读指纹期间切到 B：不打开 B 的同名文档、不切回 A，并给人话", async ({ page }) => {
+  await landingTwoVaults(page);
+  await page.evaluate(() => ((window as any).__landingHold.armed = true));
+  await fireResultClick(page, HOLD_A_ROOT, LANDING_TARGET, LANDING_DOC);
+  await expect.poll(() => page.evaluate(() => (window as any).__landingHold.held)).toBe(1); // 正观测：读真的在途
+
+  await page.locator(".ft-vault").click();
+  await page.locator('.vault-row[data-vault="land-b"]').click();
+  await expect(page.locator(".ft-vault-name")).toHaveText("synthetic-landing-B");
+  const callsBefore = await page.evaluate(() => (window as any).__openPathCalls.slice());
+  await page.evaluate(() => (window as any).__landingHold.release());
+
+  await expect(page.getByText(NOT_OPENED_TEXT)).toBeVisible();
+  await expect(page.locator(".ft-vault-name")).toHaveText("synthetic-landing-B"); // 没有擅自切回
+  const calls = await page.evaluate(() => (window as any).__openPathCalls.slice());
+  expect(calls).toEqual(callsBefore); // 释放后没有任何新的打开
+  expect(calls).not.toContain(HOLD_A_ROOT);
+  expect((await page.locator(".cm-content").allInnerTexts()).join("\n")).not.toContain("B 库的同名文档");
+});
+
+test("对照：不切库时同一落地事件照常打开并定位", async ({ page }) => {
+  await landingTwoVaults(page);
+  await page.evaluate(() => ((window as any).__landingHold.armed = true));
+  await fireResultClick(page, HOLD_A_ROOT, LANDING_TARGET, LANDING_DOC);
+  await expect.poll(() => page.evaluate(() => (window as any).__landingHold.held)).toBe(1);
+  await page.evaluate(() => (window as any).__landingHold.release());
+  await expect(page.locator(".cm-content")).toContainText("昨天的内容。");
+  await expect(page.getByText(NOT_OPENED_TEXT)).toHaveCount(0);
+});

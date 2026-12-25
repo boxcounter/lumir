@@ -56,7 +56,9 @@ async function stubRecovery(page: Page): Promise<void> {
         delete (w.__recoveryStore as Record<string, string>)[args.path];
         return null;
       }
-      if (cmd === "recovery_list") return Object.keys(w.__recoveryStore as Record<string, string>);
+      if (cmd === "recovery_list") {
+        return Object.keys(w.__recoveryStore as Record<string, string>).map((path) => ({ path, token: `tok-${path}` }));
+      }
       return invoke(cmd, args);
     };
   });

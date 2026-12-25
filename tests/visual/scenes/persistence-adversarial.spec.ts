@@ -556,9 +556,11 @@ test("崩溃备份：恢复内容进缓冲且保持 dirty，保存按备份基�
     const invoke = w.__TAURI_INTERNALS__.invoke as (cmd: string, args: any) => Promise<unknown>;
     const backups: Record<string, { content: string; baseRevision: string }> = { ...seed };
     w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: any) => {
-      if (cmd === "recovery_list") return Object.keys(backups);
-      if (cmd === "recovery_load") return backups[args.path]?.content ?? null;
-      if (cmd === "recovery_base_revision") return backups[args.path]?.baseRevision ?? null;
+      if (cmd === "recovery_list") return Object.keys(backups).map((path) => ({ path, token: `tok-${path}` }));
+      if (cmd === "recovery_load") {
+        const rec = backups[args.path];
+        return rec === undefined ? null : { content: rec.content, base_revision: rec.baseRevision };
+      }
       if (cmd === "recovery_backup") {
         backups[args.path] = { content: args.content, baseRevision: args.base_revision };
         return null;
