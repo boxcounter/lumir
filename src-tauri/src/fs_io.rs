@@ -542,6 +542,10 @@ pub struct FsChange {
 #[ts(export, export_to = "../../src/bindings/")]
 pub struct FsEntryChangedEvent {
     pub changes: Vec<FsChange>,
+    /// 发起这批事件的监听器所属装载的代次（change preserve-vault-handoff-dec25）：前端据此
+    /// 丢弃不属于当前装载的迟到事件。监听器身份在创建时绑定，见 [`watch_tagged`]。
+    #[ts(type = "number")]
+    pub generation: u64,
 }
 
 /// 保存临时文件模式判定（`.` 开头且含 `.lumir-`，如 `.note.md.lumir-123`）。
@@ -3288,6 +3292,8 @@ fn expand_new_dir_subtrees(
 pub struct VaultWatcher {
     _watcher: notify::RecommendedWatcher,
     known: Arc<Mutex<HashSet<String>>>,
+    /// 创建时绑定的监听器身份（[`next_watch_id`] 分配）：回调与提交都按它判归属。
+    load_id: u64,
 }
 
 impl VaultWatcher {
@@ -3296,6 +3302,11 @@ impl VaultWatcher {
     #[cfg(test)]
     pub(crate) fn identity(&self) -> usize {
         Arc::as_ptr(&self.known) as usize
+    }
+
+    /// 监听器身份（创建时绑定，进程内唯一）。
+    pub fn load_id(&self) -> u64 {
+        self.load_id
     }
 
     /// 用全量枚举结果播种已知路径集（open 流程：先 watch 再 scan 再 seed，
@@ -3308,10 +3319,27 @@ impl VaultWatcher {
     }
 }
 
+/// 分配一个进程内唯一的监听器身份。调用方先拿身份、登记事件缓冲，再 [`watch_tagged`]
+/// 建流——这样建流后立即到达的事件也能按身份归属，不会因为「还没登记」被丢掉。
+pub fn next_watch_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// 启动 vault 监听：事件经 [`DEBOUNCE`] 窗口合并去重后，以批次回调交付。
 /// 与枚举共用**同一份规则表**（[`IgnorePolicy`]：两来源的判定见 [`watch_verdict`]）。
 /// 回调里不许 panic（会杀死 debounce 线程）。
 pub fn watch(
+    root: &Path,
+    policy: &IgnorePolicy,
+    on_batch: impl Fn(Vec<FsChange>) + Send + 'static,
+) -> Result<VaultWatcher, CommandError> {
+    watch_tagged(next_watch_id(), root, policy, on_batch)
+}
+
+/// [`watch`] 的带身份版本：`load_id` 由调用方事先经 [`next_watch_id`] 取得。
+pub fn watch_tagged(
+    load_id: u64,
     root: &Path,
     policy: &IgnorePolicy,
     on_batch: impl Fn(Vec<FsChange>) + Send + 'static,
@@ -3407,6 +3435,7 @@ pub fn watch(
     Ok(VaultWatcher {
         _watcher: watcher,
         known,
+        load_id,
     })
 }
 

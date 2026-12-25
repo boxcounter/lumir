@@ -156,6 +156,10 @@ pub fn run() {
             commands::settings_apply,
             commands::vault_open,
             commands::vault_open_path,
+            // 切库单点提交 / 取消（change preserve-vault-handoff-dec25）：open 只准备，
+            // 提交才替换当前库并记账；取消不动当前库与最近打开记录。
+            commands::vault_commit_open,
+            commands::vault_cancel_open,
             commands::vault_current,
             commands::fs_scan_workspace,
             // 按需枚举（change vault-open-ignore-set §4.3）：惰性目录展开时的一层取数。
@@ -189,7 +193,6 @@ pub fn run() {
             commands::link_open_path,
             commands::recovery_backup,
             commands::recovery_load,
-            commands::recovery_base_revision,
             commands::recovery_discard,
             commands::recovery_list,
             commands::link_graph_resolve,
@@ -993,15 +996,17 @@ impl RestoreGuard {
     /// 发生，不该改动列表排序与「上次打开时间」。写在本线程（`lumir-vault-restore`）上，
     /// 不占主线程。
     fn finish(mut self, outcome: commands::RestoreOutcome) {
-        let opened_id = match &outcome {
-            commands::RestoreOutcome::Opened(prepared) => Some(prepared.vault_id.clone()),
+        let opened = match &outcome {
+            commands::RestoreOutcome::Opened(prepared) => {
+                Some((prepared.vault_id.clone(), prepared.watcher.load_id()))
+            }
             _ => None,
         };
-        let applied = self
+        let buffered = self
             .app
             .state::<commands::VaultState>()
-            .finish_restore(self.generation, outcome);
-        if let Some(id) = opened_id.filter(|_| applied) {
+            .finish_restore_buffered(self.generation, outcome);
+        if let (Some((id, load_id)), Some(buffered)) = (opened, buffered) {
             crate::vault_registry::mark_opened(&id);
             // 启动恢复也是「目标 vault 打开成功」的一次（design §4.2 第三行），与用户打开
             // 同一条触发源：提交成功后直接 poke。恢复线程与 `lumir-cron` 线程的启动先后不
@@ -1009,6 +1014,8 @@ impl RestoreGuard {
             // 无人值守任务要等到下一次焦点切换才补跑（当日已落过 skip 的任务在定时器触发下
             // 不重试）。
             crate::cron_poke(&self.app, crate::cron::Trigger::VaultOpen);
+            // 恢复准备期间缓冲的监听事件随提交重放（change preserve-vault-handoff-dec25）。
+            commands::replay_buffered_changes(&self.app, load_id, buffered);
         }
         self.signal();
     }

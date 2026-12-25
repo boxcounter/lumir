@@ -388,6 +388,37 @@ fn scenario_restore_applies_when_user_open_did_not_commit() {
     assert!(!status.restore_pending);
 }
 
+/// 切库单点提交（change preserve-vault-handoff-dec25）：准备不改当前库；启动恢复在准备期间
+/// 抢先提交后，旧准备的 ticket 失效、当前库保持恢复结果；ticket 一次性。
+#[test]
+fn scenario_prepared_switch_rejected_after_restore_committed() {
+    let f = Fixture::new();
+    let target = f.vault("switch-target");
+    let restored = f.vault("switch-restored");
+    let state = commands::VaultState::default();
+    let generation = state.begin_restore();
+    let ticket = state.stash_prepared_open(prepared_open(&target), generation, None);
+    assert!(state.status().unwrap().vault.is_none(), "准备不提交");
+    assert!(state.finish_restore(
+        generation,
+        commands::RestoreOutcome::Opened(Box::new(prepared_open(&restored)))
+    ));
+    let err = state
+        .commit_prepared_open(&ticket, generation)
+        .err()
+        .expect("源代次已失效");
+    assert_eq!(err.code, "vault_stale");
+    let status = state.status().unwrap();
+    assert_eq!(
+        status.vault.as_ref().map(|v| v.root.as_str()),
+        Some(restored.as_str())
+    );
+    assert_eq!(
+        status.vault.as_ref().map(|v| v.generation),
+        Some(generation + 1)
+    );
+}
+
 // ---------------------------------------------------------------------------
 // M162（change multi-vault-workspaces）：打开记账、注册表列表与按 vault 的会话存储。
 //
@@ -519,6 +550,8 @@ fn scenario_open_memory_is_written_only_for_real_opens() {
         root: live.clone(),
         entries: vec![],
         remap_candidates: vec![],
+        generation: 1,
+        ticket: None,
     });
     assert!(
         read_entry("live").last_opened_at.is_some(),
@@ -537,6 +570,8 @@ fn scenario_open_memory_is_written_only_for_real_opens() {
         root: other,
         entries: vec![],
         remap_candidates: vec![read_entry("live")],
+        generation: 1,
+        ticket: None,
     });
     assert!(
         read_entry("other").last_opened_at.is_none(),

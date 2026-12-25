@@ -34,7 +34,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock, RwLockReadGuard};
 use tauri::{Emitter, Manager};
 use ts_rs::TS;
 
@@ -153,6 +153,21 @@ pub struct VaultInfo {
     pub root: String,
     pub entries: Vec<FsEntry>,
     pub remap_candidates: Vec<crate::vault_registry::VaultWorkspace>,
+    /// 装载代次（change preserve-vault-handoff-dec25）：已提交的装载为其代次；准备结果为
+    /// **源**代次（发起准备时的当前代次，未打开为 0）。写类命令必须带回它。
+    #[ts(type = "number")]
+    pub generation: u64,
+    /// 准备阶段的一次性提交凭据：非空 = 待 `vault_commit_open` 提交；已提交 / remap 候选为 null。
+    pub ticket: Option<String>,
+}
+
+/// `vault_commit_open` 的返回：提交后的装载（`ticket` 为 null）+ 源库清理是否有失败。
+/// 清理失败不回滚提交（已裁决：保留新库，提示源库可能仍有恢复副本）。
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "../../src/bindings/")]
+pub struct VaultCommitResult {
+    pub info: VaultInfo,
+    pub cleanup_failed: bool,
 }
 
 /// 前端启动时查询的 vault 状态。
@@ -171,6 +186,10 @@ pub struct VaultStatus {
 /// 进程内 vault 状态：同一时刻只有一个打开的 vault（spec：重复打开替换）。
 pub struct VaultState {
     inner: Mutex<VaultInner>,
+    /// 写命令与切库提交的串行化闸（change preserve-vault-handoff-dec25）：写类命令在核对
+    /// 代次后持**读**闸做 IO（彼此并行、不持 `inner` 总锁）；提交持**写**闸——等在途写入
+    /// 收尾、挡住新写入穿过提交点。
+    write_gate: RwLock<()>,
 }
 
 /// 已打开的 vault：根路径 + **本次装载编译的规则表**（change vault-open-ignore-set §4.5：
@@ -182,6 +201,17 @@ struct OpenVault {
     /// vault 稳定 id（注册表 id）：harness 会话留存按它分目录（`sessions/<id>/`）。
     /// 打开路径上由 `reconcile_vault` 给出、随 `PreparedVaultOpen` 一并提交——不新造查表。
     vault_id: String,
+    /// 本装载监听器的身份（[`VaultWatcher::load_id`]）：watch 回调据此判断事件是否属于当前装载。
+    load_id: u64,
+}
+
+/// 准备完成、等待提交的打开（单槽：新准备替换旧准备，旧 ticket 随之失效）。
+struct PendingOpen {
+    ticket: String,
+    source_generation: u64,
+    prepared: PreparedVaultOpen,
+    /// 准备时目标未注册：提交时才以此 id 注册（取消 / 失效不留下注册项）。
+    register_id: Option<String>,
 }
 
 #[derive(Default)]
@@ -198,20 +228,42 @@ struct VaultInner {
     generation: u64,
     /// 启动恢复进行态（终态口径见 [`VaultStatus::restore_pending`]）。
     restore_pending: bool,
+    /// 待提交的打开（见 [`PendingOpen`]）。
+    pending: Option<PendingOpen>,
+    /// 未提交监听器的事件缓冲（按监听器身份）：准备期间到达的事件先存这里，提交时交出
+    /// 重放；准备被取消 / 替换 / 让位时随之丢弃。
+    buffers: HashMap<u64, Vec<FsChange>>,
 }
 
 impl Default for VaultState {
     fn default() -> Self {
         Self {
             inner: Mutex::new(VaultInner::default()),
+            write_gate: RwLock::new(()),
         }
     }
+}
+
+fn stale_error() -> CommandError {
+    CommandError::new(
+        "vault_stale",
+        "操作所属的 vault 装载已失效（已切换、重开或提交凭据已用过），未执行",
+    )
+}
+
+fn new_ticket() -> String {
+    format!(
+        "{:016x}{:016x}",
+        rand::random::<u64>(),
+        rand::random::<u64>()
+    )
 }
 
 impl VaultInner {
     /// 提交一次打开：**唯一**写 root/watcher/graph 的入口。先起好新 watcher 再替换，
     /// 旧 watcher 随字段覆盖被 drop、监听停止；成功提交即世代 +1（M159 让位规则）。
-    fn commit(&mut self, prepared: PreparedVaultOpen) {
+    /// 返回该监听器在准备期间缓冲的事件（调用方负责重放）。
+    fn commit(&mut self, prepared: PreparedVaultOpen) -> Vec<FsChange> {
         let PreparedVaultOpen {
             root,
             watcher,
@@ -220,15 +272,26 @@ impl VaultInner {
             vault_id,
             ..
         } = prepared;
+        let load_id = watcher.load_id();
+        let buffered = self.buffers.remove(&load_id).unwrap_or_default();
         self.watcher = Some(watcher);
         self.vault = Some(OpenVault {
             root,
             policy,
             vault_id,
+            load_id,
         });
         self.notice = None;
         self.graph = graph;
         self.generation += 1;
+        buffered
+    }
+
+    /// 丢弃槽内的待提交打开（连同其事件缓冲）。
+    fn drop_pending(&mut self) {
+        if let Some(old) = self.pending.take() {
+            self.buffers.remove(&old.prepared.watcher.load_id());
+        }
     }
 }
 
@@ -272,17 +335,32 @@ impl VaultState {
     /// 不符即整包丢弃——含失败 notice（用户已成功打开的 vault 不该被上次 vault 的提示
     /// 污染）。无论哪条分支都置 `restore_pending = false`；返回终局是否被应用。
     pub fn finish_restore(&self, generation: u64, outcome: RestoreOutcome) -> bool {
+        self.finish_restore_buffered(generation, outcome).is_some()
+    }
+
+    /// [`Self::finish_restore`] 的完整形态：已应用时返回 `Some(准备期间缓冲的事件)`，
+    /// 丢弃时返回 None（并丢掉那份缓冲）。启动恢复线程据此重放事件。
+    pub fn finish_restore_buffered(
+        &self,
+        generation: u64,
+        outcome: RestoreOutcome,
+    ) -> Option<Vec<FsChange>> {
         let mut inner = self.inner.lock().expect("vault state poisoned");
         inner.restore_pending = false;
         if inner.generation != generation || inner.vault.is_some() {
-            return false;
+            if let RestoreOutcome::Opened(prepared) = &outcome {
+                inner.buffers.remove(&prepared.watcher.load_id());
+            }
+            return None;
         }
-        match outcome {
+        Some(match outcome {
             RestoreOutcome::Opened(prepared) => inner.commit(*prepared),
-            RestoreOutcome::Notice(notice) => inner.notice = Some(notice),
-            RestoreOutcome::Idle => {}
-        }
-        true
+            RestoreOutcome::Notice(notice) => {
+                inner.notice = Some(notice);
+                Vec::new()
+            }
+            RestoreOutcome::Idle => Vec::new(),
+        })
     }
 
     /// 当前状态快照（`vault_current` command 与测试共用）：vault 非空时按 root 重新对账
@@ -295,7 +373,7 @@ impl VaultState {
     /// restore_pending 在取锁瞬间采样，而非在枚举完成后读取——两次采样之间恢复可能已完成，
     /// 返回值短暂滞后一拍，下一轮轮询即收敛（前端本来就是轮询拉取）。
     pub fn status(&self) -> Result<VaultStatus, CommandError> {
-        let (root, policy, notice, restore_pending) = {
+        let (root, policy, notice, restore_pending, generation) = {
             let inner = self.inner.lock().expect("vault state poisoned");
             match &inner.vault {
                 Some(vault) => (
@@ -303,6 +381,7 @@ impl VaultState {
                     vault.policy.clone(),
                     inner.notice.clone(),
                     inner.restore_pending,
+                    inner.generation,
                 ),
                 None => {
                     return Ok(VaultStatus {
@@ -318,6 +397,8 @@ impl VaultState {
             root: root.display().to_string(),
             entries: fs_io::scan_workspace(&root, &policy)?,
             remap_candidates: vec![],
+            generation,
+            ticket: None,
         });
         Ok(VaultStatus {
             vault,
@@ -334,6 +415,142 @@ impl VaultState {
             .as_ref()
             .map(|vault| vault.root.clone())
             .ok_or_else(|| CommandError::new("vault_not_open", "尚未打开 vault，请先选择目录"))
+    }
+
+    /// 当前代次（未打开为 0 之前的初值；每次成功提交 +1）。
+    pub fn current_generation(&self) -> u64 {
+        self.inner.lock().expect("vault state poisoned").generation
+    }
+
+    /// 写类命令的入口核对（change preserve-vault-handoff-dec25）：先取读闸，再短持总锁核对
+    /// 「已打开且代次相符」，返回根与读闸。调用方持闸做 IO（不持总锁）——提交要等这些
+    /// 在途写入收尾，旧装载的命令因此不会在新库生效。
+    pub fn loaded(
+        &self,
+        generation: u64,
+    ) -> Result<(RwLockReadGuard<'_, ()>, PathBuf), CommandError> {
+        let gate = self.write_gate.read().unwrap_or_else(|p| p.into_inner());
+        let inner = self.inner.lock().expect("vault state poisoned");
+        let vault = inner
+            .vault
+            .as_ref()
+            .ok_or_else(|| CommandError::new("vault_not_open", "尚未打开 vault，请先选择目录"))?;
+        if inner.generation != generation {
+            return Err(stale_error());
+        }
+        let root = vault.root.clone();
+        drop(inner);
+        Ok((gate, root))
+    }
+
+    /// 为即将建流的监听器登记事件缓冲（须先于 [`fs_io::watch_tagged`]）。
+    fn register_buffer(&self, load_id: u64) {
+        self.inner
+            .lock()
+            .expect("vault state poisoned")
+            .buffers
+            .insert(load_id, Vec::new());
+    }
+
+    fn unregister_buffer(&self, load_id: u64) {
+        self.inner
+            .lock()
+            .expect("vault state poisoned")
+            .buffers
+            .remove(&load_id);
+    }
+
+    /// 把准备结果放进待提交槽，返回一次性 ticket。槽内原有的准备被替换（其 ticket 失效）。
+    pub fn stash_prepared_open(
+        &self,
+        prepared: PreparedVaultOpen,
+        source_generation: u64,
+        register_id: Option<String>,
+    ) -> String {
+        let ticket = new_ticket();
+        let mut inner = self.inner.lock().expect("vault state poisoned");
+        inner.drop_pending();
+        inner.pending = Some(PendingOpen {
+            ticket: ticket.clone(),
+            source_generation,
+            prepared,
+            register_id,
+        });
+        ticket
+    }
+
+    /// 取消一次准备：ticket 相符才丢弃（不相符即已被替换 / 提交，幂等成功）。不动当前装载。
+    pub fn cancel_prepared_open(&self, ticket: &str) {
+        let mut inner = self.inner.lock().expect("vault state poisoned");
+        if inner.pending.as_ref().is_some_and(|p| p.ticket == ticket) {
+            inner.drop_pending();
+        }
+    }
+
+    /// 单点提交（change preserve-vault-handoff-dec25）：持写闸（等在途写入、挡新写入），
+    /// 核对 ticket 与源代次，相符才替换当前装载。任何拒绝都不改当前库；ticket 一次性，
+    /// 重复提交得到 `vault_stale`。返回提交结果与源库（根 + 代次），供调用方做定向清理。
+    pub fn commit_prepared_open(
+        &self,
+        ticket: &str,
+        generation: u64,
+    ) -> Result<CommittedOpen, CommandError> {
+        let _gate = self.write_gate.write().unwrap_or_else(|p| p.into_inner());
+        let pending = {
+            let mut inner = self.inner.lock().expect("vault state poisoned");
+            if !inner.pending.as_ref().is_some_and(|p| p.ticket == ticket) {
+                return Err(stale_error());
+            }
+            if inner.generation != generation
+                || inner.pending.as_ref().map(|p| p.source_generation) != Some(generation)
+            {
+                inner.drop_pending();
+                return Err(stale_error());
+            }
+            inner.pending.take().expect("pending checked above")
+        };
+        // 注册表写入在总锁外（仍在写闸内：提交段很短，且不是批量 IO）。失败 = 未提交。
+        if let Some(id) = &pending.register_id {
+            if let Err(e) = crate::vault_registry::vault_register(
+                id.clone(),
+                pending.prepared.root.display().to_string(),
+            ) {
+                self.unregister_buffer(pending.prepared.watcher.load_id());
+                return Err(e);
+            }
+        }
+        let mut inner = self.inner.lock().expect("vault state poisoned");
+        if inner.generation != generation {
+            // 释放总锁期间启动恢复抢先提交：让位，不覆盖。
+            inner.buffers.remove(&pending.prepared.watcher.load_id());
+            return Err(stale_error());
+        }
+        let source = inner
+            .vault
+            .as_ref()
+            .map(|vault| (vault.root.clone(), inner.generation));
+        let PendingOpen { mut prepared, .. } = pending;
+        let entries = std::mem::take(&mut prepared.entries);
+        let load_id = prepared.watcher.load_id();
+        let info = VaultInfo {
+            vault_id: prepared.vault_id.clone(),
+            root: prepared.root.display().to_string(),
+            entries,
+            remap_candidates: vec![],
+            generation: 0,
+            ticket: None,
+        };
+        let buffered = inner.commit(prepared);
+        let info = VaultInfo {
+            generation: inner.generation,
+            ..info
+        };
+        Ok(CommittedOpen {
+            info,
+            source,
+            load_id,
+            buffered,
+        })
     }
 
     /// 当前 vault 的根 + 规则表（`fs_scan_dir` / `fs_scan_workspace` / 存在探测共用；
@@ -408,11 +625,36 @@ impl VaultState {
     /// 不符即整批丢弃——不许把旧 vault 的路径 upsert 进新 vault 的索引（旧实现持锁全程，
     /// 天然免疫这一点；这是收窄后唯一新增的竞态守护）。
     pub fn apply_fs_changes(&self, changes: &[FsChange]) {
+        let load_id = {
+            let inner = self.inner.lock().expect("vault state poisoned");
+            match &inner.vault {
+                Some(vault) => vault.load_id,
+                None => return,
+            }
+        };
+        self.apply_for_load(load_id, changes);
+    }
+
+    /// watch 回调的归属入口：事件属于未提交的准备 ⇒ 存入缓冲、返回 None；属于当前装载 ⇒
+    /// 更新索引并返回 `Some(代次)`（调用方据此 emit）；其余（旧装载 / 已丢弃的准备）⇒ None。
+    pub fn route_fs_changes(&self, load_id: u64, changes: &[FsChange]) -> Option<u64> {
+        {
+            let mut inner = self.inner.lock().expect("vault state poisoned");
+            if let Some(buffer) = inner.buffers.get_mut(&load_id) {
+                buffer.extend(changes.iter().cloned());
+                return None;
+            }
+        }
+        self.apply_for_load(load_id, changes)
+    }
+
+    /// 按监听器身份更新索引：前后两次持锁都核对「当前装载仍是 `load_id`」，不符整批丢弃。
+    fn apply_for_load(&self, load_id: u64, changes: &[FsChange]) -> Option<u64> {
         let (root, generation) = {
             let inner = self.inner.lock().expect("vault state poisoned");
             match &inner.vault {
-                Some(vault) => (vault.root.clone(), inner.generation),
-                None => return,
+                Some(vault) if vault.load_id == load_id => (vault.root.clone(), inner.generation),
+                _ => return None,
             }
         };
         // 读失败保持现有「宁缺毋滥」语义：content=None ⇒ upsert 时只登记路径、不解析派生信息。
@@ -428,12 +670,11 @@ impl VaultState {
             }
         }
         let mut inner = self.inner.lock().expect("vault state poisoned");
-        let same_vault = inner
-            .vault
-            .as_ref()
-            .is_some_and(|vault| vault.root == root && inner.generation == generation);
+        let same_vault = inner.vault.as_ref().is_some_and(|vault| {
+            vault.load_id == load_id && vault.root == root && inner.generation == generation
+        });
         if !same_vault {
-            return; // vault 已被替换：整批属于旧 watcher，丢弃（见上方 doc）
+            return None; // vault 已被替换：整批属于旧 watcher，丢弃（见上方 doc）
         }
         for c in changes {
             match c.kind {
@@ -454,7 +695,19 @@ impl VaultState {
                 }
             }
         }
+        Some(generation)
     }
+}
+
+/// [`VaultState::commit_prepared_open`] 的结果。
+pub struct CommittedOpen {
+    pub info: VaultInfo,
+    /// 被替换的源装载（根 + 代次）；启动后首次打开为 None。
+    pub source: Option<(PathBuf, u64)>,
+    /// 新装载的监听器身份（重放缓冲事件用）。
+    pub load_id: u64,
+    /// 准备期间缓冲的事件。
+    pub buffered: Vec<FsChange>,
 }
 
 /// 打开 vault 的第一阶段（M159 两阶段拆分）：全部 IO 与副作用——remap 门、注册表对账、
@@ -509,6 +762,18 @@ pub fn prepare_vault_open(
     root: PathBuf,
     force_new: bool,
 ) -> Result<PreparedOpen, CommandError> {
+    prepare_vault_open_with(app, root, force_new, false).map(|(open, _)| open)
+}
+
+/// 准备实现。`defer_register = true`（用户主动打开）时**不**写注册表：目标未注册则只预分配
+/// id，返回的第二项为待提交时注册的 id——取消、失效或让位都不留下注册项与列表记账。
+/// 启动恢复传 false，沿用就地对账。
+fn prepare_vault_open_with(
+    app: &tauri::AppHandle,
+    root: PathBuf,
+    force_new: bool,
+    defer_register: bool,
+) -> Result<(PreparedOpen, Option<String>), CommandError> {
     // 根先归一（见 [`canonical_vault_root`]）：后面的 remap 门、注册表身份、`VaultState.root`、
     // 会话分桶键全部吃这一个值——「同一 vault 一种拼写」是本函数的不变量，不是调用方的义务。
     let root = canonical_vault_root(&root)?;
@@ -517,11 +782,21 @@ pub fn prepare_vault_open(
     // 不能用来探测「目标未注册」。
     if !force_new {
         if let Some(candidates) = crate::vault_registry::remap_gate(&root)? {
-            return Ok(PreparedOpen::Remap { root, candidates });
+            return Ok((PreparedOpen::Remap { root, candidates }, None));
         }
     }
-    // Register/reconcile stable vault identity before opening.
-    let workspace = crate::vault_registry::reconcile_vault(&root)?;
+    // 稳定身份：恢复路径就地对账；用户打开只读查表，未注册则预分配 id、提交时注册。
+    let (vault_id, register_id) = if defer_register {
+        match crate::vault_registry::find_registered(&root)? {
+            Some(workspace) => (workspace.id, None),
+            None => {
+                let id = crate::vault_registry::vault_id();
+                (id.clone(), Some(id))
+            }
+        }
+    } else {
+        (crate::vault_registry::reconcile_vault(&root)?.id, None)
+    };
     // 规则表在**装载时编译一次**（spec「全类型递归枚举」）：现场读一次配置取两档名字与
     // 用户规则的来源清单（`config::load()` 本来就是按需读盘，MUST NOT 为它引入启动期缓存
     // ——那会把「配置改动下次装载生效」这条口径做坏）。配置读不到（配置目录不可确定）时
@@ -539,43 +814,81 @@ pub fn prepare_vault_open(
     // 这个数上。本 change 起 `vault_open_path` 已是 `#[command(async)]`（见其注释），整段
     // 不再占 IPC 主线程；这条读数照旧保留，它是「三段各占多少」的对照。
     let watch_started = std::time::Instant::now();
-    let watcher = fs_io::watch(&watch_root, &policy, move |changes: Vec<FsChange>| {
-        // 链接索引随事件流增量更新（先于 emit：前端收到事件时索引已新）
-        app_for_watch
-            .state::<VaultState>()
-            .apply_fs_changes(&changes);
+    // 监听器身份在建流前分配并登记缓冲（change preserve-vault-handoff-dec25）：未提交期间
+    // 的事件进缓冲、提交时重放；属于旧装载 / 被丢弃准备的事件既不进索引也不 emit。
+    let load_id = fs_io::next_watch_id();
+    let state_for_prepare = app.state::<VaultState>();
+    state_for_prepare.register_buffer(load_id);
+    let prepared = (|| {
+        let watcher = fs_io::watch_tagged(
+            load_id,
+            &watch_root,
+            &policy,
+            move |changes: Vec<FsChange>| {
+                emit_routed_changes(&app_for_watch, load_id, changes);
+            },
+        )?;
+        crate::logging::slow_callback(
+            "vault_open_watch",
+            &format!("{:.1}", watch_started.elapsed().as_secs_f64() * 1000.0),
+        );
+        // 打开段的**分段读数**（change vault-open-ignore-set §6.2）：两条都**无条件记录**
+        //（与 `vault_open_watch` 同口径，阈值不是这里的判据）——「日志里没有这一行」与「它很快」
+        // 事后不可区分。真机跑一次之后：`vault_load_open`（前端总时长）− 本两条 ≈ 序列化 + 传输
+        // + JSON.parse，那正是「真机 5.5s vs 合成 3.1s」缺口归因要的那个残差。
+        let scan_started = std::time::Instant::now();
+        let entries = fs_io::scan_workspace(&root, &policy)?;
+        crate::logging::slow_callback(
+            "vault_open_scan",
+            &format!("{:.1}", scan_started.elapsed().as_secs_f64() * 1000.0),
+        );
+        watcher.seed(entries.iter().map(|e| e.path.clone()));
+        let graph_started = std::time::Instant::now();
+        let graph = VaultState::build_graph(&root, &entries);
+        crate::logging::slow_callback(
+            "vault_open_graph",
+            &format!("{:.1}", graph_started.elapsed().as_secs_f64() * 1000.0),
+        );
+        Ok(PreparedVaultOpen {
+            root: root.clone(),
+            vault_id,
+            entries,
+            watcher,
+            graph,
+            policy: policy.clone(),
+        })
+    })();
+    match prepared {
+        Ok(prepared) => Ok((PreparedOpen::Ready(Box::new(prepared)), register_id)),
+        Err(e) => {
+            state_for_prepare.unregister_buffer(load_id);
+            Err(e)
+        }
+    }
+}
+
+/// watch 回调体：按监听器身份归属后，属于当前装载的批次更新索引（先于 emit）并带代次 emit。
+fn emit_routed_changes(app: &tauri::AppHandle, load_id: u64, changes: Vec<FsChange>) {
+    if let Some(generation) = app
+        .state::<VaultState>()
+        .route_fs_changes(load_id, &changes)
+    {
         // webview 尚未就绪时 emit 失败无害：前端启动后经 vault_current 拉全量
-        let _ = app_for_watch.emit("fs:entry_changed", FsEntryChangedEvent { changes });
-    })?;
-    crate::logging::slow_callback(
-        "vault_open_watch",
-        &format!("{:.1}", watch_started.elapsed().as_secs_f64() * 1000.0),
-    );
-    // 打开段的**分段读数**（change vault-open-ignore-set §6.2）：两条都**无条件记录**
-    //（与 `vault_open_watch` 同口径，阈值不是这里的判据）——「日志里没有这一行」与「它很快」
-    // 事后不可区分。真机跑一次之后：`vault_load_open`（前端总时长）− 本两条 ≈ 序列化 + 传输
-    // + JSON.parse，那正是「真机 5.5s vs 合成 3.1s」缺口归因要的那个残差。
-    let scan_started = std::time::Instant::now();
-    let entries = fs_io::scan_workspace(&root, &policy)?;
-    crate::logging::slow_callback(
-        "vault_open_scan",
-        &format!("{:.1}", scan_started.elapsed().as_secs_f64() * 1000.0),
-    );
-    watcher.seed(entries.iter().map(|e| e.path.clone()));
-    let graph_started = std::time::Instant::now();
-    let graph = VaultState::build_graph(&root, &entries);
-    crate::logging::slow_callback(
-        "vault_open_graph",
-        &format!("{:.1}", graph_started.elapsed().as_secs_f64() * 1000.0),
-    );
-    Ok(PreparedOpen::Ready(Box::new(PreparedVaultOpen {
-        root,
-        vault_id: workspace.id,
-        entries,
-        watcher,
-        graph,
-        policy,
-    })))
+        let _ = app.emit(
+            "fs:entry_changed",
+            FsEntryChangedEvent {
+                changes,
+                generation,
+            },
+        );
+    }
+}
+
+/// 重放提交前缓冲的事件（提交 / 启动恢复提交之后调用）。
+pub fn replay_buffered_changes(app: &tauri::AppHandle, load_id: u64, buffered: Vec<FsChange>) {
+    if !buffered.is_empty() {
+        emit_routed_changes(app, load_id, buffered);
+    }
 }
 
 /// 打开 vault 的第二阶段：单次持锁提交，返回是否提交（prepare 的产物被 `commit` 接管后
@@ -583,7 +896,7 @@ pub fn prepare_vault_open(
 /// 世代判定只有一处实现，在 [`VaultState::finish_restore`]（启动恢复的唯一提交点）。
 pub fn commit_vault_open(state: &VaultState, prepared: PreparedVaultOpen) -> bool {
     let mut inner = state.inner.lock().expect("vault state poisoned");
-    inner.commit(prepared);
+    let _ = inner.commit(prepared);
     true
 }
 
@@ -598,36 +911,36 @@ pub enum RestoreOutcome {
     Idle,
 }
 
-/// 打开 vault 的公共路径（`vault_open` / `vault_open_path` 两个 command 共用）：
-/// 「prepare + 无条件 commit」等价于 M159 之前的单函数实现——全量枚举成功后才替换当前
-/// vault、停旧 watch、起新 watch（spec：替换语义），remap 候选短路返回行为不变。
-pub fn open_vault(
+/// 打开 vault 的准备路径（`vault_open` / `vault_open_path` 共用，change
+/// preserve-vault-handoff-dec25）：只准备、不提交——当前库、监听、最近打开记录都不动。
+/// 返回待提交的 VaultInfo（源代次 + 一次性 ticket）；remap 候选短路无 ticket。
+fn prepare_open_for_commit(
     app: &tauri::AppHandle,
     state: &VaultState,
     root: PathBuf,
     force_new: bool,
 ) -> Result<VaultInfo, CommandError> {
-    match prepare_vault_open(app, root, force_new)? {
-        PreparedOpen::Remap { root, candidates } => Ok(VaultInfo {
+    let source_generation = state.current_generation();
+    match prepare_vault_open_with(app, root, force_new, true)? {
+        (PreparedOpen::Remap { root, candidates }, _) => Ok(VaultInfo {
             vault_id: candidates[0].id.clone(),
             root: root.display().to_string(),
             entries: vec![],
             remap_candidates: candidates,
+            generation: source_generation,
+            ticket: None,
         }),
-        PreparedOpen::Ready(prepared) => {
+        (PreparedOpen::Ready(prepared), register_id) => {
             let prepared = *prepared;
-            let info = VaultInfo {
+            let mut info = VaultInfo {
                 vault_id: prepared.vault_id.clone(),
                 root: prepared.root.display().to_string(),
                 entries: prepared.entries.clone(),
                 remap_candidates: vec![],
+                generation: source_generation,
+                ticket: None,
             };
-            // 用户主动打开无条件提交（与拆分前等价）；让位判定只在 finish_restore。
-            commit_vault_open(state, prepared);
-            // 目标 vault 打开成功即投一次拉取触发（design §4.2 第三行）：只投通道，不判定、
-            // 不做 IO。落在这两条 command（`vault_open` / `vault_open_path`）共用的提交点上，
-            // 同一语义只接线一处；remap 短路没有真的打开，不投。
-            crate::cron_poke(app, crate::cron::Trigger::VaultOpen);
+            info.ticket = Some(state.stash_prepared_open(prepared, source_generation, register_id));
             Ok(info)
         }
     }
@@ -839,8 +1152,8 @@ pub fn remember_open(info: &VaultInfo) {
     crate::vault_registry::mark_opened(&info.vault_id);
 }
 
-/// 调系统目录选择器打开 vault；用户取消返回 Ok(None)，不产生错误状态。
-/// 成功后写入 last_vault。
+/// 调系统目录选择器并**准备**打开 vault；用户取消返回 Ok(None)，不产生错误状态。
+/// 只准备不提交（见 [`prepare_open_for_commit`]）；记账在 [`vault_commit_open`]。
 #[tauri::command(rename_all = "snake_case")]
 pub async fn vault_open(
     app: tauri::AppHandle,
@@ -855,11 +1168,9 @@ pub async fn vault_open(
         return Ok(None);
     };
     let root = handle.path().to_path_buf();
-    let info = open_vault(&app, &state, root, force_new)?;
-    // 打开成功才记账（remap 短路不记）：last_vault 与 last_opened_at 在同一次成功路径上写，
-    // 两者都降级 warning（M127：不把已成功的打开报成失败）。
-    remember_open(&info);
-    Ok(Some(info))
+    Ok(Some(prepare_open_for_commit(
+        &app, &state, root, force_new,
+    )?))
 }
 
 /// 按已知路径直接打开 vault（无目录选择器）：仅用于重映射确认后的重开——
@@ -883,10 +1194,70 @@ pub fn vault_open_path(
     path: &str,
     force_new: bool,
 ) -> Result<VaultInfo, CommandError> {
-    let info = open_vault(&app, &state, PathBuf::from(path), force_new)?;
-    // 打开成功才记账（remap 短路不记），同 vault_open：last_vault 与 last_opened_at 同次写入。
-    remember_open(&info);
-    Ok(info)
+    prepare_open_for_commit(&app, &state, PathBuf::from(path), force_new)
+}
+
+/// 提交一次已准备的打开（change preserve-vault-handoff-dec25 的单点提交）。ticket 一次性、
+/// `generation` 须等于准备时的源代次且仍是当前代次，否则 `vault_stale`，当前库不动。
+/// 提交后只按**源库根 + 源代次**清理 `discard_paths` 的工作备份（不重新询问当前库）；清理
+/// 失败只置 `cleanup_failed`，不把已提交的打开报成失败。
+#[tauri::command(async, rename_all = "snake_case")]
+pub fn vault_commit_open(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, VaultState>,
+    ticket: String,
+    generation: u64,
+    discard_paths: Vec<String>,
+) -> Result<VaultCommitResult, CommandError> {
+    let committed = state.commit_prepared_open(&ticket, generation)?;
+    let cleanup_failed = discard_source_backups(committed.source.as_ref(), &discard_paths);
+    // 打开成功才记账：last_vault 与 last_opened_at 同次写入，都降级 warning（M127）。
+    remember_open(&committed.info);
+    // 目标 vault 打开成功即投一次拉取触发（design §4.2 第三行）：只投通道，不判定、
+    // 不做 IO。同一语义只接线在这一个提交点；remap 短路与准备都不投。
+    crate::cron_poke(&app, crate::cron::Trigger::VaultOpen);
+    replay_buffered_changes(&app, committed.load_id, committed.buffered);
+    Ok(VaultCommitResult {
+        info: committed.info,
+        cleanup_failed,
+    })
+}
+
+/// 源库定向清理：逐条按源根 + 源代次丢弃工作备份；任一失败返回 true（其余照清）。
+/// 无源库（首次打开）而有待清路径 ⇒ 无从定位，按失败报告，不猜路径。
+pub(crate) fn discard_source_backups(source: Option<&(PathBuf, u64)>, paths: &[String]) -> bool {
+    let Ok(base) = crate::recovery::backup_dir() else {
+        return !paths.is_empty();
+    };
+    discard_source_backups_in(&base, source, paths)
+}
+
+pub(crate) fn discard_source_backups_in(
+    base: &Path,
+    source: Option<&(PathBuf, u64)>,
+    paths: &[String],
+) -> bool {
+    let Some((root, generation)) = source else {
+        return !paths.is_empty();
+    };
+    let mut failed = false;
+    for path in paths {
+        if let Err(e) = crate::recovery::discard_owned_in(base, root, path, *generation, None) {
+            eprintln!("lumir: 切库后清理源库备份失败（{path}）：{e}");
+            failed = true;
+        }
+    }
+    failed
+}
+
+/// 取消一次准备：丢弃待提交结果与其监听器，当前库与最近打开记录不变。
+#[tauri::command(rename_all = "snake_case")]
+pub fn vault_cancel_open(
+    state: tauri::State<'_, VaultState>,
+    ticket: String,
+) -> Result<(), CommandError> {
+    state.cancel_prepared_open(&ticket);
+    Ok(())
 }
 
 /// 启动后查询当前 vault 状态（含恢复进行态与恢复失败的人话提示）。
@@ -955,9 +1326,10 @@ pub fn fs_paths_exist(
 #[tauri::command(rename_all = "snake_case")]
 pub fn fs_read_snapshot(
     state: tauri::State<'_, VaultState>,
+    generation: u64,
     path: &str,
 ) -> Result<ReadSnapshot, CommandError> {
-    let root = state.root()?;
+    let (_gate, root) = state.loaded(generation)?;
     let (content, revision) = fs_io::read_text_snapshot(&root, path)?;
     Ok(ReadSnapshot { content, revision })
 }
@@ -1152,11 +1524,13 @@ pub fn fs_file_revision(
 #[tauri::command(rename_all = "snake_case")]
 pub fn document_save(
     state: tauri::State<'_, VaultState>,
+    generation: u64,
     path: &str,
     expected_revision: &str,
     content: &str,
 ) -> Result<String, CommandError> {
-    let root = state.root()?;
+    // 持读闸写盘：切库提交等这次写入收尾；旧装载的保存不会落进新库（代次不符即拒绝）。
+    let (_gate, root) = state.loaded(generation)?;
     match fs_io::save_document(&root, path, expected_revision, content) {
         Ok(revision) => Ok(revision),
         Err(e) => {
@@ -1242,12 +1616,14 @@ pub fn app_quit(
 pub fn discard_all_and_quit(
     base: &Path,
     root: &Path,
+    generation: u64,
     dirty_paths: &[String],
     dirty: &DirtyState,
     exit: impl FnOnce(),
 ) -> Result<(), CommandError> {
     for path in dirty_paths {
-        crate::recovery::discard_in(base, root, path)?;
+        // 只丢本装载的工作备份；未处理的旧记录（崩溃遗留）保留。
+        crate::recovery::discard_owned_in(base, root, path, generation, None)?;
     }
     dirty.set(false);
     exit();
@@ -1263,8 +1639,10 @@ pub fn app_discard_all_quit(
     app: tauri::AppHandle,
     dirty: tauri::State<'_, DirtyState>,
     vault: tauri::State<'_, VaultState>,
+    generation: u64,
     dirty_paths: Vec<String>,
 ) -> Result<(), CommandError> {
+    let (_gate, root) = vault.loaded(generation)?;
     if dirty_paths.is_empty() {
         // 没有待清理的备份（例如弹框打开后保存完成）：仍是用户显式确认的退出。
         dirty.set(false);
@@ -1272,7 +1650,8 @@ pub fn app_discard_all_quit(
     } else {
         discard_all_and_quit(
             &crate::recovery::backup_dir()?,
-            &vault.root()?,
+            &root,
+            generation,
             &dirty_paths,
             &dirty,
             || app.exit(0),
@@ -1507,63 +1886,72 @@ pub fn link_open_path(
 // 崩溃备份（M127，change save-hardening）
 // ---------------------------------------------------------------------------
 
-/// 编辑器 dirty 内容写崩溃备份（按当前 vault + vault 相对路径定位，见 recovery 模块）。
-/// `base_revision` = 备份时编辑器已知的磁盘 revision，恢复侧据此对账（评审 round 1
-/// P2-1）：备份之后磁盘若被外部修改，恢复后的保存按 CAS 报冲突，不静默覆盖较新版本。
-/// 保存成功后前端调用 recovery_discard 清除；进程崩溃时残留项由前端启动时枚举并
-/// 给用户恢复入口。写失败返回人话错误，前端只当 warning（不打断编辑）。
+/// 写本装载的工作备份（change preserve-vault-handoff-dec25：按装载代次归属，见 recovery 模块）。
+/// `base_revision` = 备份时编辑器已知的磁盘 revision，恢复后的保存按 CAS 对账。
+/// `restored_token` 指名一条已被用户恢复的旧记录：本次写入成功即接手，该记录退出。
+/// 写失败返回人话错误，前端只当 warning（不打断编辑）。
 #[tauri::command(rename_all = "snake_case")]
 pub fn recovery_backup(
     state: tauri::State<'_, VaultState>,
+    generation: u64,
     path: &str,
     content: &str,
     base_revision: &str,
+    restored_token: Option<String>,
 ) -> Result<(), CommandError> {
-    crate::recovery::backup(&state.root()?, path, content, base_revision)?;
+    let (_gate, root) = state.loaded(generation)?;
+    crate::recovery::backup_owned(
+        &root,
+        path,
+        content,
+        base_revision,
+        generation,
+        restored_token.as_deref(),
+    )?;
     // 诊断埋点：备份写入成功（recovery 的既有事件点）。
     crate::logging::recovery_written(path);
     Ok(())
 }
 
-/// 读崩溃备份内容；无备份返回 null（不是错误）。
+/// 按 token 读一条待处理记录：正文与基准来自同一次读取；记录已不在返回 null（不是错误）。
+/// `base_revision` 为 null = 基准未知，恢复侧按必定冲突处理。
 #[tauri::command(rename_all = "snake_case")]
 pub fn recovery_load(
     state: tauri::State<'_, VaultState>,
+    generation: u64,
     path: &str,
-) -> Result<Option<String>, CommandError> {
-    let entry = crate::recovery::load(&state.root()?, path)?;
+    token: &str,
+) -> Result<Option<crate::recovery::BackupEntry>, CommandError> {
+    let (_gate, root) = state.loaded(generation)?;
+    let entry = crate::recovery::load_pending(&root, path, token)?;
     if entry.is_some() {
         // 诊断埋点：读到备份 = 用户选择了「恢复内容」（恢复链路在 Rust 侧唯一的可观测点；
         // 随后的编辑器装载在前端，Rust 不可见）。
         crate::logging::recovery_restored(path);
     }
-    Ok(entry.map(|entry| entry.content))
+    Ok(entry)
 }
 
-/// 备份记录的 CAS 基准 revision（恢复时作保存基准用）；无备份 / 老格式备份返回 null
-/// （null = 基准未知，恢复侧按必定冲突处理，不静默覆盖磁盘）。
-#[tauri::command(rename_all = "snake_case")]
-pub fn recovery_base_revision(
-    state: tauri::State<'_, VaultState>,
-    path: &str,
-) -> Result<Option<String>, CommandError> {
-    Ok(crate::recovery::load(&state.root()?, path)?.and_then(|entry| entry.base_revision))
-}
-
-/// 删除崩溃备份（保存成功 / 用户丢弃）；幂等。
+/// 丢弃记录；幂等。无 token 只清本装载的工作备份；有 token 只清那条精确记录。
 #[tauri::command(rename_all = "snake_case")]
 pub fn recovery_discard(
     state: tauri::State<'_, VaultState>,
+    generation: u64,
     path: &str,
+    token: Option<String>,
 ) -> Result<(), CommandError> {
-    crate::recovery::discard(&state.root()?, path)
+    let (_gate, root) = state.loaded(generation)?;
+    crate::recovery::discard_owned(&root, path, generation, token.as_deref())
 }
 
-/// 当前 vault 的残留备份清单（vault 相对路径）：前端装载 vault 后据此决定是否
-/// 给恢复提示。无残留返回空表。
-#[tauri::command]
-pub fn recovery_list(state: tauri::State<'_, VaultState>) -> Result<Vec<String>, CommandError> {
-    crate::recovery::list(&state.root()?)
+/// 当前 vault 中不属于本装载的待处理记录（路径 + token）：前端据此给恢复提示。
+#[tauri::command(rename_all = "snake_case")]
+pub fn recovery_list(
+    state: tauri::State<'_, VaultState>,
+    generation: u64,
+) -> Result<Vec<crate::recovery::RecoveryRef>, CommandError> {
+    let (_gate, root) = state.loaded(generation)?;
+    crate::recovery::list_pending(&root, generation)
 }
 
 // ---------------------------------------------------------------------------
@@ -2101,10 +2489,26 @@ mod tests {
     fn discard_all_and_quit_clears_mirror_only_after_all_deletions() {
         let base = TempDir::new();
         let root = TempDir::new();
-        crate::recovery::backup_in(base.path(), root.path(), "a.md", "# A 改", "rev-a")
-            .expect("写 a.md 备份");
-        crate::recovery::backup_in(base.path(), root.path(), "dir/b.md", "# B 改", "rev-b")
-            .expect("写 b.md 备份");
+        crate::recovery::backup_owned_in(
+            base.path(),
+            root.path(),
+            "a.md",
+            "# A 改",
+            "rev-a",
+            7,
+            None,
+        )
+        .expect("写 a.md 备份");
+        crate::recovery::backup_owned_in(
+            base.path(),
+            root.path(),
+            "dir/b.md",
+            "# B 改",
+            "rev-b",
+            7,
+            None,
+        )
+        .expect("写 b.md 备份");
         let a = crate::recovery::entry_path(base.path(), root.path(), "a.md").unwrap();
         let b = crate::recovery::entry_path(base.path(), root.path(), "dir/b.md").unwrap();
         assert!(a.exists() && b.exists(), "前提：两份备份都在");
@@ -2115,6 +2519,7 @@ mod tests {
         discard_all_and_quit(
             base.path(),
             root.path(),
+            7,
             &["a.md".to_string(), "dir/b.md".to_string()],
             &dirty,
             || exited += 1,
@@ -2142,6 +2547,7 @@ mod tests {
         let err = discard_all_and_quit(
             base.path(),
             root.path(),
+            7,
             &["a.md".to_string()],
             &dirty,
             || exited += 1,
@@ -2163,6 +2569,7 @@ mod tests {
         let err = discard_all_and_quit(
             base.path(),
             root.path(),
+            7,
             &["../escape.md".to_string()],
             &dirty,
             || exited += 1,
@@ -2717,6 +3124,165 @@ mod tests {
 
     fn generation_of(state: &VaultState) -> u64 {
         state.inner.lock().expect("vault state poisoned").generation
+    }
+
+    // change preserve-vault-handoff-dec25：准备 / 单点提交 / 写命令代次核对 / 监听归属。
+
+    fn tagged_prepared(state: &VaultState, vault: &TempVault) -> PreparedVaultOpen {
+        let root = vault.path();
+        let load_id = fs_io::next_watch_id();
+        state.register_buffer(load_id);
+        PreparedVaultOpen {
+            root: root.clone(),
+            vault_id: "test-vault".into(),
+            entries: vec![],
+            watcher: fs_io::watch_tagged(load_id, &root, &policy_with_rules(&root, &[]), |_| {})
+                .expect("watch temp vault"),
+            graph: LinkGraph::new(),
+            policy: policy_with_rules(&root, &[]),
+        }
+    }
+
+    fn md_change(path: &str) -> FsChange {
+        FsChange {
+            kind: fs_io::FsChangeKind::Created,
+            path: path.into(),
+            entry_kind: Some(fs_io::FsEntryKind::File),
+            lazy: false,
+        }
+    }
+
+    #[test]
+    fn prepared_open_commits_once_and_rejects_reuse_without_touching_current() {
+        let state = VaultState::default();
+        let a = TempVault::new("handoff-a");
+        let b = TempVault::new("handoff-b");
+        assert!(commit_vault_open(&state, prepared(&a)));
+        let ticket = state.stash_prepared_open(tagged_prepared(&state, &b), 1, None);
+        assert_eq!(root_of(&state), Some(a.path()), "准备不改当前库");
+        assert_eq!(generation_of(&state), 1);
+        let committed = state.commit_prepared_open(&ticket, 1).expect("提交");
+        assert_eq!(committed.info.generation, 2);
+        assert_eq!(committed.info.ticket, None);
+        assert_eq!(committed.source.as_ref().map(|s| s.1), Some(1));
+        assert_eq!(root_of(&state), Some(b.path()));
+        let err = state
+            .commit_prepared_open(&ticket, 1)
+            .err()
+            .expect("重复提交");
+        assert_eq!(err.code, "vault_stale");
+        assert_eq!(generation_of(&state), 2, "重复提交不得再跃迁");
+    }
+
+    #[test]
+    fn prepared_open_with_stale_generation_or_cancel_keeps_current() {
+        let state = VaultState::default();
+        let a = TempVault::new("stale-a");
+        let b = TempVault::new("stale-b");
+        let c = TempVault::new("stale-c");
+        assert!(commit_vault_open(&state, prepared(&a)));
+        let ticket = state.stash_prepared_open(tagged_prepared(&state, &b), 1, None);
+        // 准备期间另一次提交（重开 / 启动恢复让位之外的切换）使源代次失效
+        assert!(commit_vault_open(&state, prepared(&c)));
+        let err = state
+            .commit_prepared_open(&ticket, 1)
+            .err()
+            .expect("源代次失效");
+        assert_eq!(err.code, "vault_stale");
+        assert_eq!(root_of(&state), Some(c.path()));
+        assert_eq!(generation_of(&state), 2);
+
+        let ticket = state.stash_prepared_open(tagged_prepared(&state, &b), 2, None);
+        state.cancel_prepared_open(&ticket);
+        let err = state
+            .commit_prepared_open(&ticket, 2)
+            .err()
+            .expect("取消后提交");
+        assert_eq!(err.code, "vault_stale");
+        assert_eq!(root_of(&state), Some(c.path()));
+        assert!(
+            state.inner.lock().unwrap().buffers.is_empty(),
+            "取消丢掉缓冲"
+        );
+    }
+
+    #[test]
+    fn write_commands_reject_previous_generation() {
+        let state = VaultState::default();
+        let a = TempVault::new("gate-a");
+        let b = TempVault::new("gate-b");
+        assert_eq!(
+            state.loaded(0).err().map(|e| e.code),
+            Some("vault_not_open".into())
+        );
+        assert!(commit_vault_open(&state, prepared(&a)));
+        assert_eq!(state.loaded(1).map(|(_, r)| r).ok(), Some(a.path()));
+        assert!(commit_vault_open(&state, prepared(&b)));
+        assert_eq!(
+            state.loaded(1).err().map(|e| e.code),
+            Some("vault_stale".into())
+        );
+    }
+
+    #[test]
+    fn watch_events_are_buffered_while_pending_and_dropped_after_replacement() {
+        let state = VaultState::default();
+        let a = TempVault::new("route-a");
+        let b = TempVault::new("route-b");
+        let pa = tagged_prepared(&state, &a);
+        let a_id = pa.watcher.load_id();
+        assert!(commit_vault_open(&state, pa));
+        assert_eq!(state.route_fs_changes(a_id, &[md_change("x.md")]), Some(1));
+
+        let pb = tagged_prepared(&state, &b);
+        let b_id = pb.watcher.load_id();
+        let ticket = state.stash_prepared_open(pb, 1, None);
+        assert_eq!(
+            state.route_fs_changes(b_id, &[md_change("early.md")]),
+            None,
+            "未提交只缓冲"
+        );
+        let committed = state.commit_prepared_open(&ticket, 1).unwrap();
+        assert_eq!(committed.load_id, b_id);
+        assert_eq!(
+            committed.buffered,
+            vec![md_change("early.md")],
+            "准备期间事件不丢"
+        );
+        assert_eq!(
+            state.route_fs_changes(a_id, &[md_change("late.md")]),
+            None,
+            "旧监听不得更新新库"
+        );
+        assert_eq!(state.route_fs_changes(b_id, &committed.buffered), Some(2));
+    }
+
+    #[test]
+    fn source_cleanup_only_touches_source_root_and_generation() {
+        let base = TempDir::new();
+        let a = TempDir::new();
+        let b = TempDir::new();
+        let rec = |root: &Path, gen: u64, text: &str| {
+            crate::recovery::backup_owned_in(base.path(), root, "n.md", text, "rev", gen, None)
+                .unwrap()
+        };
+        rec(a.path(), 1, "A 工作");
+        rec(a.path(), 9, "A 旧记录");
+        rec(b.path(), 2, "B 工作");
+        let source = (a.path().to_path_buf(), 1);
+        assert!(!discard_source_backups_in(
+            base.path(),
+            Some(&source),
+            &["n.md".into()]
+        ));
+        let left_a = crate::recovery::list_pending_in(base.path(), a.path(), 1).unwrap();
+        assert_eq!(left_a.len(), 1, "A 的其他记录保留");
+        let left_b = crate::recovery::list_pending_in(base.path(), b.path(), 0).unwrap();
+        assert_eq!(left_b.len(), 1, "B 的同名备份不动");
+        assert!(
+            discard_source_backups_in(base.path(), None, &["n.md".into()]),
+            "无源库不猜路径"
+        );
     }
 
     /// M159 3.1：`begin_restore` 置进行态，并把「此刻的世代」交给恢复任务作提交比对基准。
