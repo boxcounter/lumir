@@ -1491,10 +1491,10 @@ async function openTwoFiles(page: Page): Promise<void> {
   await expect(page.locator(".modeline-path")).toHaveText("a.md");
 }
 
-for (const route of ["换到另一文件", "A→B→A"] as const) {
-  pageTest(`图片落盘期间文档换了装载：不插入、不命名、不报旧错：${route}`, async (page) => {
+for (const outcome of ["失败", "成功"] as const) for (const route of ["换到另一文件", "A→B→A"] as const) {
+  pageTest(`图片落盘期间文档换了装载：不插入、不命名、不报旧错：写入${outcome}，${route}`, async (page) => {
     await openTwoFiles(page);
-    const pending = await holdImageWrite(page, "OLD-DOC-ERROR");
+    const pending = await holdImageWrite(page, outcome === "失败" ? "OLD-DOC-ERROR" : undefined);
     await setBodySelection(page, 5);
     await dispatchPaste(page, bodySelector, { image: { type: "image/png", bytes: PNG_BYTES } });
     await pending.evaluate((p) => p.writing);
@@ -1510,6 +1510,9 @@ for (const route of ["换到另一文件", "A→B→A"] as const) {
     expect((await bodyState(page)).doc).toBe(before);
     expect(before.includes("![[")).toBe(false);
     expect(await pending.evaluate((p) => p.names)).toEqual([]);
+    // 成功路径：写入确实发生过一次（图片留作附件），但换文档后零插入零命名。
+    if (outcome === "成功") expect(await pastedImageWrites(page)).toHaveLength(1);
+    expect((await bodyState(page)).doc).toBe(before);
     await expect(page.locator(".toast, [role=alert]").filter({ hasText: "OLD-DOC-ERROR" })).toHaveCount(0);
   });
 }
