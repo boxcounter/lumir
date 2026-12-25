@@ -90,7 +90,7 @@ async function openComposer(page: Page, theme: Theme): Promise<void> {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
-/** 与 m440 同型的合成剪贴板图片粘贴（DataTransfer 只在 Chromium 构造器路径可靠）。 */
+/** 从真实粘贴事件进入图片卡创建路径，不手工插卡或切换错误类。 */
 async function pasteImage(page: Page): Promise<void> {
   await page.locator(".lumir-hp-composer").evaluate((el) => {
     const dt = new DataTransfer();
@@ -147,6 +147,7 @@ for (const theme of ["light", "dark", "eink"] as const) {
     await page.locator(".lumir-hp-composer").click();
     await page.keyboard.type("先看这张图");
     await pasteImage(page);
+    await expect(page.locator(".lumir-hp-composer .lumir-hp-imgcard")).toBeVisible();
     await page.keyboard.type(PROMPT);
 
     const card = page.locator(".lumir-hp-composer .cm-content .lumir-hp-cwidget > .lumir-hp-imgcard");
@@ -177,5 +178,8 @@ for (const theme of ["light", "dark", "eink"] as const) {
     expect(after.borderColor, `${theme} 错态仍以语义色标出`).not.toBe(before.borderColor);
     expect(after.boxShadow, `${theme} 错态用不占盒的 inset 描边强调`).toContain("inset");
     expect(before.boxShadow, `${theme} 普通卡没有 inset 描边`).not.toContain("inset");
+    await card.hover();
+    await expect(card).toHaveCSS("box-shadow", after.boxShadow);
+    expectSameBox(after.card, (await snapshot(page)).card, `${theme} 错态悬停`);
   });
 }

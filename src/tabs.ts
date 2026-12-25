@@ -563,6 +563,7 @@ export function createTabs(deps: TabsDeps): TabsHandle {
         const label = document.createElement("span");
         label.className = "tab-name";
         label.textContent = name;
+        label.dataset.label = name; // .tab-name::after 按激活字重预留自然宽度。
         open.append(dot);
         // pin 图标排在文件名之前（只读锁之前；两者互斥——vault 外只读标签不能 pin）。
         if (isPinned(session)) {

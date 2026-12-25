@@ -425,7 +425,12 @@ for (const theme of THEMES) {
     expect((await readout(page, '#marker-host .lumir-quit-status[data-tone="error"]:empty')).before).toBe("none");
     const errCard = await readout(page, "#marker-host .lumir-hp-imgcard.is-error");
     const okCard = await readout(page, "#marker-host .lumir-hp-imgcard:not(.is-error)");
-    expect(errCard.borderLeftWidth).toBe("2px");
-    expect(okCard.borderLeftWidth).not.toBe("2px");
+    expect(okCard.borderLeftWidth).toBe("1px");
+    expect(errCard.borderLeftWidth).toBe(okCard.borderLeftWidth);
+    expect(errCard.borderLeftColor).toBe(danger);
+    expect(errCard.boxShadow).toContain("inset");
+    expect(errCard.boxShadow).toContain("0px 0px 0px 1px");
+    expect(errCard.boxShadow).toContain(danger);
+    expect(okCard.boxShadow).not.toContain("inset");
   });
 }

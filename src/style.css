@@ -637,7 +637,8 @@ body {
 .tab.is-pinned.is-dirty {
   min-width: calc(69px + 2.5em);
 }
-:root[data-theme="eink"] .tab.is-active {
+/* 非激活时边框透明，所有标签预留相同线宽；切换时只换色。 */
+:root[data-theme="eink"] .tab {
   border-width: 1.4px;
 }
 /* 标签的短暂导航高亮（change harness-path-link-keep-position-nov23）：一次路径导航命中**已经
@@ -656,6 +657,14 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 同名的零高行参与自然宽度计算，但不改变可见文字、行高和省略号。 */
+.tab-name::after {
+  content: attr(data-label);
+  display: block;
+  height: 0;
+  visibility: hidden;
+  font-weight: var(--fw-medium);
 }
 /* 按住 Command 的直达序号：只占既有 12px 左内边距，绝对定位因此不参与 flex 测量；
    不覆盖文件名 / dirty 点 / 只读锁，也不替代右侧关闭钮。aria-hidden 与 pointer-events
@@ -2759,8 +2768,9 @@ body {
   border-color: var(--accent);
 }
 :root[data-theme="eink"] .lumir-bindings-capture[aria-pressed="true"] {
-  border-width: 2px;
-  font-weight: var(--fw-bold);
+  /* 向内加粗，避免改字重或边框宽度挤压搜索框。 */
+  box-shadow: inset 0 0 0 1px var(--accent);
+  text-shadow: 0.4px 0 0 currentColor;
 }
 
 /* 捕获状态行：等待态是虚线提示，已捕获态是字形 chip + 清除。 */
