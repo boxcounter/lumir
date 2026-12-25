@@ -13,4 +13,4 @@ vault_id: string,
 /**
  * vault 根目录绝对路径。
  */
-root: string, entries: Array<FsEntry>, remap_candidates: Array<VaultWorkspace>, };
+root: string, entries: Array<FsEntry>, remap_candidates: Array<VaultWorkspace>, generation: number, ticket: string | null, };

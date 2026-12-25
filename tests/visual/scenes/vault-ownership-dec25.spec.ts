@@ -355,7 +355,7 @@ test("旧库清理失败：目标库保持接管不回切，提示旧备份可�
   await requestSwitchToB(page);
   await guard(page).getByRole("button", { name: "放弃修改并切换" }).click();
   await expect(vaultName(page)).toHaveText("synthetic-B");
-  await expect(page.locator(".lumir-toast", { hasText: "残留" })).toBeVisible();
+  await expect(page.locator(".lumir-toast", { hasText: "已切换资料库，但原资料库可能仍有未清理的备份。" })).toBeVisible();
   expect(await pendingOf(page, ID_B)).toEqual(bBefore);
   expect(await workOf(page, ID_A)).toBeDefined(); // 清理失败：旧备份确实还在，提示没有说谎
   expect(await logOf(page, "open")).toHaveLength(1); // 没有回切（没有第二次打开）
@@ -387,6 +387,7 @@ test("对照：恢复期间无输入，备份正文进缓冲且仍 dirty，待�
 
 test("恢复读取在途时继续键入：新缓冲不被备份正文取代，待恢复记录保留", async ({ page }) => {
   await start(page, { seed: SEED_A });
+  await openTarget(page, "Result from A");
   await ctl(page, "hold", "recovery_load", { after: true });
   await restorePrompt(page).getByRole("button", { name: "恢复内容" }).click();
   await expect.poll(() => ctl(page, "held", "recovery_load")).toBe(1);

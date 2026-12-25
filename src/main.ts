@@ -51,6 +51,10 @@ import {
   readingPositionGet,
   readingPositionPut,
   vaultCurrent,
+  vaultCancelOpen,
+  vaultCommitOpen,
+  activeVaultGeneration,
+  adoptVaultGeneration,
   vaultList,
   vaultOpen,
   vaultOpenPath,
@@ -2467,21 +2471,12 @@ const save = createSaveController({
   editor,
   container: shell.editor,
   toast,
-  // 落点意图在这里收敛（M254）：save-controller 的 `OpenIntent` 里还留着 "preview" /
-  // "pinned" 两个取值（它不在本 mission 的改动面内），但它实际只在「另存为新文件 / 恢复
-  // 崩溃备份」两条链路上传值，而那两条都是 "current"（当前这份文档换个落点）。非 "current"
-  // 一律按「新开一个标签」处理——预览机制退场后，"pinned" 与 "preview" 的差别（会不会被
-  // 下一次单击顶掉）已经不存在，两者落到同一个落点。等 save-controller 的 union 收窄成
-  // `"current"`（或删掉这个参数）后，这一层适配可以整个删掉。kind 也在这里现取——落点路径
-  // 已确定，分类归扩展名注册表（`openKind`），save-controller 不持第二份判据。
-  openFile: async (path, intent) => {
-    // 另存为新文件 / 恢复崩溃备份是「当前这份文档换个落点」：dirty 是动作的前提，
-    // 迟到复核不得把它改成新标签。
-    await openFile(path, openKind(path), intent === "current" ? "current" : "new", false, undefined, {
-      lateDirty: "allow",
-      replacePinned: true,
-    });
-  },
+  // 恢复新开目标，不能把等待期间的新输入当成允许被替换的内容。
+  openFile: (path, intent) =>
+    openFile(path, openKind(path), intent === "current" ? "current" : "new", false, undefined, {
+      lateDirty: "abort",
+      replacePinned: intent === "current",
+    }),
   invalidateResolve: () => linkFollow.invalidate(),
   showEditor: () => showEditor(),
   isNoticeHidden: () => notice.hidden,
@@ -2708,16 +2703,16 @@ const switchGate = createVaultSwitchGate({
  *  动作在**动作时点**也过 dirty 门——浮条 sticky、可无限期存活，期间产生的修改不许被静默
  *  丢弃；门在 vault_open_path 提交之前，见 src/vault-switcher.ts 的 createVaultRemapPrompt）。 */
 const remapPrompt = createVaultRemapPrompt({
-  guard: (proceed) => guardVaultSwitch(proceed),
+  guard: guardVaultSwitch,
   // 用普通 sticky 浮条（**不**挂守卫提示族的标识类）：它说的是「这个目录还没注册」，
   // 与 dirty 无关——挂上族标会让一次成功的保存把它一并撤下，用户手上那条路径确认提示就没了。
   notify: (text, actions) => void toast(text, actions, true),
   displayName: (path) => baseName(path),
   // 用户发起的装载：装载指示从「作为新 vault 打开」这个动作的时点起（M252）。
-  openPath: async (path) => {
+  openPath: async (path, check) => {
     await loadUserVault(async () => {
       const opened = await vaultOpenPath(path, true);
-      await applyVault(opened.root, opened.entries, opened.vault_id, false);
+      await commitOpenedVault(opened, check);
     });
   },
   remap: async (id, path) => {
@@ -2794,9 +2789,9 @@ const switcher: VaultSwitcherHandle = createVaultSwitcher({
       stopBook();
     };
   },
-  requestSwitch: (row) => guardVaultSwitch(() => switchToVault(row.path)),
+  requestSwitch: (row) => guardVaultSwitch((check) => switchToVault(row.path, check)),
   requestAdd: () => requestAddVault(),
-  requestRelocate: (row, siblings) => guardVaultSwitch(() => requestRelocate(row, siblings)),
+  requestRelocate: (row, siblings) => guardVaultSwitch((check) => requestRelocate(row, siblings, check)),
   // 移除（M646，spec「vault 移除」）：只删注册表项，盘上的目录 / 文件与 per-id 数据不动
   //（后端 `vault_remove` 是唯一写点）。
   requestRemove: async (row) => {
@@ -4348,6 +4343,7 @@ type CronRunPayload = RunSpecPayload & {
  *     会在尾斜杠 / 软链下把一次成功的切换判成失败——配置里存的是绝对路径原值，而 vault 根是
  *     后端规范化后的路径。 */
 async function ensureCronVault(root: string): Promise<void> {
+  let generation = activeVaultGeneration();
   // 返回前等目标 vault 的会话 / 布局恢复收尾（场景 170 竞态，见 src/cron-vault.ts）：否则晚到的
   // `applyStoredLayout` 会按存储布局把调用方随后打开的 harness pane 收起。
   await ensureCronVaultWith(
@@ -4359,10 +4355,14 @@ async function ensureCronVault(root: string): Promise<void> {
         return blocked === null ? null : vaultGuardText(vaultName, blocked.dirtyCount);
       },
       switchToVault,
-      restoreDone: () => vaultRestoreDone,
+      restoreDone: () => {
+        generation = activeVaultGeneration();
+        return vaultRestoreDone;
+      },
     },
     root,
   );
+  if (generation !== activeVaultGeneration() || committingVault || vaultUncertain) throw new Error(t("D1472"));
 }
 
 /** `cron:run` 处理器：点击发起 → 交互槽位（用户看得见）；定时 / 拉取 → 运行槽位（独立
@@ -4500,17 +4500,27 @@ async function landAt(vault: string, target: LandingTarget): Promise<void> {
     landingError(errorText(error));
     return;
   }
+  const generation = activeVaultGeneration();
+  const current = () => generation === activeVaultGeneration() && !committingVault && !vaultUncertain;
+  if (!current()) return landingError(t("D1472"));
   // 2. 读当前盘上 revision（逃逸 / 不可读 → 收口，不做模糊匹配）。
   let snapshot: { content: string; revision: string };
   try {
     snapshot = await fsReadSnapshot(target.path);
   } catch (error) {
+    if (!current()) return landingError(t("D1472"));
     // 读失败一律给一句人话：逃逸 / 不存在 / deny 收口成 D1440（不暴露 deny 目标是否存在）；其它读失败
     // （目标是目录、超限、非 UTF-8、IO）走既有错误文案，MUST NOT 静默返回。
     const message = landingUnavailableMessage(isCommandError(error) ? error.code : null);
     landingError(message !== null ? t(message) : errorText(error));
     return;
   }
+  if (!current()) return landingError(t("D1472"));
+  const open = async (path: string) => {
+    if (!current()) return false;
+    const opened = await openFile(path, openKind(path), "new");
+    return opened && current() && activeEditor().activeSession().path === path;
+  };
   // 3 之后的整段（「打开 + 落点」）：判定与装配阶段的同步异常同样收口成人话。
   try {
     const notOpenedText = t("D1472");
@@ -4520,7 +4530,7 @@ async function landAt(vault: string, target: LandingTarget): Promise<void> {
     if (dirty.openOnly) {
       await runLandingOpen({
         open: () =>
-          openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path),
+          openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined, open), target.path),
         afterOpened: () => {
           if (dirty.message !== null) landingError(t(dirty.message));
         },
@@ -4539,7 +4549,7 @@ async function landAt(vault: string, target: LandingTarget): Promise<void> {
     });
     if (plan.kind === "line") {
       const handle = activeEditor();
-      const jump = jumpPlanFor(handle, target.path, plan.line, undefined, true);
+      const jump = jumpPlanFor(handle, target.path, plan.line, open, true);
       await runLandingOpen({
         open: () => openPathAtLine(jump, target.path, plan.line),
         onFailure: landingError,
@@ -4551,8 +4561,9 @@ async function landAt(vault: string, target: LandingTarget): Promise<void> {
     if (plan.kind === "heading") {
       await runLandingOpen({
         open: () =>
-          openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path),
+          openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined, open), target.path),
         afterOpened: () => {
+          if (!current()) return landingError(notOpenedText);
           const handle = activeEditor();
           const resolution = resolveLandingHeading(
             extractHeadings(handle.view.state, true).map((heading) => ({
@@ -4576,7 +4587,7 @@ async function landAt(vault: string, target: LandingTarget): Promise<void> {
     // 只打开：带一句人话（message 为 null 时不提示）。
     await runLandingOpen({
       open: () =>
-        openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined), target.path),
+        openPathAtLine(jumpPlanFor(activeEditor(), target.path, undefined, open), target.path),
       afterOpened: () => {
         if (plan.message !== null) landingError(t(plan.message));
       },
@@ -5215,7 +5226,7 @@ const keymapContext = {
   // 首启模式的工作区命令总闸门（change add-first-run-onboarding-nov25）：启动面在场且
   // firstRunPending 时，所有已命中的绑定在 dispatch 前被拦下；默认表与 applyKeyConfig
   // 重装后的表共用这个 context，因此重绑路径同门。首启屏的「添加 vault」不走命令层。
-  workspaceCommandsBlocked: () => firstRunCommandsBlocked,
+  workspaceCommandsBlocked: () => firstRunCommandsBlocked || committingVault || vaultUncertain,
   // 遮罩已开时恒为真：「再执行一次同一命令关闭」这条关闭路径必须可达——无论 caret 当时在哪。
   // M277 的两条命令同款：`code-block.toggle-fullscreen` 在遮罩已开时恒真（toggle 关闭可达），
   // 否则要求命中一块代码块（caret 在块内或块的横滚容器持焦——容器持焦那条是 DOM 事实，
@@ -5454,7 +5465,7 @@ const MENU_COMMANDS: Record<string, CommandRunner | undefined> = {
 onMenuCommand((payload) => {
   // 与键盘分发同一个总闸门：原生菜单（设置 / 键位速查 / 关闭 / 撤销 / 全选）在首启模式
   // 同样不得执行命令。菜单事件没有 DOM 事件可 preventDefault，早退即不执行。
-  if (firstRunCommandsBlocked) return;
+  if (firstRunCommandsBlocked || committingVault || vaultUncertain) return;
   MENU_COMMANDS[payload]?.();
 }).catch(() => {}); // 无 Tauri 后端（纯浏览器预览）时静默忽略
 
@@ -5612,34 +5623,101 @@ let tree!: ReturnType<typeof createFileTree>;
 // 摆在拦下它的地方。装载本身只有一处实现（applyVault），本文件不出现第二条装载通道。
 // ---------------------------------------------------------------------------
 
-/** 切换 vault 的 dirty 前置门（本文件唯一的入口封装，供三条通道与 loadVault 的最后防线
- *  共用）：把「继续」这一步交给 src/vault-switcher.ts 的门与闸。`proceed` = 继续切换
- *  （打开目标并装载）；拦下时返回 false 并已给出三条出口：
- *    - 保存并切换：先保存全部脏标签，保存未闭环（冲突 / 写失败 / 无落盘基准）就**不**继续
- *      （spec「保存未闭环则不切换」）；不可保存的脏标签不给这条动作（走不通的建议不给）；
- *    - 放弃修改并切换：直接继续（守卫本身不产生副作用，内容随后随 vault 复位一起作废）；
- *    - 取消：什么都不做。
- *
- *  「新增」在**弹目录选择器之前**过这道门是有意的：选择器一返回，后端就已经把选中的目录当成
- *  当前 vault 提交了（vault_open 内部 reconcile + commit），那时再拦会留下「后端在新 vault、
- *  前端还显示旧的」的不一致态——此后相对路径的保存会落到错误的 vault 上。先拦后选，取消
- *  选择器就真的什么都没发生。 */
-function guardVaultSwitch(proceed: () => Promise<void> | void): boolean {
-  return switchGate.request(proceed);
+// 只有确认时看到的那些未保存版本，才允许被这一次切换放弃。
+// 同路径换标签或装载、继续编辑、在另一窗格新建修改都会使确认失效。
+function captureSwitchSource() {
+  const generation = activeVaultGeneration();
+  const dirty = () => editor.sessions().filter((s) => s.path !== undefined && s.dirty);
+  const originals = dirty().map((s) => ({ session: s, path: s.path!, doc: s.state.doc }));
+  return (discard = false): string[] => {
+    const live = dirty();
+    if (generation !== activeVaultGeneration() ||
+        docPanes().some((pane) => (pane.handle as { kind: "doc"; editor: EditorHandle }).editor.view.composing) ||
+        (discard ? live.length !== originals.length || originals.some(({ session, path, doc }) =>
+          !live.includes(session) || session.path !== path || session.state.doc !== doc) : live.length > 0)) {
+      throw new Error(t("D1550"));
+    }
+    return discard ? originals.map(({ path }) => path) : [];
+  };
 }
 
-/** 打开目标 vault 并装载（切换 / 重定位共用）：打开失败就抛出去，由门与闸统一给一条失败
- *  提示（目标打开失败保留当前上下文，MUST NOT 把文件树抹成空态）。
- *
- *  这里也是「切换」这条通道给出即时反馈的地方（M252）：装载指示从**用户点下列表行的那个
- *  时刻**起（浮层收起与指示几乎同帧，见 src/vault-switcher.ts 的行点击路径），一路盖到
- *  目标 vault 的会话恢复跑完；`vault_open_path` 的耗时另记一条阶段读数。 */
-async function switchToVault(path: string): Promise<void> {
+type SwitchCheck = () => string[];
+type SwitchAction = (check: SwitchCheck) => void | Promise<void>;
+let committingVault = false;
+let vaultUncertain = false;
+
+function guardVaultSwitch(proceed: SwitchAction): boolean {
+  if (committingVault || vaultUncertain) return false;
+  const source = captureSwitchSource();
+  return switchGate.request(async (discard) => {
+    const check = () => source(discard);
+    try {
+      check();
+      await proceed(check);
+    } catch (error) {
+      if (error instanceof Error && error.message === t("D1550") && save.vaultSwitchBlock()) {
+        // 重新取得当下的修改集合，不能把前一次确认直接复用。
+        setTimeout(() => { if (save.vaultSwitchBlock()) guardVaultSwitch(proceed); }, 0);
+      }
+      throw error;
+    }
+  });
+}
+
+/** 只在最终提交段阻止编辑。准备阶段可以继续输入，提交前需重新核对。 */
+async function commitOpenedVault(candidate: VaultInfo, check: SwitchCheck): Promise<void> {
+  const ticket = candidate.ticket;
+  if (!ticket) throw new Error(t("D1550"));
+  if (committingVault || vaultUncertain) {
+    await vaultCancelOpen(ticket);
+    throw new Error(t("D1550"));
+  }
+  const root = shell.editor;
+  const wasInert = root.inert;
+  let accepted = false;
+  let prepared = false;
+  committingVault = true;
+  try {
+    check();
+    if (candidate.generation !== activeVaultGeneration() || saveAll.isRunning()) throw new Error(t("D1550"));
+    prepared = await save.prepareVaultSwitch();
+    if (!prepared) throw new Error(t("D1550"));
+    check();
+    root.inert = true;
+    const paths = check();
+    let result;
+    try {
+      result = await vaultCommitOpen(ticket, paths);
+    } catch (error) {
+      // 提交回包丢失：以实际装载为准，不重放可能已完成的清理。
+      const status = await vaultCurrent().catch(() => null);
+      if (status && (status.vault?.generation ?? 0) === candidate.generation) throw error;
+      if (!status?.vault || status.vault.root !== candidate.root) {
+        vaultUncertain = true;
+        throw new Error(t("D1552"));
+      }
+      result = { info: status.vault, cleanup_failed: paths.length > 0 };
+    }
+    accepted = true;
+    const { info, cleanup_failed } = result;
+    await applyVault(info.root, info.entries, info.vault_id, false, info.generation);
+    if (cleanup_failed) errorToast(t("D1551"));
+  } finally {
+    if (!accepted) {
+      await vaultCancelOpen(ticket).catch(() => {});
+      if (prepared && !vaultUncertain) save.abortVaultSwitch();
+    }
+    committingVault = false;
+    if (!vaultUncertain) root.inert = wasInert;
+  }
+}
+
+async function switchToVault(path: string, check: SwitchCheck = captureSwitchSource()): Promise<void> {
   await loadUserVault(async () => {
     const openedAt = performance.now();
     const info = await vaultOpenPath(path, false);
     phaseMs(openedAt, "vault_load_open");
-    await applyVault(info.root, info.entries, info.vault_id, false);
+    await commitOpenedVault(info, check);
   });
 }
 
@@ -5678,8 +5756,8 @@ async function switchToVaultAndReveal(session: EditorSession): Promise<void> {
     tree.revealPath(plan.relativePath);
     return;
   }
-  guardVaultSwitch(async () => {
-    await switchToVault(plan.vault.path);
+  guardVaultSwitch(async (check) => {
+    await switchToVault(plan.vault.path, check);
     tree.revealPath(plan.relativePath);
     // 跨 vault 切换会复位标签集合，外部只读标签随之消失；只定位不打开会让用户正在看的文件从
     // content pane 里消失（change open-file-on-vault-reveal-dec14）。先等会话恢复收尾（其末尾的
@@ -5713,24 +5791,17 @@ if (acceptanceVaultOpenEnabled) {
 /** 新增 vault（浮层底部的唯一新增入口）：先过 dirty 前置门，再走既有目录选择器链路。
  *  取消选择器不改变任何上下文；命中 remap 门时沿用既有两出口浮条，不因列表而绕过。 */
 function requestAddVault(): void {
-  guardVaultSwitch(() => void pickVault());
+  guardVaultSwitch(pickVault);
 }
 
 /** 失效行「重新定位…」（spec「失效 vault 的处置」）：把该稳定 id 绑到用户新选的目录
  *  （vault_remap），成功后打开它（等价于一次切换）。
  *
- *  选择目录只能走 vault_open——后端没有「只选目录不开 vault」的命令。这里传 force_new=false
- *  是有意的：命中 remap 门（未注册路径 + 存在失效注册项）时后端**不提交、不注册**，这正是
- *  「只取路径、不动上下文」需要的语义。门没短路就说明后端已经把选中的目录当成 vault 提交
- *  了（该路径已注册，或它没有可映射的失效项），两种情形都拒绝：
- *    - 路径属于**另一个**注册项：稳定 id 是重映射的锚点，把两个身份静默并到同一路径会让
- *      列表出现两行同路径、后续按路径查找不再确定；
- *    - 没有可映射项（该注册项已归档等）：无从绑定，也不能让它变成一个「新增 vault」。
- *  两种拒绝都先把后端恢复到当前 vault：前端从头到尾没换过上下文，后端也不该停在一个前端
- *  不知道的 vault 上（相对路径的保存会落到错误的 vault）。 */
+ *  选择器只产生候选，拒绝路径时取消票据，不提前切换后端或覆盖最近打开的记录。 */
 async function requestRelocate(
   row: VaultListEntry,
   siblings: readonly VaultListEntry[],
+  check: SwitchCheck,
 ): Promise<void> {
   // 重定位前捕获旧的实际后端打开根（design §9.1）：成功后按它丢弃记录、**不迁移**到新路径
   // （用户刚显式改了身份）。取不到就不 drop。
@@ -5747,7 +5818,7 @@ async function requestRelocate(
     (item) => item.id !== row.id && samePath(item.path, picked.root),
   );
   if (picked.remap_candidates.length === 0 || occupied !== undefined) {
-    if (loadedRoot !== undefined) await vaultOpenPath(loadedRoot, true).catch(() => {});
+    if (picked.ticket) await vaultCancelOpen(picked.ticket);
     toast(
       occupied !== undefined
         ? t("D105", { name: occupied.name })
@@ -5755,6 +5826,7 @@ async function requestRelocate(
     );
     return;
   }
+  check();
   try {
     await vaultRemap(row.id, picked.root);
   } catch (e) {
@@ -5762,34 +5834,28 @@ async function requestRelocate(
     return;
   }
   if (previousRoot !== null) vaultActivity.drop(previousRoot);
-  await switchToVault(picked.root);
+  await switchToVault(picked.root, check);
 }
 
 // 目录选择器入口（空态按钮与浮层底部的「新增 vault…」共用）。命中重映射候选时
 //（spec：未注册路径 + 失效注册需显式确认）open_vault 按契约返回空 entries，
 // 此时不得装载——否则用户看到 vault 名已换、树全空的死态（桌面验收缺陷）；
 // 改为 sticky 提示给出两个出口（两个动作在**动作时点**过 dirty 门，见 remapPrompt）。
-function pickVault(forceNew = false): void {
-  vaultOpen(forceNew)
-    .then((info) => {
-      // null = 用户在目录选择器取消，无错误状态（spec）
-      if (!info) return;
-      if (info.remap_candidates.length > 0) {
-        remapPrompt.present(info);
-        return;
-      }
-      // 非 remap 成功路径：选择器返回后的微任务里立刻装载，中间没有用户输入窗口（dirty 门
-      // 已在弹选择器之前跑过），不需要在这里再拦一次。装载指示同一条通道（M252），起点取
-      // **选择器返回之后**——原生选择器自己开着的那段时间不该转（那是用户在挑目录，不是
-      // 在等 Lumir）。
-      void loadUserVault(() => applyVault(info.root, info.entries, info.vault_id, false));
-    })
-    .catch((e) => {
-      // 已有 vault 时打开失败（如改选了一个不可读目录）不得把既有树抹成
-      // 空态——空态只属于"尚无 vault"的启动路径；此处仅浮条提示。
-      if (vaultLoaded) errorToast(errorMessage(e));
-      else tree.showEmpty(errorMessage(e));
-    });
+async function pickVault(check: SwitchCheck): Promise<void> {
+  let info: VaultInfo | null;
+  try {
+    info = await vaultOpen(false);
+  } catch (e) {
+    if (vaultLoaded) errorToast(errorMessage(e));
+    else tree.showEmpty(errorMessage(e));
+    return;
+  }
+  if (info === null) return;
+  if (info.remap_candidates.length > 0) {
+    remapPrompt.present(info);
+    return;
+  }
+  await loadUserVault(() => commitOpenedVault(info, check));
 }
 
 tree = createFileTree(shell.treeMount, {
@@ -5830,8 +5896,8 @@ treeReady = true;
 /** 装载 vault 的最后防线版（空态打开 / 启动恢复）：dirty 时拦下并就地给出三条出口，出口
  *  执行时经同一个 proceed 继续装载——守卫不清除 dirty，那三条出口必须能把它带过去（否则
  *  用户选了「放弃修改并切换」还会再被拦一次，等于把他的决定无声作废）。 */
-function loadVault(root: string, entries: FsEntry[], vaultId = root, restored = false): void {
-  guardVaultSwitch(() => applyVault(root, entries, vaultId, restored));
+function loadVault(info: VaultInfo): void {
+  guardVaultSwitch(() => applyVault(info.root, info.entries, info.vault_id, true, info.generation));
 }
 
 /** 装载的唯一实现（切换 / 新增 / 重新定位 / 空态打开 / 启动恢复共用）：先换附件索引再装
@@ -5843,6 +5909,7 @@ async function applyVault(
   entries: FsEntry[],
   vaultId: string,
   restored: boolean,
+  generation: number,
 ): Promise<void> {
   // 首启资格在**入口**领取，早于任何 await：后续 applyVault（快速切到第二个 vault）只能
   // 看到 `firstRunClaim.claimed === true`，不会覆盖首个 claim；第一个 applyVault 的恢复
@@ -5892,6 +5959,7 @@ async function applyVault(
   // 单独量一条读数，好与 Rust 侧的打开、会话恢复分开看（M252 的阶段定位）。
   const treeAt = performance.now();
   tree.setVault(root, entries);
+  adoptVaultGeneration(generation);
   phaseMs(treeAt, "vault_load_tree");
   // 启动态的第一个撤下信号（change app-splash-screen，design §2.2「终点 1」）：树已可交互，
   // 启动面没有理由继续在场。挂在既有收口上、不新造状态机；`dismiss` 幂等——用户此后每次换
@@ -6034,8 +6102,8 @@ function refreshVaultStatus(): Promise<void> {
     .then((status) => {
       lastVaultStatus = status;
       if (status.vault) {
-        if (status.vault.root === loadedRoot) return;
-        loadVault(status.vault.root, status.vault.entries, status.vault.vault_id, true);
+        if (status.vault.generation <= activeVaultGeneration() || committingVault) return;
+        loadVault(status.vault);
       } else if (!vaultLoaded) {
         if (status.restore_pending) {
           // 恢复进行中：呈现面归启动态（change app-splash-screen 对 vault-workspace 的

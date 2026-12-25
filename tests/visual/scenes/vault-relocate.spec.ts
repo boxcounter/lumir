@@ -53,20 +53,19 @@ test("重新定位成功：vault_remap 绑定失效项的稳定 id 到新路径�
 });
 
 test("重新定位到已被另一个注册项占用的目录：拒绝并点名占用者，不重映射、不切换", async ({ page }) => {
-  // 选中的是 notes-vault 的目录：后端按已注册路径直接打开（没有 remap 候选），前端判出占用。
+  // 选择占用目录只能得到未提交的候选，取消后不必再次打开原库。
   await relocateGone(page, { ...MOVED, root: NOTES_ROOT, vault_id: "fixture-vault-b", remapCandidates: [] });
   await expect(page.locator(".lumir-toast", { hasText: "这个目录已经是「notes-vault」的路径，不能用来重新定位" })).toBeVisible();
   expect(await remapCalls(page)).toEqual([]);
-  // 后端在选择器那一步已经把被拒的目录打开了，前端必须把它恢复到原 vault（否则相对路径的保存会落到错误的 vault）。
-  expect(await openPathCalls(page)).toEqual(["/Users/alex/demo-vault"]);
+  expect(await openPathCalls(page)).toEqual([]);
   await expect(page.locator(".ft-vault-name")).toHaveText("demo-vault");
 });
 
 test("重新定位到没有可映射失效项的目录：拒绝并提示选该 vault 现在所在的目录，不重映射、不切换", async ({ page }) => {
-  // 未注册、也不命中 remap 门的普通目录：后端会把它当新 vault 提交，前端必须拒绝而不是把它绑给失效项。
+  // 未注册、无候选，拒绝并取消准备。
   await relocateGone(page, { ...MOVED, root: "/Users/alex/elsewhere", vault_id: "vault-new", remapCandidates: [] });
   await expect(page.locator(".lumir-toast", { hasText: "这个目录没法用来重新定位「gone」" })).toBeVisible();
   expect(await remapCalls(page)).toEqual([]);
-  expect(await openPathCalls(page)).toEqual(["/Users/alex/demo-vault"]);
+  expect(await openPathCalls(page)).toEqual([]);
   await expect(page.locator(".ft-vault-name")).toHaveText("demo-vault");
 });

@@ -4,4 +4,4 @@ import type { FsChange } from "./FsChange";
 /**
  * `fs:entry_changed` 事件 payload：debounce 窗口合并后的一批增量（同路径去重，后发生者胜）。
  */
-export type FsEntryChangedEvent = { changes: Array<FsChange>, };
+export type FsEntryChangedEvent = { changes: Array<FsChange>, generation: number, };

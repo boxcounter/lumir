@@ -3816,6 +3816,14 @@ const COPY_TABLE = {
   D1537: { zh: "被拦下的位置", en: "Blocked location" },
   D1538: { zh: "目标 vault 之外", en: "Outside the target vault" },
   D1539: { zh: "脚本执行", en: "Running the script" },
+  D1548: { zh: "内容已更改，已停止恢复。请先处理当前修改。", en: "The document changed. Recovery stopped. Resolve your current edits first." },
+  D1549: { zh: "备份已变化，请重新检查。", en: "The backup changed. Check again." },
+  D1550: { zh: "内容已更改或仍在写入，未切换资料库。请重新确认。", en: "The document changed or a write is pending. Confirm the workspace switch again." },
+  D1551: { zh: "已切换资料库，但原资料库可能仍有未清理的备份。", en: "Workspace switched. Some backups may remain in the previous workspace." },
+  D1552: { zh: "无法确认当前资料库。请重新打开应用，确认后再编辑。", en: "Could not confirm the active workspace. Reopen the app and check before editing." },
+  D1553: { zh: "仍有两份未处理的恢复内容。请先处理备份，当前修改尚未备份。", en: "Two recovery copies are pending. Resolve a backup first. Current changes are not backed up." },
+  D1554: { zh: "发现未保存的崩溃备份：{path}（较早）", en: "Unsaved crash backup found: {path} (older)" },
+  D1555: { zh: "发现未保存的崩溃备份：{path}（较新）", en: "Unsaved crash backup found: {path} (newer)" },
 
 } satisfies Record<string, CopyEntry>;
 
@@ -3866,6 +3874,7 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   harness_base_url_v1_suffix: "D1143",
   harness_pause_turn_unsupported: "D1138",
   vault_not_open: "D159",
+  vault_stale: "D1550",
   vault_list_failed: "D160",
   config_home_unknown: "D161",
   config_write_failed: "D162",
@@ -3944,6 +3953,7 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   recovery_discard_failed: "D200",
   recovery_list_failed: "D201",
   recovery_invalid_path: "D202",
+  recovery_slots_full: "D1553",
   // 局部 patch 写入口（change add-harness-probe，M301）：三条都由 fs_io::fs_patch_file 构造。
   patch_invalid: "D323",
   patch_not_found: "D324",

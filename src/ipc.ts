@@ -24,6 +24,9 @@ import type { PendingSteerSnapshot } from "./bindings/PendingSteerSnapshot";
 import type { FsEntryChangedEvent } from "./bindings/FsEntryChangedEvent";
 import type { ReadingPositions } from "./bindings/ReadingPositions";
 import type { VaultInfo } from "./bindings/VaultInfo";
+import type { VaultCommitResult } from "./bindings/VaultCommitResult";
+import type { BackupEntry } from "./bindings/BackupEntry";
+import type { RecoveryRef } from "./bindings/RecoveryRef";
 import type { VaultListEntry } from "./bindings/VaultListEntry";
 import type { VaultSession } from "./bindings/VaultSession";
 import type { PaneSession } from "./bindings/PaneSession";
@@ -109,7 +112,24 @@ export function settingsApply(patch: SettingsPatch): Promise<SettingsApplyOutcom
   return invoke<SettingsApplyOutcome>("settings_apply", { patch });
 }
 
-/** 调系统目录选择器打开 vault；用户取消 resolve 为 null（非错误）。 */
+// 只在新库真正接管时推进。旧命令即使排到下一次装载才执行也不得借用新根。
+let generation = 0;
+const vaultListeners = new Set<() => void>();
+export const activeVaultGeneration = (): number => generation;
+export function adoptVaultGeneration(next: number): void {
+  generation = next;
+  for (const flush of vaultListeners) flush();
+}
+
+export function vaultCommitOpen(ticket: string, discardPaths: string[]): Promise<VaultCommitResult> {
+  return invoke("vault_commit_open", { ticket, generation, discard_paths: discardPaths });
+}
+
+export function vaultCancelOpen(ticket: string): Promise<void> {
+  return invoke("vault_cancel_open", { ticket });
+}
+
+/** 选择并准备，取消返回 null。未提交前原资料库仍然有效。 */
 export function vaultOpen(force_new = false): Promise<VaultInfo | null> {
   return invoke<VaultInfo | null>("vault_open", { force_new });
 }
@@ -126,7 +146,7 @@ export function vaultCurrent(): Promise<VaultStatus> {
 
 /** 读 vault 内文本文件与绑定 revision 快照。 */
 export function fsReadSnapshot(path: string): Promise<ReadSnapshot> {
-  return invoke<ReadSnapshot>("fs_read_snapshot", { path });
+  return invoke<ReadSnapshot>("fs_read_snapshot", { path, generation });
 }
 
 /**
@@ -154,7 +174,7 @@ export function fsFileMtime(path: string): Promise<FsFileMeta> {
 }
 
 export function documentSave(path: string, expected_revision: string, content: string): Promise<string> {
-  return invoke<string>("document_save", { path, expected_revision, content });
+  return invoke<string>("document_save", { path, expected_revision, content, generation });
 }
 
 /** 同步编辑器 dirty 状态到后端（退出/关窗守卫据此拦截）。前端启动时也会主动推送一次当前值，复位 webview 重载后可能滞留的 stale 镜像（M107）。 */
@@ -179,7 +199,7 @@ export function appQuit(): Promise<void> {
  *  崩溃备份，全部成功后才清 dirty 镜像并 `app.exit(0)`；任一删除失败即返回错误、不退出。
  *  普通 `app_quit` 的 dirty 守卫逐字不变——本命令是另一条**显式授权**的入口。 */
 export function appDiscardAllQuit(paths: string[]): Promise<void> {
-  return invoke<void>("app_discard_all_quit", { dirty_paths: paths });
+  return invoke<void>("app_discard_all_quit", { dirty_paths: paths, generation });
 }
 
 /**
@@ -221,7 +241,25 @@ export function fsWriteAttachment(
 export function onFsEntryChanged(
   handler: (changes: FsChange[]) => void,
 ): Promise<() => void> {
-  return listen<FsEntryChangedEvent>("fs:entry_changed", (e) => handler(e.payload.changes));
+  // Rust 可在 commit 命令返回前重放准备期事件。等整窗真正装载后再发送给该订阅者。
+  const early = new Map<number, FsChange[]>();
+  const flush = () => {
+    const changes = early.get(generation);
+    for (const key of early.keys()) if (key <= generation) early.delete(key);
+    if (changes?.length) handler(changes);
+  };
+  vaultListeners.add(flush);
+  return listen<FsEntryChangedEvent>("fs:entry_changed", ({ payload }) => {
+    if (payload.generation === generation) handler(payload.changes);
+    else if (payload.generation > generation) {
+      const events = early.get(payload.generation) ?? [];
+      for (const change of payload.changes) events.push(change);
+      early.set(payload.generation, events);
+    }
+  }).then((stop) => () => { vaultListeners.delete(flush); stop(); }, (e) => {
+    vaultListeners.delete(flush);
+    throw e;
+  });
 }
 
 /**
@@ -464,30 +502,23 @@ export function readingPositionPut(
 //（错误信封与 unwrap 纪律与上面各条一致：调用点只拿 Promise，不碰 invoke 原始 reject）。
 // ---------------------------------------------------------------------------
 
-/** 写崩溃备份（覆盖式；按当前 vault + vault 相对路径定位）。
- *  `baseRevision` = 备份时编辑器已知的磁盘 revision，恢复时作 CAS 基准对账。 */
-export function recoveryBackup(path: string, content: string, baseRevision: string): Promise<void> {
-  return invoke<void>("recovery_backup", { path, content, base_revision: baseRevision });
+/** 保存本次装载的工作副本。恢复来源仅在新副本可靠落盘后才能退出。 */
+export function recoveryBackup(path: string, content: string, baseRevision: string, restoredToken?: string): Promise<void> {
+  return invoke<void>("recovery_backup", { path, content, base_revision: baseRevision, restored_token: restoredToken, generation });
 }
 
-/** 读崩溃备份内容；无备份 resolve 为 null（不是错误）。 */
-export function recoveryLoad(path: string): Promise<string | null> {
-  return invoke<string | null>("recovery_load", { path });
+/** 同一条记录一次读回正文与基准，缺失的旧基准不得以当前版本替代。 */
+export function recoveryLoad(path: string, token: string): Promise<BackupEntry | null> {
+  return invoke<BackupEntry | null>("recovery_load", { path, token, generation });
 }
 
-/** 备份记录的 CAS 基准 revision；无备份 / 老格式备份 resolve 为 null（基准未知）。 */
-export function recoveryBaseRevision(path: string): Promise<string | null> {
-  return invoke<string | null>("recovery_base_revision", { path });
+/** 无令牌只清本次装载的工作副本；来自提示的动作必须携带具体记录令牌。 */
+export function recoveryDiscard(path: string, token?: string): Promise<void> {
+  return invoke<void>("recovery_discard", { path, token, generation });
 }
 
-/** 删除崩溃备份（保存成功 / 用户丢弃）；幂等。 */
-export function recoveryDiscard(path: string): Promise<void> {
-  return invoke<void>("recovery_discard", { path });
-}
-
-/** 当前 vault 的残留备份清单（vault 相对路径）。 */
-export function recoveryList(): Promise<string[]> {
-  return invoke<string[]>("recovery_list");
+export function recoveryList(): Promise<RecoveryRef[]> {
+  return invoke<RecoveryRef[]>("recovery_list", { generation });
 }
 
 // ---------------------------------------------------------------------------

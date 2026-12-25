@@ -385,7 +385,7 @@ export interface VaultSwitchGate {
   /** 请求一次切换。`proceed` = 「继续」这一步（打开目标并装载），成功与否由它自己的
    *  Promise 表达——在途窗口就是它。返回是否放行：false 表示被拦下（已给出三动作）或被
    *  忽略（已有一次切换在途）。 */
-  request(proceed: () => Promise<void> | void): boolean;
+  request(proceed: (discard: boolean) => Promise<void> | void): boolean;
 }
 
 /** 切换流程的门与闸：三条出口的各自动作、保存未闭环不继续、一次只处理一个切换。
@@ -402,10 +402,10 @@ export function createVaultSwitchGate(deps: VaultSwitchGateDeps): VaultSwitchGat
     return true;
   }
 
-  async function run(proceed: () => Promise<void> | void): Promise<void> {
+  async function run(proceed: (discard: boolean) => Promise<void> | void, discard = false): Promise<void> {
     if (!(await claim())) return;
     try {
-      await proceed();
+      await proceed(discard);
     } catch (e) {
       deps.fail(errorText(e));
     } finally {
@@ -413,7 +413,7 @@ export function createVaultSwitchGate(deps: VaultSwitchGateDeps): VaultSwitchGat
     }
   }
 
-  async function saveThenRun(proceed: () => Promise<void> | void): Promise<void> {
+  async function saveThenRun(proceed: (discard: boolean) => Promise<void> | void): Promise<void> {
     if (!(await claim())) return;
     try {
       // 写盘段是用户选定这条出口之后在等的活：指示从**这里**起（M283），覆盖整个写盘过程。
@@ -431,7 +431,7 @@ export function createVaultSwitchGate(deps: VaultSwitchGateDeps): VaultSwitchGat
         deps.saveAllWindow.end();
       }
       if (!saved) return;
-      await proceed();
+      await proceed(false);
     } catch (e) {
       deps.fail(errorText(e));
     } finally {
@@ -454,7 +454,7 @@ export function createVaultSwitchGate(deps: VaultSwitchGateDeps): VaultSwitchGat
         actions.push({ label: t("D110.1"), run: () => void saveThenRun(proceed) });
       }
       actions.push(
-        { label: t("D110.2"), run: () => void run(proceed) },
+        { label: t("D110.2"), run: () => void run(proceed, true) },
         { label: t("D110.3"), run: () => {} },
       );
       deps.notify(vaultGuardText(deps.currentName(), block.dirtyCount), actions);
@@ -488,13 +488,13 @@ export interface VaultRemapInfo {
 
 export interface VaultRemapPromptDeps {
   /** dirty 前置门（装配层的 switchGate.request）。 */
-  guard(proceed: () => Promise<void> | void): boolean;
+  guard(proceed: (check: () => string[]) => Promise<void> | void): boolean;
   /** 粘性两出口浮条的出口（装配层的守卫提示呈现）。 */
   notify(text: string, actions: ToastAction[]): void;
   /** 路径的显示名（= 目录 basename；装配层注入，本模块不依赖文件树模块）。 */
   displayName(path: string): string;
   /** 按已知路径重开并装载（`vault_open_path` + 装载的封装）。 */
-  openPath(path: string): Promise<void>;
+  openPath(path: string, check: () => string[]): Promise<void>;
   /** 把某个注册项 id 绑到新路径（`vault_remap` 的封装）。 */
   remap(id: string, path: string): Promise<void>;
   /** 打开失败 / 绑定失败的人话提示。 */
@@ -512,15 +512,18 @@ export interface VaultRemapPrompt {
  *  期间用户照常编辑会产生 dirty，而两个动作最终都会经 `editor.reset()` 把全部标签一起作废
  *  ——不过门就等于静默丢弃未保存修改（spec「vault 切换与整窗上下文替换」）。
  *
- *  门还必须摆在 `openPath`（后端提交）**之前**：`vault_open_path` 一旦返回，后端就已经切到
- *  新 vault 了，那时再拦只会留下「后端在新 vault、前端显示旧的」的半切换态（此后相对路径的
- *  保存会落到错误的 vault 上）——这是装配层「先拦后开」那条不变量的同款。
- *
- *  「确认映射到此路径」先做 `remap` 再 `reopen`：remap 是用户显式确认的注册表修正、不丢内容，
- *  门拦在它之后（拦的是重开）语义无害。 */
+ *  重映射与重新打开都属于这次决定，取消时两者都不执行。 */
 export function createVaultRemapPrompt(deps: VaultRemapPromptDeps): VaultRemapPrompt {
-  function reopen(root: string): void {
-    deps.guard(() => deps.openPath(root).catch((e) => deps.fail(errorText(e))));
+  // 映射也会更新最近打开记录，必须在确认后才执行。
+  function reopen(root: string, id?: string): void {
+    deps.guard(async (check) => {
+      try {
+        if (id !== undefined) await deps.remap(id, root);
+        await deps.openPath(root, check);
+      } catch (e) {
+        deps.fail(errorText(e));
+      }
+    });
   }
 
   return {
@@ -534,12 +537,7 @@ export function createVaultRemapPrompt(deps: VaultRemapPromptDeps): VaultRemapPr
           { label: t("D244"), run: () => reopen(info.root) },
           {
             label: t("D245"),
-            run: () => {
-              void deps
-                .remap(top.id, info.root)
-                .then(() => reopen(info.root))
-                .catch((e) => deps.fail(errorText(e)));
-            },
+            run: () => reopen(info.root, top.id),
           },
         ],
       );

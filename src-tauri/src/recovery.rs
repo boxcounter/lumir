@@ -88,9 +88,9 @@ pub struct RecoveryRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export, export_to = "../../src/bindings/")]
 pub struct BackupEntry {
-    /// 内存文档原文。
+    // 内存文档原文。
     pub content: String,
-    /// 备份写入时的磁盘 revision（恢复侧的 CAS 基准）；旧格式未知为 None。
+    // 备份写入时的磁盘 revision（恢复侧的 CAS 基准）；旧格式未知为 None。
     pub base_revision: Option<String>,
 }
 
@@ -238,7 +238,12 @@ pub fn discard_owned_in(
 ) -> Result<(), CommandError> {
     let path = entry_path(base, root, rel)?;
     let _guard = lock();
-    let records = read_records(&path)?;
+    // 删除必须先读出两份记录，任何一步失败都沿用清理失败的出口，不放行退出。
+    let as_discard_failure = |mut e: CommandError| {
+        e.code = "recovery_discard_failed".into();
+        e
+    };
+    let records = read_records(&path).map_err(as_discard_failure)?;
     let owner = owner_of(generation);
     let kept: Vec<Record> = records
         .iter()
@@ -251,7 +256,7 @@ pub fn discard_owned_in(
     if kept.len() == records.len() {
         return Ok(());
     }
-    write_records(&path, &kept)
+    write_records(&path, &kept).map_err(as_discard_failure)
 }
 
 pub(crate) fn list_pending_in(

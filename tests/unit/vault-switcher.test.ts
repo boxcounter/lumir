@@ -1305,7 +1305,7 @@ function createRemapRig(): RemapRig {
   rig.prompt = createVaultRemapPrompt({
     guard: (proceed) => {
       rig.calls.push("guard");
-      return gate.request(proceed);
+      return gate.request(() => proceed(() => []));
     },
     notify: (text, actions) => void rig.notices.push({ text, actions }),
     displayName: (path) => path.slice(path.lastIndexOf("/") + 1),
@@ -1345,14 +1345,14 @@ test("remap 浮条：干净时两个出口都摆出来，动作直接打开（�
   assert.deepEqual(rig.openPaths, ["/Users/alex/notes-moved"]);
   assert.deepEqual(rig.calls, ["guard", "openPath"], "门必须在打开之前（判据顺序）");
 
-  // 「确认映射到此路径」：先 remap 再打开
+  // 注册表和最近打开记录也要在用户确认之后才允许改变。
   const mapped = createRemapRig();
   mapped.prompt.present(REMAP_INFO);
   mapped.notices[0].actions[1].run();
   await flush();
   assert.deepEqual(mapped.remapped, [{ id: "notes", path: "/Users/alex/notes-moved" }]);
   assert.deepEqual(mapped.openPaths, ["/Users/alex/notes-moved"]);
-  assert.deepEqual(mapped.calls, ["remap", "guard", "openPath"]);
+  assert.deepEqual(mapped.calls, ["guard", "remap", "openPath"]);
 });
 
 test("remap 浮条：dirty 时按出口处置才继续（保存并切换 / 放弃修改并切换）", async () => {
@@ -1396,15 +1396,17 @@ test("remap 浮条：dirty 时按出口处置才继续（保存并切换 / 放�
   await flush();
   assert.deepEqual(second.openPaths, ["/Users/alex/notes-moved"]);
 
-  // 「确认映射到此路径」：remap 先落（注册表修正不丢内容），门拦的是重开
+  // 确认映射后若仍有修改，先获得最终决定。取消不改变注册表或最近打开记录。
   const mapped = createRemapRig();
   mapped.prompt.present(REMAP_INFO);
   mapped.setBlock({ dirtyCount: 1, hasUnsaveable: false });
   mapped.notices[0].actions[1].run();
   await flush();
-  assert.deepEqual(mapped.remapped, [{ id: "notes", path: "/Users/alex/notes-moved" }]);
-  assert.deepEqual(mapped.openPaths, [], "门拦的是重开：dirty 时 remap 已落但不开");
-  assert.deepEqual(mapped.calls, ["remap", "guard", "guard-notify"]);
+  mapped.notices.at(-1)!.actions[2].run();
+  await flush();
+  assert.deepEqual(mapped.remapped, []);
+  assert.deepEqual(mapped.openPaths, []);
+  assert.deepEqual(mapped.calls, ["guard", "guard-notify"]);
 });
 
 // ---------------------------------------------------------------------------

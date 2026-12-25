@@ -320,9 +320,16 @@ export async function stubTauri(
     const listeners = new Map<string, number[]>();
     let nextId = 1;
 
-    // 当前生效 vault：vault_open 切换后整体替换，后续 invoke 读新 vault 的数据
-    //（与真后端 open_vault 的替换语义对齐）。
+    // 选择和预备不替换当前库。commit 后新根、装载代次及 watcher 来源同时推进。
     let current = v;
+    let generation = current ? 1 : 0;
+    let ticketSeq = 0;
+    let prepared: { ticket: string; target: VaultFixture & { root: string } } | null = null;
+    function prepare(target: VaultFixture & { root: string }) {
+      const ticket = `open-${++ticketSeq}`;
+      prepared = { ticket, target };
+      return { root: target.root, entries: target.entries, vault_id: target.vault_id ?? "fixture-vault", remap_candidates: [], generation, ticket };
+    }
     // `config.last_vault` 与 `vault_current` 共用同一份 root 派生 / fallback；第三参优先，
     // 且先于 `v === null` 判断（否则无 fixture 的非首启空态会被短路成首启）。`current`
     // 保持 v（无 fixture 时仍是 null），不因 last_vault 非空伪造一个已打开 vault。
@@ -336,7 +343,7 @@ export async function stubTauri(
             ? v.lastVault
             : v.root ?? "/Users/alex/demo-vault";
 
-    type Args = { path?: string; from?: string; rel?: string; new_name?: string; parent_rel?: string; name?: string; link?: string; target?: string; id?: string; title?: string; vault_id?: string; expected_revision?: string; content?: string; dirty?: boolean; force_new?: boolean; event?: string; fields?: Record<string, string>; url?: string; tabs?: string[]; active?: string | null; panes?: Array<{ tabs: string[]; active: string | null }>; pane_split_ratio?: number; entries?: Record<string, { pos: number; y: number; x: number; at: number }>; key?: string; value?: unknown; r?: number; g?: number; b?: number; data_base64?: string; source_mime?: string; tier?: string; sandbox?: string; entry?: { id: string; path: string; last_opened_at: number | null; missing_since: number | null; archived_at: number | null } };
+    type Args = { ticket?: string; generation?: number; path?: string; from?: string; rel?: string; new_name?: string; parent_rel?: string; name?: string; link?: string; target?: string; id?: string; title?: string; vault_id?: string; expected_revision?: string; content?: string; dirty?: boolean; force_new?: boolean; event?: string; fields?: Record<string, string>; url?: string; tabs?: string[]; active?: string | null; panes?: Array<{ tabs: string[]; active: string | null }>; pane_split_ratio?: number; entries?: Record<string, { pos: number; y: number; x: number; at: number }>; key?: string; value?: unknown; r?: number; g?: number; b?: number; data_base64?: string; source_mime?: string; tier?: string; sandbox?: string; entry?: { id: string; path: string; last_opened_at: number | null; missing_since: number | null; archived_at: number | null } };
     const checkVault = (args: Args) => {
       if (args.vault_id !== (current?.vault_id ?? "fixture-vault")) throw { code: "fixture_contract", message: "vault_id mismatch" };
     };
@@ -378,7 +385,7 @@ export async function stubTauri(
     w.__invokes = [] as string[];
     // vault_remap 的调用记录（场景断言前端把用户确认的映射传给后端）。
     w.__remapCalls = [] as Array<{ id?: string; path?: string }>;
-    // vault_open_path 的调用记录（目标路径，按调用顺序）：重新定位被拒时前端把后端恢复到原 vault 的证据。
+    // 记录显式直开的路径。拒绝重定位时不再需要反向打开原库。
     w.__openPathCalls = [] as string[];
     // log_event 的转发记录（M136）：前端埋点发出的每条诊断事件，按发出顺序。
     w.__logEvents = [] as LogEventRecord[];
@@ -630,7 +637,6 @@ export async function stubTauri(
       recovery_backup: () => null,
       recovery_discard: () => null,
       recovery_load: () => null,
-      recovery_base_revision: () => null,
       config_get: () => {
         // 形状按 Rust 的 `ConfigSnapshot` **全量**给出（M597）：`AppConfig` 的每张表都不是
         // Option，真后端序列化必带；桩少给一张表，启动装配链就会在首个非可选解引用处抛
@@ -778,7 +784,7 @@ export async function stubTauri(
           return { vault: null, notice: current?.notice ?? null, restore_pending: pending };
         }
         return {
-          vault: { root: current.root ?? "/Users/alex/demo-vault", entries: current.entries, vault_id: current.vault_id ?? "fixture-vault", remap_candidates: [] },
+          vault: { root: current.root ?? "/Users/alex/demo-vault", entries: current.entries, vault_id: current.vault_id ?? "fixture-vault", remap_candidates: [], generation, ticket: null },
           notice: current.notice ?? null,
           restore_pending: false,
         };
@@ -789,18 +795,30 @@ export async function stubTauri(
         // 重映射候选契约（commands.rs open_vault）：未注册路径 + 失效注册时，
         // 非 force_new 打开返回空 entries + candidates，等前端显式确认。
         if (!args.force_new && target.remapCandidates?.length) {
-          return { root: target.root, entries: [], vault_id: target.remapCandidates[0].id, remap_candidates: target.remapCandidates };
+          return { root: target.root, entries: [], vault_id: target.remapCandidates[0].id, remap_candidates: target.remapCandidates, generation, ticket: null };
         }
-        current = target;
-        return { root: target.root, entries: target.entries, vault_id: target.vault_id ?? "fixture-vault", remap_candidates: [] };
+        return prepare(target);
       },
       // 确认后直开（无选择器）：path 即用户刚选中的 root，语义同 force_new 打开。
       vault_open_path: (args) => {
         (w.__openPathCalls as string[]).push(String(args.path));
         const target = current?.switchTo;
         if (!target || args.path !== target.root) throw { code: "fs_not_found", message: `目录不存在：${args.path}` };
+        return prepare(target);
+      },
+      vault_cancel_open: (args) => {
+        if (prepared?.ticket === args.ticket) prepared = null;
+      },
+      vault_commit_open: (args) => {
+        if (!prepared || args.generation !== generation || args.ticket !== prepared.ticket) {
+          throw { code: "vault_stale", message: "切换请求已过期" };
+        }
+        const { target } = prepared;
+        prepared = null;
         current = target;
-        return { root: target.root, entries: target.entries, vault_id: target.vault_id ?? "fixture-vault", remap_candidates: [] };
+        const info = { root: target.root, entries: target.entries, vault_id: target.vault_id ?? "fixture-vault",
+          remap_candidates: [], generation: ++generation, ticket: null };
+        return { info, cleanup_failed: false };
       },
       vault_remap: (args) => {
         (w.__remapCalls as Array<{ id?: string; path?: string }>).push({ id: args.id, path: args.path });
@@ -1096,7 +1114,7 @@ export async function stubTauri(
     // 测试钩子：模拟后端 emit fs:entry_changed
     w.__fireFsEvent = (changes: unknown) => {
       for (const id of listeners.get("fs:entry_changed") ?? []) {
-        callbacks.get(id)?.({ event: "fs:entry_changed", id, payload: { changes } });
+        callbacks.get(id)?.({ event: "fs:entry_changed", id, payload: { changes, generation } });
       }
     };
     // 测试钩子：模拟后端 emit app:quit_blocked（退出守卫拦截后的通知）
@@ -1115,6 +1133,7 @@ export async function stubTauri(
     // 测试钩子：模拟后端 emit vault:restore_finished（M159 的启动恢复完成信号，无载荷）。
     // 测试钩子：模拟后端 emit 任意事件（按名字投递到已注册的监听器；载荷原样送达）。
     w.__fireEvent = (name: string, payload: unknown) => {
+      if (name === "fs:entry_changed") payload = { generation, ...(payload as object) };
       for (const id of listeners.get(name) ?? []) {
         callbacks.get(id)?.({ event: name, id, payload });
       }
@@ -1129,6 +1148,8 @@ export async function stubTauri(
     // 测试钩子：替换后端当前 vault（模拟恢复线程稍后提交 / 用户打开成功）——此后
     // vault_current 按新 fixture 应答。前端不持副本，只能经权威拉取看到它。
     w.__setBackendVault = (v: VaultFixture | null) => {
+      generation++;
+      prepared = null;
       // 换后端 vault 时保留过桥的合成 PNG（场景传进来的对象没有这个内部字段，M629）。
       current = v === null ? null : { ...v, syntheticPng: current?.syntheticPng };
     };

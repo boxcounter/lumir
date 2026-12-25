@@ -153,11 +153,11 @@ pub struct VaultInfo {
     pub root: String,
     pub entries: Vec<FsEntry>,
     pub remap_candidates: Vec<crate::vault_registry::VaultWorkspace>,
-    /// 装载代次（change preserve-vault-handoff-dec25）：已提交的装载为其代次；准备结果为
-    /// **源**代次（发起准备时的当前代次，未打开为 0）。写类命令必须带回它。
+    // 装载代次（change preserve-vault-handoff-dec25）：已提交的装载为其代次；准备结果为
+    // **源**代次（发起准备时的当前代次，未打开为 0）。写类命令必须带回它。
     #[ts(type = "number")]
     pub generation: u64,
-    /// 准备阶段的一次性提交凭据：非空 = 待 `vault_commit_open` 提交；已提交 / remap 候选为 null。
+    // 准备阶段的一次性提交凭据：非空 = 待 `vault_commit_open` 提交；已提交 / remap 候选为 null。
     pub ticket: Option<String>,
 }
 

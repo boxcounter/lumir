@@ -542,8 +542,8 @@ pub struct FsChange {
 #[ts(export, export_to = "../../src/bindings/")]
 pub struct FsEntryChangedEvent {
     pub changes: Vec<FsChange>,
-    /// 发起这批事件的监听器所属装载的代次（change preserve-vault-handoff-dec25）：前端据此
-    /// 丢弃不属于当前装载的迟到事件。监听器身份在创建时绑定，见 [`watch_tagged`]。
+    // 发起这批事件的监听器所属装载的代次（change preserve-vault-handoff-dec25）：前端据此
+    // 丢弃不属于当前装载的迟到事件。监听器身份在创建时绑定，见 [`watch_tagged`]。
     #[ts(type = "number")]
     pub generation: u64,
 }
