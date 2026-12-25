@@ -44,9 +44,11 @@ export function sessionDriver({ cua, toolVersion }) {
     const { pid } = launched[0];
     record({ operation: "launch", pid, bundleId, appPath, vaultName });
     let win, info, seq = 0, stopped = false;
+    let failure;
     let previous;
 
     async function check(pidArg) {
+      if (failure) throw failure; // 清理前的复核不能吞掉锁屏、拒绝授权等原始原因。
       requireState(!stopped && pidArg === pid, "会话已停用或目标进程不符");
       await ready();
       await verify();
@@ -109,9 +111,13 @@ export function sessionDriver({ cua, toolVersion }) {
     }
     function safe(action) {
       return async (...args) => {
-        try { return await action(...args); } catch (e) {
-          stopped = true;
-          throw e instanceof InfraError ? e : new InfraError(`会话操作中止：${e.message}`, { cause: e });
+        if (failure) throw failure;
+        try {
+          return await action(...args);
+        } catch (e) {
+          failure = e instanceof InfraError ? e : new InfraError(`会话操作中止：${e.message}`, { cause: e });
+          record({ operation: "stop", pid, reason: failure.message });
+          throw failure;
         }
       };
     }
@@ -130,8 +136,10 @@ export function sessionDriver({ cua, toolVersion }) {
         focused((await observe(target)).nodes);
       }),
       typeText: safe(async (target, text, { index, clear }) => {
-        requireState(!clear && text && previous && editor(previous).index === index, "输入目标已变");
+        const input = scenario.steps.find((step) => step.do === "type");
+        requireState(!clear && text && text === input?.text && previous && editor(previous).index === index, "输入目标已变");
         const node = focused((await observe(target)).nodes);
+        requireState(node.index === index, "编辑区已更换");
         requireState(!node.value.includes(text), "样本已经包含待输入内容");
         return dispatched("type", await app.typeText(text));
       }),

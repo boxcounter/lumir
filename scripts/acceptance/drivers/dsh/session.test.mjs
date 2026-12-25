@@ -21,7 +21,10 @@ function harness() {
     ].join("\n");
   }, async invoke(id) { state.calls.push(id); state.focused = id === "3" && state.focusWorks; return reply(); } };
   const app = {
-    getWindows: async () => [{ title: "Lumir", windowId: state.replaced ? "new" : "main", isOnScreen: true, bounds: { x: 0, y: 0, width: 300, height: 200 } }],
+    getWindows: async () => [
+      { title: "Lumir", windowId: state.replaced ? "new" : "main", isOnScreen: true, bounds: { x: 0, y: 0, width: 300, height: 200 } },
+      { title: "other", windowId: "second", isOnScreen: Boolean(state.extraWindow) },
+    ],
     getWindow: async () => win,
     async typeText(text) { state.calls.push(text); state.text += text; return reply(); },
     async pressKey(key, mods) { state.calls.push([...mods, key]); return reply(); },
@@ -59,12 +62,12 @@ test("会话：已有实例或锁屏时不启动", async () => {
 });
 
 test("会话：拒绝旧进程、换窗、跨库、锁屏和错误目标，拒绝后不再发操作", async () => {
-  for (const patch of [{ pid: 84 }, { replaced: true }, { vault: "Other" }, { locked: true }]) {
+  for (const patch of [{ pid: 84 }, { replaced: true }, { extraWindow: true }, { vault: "Other" }, { locked: true }]) {
     const { state, start } = harness();
     const cu = await start();
     Object.assign(state, patch);
     await assert.rejects(cu.focusEditor(83), InfraError);
-    await assert.rejects(cu.close(), InfraError);
+    await assert.rejects(cu.close(), patch.locked ? /锁定/ : InfraError);
     assert.deepEqual(state.calls, []);
   }
   const { state, start } = harness();
