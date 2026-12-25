@@ -172,18 +172,6 @@ export function restoreEnv(saved, envObject = process.env) {
   }
 }
 
-/** 同目录临时文件 + rename 原子替换（rename 同文件系统原子；失败清理临时文件，目标保持不变）。 */
-async function atomicReplace(tokenFile, content, { writeFile, rename, rm }) {
-  const tmp = `${tokenFile}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  await writeFile(tmp, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
-  try {
-    await rename(tmp, tokenFile);
-  } catch (e) {
-    await rm(tmp, { force: true }).catch(() => {});
-    throw e;
-  }
-}
-
 /**
  * 原子接管隔离 token：
  *   - 读旧标记（lstat 查普通文件、非符号链接、本人所有、单行验收布局），**硬链接**到私有临时目录
@@ -208,28 +196,45 @@ export async function takeoverIsolationToken(
     rm = rmP,
   } = {},
 ) {
-  let hadLegacy = false;
+  let original;
   try {
     const st = await lstat(tokenFile);
     assertTokenStat(st, { tokenFile });
     const raw = await readFile(tokenFile, "utf8");
     assertTokenLayout(raw, { tokenFile });
-    hadLegacy = true;
+    original = { dev: st.dev, ino: st.ino, content: raw };
   } catch (e) {
     if (e?.code !== "ENOENT") throw e;
   }
+  const hadLegacy = original !== undefined;
 
-  let backupPath = null;
-  let backupDir = null;
-  if (hadLegacy) {
-    backupDir = await mkdtemp(path.join(path.dirname(tokenFile), ".lumir-isolation-backup-"));
-    backupPath = path.join(backupDir, "token");
-    await link(tokenFile, backupPath);
+  // 身份和备份都在切换前取好；rename 一旦成功，必须能直接返回还原句柄。
+  const backupDir = await mkdtemp(path.join(path.dirname(tokenFile), ".lumir-isolation-backup-"));
+  const backupPath = hadLegacy ? path.join(backupDir, "token") : null;
+  const staged = path.join(backupDir, "staged");
+  const content = `${value}\n`;
+  let round;
+  try {
+    await writeFile(staged, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    const st = await lstat(staged);
+    round = { dev: st.dev, ino: st.ino, value: content };
+    if (hadLegacy) {
+      await link(tokenFile, backupPath);
+      const saved = await lstat(backupPath);
+      const live = await lstat(tokenFile);
+      if (live.dev !== original.dev || live.ino !== original.ino ||
+          saved.dev !== original.dev || saved.ino !== original.ino || await readFile(backupPath, "utf8") !== original.content) {
+        throw new InfraError("接管前原隔离标记被替换，未提交");
+      }
+      await rename(staged, tokenFile);
+    } else {
+      // 原来没有文件，排他创建：其他执行者先写入时不得覆盖它。
+      await link(staged, tokenFile);
+    }
+  } catch (e) {
+    await rm(backupDir, { recursive: true, force: true });
+    throw e;
   }
-
-  await atomicReplace(tokenFile, `${value}\n`, { writeFile, rename, rm });
-  const roundSt = await lstat(tokenFile);
-  const round = { dev: roundSt.dev, ino: roundSt.ino, value: `${value}\n` };
 
   const restore = async () => {
     // 先核文件身份；第三方换成链接、目录或已删除时不读入替代文件。
@@ -243,11 +248,12 @@ export async function takeoverIsolationToken(
         await unlink(tokenFile);
       } else {
         await rename(backupPath, tokenFile);
-        await rm(backupDir, { recursive: true, force: true }).catch(() => {});
       }
+      await rm(backupDir, { recursive: true, force: true });
       return { restored: true };
     }
     if (!hadLegacy) {
+      await rm(backupDir, { recursive: true, force: true });
       throw new InfraError("隔离 token 在退出前被外部替换，且本轮无旧标记可还原：本轮读数作废");
     }
     throw new InfraError(

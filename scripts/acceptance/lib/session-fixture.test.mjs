@@ -89,6 +89,27 @@ test("assertTokenStat：普通文件本人所有通过，符号链接/目录/他
 
 // ── token 硬链接接管与还原 ───────────────────────────────────────────────────────
 
+test("接管时获取新文件身份失败：不能把共享标记留在无人负责的新值", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "lumir-session-lstat-"));
+  const tokenFile = path.join(dir, "token");
+  try {
+    const previous = "/x/.local/acceptance/old/env";
+    writeFileSync(tokenFile, previous);
+    const original = lstatSync(tokenFile);
+    const lstat = async (file) => {
+      const st = lstatSync(file);
+      if (st.ino !== original.ino) throw new Error("新文件身份不可读");
+      return st;
+    };
+    await assert.rejects(takeoverIsolationToken(tokenFile, "/x/.local/acceptance/new/env", { lstat }), /身份不可读/);
+    assert.equal(lstatSync(tokenFile).ino, original.ino);
+    assert.equal(readFileSync(tokenFile, "utf8"), previous);
+    assert.equal(lstatSync(tokenFile).nlink, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("takeoverIsolationToken：硬链接保留原 inode、restore 原子改回同一文件", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "lumir-session-token-"));
   const tokenFile = path.join(dir, "token");
