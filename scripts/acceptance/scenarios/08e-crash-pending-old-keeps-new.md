@@ -45,8 +45,12 @@ steps:
     waitForFile: { path: "env:recovery/*/*", has: "NEWER-EDIT-8E" }
     timeoutMs: 15000
     expect:
-      - label: 新备份没有覆盖旧备份：恢复目录里保留两份记录
-        glob: { dir: "env:recovery", pattern: ".*", min: 2 }
+      - label: 新备份没有覆盖旧备份：同一路径的备份文件里两份正文都在（records 两槽）
+        file: { path: "env:recovery/*/*", has: "PENDING-OLD-8E" }
+      - label: 新正文已落盘（与上条是同一文件的两个判据）
+        file: { path: "env:recovery/*/*", has: "NEWER-EDIT-8E" }
+      - label: 同一路径只有一个备份文件（两槽在文件内，不是多个文件）
+        glob: { dir: "env:recovery", pattern: ".*", exact: 1 }
   - name: 点旧提示上的「丢弃备份」
     do: click
     target: { role: AXButton, name: "丢弃备份" }
@@ -56,8 +60,10 @@ steps:
         ax: { has: "已丢弃崩溃备份" }
       - label: 新编辑仍在编辑器里
         editor: { has: "NEWER-EDIT-8E" }
-      - label: 旧提示只处置了旧记录：恰剩新备份一份（旧实现按路径删，会剩 0 份）
+      - label: 旧提示只处置了旧记录：备份文件仍在且含新正文（旧实现按路径删，文件会消失）
         glob: { dir: "env:recovery", pattern: ".*", exact: 1 }
+      - label: 旧正文已从备份中移除
+        file: { path: "env:recovery/*/*", has: "NEWER-EDIT-8E", not: "PENDING-OLD-8E" }
   - name: 再次硬停机重启，验证新备份仍可恢复
     do: restart
     expect:
@@ -78,7 +84,7 @@ steps:
 
 说明：对应 change preserve-vault-handoff-dec25 的「旧提示与后来编辑」。旧行为按路径同槽覆盖、按路径删除，
 丢弃旧提示会把后来写的备份一并删掉；新合同保留一份待处理旧记录加最新工作备份，丢弃只作用于被指定的记录。
-断言用「备份文件数」（min 2 / exact 1）而不依赖存储格式。
+同一路径的待处理旧记录与工作备份在同一个备份文件的 records 两槽里，所以用文件正文判据（两个标记都在、丢弃后只剩新标记）加文件个数兜底。重启后恢复出新内容是端到端证据。
 
 **未覆盖（需 Rust 临时目录测试与浏览器单测）**：两份未决已满后的拒覆与风险提示；写入中途中断；
 旧格式信封；恢复期间继续键入与 token 过期（需要可控延时，本 runner 无注入点，不伪造）。
