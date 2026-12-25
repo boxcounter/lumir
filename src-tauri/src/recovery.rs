@@ -659,6 +659,26 @@ mod tests {
     fn failed_takeover_write_keeps_old_record() {
         let base = TempBase::new();
         let root = vault("vault-a");
+        let token = seed_foreign(&base.0, &root, "note.md", "上次异常退出");
+        let path = entry_path(&base.0, &root, "note.md").unwrap();
+        let before = std::fs::read(&path).unwrap();
+        // 用目录挡住临时文件创建：接手决策已做出，但新内容实际写不进去。
+        let temp = path.with_file_name(format!("{TMP_PREFIX}{}", encode_path("note.md")));
+        std::fs::create_dir(temp).unwrap();
+        let err =
+            backup_owned_in(&base.0, &root, "note.md", "续写", "r1", G1, Some(&token)).unwrap_err();
+        assert_eq!(err.code, "recovery_write_failed");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let pending = load_pending_in(&base.0, &root, "note.md", &token)
+            .unwrap()
+            .unwrap();
+        assert_eq!(pending.content, "上次异常退出");
+    }
+
+    #[test]
+    fn takeover_replaces_exactly_one_of_two_pending_records() {
+        let base = TempBase::new();
+        let root = vault("vault-a");
         let old = seed_foreign(&base.0, &root, "a.md", "旧");
         seed_foreign(&base.0, &root, "a.md", "旧2");
         // 两份旧记录满槽：带 restored_token 时先接手其中一条，再写入，结果仍为两条

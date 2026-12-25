@@ -203,9 +203,9 @@ async function installDraftStore(page: Page, seed: DraftSeed, initialScope: stri
           return null;
         }
         const result = await invoke(cmd, args);
-        if (cmd === "vault_open_path" || cmd === "vault_open") {
-          const info = result as { vault_id?: string } | null;
-          if (info?.vault_id !== undefined) scope = info.vault_id;
+        if (cmd === "vault_commit_open") {
+          const { info } = result as { info: { vault_id: string } };
+          scope = info.vault_id;
         }
         return result;
       };

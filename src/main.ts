@@ -5628,14 +5628,16 @@ let tree!: ReturnType<typeof createFileTree>;
 function captureSwitchSource() {
   const generation = activeVaultGeneration();
   const dirty = () => editor.sessions().filter((s) => s.path !== undefined && s.dirty);
-  const originals = dirty().map((s) => ({ session: s, path: s.path!, doc: s.state.doc }));
+  const originals = dirty().map((session) => ({ session, path: session.path!, doc: session.state.doc }));
   return (discard = false): string[] => {
     const live = dirty();
-    if (generation !== activeVaultGeneration() ||
-        docPanes().some((pane) => (pane.handle as { kind: "doc"; editor: EditorHandle }).editor.view.composing) ||
-        (discard ? live.length !== originals.length || originals.some(({ session, path, doc }) =>
-          !live.includes(session) || session.path !== path || session.state.doc !== doc) : live.length > 0)) {
-      throw new Error(t("D1550"));
+    const authorized = discard
+      ? live.length === originals.length && originals.every(({ session, path, doc }) =>
+          live.includes(session) && session.path === path && session.state.doc === doc)
+      : live.length === 0;
+    const composing = docPanes().some((pane) => pane.handle.kind === "doc" && pane.handle.editor.view.composing);
+    if (!authorized || composing || generation !== activeVaultGeneration()) {
+      throw new SwitchInvalidated();
     }
     return discard ? originals.map(({ path }) => path) : [];
   };
@@ -5643,11 +5645,17 @@ function captureSwitchSource() {
 
 type SwitchCheck = () => string[];
 type SwitchAction = (check: SwitchCheck) => void | Promise<void>;
+class SwitchInvalidated extends Error {
+  constructor() {
+    super(t("D1550"));
+  }
+}
 let committingVault = false;
 let vaultUncertain = false;
 
 function guardVaultSwitch(proceed: SwitchAction): boolean {
   if (committingVault || vaultUncertain) return false;
+  const generation = activeVaultGeneration();
   const source = captureSwitchSource();
   return switchGate.request(async (discard) => {
     const check = () => source(discard);
@@ -5655,9 +5663,11 @@ function guardVaultSwitch(proceed: SwitchAction): boolean {
       check();
       await proceed(check);
     } catch (error) {
-      if (error instanceof Error && error.message === t("D1550") && save.vaultSwitchBlock()) {
+      if (error instanceof SwitchInvalidated && save.vaultSwitchBlock()) {
         // 重新取得当下的修改集合，不能把前一次确认直接复用。
-        setTimeout(() => { if (save.vaultSwitchBlock()) guardVaultSwitch(proceed); }, 0);
+        setTimeout(() => {
+          if (generation === activeVaultGeneration() && save.vaultSwitchBlock()) guardVaultSwitch(proceed);
+        }, 0);
       }
       throw error;
     }
@@ -5667,10 +5677,10 @@ function guardVaultSwitch(proceed: SwitchAction): boolean {
 /** 只在最终提交段阻止编辑。准备阶段可以继续输入，提交前需重新核对。 */
 async function commitOpenedVault(candidate: VaultInfo, check: SwitchCheck): Promise<void> {
   const ticket = candidate.ticket;
-  if (!ticket) throw new Error(t("D1550"));
+  if (!ticket) throw new SwitchInvalidated();
   if (committingVault || vaultUncertain) {
     await vaultCancelOpen(ticket);
-    throw new Error(t("D1550"));
+    throw new SwitchInvalidated();
   }
   const root = shell.editor;
   const wasInert = root.inert;
@@ -5679,9 +5689,9 @@ async function commitOpenedVault(candidate: VaultInfo, check: SwitchCheck): Prom
   committingVault = true;
   try {
     check();
-    if (candidate.generation !== activeVaultGeneration() || saveAll.isRunning()) throw new Error(t("D1550"));
+    if (candidate.generation !== activeVaultGeneration() || saveAll.isRunning()) throw new SwitchInvalidated();
     prepared = await save.prepareVaultSwitch();
-    if (!prepared) throw new Error(t("D1550"));
+    if (!prepared) throw new SwitchInvalidated();
     check();
     root.inert = true;
     const paths = check();
@@ -5700,7 +5710,13 @@ async function commitOpenedVault(candidate: VaultInfo, check: SwitchCheck): Prom
     }
     accepted = true;
     const { info, cleanup_failed } = result;
-    await applyVault(info.root, info.entries, info.vault_id, false, info.generation);
+    try {
+      await applyVault(info.root, info.entries, info.vault_id, false, info.generation);
+    } catch (cause) {
+      // 不能把装配异常当作旧库仍然可编辑。禁止盲目回切或重做源库清理。
+      vaultUncertain = true;
+      throw new Error(t("D1552"), { cause });
+    }
     if (cleanup_failed) errorToast(t("D1551"));
   } finally {
     if (!accepted) {

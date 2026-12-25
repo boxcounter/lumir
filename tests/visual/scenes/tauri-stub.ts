@@ -322,7 +322,7 @@ export async function stubTauri(
 
     // 选择和预备不替换当前库。commit 后新根、装载代次及 watcher 来源同时推进。
     let current = v;
-    let generation = current ? 1 : 0;
+    let generation = current && !current.restorePending ? 1 : 0;
     let ticketSeq = 0;
     let prepared: { ticket: string; target: VaultFixture & { root: string } } | null = null;
     function prepare(target: VaultFixture & { root: string }) {
@@ -1148,8 +1148,11 @@ export async function stubTauri(
     // 测试钩子：替换后端当前 vault（模拟恢复线程稍后提交 / 用户打开成功）——此后
     // vault_current 按新 fixture 应答。前端不持副本，只能经权威拉取看到它。
     w.__setBackendVault = (v: VaultFixture | null) => {
-      generation++;
-      prepared = null;
+      // 同一装载仅替换测试数据（例如重新铺下一跳），不伪造一次代次变化。
+      if (current?.restorePending || v?.root !== current?.root || v?.vault_id !== current?.vault_id) {
+        generation++;
+        prepared = null;
+      }
       // 换后端 vault 时保留过桥的合成 PNG（场景传进来的对象没有这个内部字段，M629）。
       current = v === null ? null : { ...v, syntheticPng: current?.syntheticPng };
     };

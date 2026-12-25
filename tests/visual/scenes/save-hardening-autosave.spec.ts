@@ -47,9 +47,15 @@ async function stubHardening(page: Page, opts: HardeningOpts = {}): Promise<void
         delete w.__recoveryStore[args.path];
         return null;
       }
-      if (cmd === "recovery_list") return Object.keys(w.__recoveryStore);
-      if (cmd === "recovery_load") return w.__recoveryStore[args.path]?.content ?? null;
-      if (cmd === "recovery_base_revision") return w.__recoveryStore[args.path]?.baseRevision ?? null;
+      if (cmd === "recovery_list") {
+        return Object.keys(w.__recoveryStore).map((path) => ({ path, token: `seed:${path}` }));
+      }
+      if (cmd === "recovery_load") {
+        const record = w.__recoveryStore[args.path];
+        return record && args.token === `seed:${args.path}`
+          ? { content: record.content, base_revision: record.baseRevision }
+          : null;
+      }
       if (cmd === "document_save") w.__saveCalls += 1;
       return invoke(cmd, args);
     };

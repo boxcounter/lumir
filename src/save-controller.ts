@@ -446,7 +446,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
   /** 退出清理前的备份静默化：见接口注释。检查与抑制在同一个同步段内完成——JS 单线程下，
    *  此后不会有定时器回调或改名补写插入新的备份。 */
   async function prepareDiscard(paths: string[]): Promise<boolean> {
-    if (backupsSuppressed) return false;
+    if (backupsSuppressed || switching) return false;
     if (saving.size > 0) return false;
     for (const path of paths) cancelBackupTimer(path);
     backupsSuppressed = true;
@@ -689,6 +689,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     discardInFlight.clear();
     restoredRecords.clear();
     externalReads.clear();
+    recoveryBusy.clear();
     revisions.clear();
     // vault 复位把每条路径上的文档都换掉了：旧应答的世代与在途租约一并清空。token 全局单调，
     // 清空后任何旧 finally 都不再匹配，撤不走新 vault 里新保存的标记（M847）。
@@ -957,22 +958,32 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     path: string,
     opts: { onlyIfChanged?: boolean; snapshot?: ReadSnapshot } = {},
   ): Promise<boolean> {
-    if (sessionOf(path) === undefined || saveBaseline(path) === null) return false;
+    const session = sessionOf(path);
+    if (switching || session === undefined || saveBaseline(path) === null) return false;
     // 覆盖层（暂不支持预览 / 读取错误）在场时前台文档不在编辑态，重载会把它藏起来。
     // 只对前台标签适用：后台标签不受覆盖层影响。
     if (path === displayedPath() && !deps.isNoticeHidden()) return false;
+    const owner = ownerCheck(path);
+    const initial = session.state.doc;
+    const baseline = revisions.get(path);
+    // 手动重载、应用内改写、watch 的降级重试同样可能晚于后来的通知。
+    const read = ++externalSeq;
+    externalReads.set(path, read);
+    const current = () => owner() && sessionOf(path) === session && externalReads.get(path) === read;
     const request = serial;
     try {
       const snapshot = opts.snapshot ?? (await fsReadSnapshot(path));
-      if (request !== serial || sessionOf(path) === undefined) return false;
+      if (!current() || baseline !== revisions.get(path) || saving.has(path)) return false;
+      if (initial !== session.state.doc) {
+        if (!opts.onlyIfChanged) toast(t("D1548"), [], false, "error");
+        return false;
+      }
       if (opts.onlyIfChanged && (snapshot.revision === revisions.get(path) || isDirty(path))) {
         return false;
       }
       if (saveBaseline(path) === null) return false;
       revisions.set(path, snapshot.revision);
       deps.invalidateResolve(); // from 未变，但内容已换，按 from 键控的缓存整批失效
-      const session = sessionOf(path);
-      if (session === undefined) return false;
       editor.reloadSession(session, snapshot.content, path, request);
       if (path === displayedPath()) {
         // 装载后对齐（次序与 `openFile` 的 `loadSessionContent` 一致：先恢复阅读位置，再让
@@ -986,9 +997,11 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       }
       return true;
     } catch (e) {
-      if (request !== serial) return false;
+      if (!current()) return false;
       toast(errorText(e), [], false, "error");
       return false;
+    } finally {
+      if (externalReads.get(path) === read) externalReads.delete(path);
     }
   }
 
@@ -1039,9 +1052,8 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
    *  写入——正是 D2 要消灭的那种误判。取最新基准才是正确口径，clean 分支的
    *  `onlyIfChanged` 复查用的也是最新基准（那里反证了这条）。
    *
-   *  反向交错（读返回的是写入前的 R1、而基准已到 R2）不在此列：那份 snapshot 会被 clean
-   *  分支复用，把 R1 的内容重载进缓冲；它由保存 #2 自己产生的下一条 watch 事件自愈，属
-   *  「复用这次读取换一倍 IO」的固有代价，已在 `docs/backlog.md` 记账。 */
+   *  反向交错（读返回的是写入前的 R1、而基准已到 R2）也不能把 R1 写回。若既非原基准
+   *  也非新基准则按最新通知复读，不能用旧快照回退刚保存的正文。 */
   async function dispatchExternalChange(path: string, kind: FsChangeKind): Promise<void> {
     if (switching || saving.has(path) || sessionOf(path) === undefined) return;
     // 发起时的归属：装载代次、路径装载世代、同路径的最新通知序号。
@@ -1056,6 +1068,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       toast(t("D241", { name: nameOf(path) }), [], true);
       return;
     }
+    const baseline = revisions.get(path);
     let snapshot: ReadSnapshot | null = null;
     try {
       snapshot = await fsReadSnapshot(path);
@@ -1070,6 +1083,10 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     const known = revisions.get(path);
     if (snapshot !== null && known !== undefined && snapshot.revision === known) {
       return; // 自身的写入回声：磁盘内容与已知基准一致，没有任何外部写入
+    }
+    if (baseline !== known) {
+      if (snapshot?.revision !== baseline) void dispatchExternalChange(path, kind);
+      return;
     }
     if (isDirty(path)) {
       logExternalChange(path, kind);
@@ -1135,9 +1152,9 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     const revision = saveBaseline(path);
     const content = contentOf(path);
     if (!isDirty(path) || revision === null || content === null) return;
-    // 应答归属三层：vault 复位（serial）、路径装载世代（epoch）、**同路径备份请求序号**。
+    // 应答归属三层：vault 复位（vaultSeq）、路径装载世代（epoch）、**同路径备份请求序号**。
     // 最后一层是评审 P1-1：同一路径的旧备份应答（成功或失败）不得覆盖较新的备份状态。
-    const generation = serial;
+    const generation = vaultSeq;
     const epoch = epochOf(path);
     const request = beginBackupRequest(path);
     // 缓冲里是恢复出来的内容：带上那份记录的 token，后端写成工作备份后由它接手旧记录。
@@ -1147,7 +1164,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       await (restoredToken === undefined
         ? recoveryBackup(path, content, revision)
         : recoveryBackup(path, content, revision, restoredToken));
-      if (generation !== serial || epoch !== epochOf(path)) return;
+      if (generation !== vaultSeq || epoch !== epochOf(path)) return;
       // 可靠接手：后端已以新备份承接那份待恢复记录，前端不再持有它的 token。
       if (restoredToken !== undefined && restoredRecords.get(path)?.token === restoredToken) {
         restoredRecords.delete(path);
@@ -1157,7 +1174,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       // 备份写成功：该路径的写失败子条件自动清除（不要求用户做任何操作，design §5.2）。
       clearBackupFailed(path);
     } catch {
-      if (generation !== serial || epoch !== epochOf(path)) return;
+      if (generation !== vaultSeq || epoch !== epochOf(path)) return;
       if (!isLatestBackupRequest(path, request)) return;
       settleBackupRequest(path, request);
       // 写失败不再被吞掉：记进失败集合，由装配层的 sticky 横幅 + 标签后缀表达。
@@ -1193,18 +1210,18 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     removeRecoveryPrompts();
     // 应答归属：vault 复位之后旧 vault 的枚举结果不写进新 vault 的子条件；同一 vault 内
     // 启动检查与「重新检查」可以重叠，只接收最新一次枚举的结果（评审 P1-2）。
-    const generation = serial;
+    const generation = vaultSeq;
     const request = ++recoveryCheckSeq;
     let pending: PendingRecord[];
     try {
       pending = await recoveryList();
-      if (generation !== serial || request !== recoveryCheckSeq) return;
+      if (generation !== vaultSeq || request !== recoveryCheckSeq) return;
       if (recoveryListFailed) {
         recoveryListFailed = false;
         notifyRecoveryFailures();
       }
     } catch (e) {
-      if (generation !== serial || request !== recoveryCheckSeq) return;
+      if (generation !== vaultSeq || request !== recoveryCheckSeq) return;
       logEvent("recovery_list_failed", {
         code: isCommandError(e) ? e.code : "recovery_list_failed",
       });
@@ -1276,7 +1293,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     } catch {
       settled = false;
     } finally {
-      recoveryBusy.delete(record.path);
+      if (vault === vaultSeq) recoveryBusy.delete(record.path);
     }
     if (vault !== vaultSeq) return dropPrompt(el);
     if (settled) dropPrompt(el);

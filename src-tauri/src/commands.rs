@@ -274,6 +274,10 @@ impl VaultInner {
         } = prepared;
         let load_id = watcher.load_id();
         let buffered = self.buffers.remove(&load_id).unwrap_or_default();
+        if !buffered.is_empty() {
+            // 仍在重放中的监听器不能提前改为实时投递。
+            self.buffers.insert(load_id, Vec::new());
+        }
         self.watcher = Some(watcher);
         self.vault = Some(OpenVault {
             root,
@@ -345,6 +349,8 @@ impl VaultState {
         generation: u64,
         outcome: RestoreOutcome,
     ) -> Option<Vec<FsChange>> {
+        // 与用户提交（含持久注册）的最终段互斥，避免注册成功后被启动恢复抢先。
+        let _gate = self.write_gate.write().unwrap_or_else(|p| p.into_inner());
         let mut inner = self.inner.lock().expect("vault state poisoned");
         inner.restore_pending = false;
         if inner.generation != generation || inner.vault.is_some() {
@@ -648,6 +654,35 @@ impl VaultState {
         self.apply_for_load(load_id, changes)
     }
 
+    /// 先重放最早的事件。重放期间新到的批次仍入队，取空和转实时在同一把锁下完成。
+    /// 读文件和投递事件都在锁外；若再次换库，apply_for_load 会拒绝旧监听器。
+    fn drain_committed(
+        &self,
+        load_id: u64,
+        mut batch: Vec<FsChange>,
+        mut emit: impl FnMut(FsEntryChangedEvent),
+    ) {
+        while !batch.is_empty() {
+            let Some(generation) = self.apply_for_load(load_id, &batch) else {
+                self.unregister_buffer(load_id);
+                return;
+            };
+            emit(FsEntryChangedEvent {
+                changes: batch,
+                generation,
+            });
+            let mut inner = self.inner.lock().expect("vault state poisoned");
+            let Some(queue) = inner.buffers.get_mut(&load_id) else {
+                return;
+            };
+            if queue.is_empty() {
+                inner.buffers.remove(&load_id);
+                return;
+            }
+            batch = std::mem::take(queue);
+        }
+    }
+
     /// 按监听器身份更新索引：前后两次持锁都核对「当前装载仍是 `load_id`」，不符整批丢弃。
     fn apply_for_load(&self, load_id: u64, changes: &[FsChange]) -> Option<u64> {
         let (root, generation) = {
@@ -886,9 +921,10 @@ fn emit_routed_changes(app: &tauri::AppHandle, load_id: u64, changes: Vec<FsChan
 
 /// 重放提交前缓冲的事件（提交 / 启动恢复提交之后调用）。
 pub fn replay_buffered_changes(app: &tauri::AppHandle, load_id: u64, buffered: Vec<FsChange>) {
-    if !buffered.is_empty() {
-        emit_routed_changes(app, load_id, buffered);
-    }
+    app.state::<VaultState>()
+        .drain_committed(load_id, buffered, |event| {
+            let _ = app.emit("fs:entry_changed", event);
+        });
 }
 
 /// 打开 vault 的第二阶段：单次持锁提交，返回是否提交（prepare 的产物被 `commit` 接管后
@@ -3254,7 +3290,31 @@ mod tests {
             None,
             "旧监听不得更新新库"
         );
-        assert_eq!(state.route_fs_changes(b_id, &committed.buffered), Some(2));
+        let removed = FsChange {
+            kind: fs_io::FsChangeKind::Deleted,
+            ..md_change("early.md")
+        };
+        assert_eq!(
+            state.route_fs_changes(b_id, std::slice::from_ref(&removed)),
+            None,
+            "提交后的删除不能越过尚未重放的创建"
+        );
+        let mut delivered = Vec::new();
+        state.drain_committed(b_id, committed.buffered, |event| {
+            assert_eq!(event.generation, 2);
+            delivered.extend(event.changes);
+            if delivered.len() == 1 {
+                assert_eq!(state.route_fs_changes(b_id, &[md_change("more.md")]), None);
+            }
+        });
+        assert_eq!(
+            delivered,
+            vec![md_change("early.md"), removed, md_change("more.md")]
+        );
+        assert_eq!(
+            state.route_fs_changes(b_id, &[md_change("live.md")]),
+            Some(2)
+        );
     }
 
     #[test]

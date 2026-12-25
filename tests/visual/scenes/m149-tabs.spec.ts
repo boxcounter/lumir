@@ -66,7 +66,8 @@ async function stubRecovery(page: Page): Promise<void> {
         delete (w.__recoveryStore as Record<string, string>)[args.path];
         return null;
       }
-      if (cmd === "recovery_list") return Object.keys(w.__recoveryStore as Record<string, string>);
+      // 只写当前工作副本，本场景没有跨重启的待恢复记录。
+      if (cmd === "recovery_list") return [];
       return invoke(cmd, args);
     };
   });

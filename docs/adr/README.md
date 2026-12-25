@@ -50,3 +50,4 @@
 | [0015](0015-cron-task-delegation.md) | cron 从「到点提醒」转为「任务委托」——任务可见、按需执行、可跨 vault 后台运行 | accepted |
 | [0016](0016-script-executor-approval-dec22.md) | 无人值守脚本执行——按能力清单授权、运行期不再逐次送审 | accepted |
 | [0017](0017-ci-observation.md) | 远端 CI——保留观察责任，把等待从收尾口径里分离出来（取代 0014） | accepted |
+| [0018](0018-document-operation-ownership.md) | 文档操作必须能识别其发起对象 | accepted |

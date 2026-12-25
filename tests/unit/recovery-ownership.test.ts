@@ -77,6 +77,38 @@ function createOwnershipRig(records: Record_[] = []) {
   return { backend, editor, toasts, controller, opened, state, prompts };
 }
 
+test("库内切换标签不应取消整库恢复枚举，换库则必须丢弃旧结果", async () => {
+  for (const changeVault of [false, true]) {
+    const rig = createOwnershipRig();
+    const load = deferred<Array<{ path: string; token: string }>>();
+    rig.backend.handle("recovery_list", () => load.promise);
+    const pending = rig.controller.checkRecovery();
+    if (changeVault) rig.controller.noteVaultReset();
+    else rig.controller.beginSwitch();
+    load.resolve([{ path: "other.md", token: "before" }]);
+    await pending;
+    assert.equal(rig.prompts().length, changeVault ? 0 : 1);
+  }
+});
+
+test("A 的恢复尚未返回，B 同路径记录仍能独立处置", async () => {
+  const records = [{ path: "a.md", token: "old", content: "A", base: "r0" }];
+  const rig = createOwnershipRig(records);
+  const late = deferred<{ content: string; base_revision: string }>();
+  rig.backend.handle("recovery_load", () => late.promise);
+  await rig.controller.checkRecovery();
+  rig.prompts()[0]!.actions[0]!.run();
+  rig.controller.noteVaultReset();
+  records[0]!.token = "current";
+  await rig.controller.checkRecovery();
+  rig.prompts()[0]!.actions[1]!.run();
+  await flush();
+  late.resolve({ content: "A", base_revision: "r0" });
+  await flush();
+  assert.deepEqual(rig.backend.argsOf("recovery_discard"), [{ path: "a.md", token: "current", generation: 0 }]);
+  assert.deepEqual(rig.opened, []);
+});
+
 test("提示按记录去重：同路径两份待处理各一条，重复枚举不叠加", async () => {
   const rig = createOwnershipRig([
     { path: "a.md", token: "old", content: "旧", base: "r0" },
@@ -341,6 +373,44 @@ test("切换提交（noteVaultReset）只清内存：推迟的删除不在新库
   rig.controller.abortVaultSwitch(); // 提交后的迟到中止是 no-op
   await flush();
   assert.equal(rig.backend.countOf("recovery_discard"), 0);
+});
+
+test("确认重载后再输入：迟到的重读不能覆盖确认之后的输入", async () => {
+  const rig = createOwnershipRig();
+  rig.editor.open("a.md", "v0");
+  rig.controller.noteOpened("a.md", "r0");
+  rig.editor.edit("a.md", "原来有修改");
+  rig.controller.handleExternalChange("a.md", "modified");
+  await flush();
+  const reload = deferred<{ content: string; revision: string }>();
+  rig.backend.handle("fs_read_snapshot", () => reload.promise);
+  rig.toasts.live().at(-1)!.actions[0]!.run();
+  await flush();
+  assert.equal(rig.backend.countOf("fs_read_snapshot"), 2);
+  rig.editor.edit("a.md", "后来补充的内容");
+  reload.resolve({ content: "磁盘", revision: "r1" });
+  await flush();
+  const doc = rig.editor.handle.sessionForPath("a.md")!;
+  assert.equal(doc.state.doc.toString(), "后来补充的内容");
+  assert.equal(doc.dirty, true);
+  rig.controller.noteVaultReset();
+});
+
+test("外部重读后本地保存先完成：旧快照不能回退刚保存的正文", async () => {
+  const rig = createOwnershipRig();
+  rig.editor.open("a.md", "v0");
+  rig.controller.noteOpened("a.md", "r0");
+  const read = deferred<{ content: string; revision: string }>();
+  rig.backend.handle("fs_read_snapshot", () => read.promise);
+  rig.controller.handleExternalChange("a.md", "modified");
+  rig.editor.edit("a.md", "已保存");
+  rig.backend.handle("document_save", () => "r1");
+  await rig.controller.save();
+  assert.equal(rig.editor.handle.sessionForPath("a.md")!.dirty, false);
+  read.resolve({ content: "v0", revision: "r0" });
+  await flush();
+  assert.equal(rig.editor.handle.sessionForPath("a.md")!.state.doc.toString(), "已保存");
+  rig.controller.noteVaultReset();
 });
 
 test("watch 乱序：同路径较早通知的读数晚到，不得回写旧快照", async () => {

@@ -80,7 +80,7 @@ async function stubPerVaultState(
         w.__harnessEventHandlerIds.push(args.handler ?? 0);
       }
       const result = await origInvoke(cmd, args);
-      if ((cmd === "vault_open" || cmd === "vault_open_path") && result?.root) w.__root = result.root;
+      if (cmd === "vault_commit_open" && result?.info?.root) w.__root = result.info.root;
       return result;
     };
     w.__fireHarnessEvent = (payload: unknown) => {

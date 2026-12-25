@@ -55,6 +55,7 @@ interface Seed {
 }
 interface ShimOptions {
   seed?: Seed;
+  secondCopy?: boolean;
   cleanupFails?: boolean;
 }
 
@@ -78,7 +79,7 @@ interface Snapshot {
 
 async function installShim(page: Page, options: ShimOptions = {}): Promise<void> {
   await page.addInitScript(
-    ({ legacy, seed, cleanupFails, initial }) => {
+    ({ legacy, seed, secondCopy, cleanupFails, initial }) => {
       const w = window as unknown as Record<string, any>;
       const invoke = w.__TAURI_INTERNALS__.invoke as (cmd: string, args: any) => Promise<any>;
       let current = initial;
@@ -90,6 +91,7 @@ async function installShim(page: Page, options: ShimOptions = {}): Promise<void>
       for (const [vault, files] of Object.entries(seed as Record<string, Record<string, any>>)) {
         for (const [path, rec] of Object.entries(files)) {
           pending.push({ vault, path, token: "tok-" + vault + "-" + ++seq, content: rec.content, base: rec.base });
+          if (secondCopy) pending.push({ vault, path, token: "tok-" + vault + "-" + ++seq, content: "second-copy-A", base: rec.base });
         }
       }
       const gates: Record<string, Array<() => void>> = {};
@@ -214,7 +216,7 @@ async function installShim(page: Page, options: ShimOptions = {}): Promise<void>
         return impl(cmd, args);
       };
     },
-    { legacy: LEGACY, seed: options.seed ?? {}, cleanupFails: options.cleanupFails ?? false, initial: ID_A },
+    { legacy: LEGACY, seed: options.seed ?? {}, secondCopy: options.secondCopy ?? false, cleanupFails: options.cleanupFails ?? false, initial: ID_A },
   );
 }
 
@@ -368,6 +370,21 @@ test("旧库清理失败：目标库保持接管不回切，提示旧备份可�
 
 const SEED_A: Seed = { [ID_A]: { [TARGET]: { content: "recovered-A", base: BASE_A } } };
 const restorePrompt = (page: Page) => page.locator(".lumir-toast", { hasText: "发现未保存的崩溃备份" });
+
+test("重启后同一文件留有两份记录：按较早和较新分别处理，丢弃前一份后仍能恢复后一份", async ({ page }) => {
+  await start(page, { seed: SEED_A, secondCopy: true });
+  const earlier = restorePrompt(page).filter({ hasText: "较早" });
+  const later = restorePrompt(page).filter({ hasText: "较新" });
+  await expect(earlier).toHaveCount(1);
+  await expect(later).toHaveCount(1);
+  const records = await pendingOf(page, ID_A);
+  expect(records).toHaveLength(2);
+  await earlier.getByRole("button", { name: "丢弃备份" }).click();
+  await expect.poll(() => pendingOf(page, ID_A)).toEqual([records[1]]);
+  await later.getByRole("button", { name: "恢复内容" }).click();
+  await expect(page.locator(".cm-content")).toContainText("second-copy-A");
+  await expect(page.locator(".cm-content")).not.toContainText("recovered-A");
+});
 
 test("对照：恢复期间无输入，备份正文进缓冲且仍 dirty，待恢复记录在可靠接手前保留", async ({ page }) => {
   await start(page, { seed: SEED_A });
