@@ -1,9 +1,8 @@
-//! 崩溃备份（M127，change save-hardening）：编辑器 dirty 内容持久化到应用恢复
-//! 目录，进程崩溃 / 强杀后下次启动据此给用户恢复入口。
+//! 崩溃备份（M127，change save-hardening；双份保全见 change preserve-vault-handoff-dec25）：
+//! 编辑器 dirty 内容持久化到应用恢复目录，进程崩溃 / 强杀后下次启动据此给用户恢复入口。
 //!
 //! 与 fs_io 的职责边界：fs_io 只管 vault 内文件与 watch。备份落在配置目录下的
-//! `recovery/`（不在 vault 内），故不进文件树、不进 watch 事件流；本模块自持读写，
-//! 不挤压 fs_io 的职能。
+//! `recovery/`（不在 vault 内），故不进文件树、不进 watch 事件流；本模块自持读写。
 //!
 //! ## 定位规则
 //!
@@ -13,37 +12,108 @@
 //!   写成 `%XX`）——`/` 也在转义之列，故落盘恒为单层文件，`..` 与绝对路径都不可能
 //!   越出 `vault-key` 目录。
 //!
-//! ## 存储格式
+//! ## 存储格式（v2：同一文件内至多两条记录）
 //!
-//! 每个备份是一个 JSON 信封：`{"base_revision": "<rev>", "content": "<内存原文>"}`。
-//! `base_revision` 是备份写入时编辑器已知的磁盘 revision，恢复侧据此对账：恢复以
-//! 它（而非恢复时刻的磁盘 revision）作保存基准，备份之后磁盘若被外部修改，随后的
-//! 保存按 CAS 报冲突，MUST NOT 静默覆盖较新的磁盘版本（评审 round 1 P2-1 修复）。
-//! 信封解析失败（老格式备份 / 外部写坏的文件）按「原文即内容、基准未知」降级读取；
-//! 基准未知在恢复侧等价于必定冲突，同样不会静默覆盖。
+//! `{"v":2,"records":[{token, owner, base_revision, content}, …]}`。两条记录放在**同一个**
+//! 文件里、整文件 tmp + fsync + rename 原子替换，等价于原子双槽：任何中断点上盘面要么是
+//! 上一次已确认的整组记录，要么是新的整组记录，不会出现「旧记录已删、新记录未落」。
+//! - `token`：每次写入重新生成的随机串，标识一条**精确**记录；旧提示携带的 token 在记录被
+//!   改写后即失配，故不能删掉后来的新内容。
+//! - `owner`：`<进程随机前缀>:<装载代次>`。代次由 commands 维护、进程内单调；进程随机前缀
+//!   防止重启后代次从头计数而把上次进程的记录误认成本次装载的工作备份（重启识别）。
+//!   owner 与当前装载相同的记录是「工作备份」，其余都是「未处置的旧记录」。
+//! - `base_revision`：备份写入时编辑器已知的磁盘 revision（恢复侧 CAS 基准）；未知为 null，
+//!   恢复侧按必定冲突处理，MUST NOT 静默覆盖较新的磁盘版本。
 //!
-//! 写入是 tmp + rename 原子替换：备份是崩溃路径上的最后副本，半个信封等于内容全丢。
-
+//! 向后读旧格式（用户磁盘上已有数据，消费者是升级前留下的真实备份）：单条信封
+//! `{base_revision, content}` 与更早的裸文本都按一条「未处置旧记录」读出，token 由文件原文
+//! 的哈希确定（跨重启稳定），裸文本基准未知。首次改写该路径时旧记录以 v2 形态原样保留。
+//!
+//! ## 保全规则
+//!
+//! - 普通备份只改写本装载的工作记录；未处置旧记录只在显式带 token 丢弃，或恢复后由
+//!   `restored_token` 指名的新备份接手时退出。
+//! - 每个路径至多两条记录：已有两条非本装载记录时拒绝写入并报 `recovery_slots_full`，
+//!   两份原样保留，不做无上限副本。
+//! - 所有读改写经进程内互斥锁串行化，避免并发的备份 / 丢弃交错丢记录。
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use ts_rs::TS;
 
 use crate::commands::CommandError;
 use crate::config;
 
 /// 原子写入的临时文件名前缀。解码回来是含 NUL 的路径，`validate_rel` 必拒，
-/// 故 `list` 不会把写残的临时文件当成残留备份。
+/// 故枚举不会把写残的临时文件当成残留备份。
 const TMP_PREFIX: &str = "%00tmp%00";
 
-/// 单个备份的读取结果。
+/// 每个路径的记录上限：一份未处置旧记录 + 一份工作备份（或两份旧记录）。
+const MAX_RECORDS: usize = 2;
+
+/// 串行化全部读改写（备份 / 丢弃 / 枚举）。持锁只做单个小文件 IO。
+static STORE_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock() -> std::sync::MutexGuard<'static, ()> {
+    STORE_LOCK.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// 进程随机前缀：每次启动不同，见模块注释「重启识别」。
+fn process_nonce() -> &'static str {
+    static NONCE: OnceLock<String> = OnceLock::new();
+    NONCE.get_or_init(|| format!("{:016x}", rand::random::<u64>()))
+}
+
+fn owner_of(generation: u64) -> String {
+    format!("{}:{generation}", process_nonce())
+}
+
+fn new_token() -> String {
+    format!(
+        "{:016x}{:016x}",
+        rand::random::<u64>(),
+        rand::random::<u64>()
+    )
+}
+
+/// 一条待处置记录的引用（恢复提示据此指向一份具体记录，而不是一个文件名）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../src/bindings/")]
+pub struct RecoveryRef {
+    pub path: String,
+    pub token: String,
+}
+
+/// 单条记录的读取结果：正文与基准来自同一次读取。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../src/bindings/")]
 pub struct BackupEntry {
     /// 内存文档原文。
     pub content: String,
-    /// 备份写入时的磁盘 revision（恢复侧的 CAS 基准）；老格式备份为 None。
+    /// 备份写入时的磁盘 revision（恢复侧的 CAS 基准）；旧格式未知为 None。
     pub base_revision: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct Record {
+    token: String,
+    /// None = 旧格式迁入或来源未知：永远视为未处置旧记录。
+    #[serde(default)]
+    owner: Option<String>,
+    #[serde(default)]
+    base_revision: Option<String>,
+    content: String,
+}
+
 #[derive(Serialize, Deserialize)]
-struct BackupFile {
+struct FileV2 {
+    v: u32,
+    records: Vec<Record>,
+}
+
+/// 旧单条信封（v2 之前）。
+#[derive(Deserialize)]
+struct LegacyFile {
     #[serde(default)]
     base_revision: Option<String>,
     content: String,
@@ -54,115 +124,143 @@ pub fn backup_dir() -> Result<PathBuf, CommandError> {
     Ok(config::config_dir()?.join("recovery"))
 }
 
-/// 写崩溃备份（覆盖式；同 (vault, path) 只保留最新一份内存内容 + CAS 基准）。
-pub fn backup(
+/// 写本装载的工作备份。`restored_token` 指名一条已被用户明确恢复的记录：本次写入成功即
+/// 视为新的可靠备份接手，该记录同时退出（同一次原子替换）。
+pub fn backup_owned(
     root: &Path,
     rel: &str,
     content: &str,
     base_revision: &str,
+    generation: u64,
+    restored_token: Option<&str>,
 ) -> Result<(), CommandError> {
-    backup_in(&backup_dir()?, root, rel, content, base_revision)
+    backup_owned_in(
+        &backup_dir()?,
+        root,
+        rel,
+        content,
+        base_revision,
+        generation,
+        restored_token,
+    )
 }
 
-/// 读崩溃备份；无备份返回 `Ok(None)`（不是错误）。
-pub fn load(root: &Path, rel: &str) -> Result<Option<BackupEntry>, CommandError> {
-    load_in(&backup_dir()?, root, rel)
+/// 列出该 vault 中不属于本装载的记录（路径字典序，同路径按落盘顺序）。
+pub fn list_pending(root: &Path, generation: u64) -> Result<Vec<RecoveryRef>, CommandError> {
+    list_pending_in(&backup_dir()?, root, generation)
 }
 
-/// 删除崩溃备份；本就不存在也视为成功（幂等）。
-pub fn discard(root: &Path, rel: &str) -> Result<(), CommandError> {
-    discard_in(&backup_dir()?, root, rel)
+/// 按 token 读一条精确记录；记录不在（已被丢弃、已被改写）返回 `Ok(None)`。
+pub fn load_pending(
+    root: &Path,
+    rel: &str,
+    token: &str,
+) -> Result<Option<BackupEntry>, CommandError> {
+    load_pending_in(&backup_dir()?, root, rel, token)
 }
 
-/// 列出该 vault 的残留备份（vault 相对路径，字典序）；无残留返回空表。
-pub fn list(root: &Path) -> Result<Vec<String>, CommandError> {
-    list_in(&backup_dir()?, root)
+/// 丢弃：`token` 为 None 只清本装载的工作备份；Some 只清那条精确记录。不存在视为成功。
+pub fn discard_owned(
+    root: &Path,
+    rel: &str,
+    generation: u64,
+    token: Option<&str>,
+) -> Result<(), CommandError> {
+    discard_owned_in(&backup_dir()?, root, rel, generation, token)
 }
 
-/// 写入到指定恢复目录根（测试与 `backup` 共用同一实现；`base` 是 `recovery/` 的等价物）。
-pub(crate) fn backup_in(
+pub(crate) fn backup_owned_in(
     base: &Path,
     root: &Path,
     rel: &str,
     content: &str,
     base_revision: &str,
+    generation: u64,
+    restored_token: Option<&str>,
 ) -> Result<(), CommandError> {
     let path = entry_path(base, root, rel)?;
-    let dir = path.parent().expect("备份路径必有父目录");
-    std::fs::create_dir_all(dir).map_err(|e| {
-        CommandError::new(
-            "recovery_write_failed",
-            format!("无法创建恢复目录 {}：{e}", dir.display()),
-        )
-    })?;
-    let file = BackupFile {
+    let _guard = lock();
+    let mut records = read_records(&path)?;
+    let owner = owner_of(generation);
+    if let Some(t) = restored_token {
+        // 只接手非本装载的那条精确记录；token 失配（已被改写 / 丢弃）时什么也不删。
+        records.retain(|r| !(r.token == t && r.owner.as_deref() != Some(owner.as_str())));
+    }
+    let record = Record {
+        token: new_token(),
+        owner: Some(owner.clone()),
         base_revision: Some(base_revision.to_string()),
         content: content.to_string(),
     };
-    let bytes = serde_json::to_vec(&file).expect("备份信封可序列化");
-    let name = path.file_name().expect("备份路径有文件名");
-    let tmp = dir.join(format!("{TMP_PREFIX}{}", name.to_string_lossy()));
-    std::fs::write(&tmp, bytes).map_err(|e| {
-        CommandError::new(
-            "recovery_write_failed",
-            format!("无法写入崩溃备份 {}：{e}", tmp.display()),
+    if let Some(slot) = records
+        .iter_mut()
+        .find(|r| r.owner.as_deref() == Some(owner.as_str()))
+    {
+        *slot = record;
+    } else if records.len() >= MAX_RECORDS {
+        return Err(CommandError::new(
+            "recovery_slots_full",
+            format!(
+                "{rel} 已有 {} 份未处理的恢复内容，新备份未写入",
+                records.len()
+            ),
         )
-    })?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        CommandError::new(
-            "recovery_write_failed",
-            format!("无法落盘崩溃备份 {}：{e}", path.display()),
-        )
-    })
-}
-
-fn load_in(base: &Path, root: &Path, rel: &str) -> Result<Option<BackupEntry>, CommandError> {
-    let path = entry_path(base, root, rel)?;
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => {
-            return Err(CommandError::new(
-                "recovery_read_failed",
-                format!("无法读取崩溃备份 {}：{e}", path.display()),
-            )
-            .param("path", path.display())
-            .param("reason", e.to_string()))
-        }
-    };
-    Ok(Some(parse_backup(&text)))
-}
-
-/// 信封解析失败按老格式原文降级（基准未知）：宁可让恢复侧必定冲突，也不丢内容。
-fn parse_backup(text: &str) -> BackupEntry {
-    match serde_json::from_str::<BackupFile>(text) {
-        Ok(file) => BackupEntry {
-            content: file.content,
-            base_revision: file.base_revision,
-        },
-        Err(_) => BackupEntry {
-            content: text.to_string(),
-            base_revision: None,
-        },
+        .param("path", rel));
+    } else {
+        records.push(record);
     }
+    write_records(&path, &records)
 }
 
-pub(crate) fn discard_in(base: &Path, root: &Path, rel: &str) -> Result<(), CommandError> {
+pub(crate) fn load_pending_in(
+    base: &Path,
+    root: &Path,
+    rel: &str,
+    token: &str,
+) -> Result<Option<BackupEntry>, CommandError> {
     let path = entry_path(base, root, rel)?;
-    match std::fs::remove_file(&path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(CommandError::new(
-            "recovery_discard_failed",
-            format!("无法删除崩溃备份 {}：{e}", path.display()),
-        )
-        .param("path", path.display())
-        .param("reason", e.to_string())),
-    }
+    let _guard = lock();
+    Ok(read_records(&path)?
+        .into_iter()
+        .find(|r| r.token == token)
+        .map(|r| BackupEntry {
+            content: r.content,
+            base_revision: r.base_revision,
+        }))
 }
 
-fn list_in(base: &Path, root: &Path) -> Result<Vec<String>, CommandError> {
+pub fn discard_owned_in(
+    base: &Path,
+    root: &Path,
+    rel: &str,
+    generation: u64,
+    token: Option<&str>,
+) -> Result<(), CommandError> {
+    let path = entry_path(base, root, rel)?;
+    let _guard = lock();
+    let records = read_records(&path)?;
+    let owner = owner_of(generation);
+    let kept: Vec<Record> = records
+        .iter()
+        .filter(|r| match token {
+            Some(t) => r.token != t,
+            None => r.owner.as_deref() != Some(owner.as_str()),
+        })
+        .cloned()
+        .collect();
+    if kept.len() == records.len() {
+        return Ok(());
+    }
+    write_records(&path, &kept)
+}
+
+pub(crate) fn list_pending_in(
+    base: &Path,
+    root: &Path,
+    generation: u64,
+) -> Result<Vec<RecoveryRef>, CommandError> {
     let dir = base.join(vault_key(root));
+    let _guard = lock();
     let entries = match std::fs::read_dir(&dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -174,7 +272,8 @@ fn list_in(base: &Path, root: &Path) -> Result<Vec<String>, CommandError> {
             .param("reason", e.to_string()))
         }
     };
-    let mut out = Vec::new();
+    let owner = owner_of(generation);
+    let mut rels = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
@@ -184,14 +283,111 @@ fn list_in(base: &Path, root: &Path) -> Result<Vec<String>, CommandError> {
         // 只认本模块编码规则产出的备份；写残的临时文件与外来名字跳过而非报错。
         if let Some(rel) = decode_path(name) {
             if validate_rel(&rel).is_ok() {
-                out.push(rel);
+                rels.push((rel, entry.path()));
             }
         }
     }
-    out.sort();
+    rels.sort();
+    let mut out = Vec::new();
+    for (rel, path) in rels {
+        for r in read_records(&path)? {
+            if r.owner.as_deref() != Some(owner.as_str()) {
+                out.push(RecoveryRef {
+                    path: rel.clone(),
+                    token: r.token,
+                });
+            }
+        }
+    }
     Ok(out)
 }
 
+/// 读一个路径的全部记录；文件不存在为空表。
+fn read_records(path: &Path) -> Result<Vec<Record>, CommandError> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(parse_records(&text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(CommandError::new(
+            "recovery_read_failed",
+            format!("无法读取崩溃备份 {}：{e}", path.display()),
+        )
+        .param("path", path.display())
+        .param("reason", e.to_string())),
+    }
+}
+
+/// v2 → 原样；旧单条信封 / 裸文本 → 一条无 owner 的旧记录（token 取原文哈希，跨重启稳定）。
+/// 任何解析失败都降级为裸文本：宁可让恢复侧必定冲突，也不丢内容。
+fn parse_records(text: &str) -> Vec<Record> {
+    if let Ok(file) = serde_json::from_str::<FileV2>(text) {
+        if file.v == 2 {
+            return file.records;
+        }
+    }
+    let token = legacy_token(text);
+    match serde_json::from_str::<LegacyFile>(text) {
+        Ok(old) => vec![Record {
+            token,
+            owner: None,
+            base_revision: old.base_revision,
+            content: old.content,
+        }],
+        Err(_) => vec![Record {
+            token,
+            owner: None,
+            base_revision: None,
+            content: text.to_string(),
+        }],
+    }
+}
+
+fn legacy_token(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = format!("{:x}", Sha256::digest(text.as_bytes()));
+    format!("legacy-{}", &digest[..32])
+}
+
+/// 整组记录原子替换；空表删除文件（幂等）。
+fn write_records(path: &Path, records: &[Record]) -> Result<(), CommandError> {
+    if records.is_empty() {
+        return match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(CommandError::new(
+                "recovery_discard_failed",
+                format!("无法删除崩溃备份 {}：{e}", path.display()),
+            )
+            .param("path", path.display())
+            .param("reason", e.to_string())),
+        };
+    }
+    let dir = path.parent().expect("备份路径必有父目录");
+    let fail = |what: &str, p: &Path, e: std::io::Error| {
+        CommandError::new(
+            "recovery_write_failed",
+            format!("{what} {}：{e}", p.display()),
+        )
+        .param("path", p.display())
+        .param("reason", e.to_string())
+    };
+    std::fs::create_dir_all(dir).map_err(|e| fail("无法创建恢复目录", dir, e))?;
+    let file = FileV2 {
+        v: 2,
+        records: records.to_vec(),
+    };
+    let bytes = serde_json::to_vec(&file).expect("备份信封可序列化");
+    let name = path.file_name().expect("备份路径有文件名");
+    let tmp = dir.join(format!("{TMP_PREFIX}{}", name.to_string_lossy()));
+    {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp).map_err(|e| fail("无法写入崩溃备份", &tmp, e))?;
+        f.write_all(&bytes)
+            .map_err(|e| fail("无法写入崩溃备份", &tmp, e))?;
+        f.sync_all()
+            .map_err(|e| fail("无法落盘崩溃备份", &tmp, e))?;
+    }
+    std::fs::rename(&tmp, path).map_err(|e| fail("无法落盘崩溃备份", path, e))
+}
 /// 单个备份的绝对路径（vault-key 目录 + path-key 文件名）。
 pub(crate) fn entry_path(base: &Path, root: &Path, rel: &str) -> Result<PathBuf, CommandError> {
     validate_rel(rel)?;
@@ -304,9 +500,30 @@ mod tests {
         PathBuf::from("/tmp").join(name)
     }
 
-    /// 便利：读某个备份的正文（无备份返回 None）。
-    fn content_of(base: &Path, root: &Path, rel: &str) -> Option<String> {
-        load_in(base, root, rel).unwrap().map(|e| e.content)
+    const G1: u64 = 1;
+    const G2: u64 = 2;
+
+    fn refs(base: &Path, root: &Path, g: u64) -> Vec<RecoveryRef> {
+        list_pending_in(base, root, g).unwrap()
+    }
+
+    fn raw(base: &Path, root: &Path, rel: &str) -> Vec<Record> {
+        read_records(&entry_path(base, root, rel).unwrap()).unwrap()
+    }
+
+    /// 模拟上一次进程留下的记录（不同进程前缀）。
+    fn seed_foreign(base: &Path, root: &Path, rel: &str, content: &str) -> String {
+        let path = entry_path(base, root, rel).unwrap();
+        let mut recs = read_records(&path).unwrap();
+        let token = new_token();
+        recs.push(Record {
+            token: token.clone(),
+            owner: Some("deadbeef:1".into()),
+            base_revision: Some("rev-old".into()),
+            content: content.into(),
+        });
+        write_records(&path, &recs).unwrap();
+        token
     }
 
     #[test]
@@ -322,98 +539,230 @@ mod tests {
     }
 
     #[test]
-    fn backup_load_discard_roundtrip() {
+    fn own_work_backup_is_not_pending_and_overwrites_in_place() {
         let base = TempBase::new();
         let root = vault("vault-a");
-        assert_eq!(list_in(&base.0, &root).unwrap(), Vec::<String>::new());
-        assert!(load_in(&base.0, &root, "docs/guide.md").unwrap().is_none());
-
-        backup_in(&base.0, &root, "docs/guide.md", "# 内存版本\n", "rev-1").unwrap();
-        backup_in(&base.0, &root, "README.md", "top\n", "rev-2").unwrap();
-        let guide = load_in(&base.0, &root, "docs/guide.md").unwrap().unwrap();
-        assert_eq!(guide.content, "# 内存版本\n");
-        assert_eq!(guide.base_revision.as_deref(), Some("rev-1"));
-        // 枚举按字典序，且只含本模块写下的条目
+        backup_owned_in(&base.0, &root, "a.md", "v1", "rev-1", G1, None).unwrap();
+        backup_owned_in(&base.0, &root, "a.md", "v2", "rev-1", G1, None).unwrap();
+        assert!(refs(&base.0, &root, G1).is_empty());
+        let recs = raw(&base.0, &root, "a.md");
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].content, "v2");
+        // 同库重开（新代次）：上一装载的工作备份成为待处置记录，可按 token 一次读出正文与基准
+        let pending = refs(&base.0, &root, G2);
+        assert_eq!(pending.len(), 1);
+        let e = load_pending_in(&base.0, &root, "a.md", &pending[0].token)
+            .unwrap()
+            .unwrap();
         assert_eq!(
-            list_in(&base.0, &root).unwrap(),
-            vec!["README.md".to_string(), "docs/guide.md".to_string()]
+            e,
+            BackupEntry {
+                content: "v2".into(),
+                base_revision: Some("rev-1".into())
+            }
         );
-
-        // 覆盖式写入：同键只留最新一份（内容与基准一起换）
-        backup_in(&base.0, &root, "docs/guide.md", "# 更新版本\n", "rev-2").unwrap();
-        let updated = load_in(&base.0, &root, "docs/guide.md").unwrap().unwrap();
-        assert_eq!(updated.content, "# 更新版本\n");
-        assert_eq!(updated.base_revision.as_deref(), Some("rev-2"));
-
-        discard_in(&base.0, &root, "docs/guide.md").unwrap();
-        assert!(load_in(&base.0, &root, "docs/guide.md").unwrap().is_none());
-        // 幂等：再删一次不报错
-        discard_in(&base.0, &root, "docs/guide.md").unwrap();
+        // 无 token 丢弃只清本代：G2 丢弃不动 G1 的记录
+        discard_owned_in(&base.0, &root, "a.md", G2, None).unwrap();
+        assert_eq!(raw(&base.0, &root, "a.md").len(), 1);
+        discard_owned_in(&base.0, &root, "a.md", G1, None).unwrap();
+        assert!(!entry_path(&base.0, &root, "a.md").unwrap().exists());
+        discard_owned_in(&base.0, &root, "a.md", G1, None).unwrap();
     }
 
     #[test]
-    fn legacy_raw_backup_reads_content_without_base_revision() {
+    fn restart_old_record_survives_new_saves_and_tokenless_discard() {
         let base = TempBase::new();
         let root = vault("vault-a");
-        backup_in(&base.0, &root, "note.md", "x\n", "rev-1").unwrap();
-        // 老格式（信封之前）的备份：原文即内容，无基准
-        let entry_path = entry_path(&base.0, &root, "note.md").unwrap();
-        std::fs::write(&entry_path, "裸文本内容\n").unwrap();
-        let entry = load_in(&base.0, &root, "note.md").unwrap().unwrap();
-        assert_eq!(entry.content, "裸文本内容\n");
-        assert_eq!(entry.base_revision, None);
+        let old = seed_foreign(&base.0, &root, "a.md", "旧内容");
         assert_eq!(
-            list_in(&base.0, &root).unwrap(),
-            vec!["note.md".to_string()]
+            refs(&base.0, &root, G1),
+            vec![RecoveryRef {
+                path: "a.md".into(),
+                token: old.clone()
+            }]
         );
-
-        // 信封缺 base_revision（向前兼容）：内容仍可读，基准为 None
-        std::fs::write(&entry_path, "{\"content\":\"只有正文\"}").unwrap();
-        let entry = load_in(&base.0, &root, "note.md").unwrap().unwrap();
-        assert_eq!(entry.content, "只有正文");
-        assert_eq!(entry.base_revision, None);
+        backup_owned_in(&base.0, &root, "a.md", "新稿", "rev-2", G1, None).unwrap();
+        discard_owned_in(&base.0, &root, "a.md", G1, None).unwrap(); // 普通保存成功
+        let e = load_pending_in(&base.0, &root, "a.md", &old)
+            .unwrap()
+            .unwrap();
+        assert_eq!(e.content, "旧内容");
     }
 
     #[test]
-    fn partial_write_leaves_no_pending_backup_entry() {
+    fn explicit_token_discard_only_hits_that_record() {
         let base = TempBase::new();
         let root = vault("vault-a");
+        let old = seed_foreign(&base.0, &root, "a.md", "旧");
+        backup_owned_in(&base.0, &root, "a.md", "新", "rev-2", G1, None).unwrap();
+        discard_owned_in(&base.0, &root, "a.md", G1, Some(&old)).unwrap();
+        let recs = raw(&base.0, &root, "a.md");
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].content, "新");
+        // 过期 token（旧提示）：不删任何东西
+        discard_owned_in(&base.0, &root, "a.md", G1, Some(&old)).unwrap();
+        discard_owned_in(&base.0, &root, "a.md", G1, Some("stale")).unwrap();
+        assert_eq!(raw(&base.0, &root, "a.md").len(), 1);
+    }
+
+    #[test]
+    fn rewritten_record_gets_new_token_so_stale_prompt_cannot_delete_it() {
+        let base = TempBase::new();
+        let root = vault("vault-a");
+        backup_owned_in(&base.0, &root, "a.md", "v1", "r", G1, None).unwrap();
+        let t1 = refs(&base.0, &root, G2)[0].token.clone();
+        backup_owned_in(&base.0, &root, "a.md", "v2", "r", G1, None).unwrap();
+        discard_owned_in(&base.0, &root, "a.md", G2, Some(&t1)).unwrap();
+        assert_eq!(raw(&base.0, &root, "a.md")[0].content, "v2");
+        assert!(load_pending_in(&base.0, &root, "a.md", &t1)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn two_pending_full_refuses_and_keeps_both() {
+        let base = TempBase::new();
+        let root = vault("vault-a");
+        backup_owned_in(&base.0, &root, "a.md", "g1", "r1", G1, None).unwrap();
+        backup_owned_in(&base.0, &root, "a.md", "g2", "r2", G2, None).unwrap();
+        let before = raw(&base.0, &root, "a.md");
+        let err = backup_owned_in(&base.0, &root, "a.md", "g3", "r3", 3, None).unwrap_err();
+        assert_eq!(err.code, "recovery_slots_full");
+        assert_eq!(raw(&base.0, &root, "a.md"), before);
+        // 已占槽的装载仍可更新自己的工作备份
+        backup_owned_in(&base.0, &root, "a.md", "g2b", "r2", G2, None).unwrap();
+        assert_eq!(raw(&base.0, &root, "a.md").len(), 2);
+    }
+
+    #[test]
+    fn restored_record_is_taken_over_by_new_backup() {
+        let base = TempBase::new();
+        let root = vault("vault-a");
+        let old = seed_foreign(&base.0, &root, "a.md", "旧");
+        backup_owned_in(&base.0, &root, "a.md", "旧+续写", "rev-old", G1, Some(&old)).unwrap();
+        let recs = raw(&base.0, &root, "a.md");
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].content, "旧+续写");
+        assert!(refs(&base.0, &root, G1).is_empty());
+        // restored_token 不能删本装载自己的工作记录
+        let own = recs[0].token.clone();
+        backup_owned_in(&base.0, &root, "a.md", "x", "r", G1, Some(&own)).unwrap();
+        assert_eq!(raw(&base.0, &root, "a.md").len(), 1);
+    }
+
+    #[test]
+    fn failed_takeover_write_keeps_old_record() {
+        let base = TempBase::new();
+        let root = vault("vault-a");
+        let old = seed_foreign(&base.0, &root, "a.md", "旧");
+        seed_foreign(&base.0, &root, "a.md", "旧2");
+        // 两份旧记录满槽：带 restored_token 时先接手其中一条，再写入，结果仍为两条
+        backup_owned_in(&base.0, &root, "a.md", "新", "r", G1, Some(&old)).unwrap();
+        let recs = raw(&base.0, &root, "a.md");
+        assert_eq!(
+            recs.iter().map(|r| r.content.as_str()).collect::<Vec<_>>(),
+            vec!["旧2", "新"]
+        );
+        // 无效路径：错误先于任何改动
+        assert_eq!(
+            backup_owned_in(&base.0, &root, "../x", "y", "r", G1, Some(&old))
+                .unwrap_err()
+                .code,
+            "recovery_invalid_path"
+        );
+    }
+
+    #[test]
+    fn legacy_formats_read_as_pending_with_stable_token() {
+        let base = TempBase::new();
+        let root = vault("vault-a");
+        let p = entry_path(&base.0, &root, "note.md").unwrap();
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, "{\"base_revision\":\"rev-9\",\"content\":\"信封正文\"}").unwrap();
+        let r = refs(&base.0, &root, G1);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r, refs(&base.0, &root, G1), "旧格式 token 必须稳定");
+        let e = load_pending_in(&base.0, &root, "note.md", &r[0].token)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            e,
+            BackupEntry {
+                content: "信封正文".into(),
+                base_revision: Some("rev-9".into())
+            }
+        );
+        // 普通备份不吞旧记录；改写后旧 token 不变
+        backup_owned_in(&base.0, &root, "note.md", "新", "rev-10", G1, None).unwrap();
+        assert_eq!(refs(&base.0, &root, G1), r);
+        // 裸文本：基准未知（恢复侧保守冲突）
+        std::fs::write(&p, "裸文本\n").unwrap();
+        let r = refs(&base.0, &root, G1);
+        let e = load_pending_in(&base.0, &root, "note.md", &r[0].token)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            e,
+            BackupEntry {
+                content: "裸文本\n".into(),
+                base_revision: None
+            }
+        );
+        // 缺 base_revision 的信封
+        std::fs::write(&p, "{\"content\":\"只有正文\"}").unwrap();
+        let r = refs(&base.0, &root, G1);
+        assert_eq!(
+            load_pending_in(&base.0, &root, "note.md", &r[0].token)
+                .unwrap()
+                .unwrap()
+                .base_revision,
+            None
+        );
+    }
+
+    #[test]
+    fn partial_write_and_foreign_names_are_skipped() {
+        let base = TempBase::new();
+        let root = vault("vault-a");
+        backup_owned_in(&base.0, &root, "note.md", "x", "r", G1, None).unwrap();
         let dir = base.0.join(vault_key(&root));
-        std::fs::create_dir_all(&dir).unwrap();
-        // 模拟 tmp + rename 中途崩溃：临时文件留在目录里
-        let entry_path = entry_path(&base.0, &root, "note.md").unwrap();
-        let name = entry_path
+        let name = entry_path(&base.0, &root, "note.md")
+            .unwrap()
             .file_name()
             .unwrap()
             .to_string_lossy()
             .to_string();
         std::fs::write(dir.join(format!("{TMP_PREFIX}{name}")), "{ 半个信封").unwrap();
-        assert_eq!(list_in(&base.0, &root).unwrap(), Vec::<String>::new());
+        std::fs::write(dir.join("%ZZ"), "外来").unwrap();
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let r = refs(&base.0, &root, G2);
+        assert_eq!(
+            r.iter().map(|x| x.path.as_str()).collect::<Vec<_>>(),
+            vec!["note.md"]
+        );
+        // 中断的 tmp 不影响已确认记录
+        assert_eq!(
+            load_pending_in(&base.0, &root, "note.md", &r[0].token)
+                .unwrap()
+                .unwrap()
+                .content,
+            "x"
+        );
     }
 
     #[test]
-    fn list_isolates_vaults() {
+    fn vaults_are_isolated_and_list_is_sorted() {
         let base = TempBase::new();
         let a = vault("vault-a");
         let b = vault("vault-b");
-        backup_in(&base.0, &a, "note.md", "a\n", "rev-a").unwrap();
-        backup_in(&base.0, &b, "note.md", "b\n", "rev-b").unwrap();
-        assert_eq!(list_in(&base.0, &a).unwrap(), vec!["note.md".to_string()]);
-        assert_eq!(content_of(&base.0, &a, "note.md").as_deref(), Some("a\n"));
-        assert_eq!(content_of(&base.0, &b, "note.md").as_deref(), Some("b\n"));
-    }
-
-    #[test]
-    fn foreign_names_are_skipped() {
-        let base = TempBase::new();
-        let root = vault("vault-a");
-        backup_in(&base.0, &root, "note.md", "x\n", "rev-1").unwrap();
-        let dir = base.0.join(vault_key(&root));
-        std::fs::write(dir.join("%ZZ"), "外来文件").unwrap();
-        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        backup_owned_in(&base.0, &a, "z.md", "a", "r", G1, None).unwrap();
+        backup_owned_in(&base.0, &a, "docs/b.md", "a", "r", G1, None).unwrap();
+        backup_owned_in(&base.0, &b, "z.md", "b", "r", G1, None).unwrap();
+        discard_owned_in(&base.0, &b, "z.md", G1, None).unwrap();
+        let r = refs(&base.0, &a, G2);
         assert_eq!(
-            list_in(&base.0, &root).unwrap(),
-            vec!["note.md".to_string()]
+            r.iter().map(|x| x.path.as_str()).collect::<Vec<_>>(),
+            vec!["docs/b.md", "z.md"]
         );
     }
 
@@ -422,14 +771,10 @@ mod tests {
         let base = TempBase::new();
         let root = vault("vault-a");
         for bad in ["", "/etc/passwd", "a/../b", "../escape.md", "a//b", "a/./b"] {
-            let err = backup_in(&base.0, &root, bad, "x", "rev-1").unwrap_err();
+            let err = backup_owned_in(&base.0, &root, bad, "x", "r", G1, None).unwrap_err();
             assert_eq!(err.code, "recovery_invalid_path", "输入：{bad}");
         }
-        // 含 `..` 的文件名（非段）是合法的 vault 相对路径
-        backup_in(&base.0, &root, "a..b.md", "x", "rev-1").unwrap();
-        assert_eq!(
-            list_in(&base.0, &root).unwrap(),
-            vec!["a..b.md".to_string()]
-        );
+        backup_owned_in(&base.0, &root, "a..b.md", "x", "r", G1, None).unwrap();
+        assert_eq!(refs(&base.0, &root, G2)[0].path, "a..b.md");
     }
 }
