@@ -1,0 +1,381 @@
+// scripts/acceptance/lib/session-fixture.mjs —— 会话内验收的隔离环境生命周期（change add-session-acceptance-dec25）。
+//
+// 会话驱动（CUA）把已授权的桌面对象直接注入验收模块，不把权限转给终端子进程。本模块只做一件事：
+// 在受限会话入口里为一次「隔离验收」搭好环境（env / results / vault / 隔离 token），把已构建的会话
+// 专用包按**只读**元数据核验，再把隔离环境交给 body；收尾原子还原隔离 token 与 process.env，
+// **不启动、不控制任何应用**。
+//
+// 硬约束：
+//   1. 隔离 token（BUNDLE_ISOLATION_TOKEN = /tmp/lumir-acceptance-isolate）是全机共享的旧标记：接管前
+//      用 lstat 查它是普通文件、非符号链接、本人所有、单行绝对路径且落在验收布局；**硬链接**一份私有
+//      备份保留原 inode/权限，原子改名写入本轮内容；退出前复核当前标记仍是本轮的 inode+内容，
+//      第三方替换则不触碰、保留备份并报位置（不打印旧内容）。
+//   2. 全部构建元数据核验只用**绝对工具路径**（PTC 无 PATH）；签名须 codesign --verify --strict。
+//   3. verify() 只复核轻量标记（token 的 inode+内容、vault 的 lstat dev/ino、bundle id），
+//      **不重读巨型 Mach-O 二进制**。
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import {
+  link as linkP,
+  lstat as lstatP,
+  mkdtemp as mkdtempP,
+  readFile as readFileP,
+  rename as renameP,
+  rm as rmP,
+  unlink as unlinkP,
+  writeFile as writeFileP,
+} from "node:fs/promises";
+import path from "node:path";
+
+import { PLIST_BUDDY, assertBuiltBundle, assertSessionBundleId } from "../build-bundle.mjs";
+import {
+  BUNDLE_ISOLATION_TOKEN,
+  assertBundleIsolation,
+  assertSafeTargets,
+  copyFixture,
+  readBundleId,
+  writeConfig,
+} from "./app.mjs";
+import { NO_STARTUP_FOCUS_ENV } from "./delivery.mjs";
+import { acquireRmachineLock, releaseRmachineLock } from "./rmachine-lock.mjs";
+import { InfraError, mkdirp, repoRoot } from "./util.mjs";
+
+/** 会话 fixture 临时切换的 process.env 键（工具入口统一读 env / results / vault；结束必须还原）。 */
+export const SESSION_ENV_KEYS = [
+  "LUMIR_ACCEPTANCE_VAULT",
+  "LUMIR_ACCEPTANCE_VAULT2",
+  "LUMIR_ACCEPTANCE_RESULTS",
+  "XDG_CONFIG_HOME",
+];
+
+/** 词法判「…/acceptance/env 或 …/acceptance/<run>/env」——config_dir（src-tauri/src/acceptance_isolation.rs）只接受这两种布局。 */
+export function isAcceptanceEnvLayout(p) {
+  if (typeof p !== "string" || !path.isAbsolute(p)) return false;
+  const names = path.normalize(p).split(path.sep).filter((s) => s !== "");
+  const n = names.length;
+  if (n >= 2 && names[n - 1] === "env" && names[n - 2] === "acceptance") return true;
+  if (n >= 3 && names[n - 1] === "env" && names[n - 3] === "acceptance" && names[n - 2] !== "") return true;
+  return false;
+}
+
+/** 校验隔离 token 的 inode 形态（纯判据，自测注入 st / uid）：普通文件、非符号链接、本人所有。 */
+export function assertTokenStat(st, { uid = process.getuid(), tokenFile = BUNDLE_ISOLATION_TOKEN } = {}) {
+  if (st.isSymbolicLink()) {
+    throw new InfraError(`隔离 token 是符号链接，拒绝接管（fail-closed）：${tokenFile}`);
+  }
+  if (!st.isFile()) {
+    throw new InfraError(`隔离 token 不是普通文件，拒绝接管（fail-closed）：${tokenFile}`);
+  }
+  if (st.uid !== uid) {
+    throw new InfraError(`隔离 token 不归本人所有（uid ${st.uid}，本人 ${uid}），拒绝接管：${tokenFile}`);
+  }
+}
+
+/** 校验隔离 token 内容布局（纯判据）：单行、绝对路径、验收布局。 */
+export function assertTokenLayout(content, { tokenFile = BUNDLE_ISOLATION_TOKEN } = {}) {
+  if (typeof content !== "string") {
+    throw new InfraError(`隔离 token 内容不是文本（${tokenFile}）`);
+  }
+  const trimmed = content.trim();
+  if (trimmed === "" || /[\r\n]/.test(trimmed)) {
+    throw new InfraError(`隔离 token 布局非法（要单行绝对路径）：${tokenFile}`);
+  }
+  if (!isAcceptanceEnvLayout(trimmed)) {
+    throw new InfraError(
+      `隔离 token 布局非法（要 …/acceptance/env 或 …/acceptance/<run>/env）：${tokenFile}`,
+    );
+  }
+}
+
+/** 绝对工具路径的同步执行（PTC 无 PATH）：cmd 必须是绝对路径。 */
+function execText(cmd, args) {
+  return execFileSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+}
+
+/** `codesign -dv`（绝对路径 /usr/bin/codesign）的输出（stdout+stderr）；默认 codesign 走 PATH，这里显式钉绝对路径。 */
+function codesignDisplayAbs(appPath) {
+  const r = spawnSync("/usr/bin/codesign", ["-dv", appPath], { encoding: "utf8" });
+  return `${r.stdout ?? ""}${r.stderr ?? ""}`;
+}
+
+/** `codesign --verify --strict`（绝对路径）：签名无效即抛（会话专用包必须真实签名）。 */
+function codesignVerifyStrict(appPath) {
+  const r = spawnSync("/usr/bin/codesign", ["--verify", "--strict", appPath], { encoding: "utf8" });
+  if (r.status !== 0) {
+    throw new InfraError(`codesign --verify --strict 失败（${appPath}）：${(r.stderr ?? "").trim() || "签名无效"}`);
+  }
+}
+
+/** 从 Info.plist 读 LSEnvironment.LUMIR_ACCEPTANCE_NO_STARTUP_FOCUS（绝对工具路径 PlistBuddy）；缺失返回 null。 */
+export function readLSEnvironmentNoStartupFocus(appPath, exec = execText) {
+  const plist = path.join(appPath, "Contents", "Info.plist");
+  try {
+    return String(exec(PLIST_BUDDY, ["-c", `Print :LSEnvironment:${NO_STARTUP_FOCUS_ENV}`, plist])).trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 会话专用包的只读核验（复用 build-bundle 的 assertBuiltBundle / app 的 assertBundleIsolation）：
+ *   1. bundle id 匹配会话形态（build-bundle 的 assertSessionBundleId，单点真源）；
+ *   2. 产物 CFBundleIdentifier === bundleId（plutil，轻量）；
+ *   3. 主程序是带隔离入口的 Mach-O、签名 Identifier=本次 id 且绑定 Info.plist（assertBuiltBundle）；
+ *   4. 隔离 token === 本次 env（assertBundleIsolation）；
+ *   5. LSEnvironment 防抢焦标记 === "1"；
+ *   6. codesign --verify --strict 通过（签名有效）。
+ * `exec` / `codesign` / `verifySignature` 可注入（自测用），默认用绝对工具路径。
+ */
+export async function assertSessionBundle({
+  appPath,
+  bundleId,
+  env,
+  tokenFile = BUNDLE_ISOLATION_TOKEN,
+  exec = execText,
+  codesign = codesignDisplayAbs,
+  verifySignature = codesignVerifyStrict,
+} = {}) {
+  assertSessionBundleId(bundleId);
+  const actualId = readBundleId(appPath, exec);
+  if (actualId !== bundleId) {
+    throw new InfraError(`打包实例的 CFBundleIdentifier 是 ${actualId}，与期望的会话 id ${bundleId} 不一致：不是本会话的验收副本`);
+  }
+  const built = assertBuiltBundle({ appPath, bundleId, exec, codesign });
+  const isolation = await assertBundleIsolation({ appPath, env, tokenFile, exec });
+  const noStartupFocus = readLSEnvironmentNoStartupFocus(appPath, exec);
+  if (noStartupFocus !== "1") {
+    throw new InfraError(
+      `打包实例缺防抢焦标记：LSEnvironment.${NO_STARTUP_FOCUS_ENV} 应为 "1"，实际 ${JSON.stringify(noStartupFocus)}——` +
+        "会话专用包必须带防抢焦标记（构建期签名前注入），否则启动会抢走会话前台。",
+    );
+  }
+  verifySignature(appPath);
+  return { appPath, bundleId, env, tokenFile, ...built, ...isolation, actualId, noStartupFocus };
+}
+
+/** 临时切换 process.env（可注入 envObject 供自测）；返回旧值，交给 restoreEnv 还原。 */
+export function switchEnv(overrides, envObject = process.env) {
+  const saved = {};
+  for (const key of SESSION_ENV_KEYS) {
+    saved[key] = envObject[key];
+    if (overrides[key] === undefined) delete envObject[key];
+    else envObject[key] = overrides[key];
+  }
+  return saved;
+}
+
+/** 还原 switchEnv 保存的 env（缺失键删除，不残留 "undefined" 字符串）。 */
+export function restoreEnv(saved, envObject = process.env) {
+  for (const key of SESSION_ENV_KEYS) {
+    if (saved[key] === undefined) delete envObject[key];
+    else envObject[key] = saved[key];
+  }
+}
+
+/** 同目录临时文件 + rename 原子替换（rename 同文件系统原子；失败清理临时文件，目标保持不变）。 */
+async function atomicReplace(tokenFile, content, { writeFile, rename, rm }) {
+  const tmp = `${tokenFile}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  await writeFile(tmp, content, "utf8");
+  try {
+    await rename(tmp, tokenFile);
+  } catch (e) {
+    await rm(tmp, { force: true }).catch(() => {});
+    throw e;
+  }
+}
+
+/**
+ * 原子接管隔离 token：
+ *   - 读旧标记（lstat 查普通文件、非符号链接、本人所有、单行验收布局），**硬链接**到私有临时目录
+ *     保留原 inode/权限（不能靠文本改写还原——那会丢原 inode/权限）；
+ *   - 原子改名写入本轮内容，并记录本轮 inode（lstat 的 dev/ino）与内容；
+ *   - 返回 { hadLegacy, backupPath, round, restore }。restore() 退出前复核当前标记仍是本轮的
+ *     inode+内容：仍是则原子改回原文件（旧标记不存在则删除我们写的这份）；被第三方替换则**不触碰**、
+ *     保留备份并报位置（不打印旧内容）。
+ * fs 原语可注入（自测用临时 token 路径，不碰真实 /tmp/lumir-acceptance-isolate）。
+ */
+export async function takeoverIsolationToken(
+  tokenFile,
+  value,
+  {
+    lstat = lstatP,
+    readFile = readFileP,
+    writeFile = writeFileP,
+    rename = renameP,
+    unlink = unlinkP,
+    link = linkP,
+    mkdtemp = mkdtempP,
+    rm = rmP,
+  } = {},
+) {
+  let hadLegacy = false;
+  try {
+    const st = await lstat(tokenFile);
+    assertTokenStat(st, { tokenFile });
+    const raw = await readFile(tokenFile, "utf8");
+    assertTokenLayout(raw, { tokenFile });
+    hadLegacy = true;
+  } catch (e) {
+    if (e?.code !== "ENOENT") throw e;
+  }
+
+  let backupPath = null;
+  let backupDir = null;
+  if (hadLegacy) {
+    backupDir = await mkdtemp(path.join(path.dirname(tokenFile), ".lumir-isolation-backup-"));
+    backupPath = path.join(backupDir, "token");
+    await link(tokenFile, backupPath);
+  }
+
+  await atomicReplace(tokenFile, `${value}\n`, { writeFile, rename, rm });
+  const roundSt = await lstat(tokenFile);
+  const round = { dev: roundSt.dev, ino: roundSt.ino, value: `${value}\n` };
+
+  const restore = async () => {
+    const cur = await lstat(tokenFile);
+    const curContent = await readFile(tokenFile, "utf8");
+    const ours = cur.dev === round.dev && cur.ino === round.ino && curContent === round.value;
+    if (ours) {
+      if (!hadLegacy) {
+        await unlink(tokenFile);
+      } else {
+        await rename(backupPath, tokenFile);
+        await rm(backupDir, { recursive: true, force: true }).catch(() => {});
+      }
+      return { restored: true };
+    }
+    if (!hadLegacy) {
+      throw new InfraError("隔离 token 在退出前被外部替换，且本轮无旧标记可还原：本轮读数作废");
+    }
+    throw new InfraError(
+      `隔离 token 在退出前被外部替换：不触碰第三方文件；原旧标记已保留在 ${backupPath}（内容不外泄）`,
+    );
+  };
+
+  return { hadLegacy, backupPath, round, restore };
+}
+
+/**
+ * verify() 的判据本体：复核标记仍属本轮（轻量，**不重读巨型二进制**）。任一不符即抛 InfraError：
+ *   token 的 lstat dev/ino + 内容 === 接管时本轮值；vault 的 lstat dev/ino 仍是指定的目录；
+ *   产物 bundle id 仍是本轮 id（plutil，轻量）。
+ */
+export async function verifyStillOwned({
+  tokenFile,
+  round,
+  vault,
+  vaultInode,
+  appPath,
+  bundleId,
+  lstat = lstatP,
+  readFile = readFileP,
+  readBundleId: rbid = readBundleId,
+} = {}) {
+  const cur = await lstat(tokenFile);
+  const curContent = await readFile(tokenFile, "utf8");
+  if (cur.dev !== round.dev || cur.ino !== round.ino || curContent !== round.value) {
+    throw new InfraError("隔离 token 已被外部替换（inode 或内容与接管时不同）：本轮读数作废");
+  }
+  const vst = await lstat(vault);
+  if (!vst.isDirectory() || vst.dev !== vaultInode.dev || vst.ino !== vaultInode.ino) {
+    throw new InfraError(`本轮 vault 已丢失或被替换（${vault}）：本轮读数作废`);
+  }
+  const id = rbid(appPath);
+  if (id !== bundleId) {
+    throw new InfraError(`打包实例 bundle id 已变（${id ?? "(读不到)"}，期望 ${bundleId}）：本轮读数作废`);
+  }
+  return true;
+}
+
+/**
+ * 会话 fixture 主入口：搭环境 → 只读核验 → body({ appPath, bundleId, vault, env, results, verify }) →
+ * finally 按 env → token → 锁顺序还原。sessionRoot 由父层新建（<repo>/.local/acceptance/session-XXXXXX），
+ * env=sessionRoot/env、results=sessionRoot/results（不插 scenario.id——config_dir 只接受单层 run）。
+ */
+export async function withSessionFixture(args, body) {
+  return withSessionFixtureImpl(args, body, {
+    acquireLock: acquireRmachineLock,
+    releaseLock: releaseRmachineLock,
+    takeoverToken: takeoverIsolationToken,
+    tokenFile: BUNDLE_ISOLATION_TOKEN,
+    assertSessionBundle,
+    assertSafeTargets,
+    writeConfig,
+    copyFixture,
+    mkdirp,
+    mkdtempVault: () => {
+      const acceptanceRoot = path.join(repoRoot(), ".local", "acceptance");
+      mkdirSync(acceptanceRoot, { recursive: true });
+      return mkdtempSync(path.join(acceptanceRoot, "session-vault-"));
+    },
+    switchEnv,
+    restoreEnv,
+    lstat: lstatP,
+    readFile: readFileP,
+    readBundleId,
+    verifyStillOwned,
+  });
+}
+
+/** withSessionFixture 的可注入实现（自测用替身接管锁 / token / fs / 核验，不碰真实锁与标记）。 */
+export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sessionRoot }, body, deps) {
+  if (typeof body !== "function") throw new Error("withSessionFixture 需要 body 函数");
+  assertSessionBundleId(bundleId);
+
+  const env = path.join(sessionRoot, "env");
+  const results = path.join(sessionRoot, "results");
+  if (!isAcceptanceEnvLayout(env)) {
+    throw new InfraError(
+      `sessionRoot 必须形如 <repo>/.local/acceptance/<run>，使 env 落在 …/acceptance/<run>/env（config_dir 只接受该布局）：${env}`,
+    );
+  }
+
+  await deps.acquireLock();
+  let savedEnv = null;
+  let tokenTakeover = null;
+  try {
+    tokenTakeover = await deps.takeoverToken(deps.tokenFile, env);
+    const vault = deps.mkdtempVault();
+    const vaultInode = await deps.lstat(vault);
+    savedEnv = deps.switchEnv({
+      LUMIR_ACCEPTANCE_VAULT: vault,
+      LUMIR_ACCEPTANCE_VAULT2: `${vault}-b`,
+      LUMIR_ACCEPTANCE_RESULTS: results,
+      XDG_CONFIG_HOME: env,
+    });
+    deps.assertSafeTargets();
+    await deps.assertSessionBundle({ appPath, bundleId, env, tokenFile: deps.tokenFile });
+    await deps.mkdirp(env);
+    await deps.mkdirp(path.join(env, "home"));
+    await deps.mkdirp(results);
+    await deps.writeConfig({ mode: "md", language: "zh", keys: scenario?.config?.keys });
+    for (const f of scenario?.fixtures ?? []) await deps.copyFixture(f);
+    const verify = () =>
+      deps.verifyStillOwned({
+        tokenFile: deps.tokenFile,
+        round: tokenTakeover.round,
+        vault,
+        vaultInode,
+        appPath,
+        bundleId,
+        lstat: deps.lstat,
+        readFile: deps.readFile,
+        readBundleId: deps.readBundleId,
+      });
+    return await body({ appPath, bundleId, vault, env, results, verify });
+  } finally {
+    // 嵌套 try/finally：每一步失败都不阻断后续——env 还原失败仍还 token，token 还原失败仍释放锁。
+    try {
+      if (savedEnv) deps.restoreEnv(savedEnv);
+    } finally {
+      try {
+        if (tokenTakeover) await tokenTakeover.restore();
+      } finally {
+        const released = deps.releaseLock();
+        if (released === false) {
+          throw new InfraError("跑批锁释放失败（release 返回 false，锁已被外部接管）：本轮读数作废");
+        }
+      }
+    }
+  }
+}
