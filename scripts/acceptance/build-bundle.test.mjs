@@ -12,21 +12,29 @@
 //
 // 跑法：node --test scripts/acceptance/build-bundle.test.mjs（经 check-suite.sh 进 quick 与 docs CI）
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
 import {
   assertBuiltBundle,
+  assertEmptyTargetDir,
+  assertSessionBundleId,
   buildCommand,
   codesignBindsInfoPlist,
   LSREGISTER,
   parseCodesignIdentifier,
+  PLIST_BUDDY,
   registerCommand,
+  sessionConfig,
+  sessionInputs,
+  setLsEnvironment,
+  SESSION_BUNDLE_ID_RE,
   signCommands,
 } from "./build-bundle.mjs";
 import { ACCEPTANCE_BUNDLE_ID, BUNDLE_ISOLATION_TOKEN } from "./lib/app.mjs";
+import { NO_STARTUP_FOCUS_ENV } from "./lib/delivery.mjs";
 import { repoRoot } from "./lib/util.mjs";
 
 const MACHO64 = Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00, 0x00, 0x01]);
@@ -121,6 +129,127 @@ test("产物形状（K4）：每种坏产物各自必红", () => {
       rmSync(root, { recursive: true, force: true });
     }
   }
+});
+
+// ── 会话专用包（--session，change add-session-acceptance-dec25）──────────────────────────
+// 只做纯构建计划与默认路径对照：不跑 cargo / codesign / PlistBuddy，不写真实目录（假数据只用新临时根）。
+
+test("会话 bundle id 形态：只接受 com.lumir.app.acceptance.session-<6..32 位小写字母数字>", () => {
+  assert.ok(SESSION_BUNDLE_ID_RE.test("com.lumir.app.acceptance.session-abc123"));
+  assert.ok(SESSION_BUNDLE_ID_RE.test(`com.lumir.app.acceptance.session-${'a'.repeat(32)}`));
+  assert.equal(SESSION_BUNDLE_ID_RE.test(`com.lumir.app.acceptance.session-${'a'.repeat(5)}`), false, "后缀少于 6 位");
+  assert.equal(SESSION_BUNDLE_ID_RE.test(`com.lumir.app.acceptance.session-${'a'.repeat(33)}`), false, "后缀多于 32 位");
+  assert.equal(SESSION_BUNDLE_ID_RE.test(ACCEPTANCE_BUNDLE_ID), false, "标准验收 id 不带 session- 后缀");
+  assert.equal(SESSION_BUNDLE_ID_RE.test("com.lumir.app"), false, "产品 id 不属会话形态");
+  assert.equal(SESSION_BUNDLE_ID_RE.test("com.lumir.app.acceptance.session-ABC123"), false, "大写不被接受");
+  assert.equal(SESSION_BUNDLE_ID_RE.test("com.lumir.app.acceptance.session-abc-123"), false, "后缀内连字符不被接受");
+});
+
+test("会话输入校验（纯函数）：缺 bundle id / 缺 CARGO_TARGET_DIR / 非法 id 各自必红", () => {
+  assert.throws(() => sessionInputs({}), /LUMIR_ACCEPTANCE_BUNDLE_ID/);
+  assert.throws(
+    () => sessionInputs({ LUMIR_ACCEPTANCE_BUNDLE_ID: "com.lumir.app.acceptance.session-abc123" }),
+    /CARGO_TARGET_DIR/,
+  );
+  assert.throws(
+    () => sessionInputs({ LUMIR_ACCEPTANCE_BUNDLE_ID: "com.lumir.app", CARGO_TARGET_DIR: "/tmp/x" }),
+    /--session/,
+  );
+  const ok = sessionInputs({
+    LUMIR_ACCEPTANCE_BUNDLE_ID: "com.lumir.app.acceptance.session-abc123",
+    CARGO_TARGET_DIR: "/tmp/fresh-target",
+  });
+  assert.deepEqual(ok, {
+    bundleId: "com.lumir.app.acceptance.session-abc123",
+    targetDir: path.resolve("/tmp/fresh-target"),
+  });
+});
+
+test("会话 target 校验：缺失目录创建后为空即通过，非空目录必红（只写新临时根）", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "lumir-session-target-"));
+  try {
+    const missing = path.join(root, "fresh", "nested");
+    const made = assertEmptyTargetDir(missing);
+    assert.ok(existsSync(made), "缺失目录被创建");
+    assert.deepEqual(readdirSync(made), [], "新建目录必须为空");
+    const dirty = path.join(root, "dirty");
+    mkdirSync(dirty, { recursive: true });
+    writeFileSync(path.join(dirty, "junk"), "x");
+    assert.throws(() => assertEmptyTargetDir(dirty), /空目录/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("sessionConfig：在原配置全文上只改 identifier 与 app.windows[0].focus，其余逐字保留", () => {
+  const original = {
+    productName: "Lumir",
+    version: "0.32.0",
+    identifier: "com.lumir.app",
+    build: { beforeDevCommand: "pnpm dev" },
+    app: {
+      windows: [
+        { dragDropEnabled: false, title: "Lumir", width: 1200, height: 800, visible: false },
+        { title: "Second", width: 600 },
+      ],
+      security: { csp: "default-src 'self'" },
+    },
+    bundle: { active: true },
+  };
+  const out = sessionConfig(original, "com.lumir.app.acceptance.session-abc123");
+  assert.equal(out.identifier, "com.lumir.app.acceptance.session-abc123");
+  assert.equal(out.app.windows[0].focus, false, "windows[0].focus 必须覆盖为 false");
+  assert.equal(out.app.windows[0].title, "Lumir", "windows[0] 其余键保留");
+  assert.equal(out.app.windows[0].visible, false);
+  assert.equal(out.app.windows[1].focus, undefined, "其余窗口不动");
+  assert.equal(out.app.windows[1].title, "Second");
+  assert.equal(out.app.security.csp, "default-src 'self'");
+  assert.equal(out.build.beforeDevCommand, "pnpm dev");
+  assert.equal(out.bundle.active, true);
+  assert.equal(out.productName, "Lumir");
+  assert.equal(original.identifier, "com.lumir.app", "不改原对象");
+  assert.equal(original.app.windows[0].focus, undefined);
+});
+
+test("会话构建命令：--config 是会话全文覆盖（含 focus=false），feature 与默认一致", () => {
+  const conf = { productName: "Lumir", identifier: "com.lumir.app", app: { windows: [{ title: "Lumir" }] } };
+  const sessionConf = sessionConfig(conf, "com.lumir.app.acceptance.session-abc123");
+  const [bin, args] = buildCommand("com.lumir.app.acceptance.session-abc123", { config: sessionConf });
+  assert.equal(bin, "pnpm");
+  assert.equal(args[args.indexOf("--config") + 1], JSON.stringify(sessionConf));
+  const f = args.indexOf("--features");
+  const features = (args[f + 1] ?? "").split(",");
+  assert.ok(features.includes("acceptance-bundle"), "会话包同样带隔离 feature");
+  assert.ok(features.includes("acceptance-tap-probe"));
+  assert.ok(!args.includes("--release"));
+});
+
+test("默认路径对照：不带 --session 仍只覆盖 identifier、仍登记 LaunchServices", () => {
+  const [, args] = buildCommand(ACCEPTANCE_BUNDLE_ID);
+  assert.equal(
+    args[args.indexOf("--config") + 1],
+    JSON.stringify({ identifier: ACCEPTANCE_BUNDLE_ID }),
+    "默认 --config 只覆盖 identifier，不夹带 focus 等会话键",
+  );
+  assert.deepEqual(registerCommand("/x/Lumir.app"), [LSREGISTER, ["-f", "/x/Lumir.app"]], "默认路径保留 LaunchServices 登记");
+});
+
+test("会话 LSEnvironment 注入：先删后加 dict + 单键，删除失败被容忍（签名前执行）", () => {
+  const plistPath = path.join("/x/Lumir.app", "Contents", "Info.plist");
+  const calls = [];
+  const exec = (cmd, args) => {
+    calls.push([cmd, args]);
+    if (args[1] === "Delete :LSEnvironment") throw new Error("does not exist");
+    return "";
+  };
+  const plist = setLsEnvironment({ appPath: "/x/Lumir.app", vars: { [NO_STARTUP_FOCUS_ENV]: "1" }, exec });
+  assert.equal(plist, plistPath);
+  assert.equal(NO_STARTUP_FOCUS_ENV, "LUMIR_ACCEPTANCE_NO_STARTUP_FOCUS");
+  assert.deepEqual(calls, [
+    [PLIST_BUDDY, ["-c", "Delete :LSEnvironment", plistPath]],
+    [PLIST_BUDDY, ["-c", "Add :LSEnvironment dict", plistPath]],
+    [PLIST_BUDDY, ["-c", `Add :LSEnvironment:${NO_STARTUP_FOCUS_ENV} string 1`, plistPath]],
+  ]);
 });
 
 // ── K1 / K2 的源码级防线 ─────────────────────────────────────────────────────────────
