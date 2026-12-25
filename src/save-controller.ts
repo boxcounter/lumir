@@ -1177,13 +1177,25 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     promptedRecords.clear();
   }
 
+  /** 一份待处理记录（后端 recovery_list 的元素）。 */
+  interface PendingRecord {
+    path: string;
+    token: string;
+  }
+
+  /** 正在处理（恢复 / 丢弃在途）的路径：同路径两条提示同时动作时，后到的不并发执行，
+   *  避免较旧的异步结果覆盖较新的处置。被挡下的动作重新挂回提示，不丢。 */
+  const recoveryBusy = new Set<string>();
+
+  const recordKey = (record: PendingRecord): string => `${record.path}\u0000${record.token}`;
+
   async function checkRecovery(): Promise<void> {
     removeRecoveryPrompts();
     // 应答归属：vault 复位之后旧 vault 的枚举结果不写进新 vault 的子条件；同一 vault 内
     // 启动检查与「重新检查」可以重叠，只接收最新一次枚举的结果（评审 P1-2）。
     const generation = serial;
     const request = ++recoveryCheckSeq;
-    let pending: Array<{ path: string; token: string }>;
+    let pending: PendingRecord[];
     try {
       pending = await recoveryList();
       if (generation !== serial || request !== recoveryCheckSeq) return;
@@ -1202,28 +1214,73 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       }
       return;
     }
-    // 提示绑定具体记录（path + token）；同一记录只弹一次（同路径两份待处理各自一条）。
+    // 同路径的记录按后端顺序（较早在前）编号：两份时文案分「较早 / 较新」，否则装配层按
+    // 同文案去重会把两条合成一条；单份沿用原文案。
+    const byPath = new Map<string, PendingRecord[]>();
     for (const record of pending) {
-      const key = `${record.path}\u0000${record.token}`;
-      if (promptedRecords.has(key)) continue;
-      promptedRecords.set(key, showRecoveryPrompt(record.path, record.token, key));
+      const list = byPath.get(record.path) ?? [];
+      if (!list.some((r) => r.token === record.token)) list.push(record);
+      byPath.set(record.path, list);
+    }
+    const vault = vaultSeq;
+    for (const list of byPath.values()) {
+      list.forEach((record, index) => {
+        const label: CopyKey = list.length < 2 ? "D57" : index === 0 ? "D1554" : "D1555";
+        showRecoveryPrompt(record, label, vault);
+      });
     }
   }
 
-  /** 残留备份提示：sticky，绑定发起时的装载代次与那份具体记录。 */
-  function showRecoveryPrompt(path: string, token: string, key: string): HTMLElement {
-    const vault = vaultSeq;
+  /** 残留备份提示：sticky，绑定发起时的装载代次与那份具体记录（同一记录只挂一条）。
+   *  装配层点击动作时会先撤下 DOM，所以动作没有闭环（失败 / 被挡 / 停止）时必须重新挂出，
+   *  用户才能继续处理该记录。 */
+  function showRecoveryPrompt(record: PendingRecord, label: CopyKey, vault: number): void {
+    if (vault !== vaultSeq) return;
+    const key = recordKey(record);
+    const previous = promptedRecords.get(key);
+    if (previous !== undefined) {
+      previous.remove();
+      recoveryPrompts.delete(previous);
+    }
+    const reshow = (): void => showRecoveryPrompt(record, label, vault);
     const el = toast(
-      t("D57", { path }),
+      t(label, { path: record.path }),
       [
-        { label: t("D58"), run: () => void restoreBackup(path, token, vault, el) },
-        { label: t("D59"), run: () => void discardBackup(path, token, vault, el) },
+        { label: t("D58"), run: () => void runRecoveryAction(record, vault, el, reshow, restoreBackup) },
+        { label: t("D59"), run: () => void runRecoveryAction(record, vault, el, reshow, discardBackup) },
       ],
       true,
     );
     recoveryPrompts.add(el);
-    void key;
-    return el;
+    promptedRecords.set(key, el);
+  }
+
+  /** 动作的统一外壳：过期装载直接作废；同路径已有动作在途则不并发、挂回提示；动作返回
+   *  false（未闭环）挂回提示，返回 true（已恢复 / 已丢弃 / 记录已不存在）撤下。 */
+  async function runRecoveryAction(
+    record: PendingRecord,
+    vault: number,
+    el: HTMLElement,
+    reshow: () => void,
+    action: (record: PendingRecord, vault: number) => Promise<boolean>,
+  ): Promise<void> {
+    if (vault !== vaultSeq) return dropPrompt(el);
+    if (switching || recoveryBusy.has(record.path)) {
+      reshow();
+      return;
+    }
+    recoveryBusy.add(record.path);
+    let settled = false;
+    try {
+      settled = await action(record, vault);
+    } catch {
+      settled = false;
+    } finally {
+      recoveryBusy.delete(record.path);
+    }
+    if (vault !== vaultSeq) return dropPrompt(el);
+    if (settled) dropPrompt(el);
+    else reshow();
   }
 
   function dropPrompt(el: HTMLElement): void {
@@ -1233,76 +1290,78 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
   }
 
   /** 恢复（change preserve-vault-handoff-dec25）：正文与基准来自同一次读取；缺基准按哨兵保持
-   *  冲突。等待前后都复核装载、记录、目标文档与编辑状态——已有修改或期间发生新编辑都停止
-   *  恢复，不覆盖任何未保存内容。记录在恢复内容被保存或被可靠备份接手前保留（精确 token）。 */
-  async function restoreBackup(path: string, token: string, vault: number, el: HTMLElement): Promise<void> {
-    if (vault !== vaultSeq || switching) return dropPrompt(el);
+   *  冲突。读取前、读取后、打开后三处复核装载、记录、目标文档与编辑状态——已有修改或期间
+   *  发生新编辑都停止，不覆盖任何未保存内容。记录在恢复内容被保存或被带 token 的工作备份
+   *  可靠接手前保留。返回是否闭环（false ⇒ 提示挂回，用户可继续处理该记录）。 */
+  async function restoreBackup(record: PendingRecord, vault: number): Promise<boolean> {
+    const { path, token } = record;
     if (isDirty(path)) {
       toast(t("D1548"), [], false, "error");
-      return;
+      return false;
     }
     const before = sessionOf(path);
     const beforeEpoch = epochOf(path);
     const beforeDoc = before?.state.doc;
+    const unchanged = (): boolean =>
+      sessionOf(path) === before &&
+      epochOf(path) === beforeEpoch &&
+      (before === undefined || (before.state.doc === beforeDoc && !before.dirty));
     let entry: { content: string; base_revision: string | null } | null;
     try {
       entry = await recoveryLoad(path, token);
     } catch (e) {
-      if (vault !== vaultSeq) return;
-      toast(errorText(e), [], false, "error");
-      return;
+      if (vault === vaultSeq) toast(errorText(e), [], false, "error");
+      return false;
     }
-    if (vault !== vaultSeq || switching) return dropPrompt(el);
+    if (vault !== vaultSeq || switching) return false;
     if (entry === null) {
-      dropPrompt(el);
       toast(t("D1549"));
-      return;
+      return true; // 记录已不在：这条提示没有可处理的对象了
     }
-    // 读取期间目标被编辑 / 重开 / 关闭：停止（旧值不得回填新文档）。
-    if (
-      sessionOf(path) !== before ||
-      epochOf(path) !== beforeEpoch ||
-      (before !== undefined && (before.state.doc !== beforeDoc || before.dirty))
-    ) {
+    if (!unchanged()) {
       toast(t("D1548"), [], false, "error");
-      return;
+      return false;
     }
+    let session = before;
     if (before === undefined) {
-      // 原来未打开：在新标签打开，不就地替换用户正看着的另一份文件；跟踪本次打开产生的文档。
+      // 原来未打开：新开固定标签，不就地替换用户正看着的另一份文件。
       const opened = await deps.openFile(path, "pinned");
-      if (!opened || vault !== vaultSeq || switching) return;
-    }
-    const session = sessionOf(path);
-    if (session === undefined || saveBaseline(path) === null) return;
-    // 打开后再核：本次装载之后的新编辑优先。
-    if (session.dirty || (before !== undefined && (session !== before || epochOf(path) !== beforeEpoch))) {
+      if (!opened || vault !== vaultSeq || switching) return false;
+      session = sessionOf(path);
+      // 打开后复查：本次打开产生的必须是一份干净的新文档（打开前它不存在，不能与旧值比较）。
+      if (session === undefined || session.dirty) {
+        toast(t("D1548"), [], false, "error");
+        return false;
+      }
+    } else if (!unchanged()) {
       toast(t("D1548"), [], false, "error");
-      return;
+      return false;
     }
+    if (session === undefined || saveBaseline(path) === null) return false;
     revisions.set(path, entry.base_revision ?? UNKNOWN_BASE_REVISION);
     restoredRecords.set(path, { token, epoch: epochOf(path) });
     if (session !== editor.activeSession()) editor.activateSession(session);
     const target = editor.view.state;
     editor.view.dispatch({
       changes: { from: 0, to: target.doc.length, insert: entry.content },
+      // 事务层兜底按 annotation 点名豁免（change propose-table-selection-shape-dec09 tasks 6.1d）。
       annotations: backupRestore.of(true),
     });
-    dropPrompt(el);
     toast(t("D60"), [], false, "success");
+    return true;
   }
 
-  /** 丢弃：只清提示指向的那份精确记录，不碰同路径后来的工作备份。 */
-  async function discardBackup(path: string, token: string, vault: number, el: HTMLElement): Promise<void> {
-    if (vault !== vaultSeq || switching) return dropPrompt(el);
+  /** 丢弃：只清提示指向的那份精确记录，不碰同路径后来的工作备份。失败 ⇒ 提示挂回。 */
+  async function discardBackup(record: PendingRecord, vault: number): Promise<boolean> {
     try {
-      await recoveryDiscard(path, token);
-      if (vault !== vaultSeq) return;
-      dropPrompt(el);
-      toast(t("D61"), [], false, "success");
+      await recoveryDiscard(record.path, record.token);
     } catch (e) {
-      if (vault !== vaultSeq) return;
-      toast(errorText(e), [], false, "error");
+      if (vault === vaultSeq) toast(errorText(e), [], false, "error");
+      return false;
     }
+    if (vault !== vaultSeq) return false;
+    toast(t("D61"), [], false, "success");
+    return true;
   }
 
   // 文档内容变化 → 崩溃备份 debounce。M149 起由内核的 onDocChanged 回调提供（原先

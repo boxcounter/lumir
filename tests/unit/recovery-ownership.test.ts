@@ -12,6 +12,12 @@ const flush = async () => {
   for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
+/** 装配层的点击语义：按钮先撤下提示 DOM，再调用动作（main.ts 的 showToast）。 */
+function click(prompt: { actions: Array<{ run(): void }>; element: HTMLElement }, index: number): void {
+  prompt.element.remove();
+  prompt.actions[index]!.run();
+}
+
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
@@ -84,7 +90,7 @@ test("提示按记录去重：同路径两份待处理各一条，重复枚举�
 test("丢弃只清提示指向的那份精确记录，提示撤下", async () => {
   const rig = createOwnershipRig([{ path: "a.md", token: "old", content: "旧", base: "r0" }]);
   await rig.controller.checkRecovery();
-  rig.prompts()[0]!.actions[1]!.run();
+  click(rig.prompts()[0]!, 1);
   await flush();
   assert.deepEqual(rig.backend.argsOf("recovery_discard"), [{ path: "a.md", token: "old", generation: 0 }]);
   assert.equal(rig.prompts().length, 0);
@@ -95,7 +101,7 @@ test("恢复：正文与基准一次读；原未打开的目标新开固定标�
   rig.editor.open("other.md", "别的文件");
   rig.controller.noteOpened("other.md", "ro");
   await rig.controller.checkRecovery();
-  rig.prompts()[0]!.actions[0]!.run();
+  click(rig.prompts()[0]!, 0);
   await flush();
   assert.deepEqual(rig.opened, [{ path: "a.md", intent: "pinned" }]);
   assert.equal(rig.backend.countOf("recovery_load"), 1);
@@ -111,7 +117,7 @@ test("恢复：正文与基准一次读；原未打开的目标新开固定标�
 test("恢复：缺基准按哨兵保存必冲突，不吸收当前磁盘版本", async () => {
   const rig = createOwnershipRig([{ path: "a.md", token: "old", content: "备份", base: null }]);
   await rig.controller.checkRecovery();
-  rig.prompts()[0]!.actions[0]!.run();
+  click(rig.prompts()[0]!, 0);
   await flush();
   rig.backend.handle("document_save", (args: { expected_revision: string }) => {
     assert.notEqual(args.expected_revision, "r-open");
@@ -126,7 +132,7 @@ test("恢复：openFile 返回 false 即停止，不回填、不清记录", asyn
   const rig = createOwnershipRig([{ path: "a.md", token: "old", content: "备份", base: "r0" }]);
   rig.state.openResult = false;
   await rig.controller.checkRecovery();
-  rig.prompts()[0]!.actions[0]!.run();
+  click(rig.prompts()[0]!, 0);
   await flush();
   assert.equal(rig.editor.handle.sessionForPath("a.md"), undefined);
   assert.equal(rig.backend.countOf("recovery_discard"), 0);
@@ -139,7 +145,7 @@ test("恢复：目标已有未保存修改即停止（D1548），正文与记录
   rig.controller.noteOpened("a.md", "r1");
   rig.editor.edit("a.md", "用户新输入");
   await rig.controller.checkRecovery();
-  rig.prompts()[0]!.actions[0]!.run();
+  click(rig.prompts()[0]!, 0);
   await flush();
   assert.equal(rig.editor.handle.sessionForPath("a.md")!.state.doc.toString(), "用户新输入");
   assert.ok(rig.toasts.texts().includes(t("D1548")));
@@ -156,7 +162,7 @@ test("恢复：读取在途期间用户编辑 ⇒ 停止，不覆盖新输入", 
   rig.editor.open("a.md", "原文");
   rig.controller.noteOpened("a.md", "r1");
   await rig.controller.checkRecovery();
-  rig.prompts()[0]!.actions[0]!.run();
+  click(rig.prompts()[0]!, 0);
   await flush();
   rig.editor.edit("a.md", "等待中输入");
   load.resolve({ content: "备份", base_revision: "r0" });
@@ -174,7 +180,7 @@ test("恢复：读取在途期间同路径被重开 ⇒ 停止，旧值不回填
   rig.editor.open("a.md", "原文");
   rig.controller.noteOpened("a.md", "r1");
   await rig.controller.checkRecovery();
-  rig.prompts()[0]!.actions[0]!.run();
+  click(rig.prompts()[0]!, 0);
   await flush();
   rig.editor.open("a.md", "重开后的内容");
   rig.controller.noteOpened("a.md", "r2");
@@ -188,7 +194,7 @@ test("恢复：记录已变（读回 null）⇒ D1549，提示撤下", async () 
   const rig = createOwnershipRig();
   rig.backend.handle("recovery_list", () => [{ path: "a.md", token: "gone" }]);
   await rig.controller.checkRecovery();
-  rig.prompts()[0]!.actions[0]!.run();
+  click(rig.prompts()[0]!, 0);
   await flush();
   assert.ok(rig.toasts.texts().includes(t("D1549")));
   assert.equal(rig.prompts().length, 0);
@@ -200,8 +206,8 @@ test("迟到提示：换库（含同库重开）后旧提示的恢复 / 丢弃�
   const stale = rig.toasts.live().at(-1)!;
   rig.controller.noteVaultReset();
   rig.backend.reset();
-  stale.actions[1]!.run();
-  stale.actions[0]!.run();
+  click(stale, 1);
+  click(stale, 0);
   await flush();
   assert.equal(rig.backend.countOf("recovery_discard"), 0);
   assert.equal(rig.backend.countOf("recovery_load"), 0);
@@ -212,7 +218,7 @@ test("恢复后接手：工作备份携带 restored_token；成功后保存不�
   try {
     const rig = createOwnershipRig([{ path: "a.md", token: "old", content: "备份", base: "r0" }]);
     await rig.controller.checkRecovery();
-    rig.prompts()[0]!.actions[0]!.run();
+    click(rig.prompts()[0]!, 0);
     await flush();
     mock.timers.tick(2000);
     await flush();
@@ -239,7 +245,7 @@ test("恢复后接手：备份写失败时旧记录不退出；保存成功后�
       throw { code: "recovery_write_failed", message: "磁盘满" };
     });
     await rig.controller.checkRecovery();
-    rig.prompts()[0]!.actions[0]!.run();
+    click(rig.prompts()[0]!, 0);
     await flush();
     mock.timers.tick(2000);
     await flush();
@@ -414,4 +420,95 @@ test("另存为新文件：await openFile 的结果；期间换库不再写入",
   snap.resolve({ content: "", revision: "r-new" });
   await flush();
   assert.equal(rig.backend.countOf("document_save"), 0, "旧装载的另存不得写进新库");
+});
+
+test("同路径两份记录：按后端顺序分「较早 / 较新」文案，避免同文案去重合并；单份沿用原文案", async () => {
+  const rig = createOwnershipRig([
+    { path: "a.md", token: "old", content: "旧", base: "r0" },
+    { path: "a.md", token: "work", content: "新", base: "r0" },
+    { path: "b.md", token: "only", content: "B", base: "r0" },
+  ]);
+  await rig.controller.checkRecovery();
+  assert.deepEqual(rig.prompts().map((p) => p.text), [
+    t("D1554", { path: "a.md" }),
+    t("D1555", { path: "a.md" }),
+    t("D57", { path: "b.md" }),
+  ]);
+});
+
+test("丢弃失败：提示重新挂出，用户可继续处理同一记录", async () => {
+  const rig = createOwnershipRig([{ path: "a.md", token: "old", content: "旧", base: "r0" }]);
+  let fail = true;
+  rig.backend.handle("recovery_discard", () => {
+    if (fail) throw { code: "recovery_discard_failed", message: "删除失败" };
+  });
+  await rig.controller.checkRecovery();
+  click(rig.prompts()[0]!, 1);
+  await flush();
+  assert.equal(rig.prompts().length, 1, "失败后动作不得丢失");
+  fail = false;
+  click(rig.prompts()[0]!, 1);
+  await flush();
+  assert.equal(rig.prompts().length, 0);
+  assert.equal(rig.backend.argsOf("recovery_discard").filter((a) => a.token === "old").length, 2);
+});
+
+test("恢复停止（D1548）后提示挂回；处理完当前修改可再恢复同一记录", async () => {
+  const rig = createOwnershipRig([{ path: "a.md", token: "old", content: "备份", base: "r0" }]);
+  rig.editor.open("a.md", "原文");
+  rig.controller.noteOpened("a.md", "r1");
+  rig.editor.edit("a.md", "改");
+  await rig.controller.checkRecovery();
+  click(rig.prompts()[0]!, 0);
+  await flush();
+  assert.equal(rig.prompts().length, 1);
+  rig.editor.edit("a.md", "原文");
+  click(rig.prompts()[0]!, 0);
+  await flush();
+  assert.equal(rig.editor.handle.sessionForPath("a.md")!.state.doc.toString(), "备份");
+  assert.equal(rig.prompts().length, 0);
+  rig.controller.noteVaultReset();
+});
+
+test("同路径两条同时动作：后到的不并发执行、挂回提示，旧异步结果不覆盖", async () => {
+  const rig = createOwnershipRig();
+  const load = deferred<{ content: string; base_revision: string | null } | null>();
+  rig.backend.handle("recovery_list", () => [
+    { path: "a.md", token: "old" },
+    { path: "a.md", token: "work" },
+  ]);
+  rig.backend.handle("recovery_load", () => load.promise);
+  await rig.controller.checkRecovery();
+  const [older, newer] = rig.prompts();
+  click(older!, 0); // 恢复较早那份，读取在途
+  await flush();
+  click(newer!, 1); // 同时丢弃较新那份：不得并发
+  await flush();
+  assert.equal(rig.backend.countOf("recovery_discard"), 0);
+  assert.ok(rig.prompts().some((p) => p.text === t("D1555", { path: "a.md" })), "被挡下的记录提示仍在");
+  load.resolve({ content: "较早内容", base_revision: "r0" });
+  await flush();
+  assert.equal(rig.editor.handle.sessionForPath("a.md")!.state.doc.toString(), "较早内容");
+  assert.deepEqual(rig.prompts().map((p) => p.text), [t("D1555", { path: "a.md" })]);
+  rig.controller.noteVaultReset();
+});
+
+test("打开后复查：本次打开产生的文档已脏则停止，提示挂回", async () => {
+  const rig = createOwnershipRig([{ path: "a.md", token: "old", content: "备份", base: "r0" }]);
+  rig.state.disk.set("a.md", "盘上");
+  const handle = rig.editor.handle as unknown as { sessionForPath(p: string): { dirty: boolean } | undefined };
+  const original = handle.sessionForPath.bind(handle);
+  let dirtyAfterOpen = true;
+  handle.sessionForPath = (p) => {
+    const session = original(p);
+    if (session !== undefined && dirtyAfterOpen && rig.opened.length > 0) session.dirty = true;
+    return session;
+  };
+  await rig.controller.checkRecovery();
+  click(rig.prompts()[0]!, 0);
+  await flush();
+  dirtyAfterOpen = false;
+  assert.ok(rig.toasts.texts().includes(t("D1548")));
+  assert.equal(rig.prompts().length, 1);
+  rig.controller.noteVaultReset();
 });
