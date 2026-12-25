@@ -1449,3 +1449,80 @@ pageTest("只读会话不拦截：HTML-only + 非空选区文档与选区都不�
   expect(await bodyState(page)).toEqual(before);
   expect((await bodyState(page)).doc).toBe("alpha beta\n");
 });
+
+// 图片落盘期间前台文档被换掉（同一标签换文件、A→B→A）：插入、命名与错误提示都只属于粘贴时的那次装载。
+// 反向用例：同一文档继续输入仍须插入（保留实时选区）。
+function vaultWithTwo(): VaultFixture {
+  const files = { "a.md": "alpha-doc\n", "b.md": "bravo-doc\n" };
+  return {
+    entries: Object.entries(files).map(([path, text]) => ({ path, kind: "file" as const, size: text.length, mtime_ms: 0 })),
+    files,
+    links: {},
+  };
+}
+
+async function holdImageWrite(page: Page, failWith?: string) {
+  return page.evaluateHandle((fail) => {
+    const api = (window as any).__TAURI_INTERNALS__;
+    const invoke = api.invoke;
+    const names: unknown[] = [];
+    let started!: () => void;
+    let release!: () => void;
+    const writing = new Promise<void>((resolve) => { started = resolve; });
+    const resume = new Promise<void>((resolve) => { release = resolve; });
+    api.invoke = async (cmd: string, args: unknown) => {
+      if (cmd === "fs_write_attachment") {
+        started();
+        await resume;
+        if (fail) throw new Error(fail);
+      }
+      if (cmd === "attachment_semantic_name") names.push(args);
+      return invoke(cmd, args);
+    };
+    return { writing, release, names };
+  }, failWith);
+}
+
+async function openTwoFiles(page: Page): Promise<void> {
+  await stubTauri(page, vaultWithTwo());
+  await stubPasteWrites(page);
+  await page.goto("/");
+  await page.locator('.ft-row[title="a.md"]').click();
+  await expect(page.locator(".modeline-path")).toHaveText("a.md");
+}
+
+for (const route of ["换到另一文件", "A→B→A"] as const) {
+  pageTest(`图片落盘期间文档换了装载：不插入、不命名、不报旧错：${route}`, async (page) => {
+    await openTwoFiles(page);
+    const pending = await holdImageWrite(page, "OLD-DOC-ERROR");
+    await setBodySelection(page, 5);
+    await dispatchPaste(page, bodySelector, { image: { type: "image/png", bytes: PNG_BYTES } });
+    await pending.evaluate((p) => p.writing);
+    await page.locator('.ft-row[title="b.md"]').click();
+    await expect(page.locator(".modeline-path")).toHaveText("b.md");
+    if (route === "A→B→A") {
+      await page.locator('.ft-row[title="a.md"]').click();
+      await expect(page.locator(".modeline-path")).toHaveText("a.md");
+    }
+    const before = (await bodyState(page)).doc;
+    await pending.evaluate((p) => p.release());
+    await page.waitForTimeout(300);
+    expect((await bodyState(page)).doc).toBe(before);
+    expect(before.includes("![[")).toBe(false);
+    expect(await pending.evaluate((p) => p.names)).toEqual([]);
+    await expect(page.locator(".toast, [role=alert]").filter({ hasText: "OLD-DOC-ERROR" })).toHaveCount(0);
+  });
+}
+
+pageTest("图片落盘期间同一文档继续输入：仍按最新选区插入", async (page) => {
+  await openTwoFiles(page);
+  const pending = await holdImageWrite(page);
+  await setBodySelection(page, 5);
+  await dispatchPaste(page, bodySelector, { image: { type: "image/png", bytes: PNG_BYTES } });
+  await pending.evaluate((p) => p.writing);
+  await page.keyboard.insertText("X");
+  await pending.evaluate((p) => p.release());
+  await expect.poll(async () => (await bodyState(page)).doc).toContain("![[pasted-0123456789abcdef.webp]]");
+  expect((await bodyState(page)).doc.startsWith("alphaX")).toBe(true);
+});
+

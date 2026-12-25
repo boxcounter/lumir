@@ -3099,6 +3099,12 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
    * 选区，用户在等待期间继续键入也安全）。任一步失败走 `port.toast`——MUST NOT 静默失败、
    * MUST NOT 插入引用留下破图。
    */
+  /** 文档装载代数：每次 `reloadSession` 装载（打开 / 同标签换文件 / 外部重载 / 恢复备份）加一。
+   *  粘贴落盘期间的异步段按它判「还是不是粘贴时的那份文档」：同一会话对象可被换成别的文件，
+   *  A→B→A 回到同路径也是新的装载，只比会话对象或路径都会放过。同文档继续输入不改它。 */
+  const docLoadGeneration = new WeakMap<EditorSession, number>();
+  const loadGenerationOf = (session: EditorSession): number => docLoadGeneration.get(session) ?? 0;
+
   async function pasteImage(
     view: EditorView,
     session: EditorSession,
@@ -3106,6 +3112,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
   ): Promise<void> {
     const port = pasteImagePort;
     if (port === null) return;
+    const pasteGeneration = loadGenerationOf(session);
     try {
       // 命名只取粘贴瞬间的内容。保留 CodeMirror 不可变快照，不在粘贴热路径复制全文。
       const notePath = session.path;
@@ -3115,7 +3122,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       const written = await writePastedImage(port, attachmentDirOf(notePath), blob);
       // 落盘期间前台会话可能已换（切标签 / 关标签）：换过就不插——插进别的文档比不插更糟。
       // 图片本身已落盘（内容寻址，重贴即去重命中），不构成「半截状态」。
-      if (active !== session) return;
+      // 同一会话被换成别的文件（含 A→B→A）同样不插：以装载代数判，不以光标或路径判。
+      if (active !== session || loadGenerationOf(session) !== pasteGeneration) return;
       // 落盘期间选区变成了 cell 矩形 / 跨表格边界（tasks 6.1d 的竞态）：不插，给一句说明；图片文件留作附件。
       if (!view.state.selection.main.empty && selectionShape(view.state).kind !== "linear") {
         tableEditNotice?.(t("D1168"));
@@ -3137,7 +3145,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       });
       if (task !== null) port.name?.(task);
     } catch (error) {
-      port.toast(error);
+      // 文档已换装载：旧文档的失败不报给新文档。
+      if (active === session && loadGenerationOf(session) === pasteGeneration) port.toast(error);
     }
   }
 
@@ -4030,6 +4039,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       // vault 外只读会话恒不可编辑——三处重算的同一表达式（design §5.2）。
       const emptyWorkspace = path === undefined;
       const editable = !session.external && !emptyWorkspace && isEditablePath(path);
+      docLoadGeneration.set(session, loadGenerationOf(session) + 1);
       session.path = path;
       session.mode = mode;
       session.editable = editable;
