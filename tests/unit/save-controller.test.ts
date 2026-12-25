@@ -353,7 +353,7 @@ test("备份生命周期：内容回到磁盘基线（撤销 / 重做）即清�
   }
 });
 
-test("备份生命周期：切换 vault（放弃修改）清除被放弃标签的备份", async () => {
+test("备份生命周期：vault 复位只清内存，不按相对路径删备份（源库清理归切换提交）", async () => {
   const rig = createRig();
   rig.editor.open("a.md", "# A");
   rig.controller.noteOpened("a.md", "rev-1");
@@ -364,10 +364,10 @@ test("备份生命周期：切换 vault（放弃修改）清除被放弃标签�
 
   rig.controller.noteVaultReset();
 
-  assert.deepEqual(
-    rig.backend.argsOf("recovery_discard").map((args) => args.path),
-    ["a.md"],
-    "切 vault 会作废全部标签：被放弃的 dirty 内容连备份一起清，干净的标签不必清",
+  assert.equal(
+    rig.backend.countOf("recovery_discard"),
+    0,
+    "复位时后端可能已换到新库：按相对路径删会删错同名备份（change preserve-vault-handoff-dec25）",
   );
   assert.equal(rig.editor.handle.sessionForPath("a.md")!.dirty, true);
 });

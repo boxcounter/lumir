@@ -64,7 +64,6 @@ export function installBackend(): FakeBackend {
   handlers.set("recovery_discard", () => undefined);
   handlers.set("recovery_list", () => []);
   handlers.set("recovery_load", () => null);
-  handlers.set("recovery_base_revision", () => null);
 
   const host = globalThis as unknown as Record<string, unknown>;
   host.window = globalThis;
@@ -345,6 +344,7 @@ export function createRig(): Rig {
     openFile: async (path, intent) => {
       deps.opened.push({ path, intent });
       editor.open(path, "");
+      return true;
     },
     invalidateResolve: () => void (deps.invalidateResolveCalls += 1),
     showEditor: () => void (deps.showEditorCalls += 1),

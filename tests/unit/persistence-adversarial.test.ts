@@ -492,7 +492,8 @@ test("保存 I2：延迟写期间继续编辑——旧写成功只推进基准�
   await rig.deck.waitFor("document_save");
   assert.deepEqual(
     rig.deck.held("document_save")[0]!.args,
-    { path: "a.md", expected_revision: "rev:a.md:0", content: "# A + 第一笔" },
+    // generation 由 src/ipc.ts 按当前装载注入（替身未打开库，视为 0）。
+    { path: "a.md", expected_revision: "rev:a.md:0", content: "# A + 第一笔", generation: 0 },
     "第一笔保存的内容与 CAS 基准都是当时的现场",
   );
 
@@ -828,9 +829,13 @@ function createRecoveryRig(files: Record<string, string>): RecoveryRig {
     files: new Map(Object.entries(files).map(([path, content]) => [path, { content, revision: `rev:${path}:0` }])),
     backups: new Map(),
   };
-  backend.handle("recovery_list", () => [...disk.backups.keys()]);
-  backend.handle("recovery_load", (args) => disk.backups.get(args.path)?.content ?? null);
-  backend.handle("recovery_base_revision", (args) => disk.backups.get(args.path)?.baseRevision ?? null);
+  // 单记录替身：token 固定为 "t:<path>"（双记录语义归 recovery-ownership.test.ts）。
+  backend.handle("recovery_list", () => [...disk.backups.keys()].map((path) => ({ path, token: `t:${path}` })));
+  backend.handle("recovery_load", (args) => {
+    const entry = disk.backups.get(args.path);
+    if (entry === undefined || args.token !== `t:${args.path}`) return null;
+    return { content: entry.content, base_revision: entry.baseRevision };
+  });
   backend.handle("recovery_backup", (args) => {
     disk.backups.set(args.path, { content: args.content, baseRevision: args.base_revision });
   });
@@ -852,6 +857,7 @@ function createRecoveryRig(files: Record<string, string>): RecoveryRig {
       editor.open(path, file.content);
       // 生产链路：装载后登记 CAS 基准（noteOpened 的调用点是读快照成功的装配层）。
       controller.noteOpened(path, file.revision);
+      return true;
     },
     invalidateResolve: () => {},
     showEditor: () => {},

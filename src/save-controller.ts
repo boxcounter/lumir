@@ -31,7 +31,6 @@ import {
   fsReadSnapshot,
   isCommandError,
   recoveryBackup,
-  recoveryBaseRevision,
   recoveryDiscard,
   recoveryLoad,
   recoveryList,
@@ -99,7 +98,9 @@ export interface SaveControllerDeps {
    *  **不带 kind**：这两条链路打开的落点由「已创建/已存在的 vault 相对路径」唯一确定，
    *  文件分类是扩展名注册表的事——由装配层用 `openKind(path)` 现取（同一真源，
    *  MUST NOT 让本模块按 md / 非 md 各判一次；M130 的 `"md"` 硬编码正是这类错配）。 */
-  openFile: (path: string, intent?: OpenIntent) => Promise<void>;
+  /** 返回是否真的打开了目标（被守卫拦下 / 读失败 / 被更新的打开请求取代都为 false）。
+   *  恢复与另存链路据此决定是否继续写入，MUST NOT 只看 await 是否结束。 */
+  openFile: (path: string, intent?: OpenIntent) => Promise<boolean>;
   /** wikilink 解析缓存整批失效（内容/来源已换）。 */
   invalidateResolve: () => void;
   /** 撤下「暂不支持预览」覆盖层（重载成功后）。 */
@@ -155,6 +156,13 @@ export interface SaveController {
   noteOpened(path: string, revision: string | undefined): void;
   /** vault 装载 / 复位：清空全部文档的展示状态、世代自增、撤下暂停态、定时器与恢复提示。 */
   noteVaultReset(): void;
+  /** 切 vault 提交前的最终段（change preserve-vault-handoff-dec25）：有保存在途即返回 false；
+   *  否则抑制新的备份 / 保存 / 备份删除 / 恢复与外部变更动作，并排净已在途的备份写入与删除。
+   *  返回 true 后旧 vault 不再产生新的写入，直到 noteVaultReset（已提交）或 abortVaultSwitch。 */
+  prepareVaultSwitch(): Promise<boolean>;
+  /** 切换未提交（取消 / 目标失败 / 期间有新编辑）：解除抑制，补做期间推迟的备份删除，并给
+   *  仍 dirty 的路径立即补一份备份。幂等。 */
+  abortVaultSwitch(): void;
   /** 手动保存（Cmd+S）：只存**前台**标签；当前文档不可保存而又有修改时必须给出可见
    *  反馈，MUST NOT 静默。 */
   save(): Promise<void>;
@@ -285,6 +293,23 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
   let backupsSuppressed = false;
   /** 崩溃备份恢复提示的浮条（换 vault 时整批撤下，避免提示指向旧 vault）。 */
   const recoveryPrompts = new Set<HTMLElement>();
+  /** 装载代次（前端视角）：noteVaultReset 推进。跨等待的恢复 / 外部变更 / sticky 动作按它判
+   *  「还是不是发起时那一次装载」——同库重开同样推进（同一路径是不同的装载）。 */
+  let vaultSeq = 0;
+  /** 切 vault 最终段：见 prepareVaultSwitch。 */
+  let switching = false;
+  /** 切换最终段内被推迟的备份删除（只清本代工作备份）：中止时补做，提交时由切换清理负责。 */
+  const deferredForgets = new Set<string>();
+  /** 在途的备份删除：切换最终段要等它们结束，旧删除不得穿过提交点。 */
+  const discardInFlight = new Set<Promise<void>>();
+  /** path → 已恢复进缓冲、尚未被接手的待恢复记录（token 精确指向那份记录）与装载世代。
+   *  保存成功后按 token 丢弃；带 restored_token 的备份写成功即视为可靠接手（后端负责）。 */
+  const restoredRecords = new Map<string, { token: string; epoch: number }>();
+  /** path → 外部变更处理序号：同一路径的多次通知只让最新一次的读数生效（乱序 / 同名重开保护）。 */
+  const externalReads = new Map<string, number>();
+  let externalSeq = 0;
+  /** 恢复提示按记录（path + token）去重：同一记录不重复弹。 */
+  const promptedRecords = new Map<string, HTMLElement>();
 
   // ---------------------------------------------------------------------------
   // 按路径的会话访问（保存链路的全部「这是哪份文档」判定都经这里）
@@ -453,7 +478,57 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     // 不得在这之后把已 clean 的路径重新标成失败（与 P1-1 同一条请求世代纪律）。
     beginBackupRequest(path);
     clearBackupFailed(path);
-    void recoveryDiscard(path).catch(() => {});
+    // 切换最终段：删除推迟（提交后由切换清理负责源库，中止时补做），不得穿过提交点。
+    if (switching) {
+      deferredForgets.add(path);
+      return;
+    }
+    trackDiscard(recoveryDiscard(path));
+  }
+
+  /** 登记一次在途的备份删除（失败只作罢），切换最终段据此排净。 */
+  function trackDiscard(request: Promise<void>): void {
+    const task = request.catch(() => {});
+    discardInFlight.add(task);
+    void task.then(() => void discardInFlight.delete(task));
+  }
+
+  /** 恢复内容已被成功保存：那份待恢复记录按精确 token 退出（只在同一装载世代内成立）。 */
+  function releaseRestored(path: string, epoch: number): void {
+    const record = restoredRecords.get(path);
+    if (record === undefined || record.epoch !== epoch) return;
+    restoredRecords.delete(path);
+    if (switching) return; // 宁留不删：最终段不发删除，记录留待下次检查处理
+    trackDiscard(recoveryDiscard(path, record.token));
+  }
+
+  /** 切 vault 最终段（见接口注释）。检查与抑制同步完成，此后不再有新写入排入。 */
+  async function prepareVaultSwitch(): Promise<boolean> {
+    if (switching || backupsSuppressed) return false;
+    if (saving.size > 0) return false;
+    switching = true;
+    for (const timer of timers.values()) window.clearTimeout(timer);
+    timers.clear();
+    const pending: Array<Promise<void>> = [...discardInFlight];
+    for (const tasks of backupInFlight.values()) pending.push(...tasks);
+    await Promise.all(pending);
+    // 等待期间登记的删除（备份收尾不会再发起删除，这里只是保险的第二轮）。
+    if (discardInFlight.size > 0) await Promise.all([...discardInFlight]);
+    return switching;
+  }
+
+  function abortVaultSwitch(): void {
+    if (!switching) return;
+    switching = false;
+    for (const path of deferredForgets) {
+      // 中止期间该路径又变脏：工作备份仍需要，不补删除。
+      if (!isDirty(path)) trackDiscard(recoveryDiscard(path));
+    }
+    deferredForgets.clear();
+    for (const session of editor.sessions()) {
+      const path = session.path;
+      if (path !== undefined && session.dirty && saveBaseline(path) !== null) trackBackup(path);
+    }
   }
 
   /** app 内改名（菜单改名，M244）后把按路径键控的状态迁到新键上——备份生命周期的**第五条**
@@ -483,6 +558,9 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       revisions.delete(from);
     }
     cancelBackupTimer(from); // 旧键的待写定时器随键一起作废（否则它到期后又落回旧路径）
+    // 待恢复记录挂在旧路径上：不随改名搬运、也不删（宁留不删，下次检查仍能处理）。
+    restoredRecords.delete(from);
+    restoredRecords.delete(to);
     forgetBackup(from);
     const session = sessionOf(to);
     if (session === undefined || !session.dirty) return;
@@ -593,6 +671,8 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     invalidateSaveResponses(path);
     revisions.set(path, revision);
     cancelBackupTimer(path);
+    // 新的一份文档：此前恢复进旧文档的记录不再由它接手（记录本身保留）。
+    restoredRecords.delete(path);
     // 这条路径上的文档换了一份：旧的备份失败描述的是上一代内容，随世代一起作废。
     // 备份请求序号一并推进（旧应答不再是最新请求）。
     beginBackupRequest(path);
@@ -601,12 +681,14 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
 
   function noteVaultReset(): void {
     ++serial;
-    // vault 复位会把全部标签一起作废，被放弃的 dirty 内容随之一并作废——它们的备份同步
-    // 清除，否则下次启动会追问「要不要恢复你刚明确放弃的内容」（切 vault 的
-    // 「放弃修改并切换」出口正走这条路径）。
-    for (const session of editor.sessions()) {
-      if (session.path !== undefined && session.dirty) forgetBackup(session.path);
-    }
+    ++vaultSeq;
+    // 复位只清内存（change preserve-vault-handoff-dec25）：此刻后端可能已换到新库，按相对路径
+    // 删除会删错同名备份。被明确放弃的源库记录由切换流程在提交时按源库清理（discard_paths）。
+    switching = false;
+    deferredForgets.clear();
+    discardInFlight.clear();
+    restoredRecords.clear();
+    externalReads.clear();
     revisions.clear();
     // vault 复位把每条路径上的文档都换掉了：旧应答的世代与在途租约一并清空。token 全局单调，
     // 清空后任何旧 finally 都不再匹配，撤不走新 vault 里新保存的标记（M847）。
@@ -658,6 +740,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
   /** 保存指定文档；返回「内存内容是否已完全落盘（dirty 已清除）」。唯一调用面是用户的
    *  显式动作（`⌘S` / 冲突处置的强制覆盖 / 切换 vault 的「保存并切换」）。 */
   async function saveDocument(path: string): Promise<boolean> {
+    if (switching) return false; // 切换最终段：不开始新的写入
     const expectedRevision = saveBaseline(path);
     if (expectedRevision === null) {
       if (isDirty(path)) reportUnsaveable();
@@ -667,6 +750,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     const content = contentOf(path);
     if (content === null) return false;
     const ticket = beginSave(path);
+    const restoredEpoch = ticket.epoch;
     try {
       const revision = await documentSave(path, expectedRevision, content);
       // 应答的归属（M847）：写入期间 vault 被切走、同路径被重新打开或被改名，这次应答都已
@@ -677,6 +761,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       if (contentOf(path) === content) {
         editor.markCleanOf(path, content);
         forgetBackup(path); // 保存成功即清除崩溃备份（幂等；dirty 转 clean 的订阅亦会清）
+        releaseRestored(path, restoredEpoch);
         toast(t("D235"), [], false, "success");
         return true;
       }
@@ -727,22 +812,31 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
   /** 保存冲突的恢复提示：两个动作分别对应「放弃本地」与「覆盖磁盘」。sticky：
    *  冲突在用户处置前不得自动消隐。 */
   function showConflictPrompt(path: string): void {
+    const owned = ownerCheck(path);
     toast(
       t("D94", { path, message: t("D41") }),
       [
-        { label: t("D42"), run: () => void discardAndReload(path) },
-        { label: t("D43"), run: () => void showForceSaveConfirm(path) },
+        { label: t("D42"), run: () => void (owned() && discardAndReload(path)) },
+        { label: t("D43"), run: () => void (owned() && showForceSaveConfirm(path)) },
       ],
       true,
     );
   }
 
+  /** 迟到 sticky 动作的归属判据：发起时的装载代次与路径世代都未变。 */
+  function ownerCheck(path: string): () => boolean {
+    const vault = vaultSeq;
+    const epoch = epochOf(path);
+    return () => !switching && vault === vaultSeq && epoch === epochOf(path);
+  }
+
   /** 强制覆盖的二次确认：文案必须明示将覆盖磁盘上较新的内容（M124 裁决）。 */
   function showForceSaveConfirm(path: string): void {
+    const owned = ownerCheck(path);
     toast(
       t("D237", { path }),
       [
-        { label: t("D238"), run: () => void forceSaveCurrentFile(path) },
+        { label: t("D238"), run: () => void (owned() && forceSaveCurrentFile(path)) },
         { label: t("D136"), run: () => {} },
       ],
       true,
@@ -754,7 +848,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
    * 拉取与写入之间再有外部修改则仍报冲突——同样升级为带动作的恢复提示
    *（M127：不再退化为自动消隐的纯文案 toast，用户可重试或放弃本地）。 */
   async function forceSaveCurrentFile(path: string): Promise<void> {
-    if (saving.has(path) || sessionOf(path) === undefined || saveBaseline(path) === null) return;
+    if (switching || saving.has(path) || sessionOf(path) === undefined || saveBaseline(path) === null) return;
     const content = contentOf(path);
     if (content === null) return;
     const ticket = beginSave(path);
@@ -769,6 +863,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       if (contentOf(path) === content) {
         editor.markCleanOf(path, content);
         forgetBackup(path);
+        releaseRestored(path, ticket.epoch);
         toast(t("D45"), [], false, "success");
       } else {
         toast(t("D239"), [], false, "success");
@@ -790,8 +885,9 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
 
   /** 保存目标已被外部删除：内存修改是最后副本，给出另存入口（M124）。 */
   function showNotFoundPrompt(path: string): void {
+    const owned = ownerCheck(path);
     toast(t("D94", { path, message: t("D47") }), [
-      { label: t("D48"), run: () => void saveAsNewFile(path) },
+      { label: t("D48"), run: () => void (owned() && saveAsNewFile(path)) },
     ], true);
   }
 
@@ -809,6 +905,8 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
    *  M149：就地替换前台标签（intent "current"）——另存的对象就是当前这份文档，
    *  原路径已被外部删除，没有理由为它再留一个标签。 */
   async function saveAsNewFile(fromPath: string): Promise<void> {
+    if (switching) return;
+    const vault = vaultSeq;
     const content = contentOf(fromPath);
     if (content === null) return;
     const markdown = fileClass(extensionOf(fromPath)) === "md";
@@ -818,13 +916,19 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
           ? (await wikilinkCreate(fromPath, `[[${markdownRecoveryName(fromPath, suffix)}]]`)).created
           : await createFile(recoveryCopyPath(fromPath, suffix));
         const snapshot = await fsReadSnapshot(created); // 空文件 revision 作 CAS 基准
+        if (vault !== vaultSeq) return; // 期间已换装载：不写进别的库
         await documentSave(created, snapshot.revision, content);
+        if (vault !== vaultSeq) return;
         // 缓冲内容已落到新文件，本地 dirty 处置完毕——否则随后的就地替换会把
         // 新文件标成「已修改」或让旧标签停在已删除文件上。
-        editor.markCleanOf(fromPath, content);
-        // 旧路径的备份随内容迁走（旧文件已被外部删除，其备份不再可恢复）。
-        forgetBackup(fromPath);
-        await deps.openFile(created, "current");
+        // 只有缓冲仍是写出的那一份才标 clean、清备份；否则新输入继续由备份保护。
+        if (contentOf(fromPath) === content) {
+          editor.markCleanOf(fromPath, content);
+          // 旧路径的备份随内容迁走（旧文件已被外部删除，其备份不再可恢复）。
+          forgetBackup(fromPath);
+        }
+        const opened = await deps.openFile(created, "current");
+        if (!opened || vault !== vaultSeq) return;
         toast(t("D49", { path: created }), [], false, "success");
         return;
       } catch (e) {
@@ -939,7 +1043,14 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
    *  分支复用，把 R1 的内容重载进缓冲；它由保存 #2 自己产生的下一条 watch 事件自愈，属
    *  「复用这次读取换一倍 IO」的固有代价，已在 `docs/backlog.md` 记账。 */
   async function dispatchExternalChange(path: string, kind: FsChangeKind): Promise<void> {
-    if (saving.has(path) || sessionOf(path) === undefined) return;
+    if (switching || saving.has(path) || sessionOf(path) === undefined) return;
+    // 发起时的归属：装载代次、路径装载世代、同路径的最新通知序号。
+    const vault = vaultSeq;
+    const epoch = epochOf(path);
+    const seq = ++externalSeq;
+    externalReads.set(path, seq);
+    const stale = (): boolean =>
+      switching || vault !== vaultSeq || epoch !== epochOf(path) || externalReads.get(path) !== seq;
     if (kind === "deleted") {
       logExternalChange(path, kind);
       toast(t("D241", { name: nameOf(path) }), [], true);
@@ -952,7 +1063,9 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       snapshot = null;
     }
     // 读取期间文档可能被关掉 / vault 被切走：处置对象已不在，丢弃。
-    if (sessionOf(path) === undefined) return;
+    // 同路径后来的通知 / 重开 / 换库都使这次读数失效（乱序时旧快照不得回写）。
+    if (sessionOf(path) === undefined || stale()) return;
+    externalReads.delete(path);
     // 基准与 snapshot 同一条时间线取（读在途期间的保存必须算进来，见上面两段）。
     const known = revisions.get(path);
     if (snapshot !== null && known !== undefined && snapshot.revision === known) {
@@ -960,10 +1073,12 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     }
     if (isDirty(path)) {
       logExternalChange(path, kind);
+      const owned = ownerCheck(path); // 归属取在提示出现时，点击时复核
       toast(
         t("D242", { name: nameOf(path) }),
         [
-          { label: t("D52"), run: () => void discardAndReload(path) },
+          // 迟到的 sticky 动作：装载已换就不作用于新文档。
+          { label: t("D52"), run: () => void (owned() && discardAndReload(path)) },
           { label: t("D53"), run: () => {} },
         ],
         true,
@@ -1016,7 +1131,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
    *  openspec change non-md-readonly-open，触发面经 editable-non-md-files 收窄（已打开的非
    *  md 文本文件均登记磁盘 revision，天然进入备份路径，不再是本条款的触发面）。 */
   async function backupDirty(path: string): Promise<void> {
-    if (backupsSuppressed) return;
+    if (backupsSuppressed || switching) return;
     const revision = saveBaseline(path);
     const content = contentOf(path);
     if (!isDirty(path) || revision === null || content === null) return;
@@ -1025,9 +1140,18 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     const generation = serial;
     const epoch = epochOf(path);
     const request = beginBackupRequest(path);
+    // 缓冲里是恢复出来的内容：带上那份记录的 token，后端写成工作备份后由它接手旧记录。
+    const restored = restoredRecords.get(path);
+    const restoredToken = restored !== undefined && restored.epoch === epoch ? restored.token : undefined;
     try {
-      await recoveryBackup(path, content, revision);
+      await (restoredToken === undefined
+        ? recoveryBackup(path, content, revision)
+        : recoveryBackup(path, content, revision, restoredToken));
       if (generation !== serial || epoch !== epochOf(path)) return;
+      // 可靠接手：后端已以新备份承接那份待恢复记录，前端不再持有它的 token。
+      if (restoredToken !== undefined && restoredRecords.get(path)?.token === restoredToken) {
+        restoredRecords.delete(path);
+      }
       if (!isLatestBackupRequest(path, request)) return;
       settleBackupRequest(path, request);
       // 备份写成功：该路径的写失败子条件自动清除（不要求用户做任何操作，design §5.2）。
@@ -1050,6 +1174,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
   function removeRecoveryPrompts(): void {
     for (const el of recoveryPrompts) el.remove();
     recoveryPrompts.clear();
+    promptedRecords.clear();
   }
 
   async function checkRecovery(): Promise<void> {
@@ -1058,85 +1183,124 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     // 启动检查与「重新检查」可以重叠，只接收最新一次枚举的结果（评审 P1-2）。
     const generation = serial;
     const request = ++recoveryCheckSeq;
-    let pending: string[];
+    let pending: Array<{ path: string; token: string }>;
     try {
       pending = await recoveryList();
       if (generation !== serial || request !== recoveryCheckSeq) return;
-      // 重新枚举成功只清枚举失败子条件；写失败子条件不受影响（两个子条件相互独立）。
       if (recoveryListFailed) {
         recoveryListFailed = false;
         notifyRecoveryFailures();
       }
     } catch (e) {
       if (generation !== serial || request !== recoveryCheckSeq) return;
-      // 诊断只记错误分类（不记目录内容）。
       logEvent("recovery_list_failed", {
         code: isCommandError(e) ? e.code : "recovery_list_failed",
       });
-      // 枚举失败 MUST NOT 被当作「没有残留备份」：进入独立子条件，给「重新检查」出口。
       if (!recoveryListFailed) {
         recoveryListFailed = true;
         notifyRecoveryFailures();
       }
       return;
     }
-    for (const path of pending) showRecoveryPrompt(path);
+    // 提示绑定具体记录（path + token）；同一记录只弹一次（同路径两份待处理各自一条）。
+    for (const record of pending) {
+      const key = `${record.path}\u0000${record.token}`;
+      if (promptedRecords.has(key)) continue;
+      promptedRecords.set(key, showRecoveryPrompt(record.path, record.token, key));
+    }
   }
 
-  /** 残留备份提示：sticky（不得在用户看到前消隐），两个动作各自闭环。 */
-  function showRecoveryPrompt(path: string): void {
+  /** 残留备份提示：sticky，绑定发起时的装载代次与那份具体记录。 */
+  function showRecoveryPrompt(path: string, token: string, key: string): HTMLElement {
+    const vault = vaultSeq;
     const el = toast(
       t("D57", { path }),
       [
-        { label: t("D58"), run: () => void restoreBackup(path) },
-        { label: t("D59"), run: () => void discardBackup(path) },
+        { label: t("D58"), run: () => void restoreBackup(path, token, vault, el) },
+        { label: t("D59"), run: () => void discardBackup(path, token, vault, el) },
       ],
       true,
     );
     recoveryPrompts.add(el);
+    void key;
+    return el;
   }
 
-  /** 恢复：把备份记录的 revision 作为保存基准（MUST NOT 吸收恢复时刻的磁盘
-   *  revision，见 spec「恢复不静默覆盖磁盘」），再把备份内容放进编辑器缓冲并保持
-   *  dirty——仍走保存链路：备份之后磁盘若被外部修改，随后的保存按 CAS 报冲突，
-   *  绝不静默覆盖较新的磁盘版本。
-   *
-   *  M149：就地替换前台标签（intent "current"）——恢复出来的内容要落在用户面前，
-   *  而不是另开一个内容相同、路径相同的第二个标签。 */
-  async function restoreBackup(path: string): Promise<void> {
-    let content: string | null;
-    let baseRevision: string | null;
+  function dropPrompt(el: HTMLElement): void {
+    el.remove();
+    recoveryPrompts.delete(el);
+    for (const [key, value] of promptedRecords) if (value === el) promptedRecords.delete(key);
+  }
+
+  /** 恢复（change preserve-vault-handoff-dec25）：正文与基准来自同一次读取；缺基准按哨兵保持
+   *  冲突。等待前后都复核装载、记录、目标文档与编辑状态——已有修改或期间发生新编辑都停止
+   *  恢复，不覆盖任何未保存内容。记录在恢复内容被保存或被可靠备份接手前保留（精确 token）。 */
+  async function restoreBackup(path: string, token: string, vault: number, el: HTMLElement): Promise<void> {
+    if (vault !== vaultSeq || switching) return dropPrompt(el);
+    if (isDirty(path)) {
+      toast(t("D1548"), [], false, "error");
+      return;
+    }
+    const before = sessionOf(path);
+    const beforeEpoch = epochOf(path);
+    const beforeDoc = before?.state.doc;
+    let entry: { content: string; base_revision: string | null } | null;
     try {
-      content = await recoveryLoad(path);
-      if (content === null) {
-        toast(t("D62"));
-        return;
-      }
-      baseRevision = await recoveryBaseRevision(path).catch(() => null);
+      entry = await recoveryLoad(path, token);
     } catch (e) {
+      if (vault !== vaultSeq) return;
       toast(errorText(e), [], false, "error");
       return;
     }
-    await deps.openFile(path, "current");
+    if (vault !== vaultSeq || switching) return dropPrompt(el);
+    if (entry === null) {
+      dropPrompt(el);
+      toast(t("D1549"));
+      return;
+    }
+    // 读取期间目标被编辑 / 重开 / 关闭：停止（旧值不得回填新文档）。
+    if (
+      sessionOf(path) !== before ||
+      epochOf(path) !== beforeEpoch ||
+      (before !== undefined && (before.state.doc !== beforeDoc || before.dirty))
+    ) {
+      toast(t("D1548"), [], false, "error");
+      return;
+    }
+    if (before === undefined) {
+      // 原来未打开：在新标签打开，不就地替换用户正看着的另一份文件；跟踪本次打开产生的文档。
+      const opened = await deps.openFile(path, "pinned");
+      if (!opened || vault !== vaultSeq || switching) return;
+    }
     const session = sessionOf(path);
-    if (session === undefined || saveBaseline(path) === null) return; // 切换被守卫拦下 / 未装载
-    revisions.set(path, baseRevision ?? UNKNOWN_BASE_REVISION);
+    if (session === undefined || saveBaseline(path) === null) return;
+    // 打开后再核：本次装载之后的新编辑优先。
+    if (session.dirty || (before !== undefined && (session !== before || epochOf(path) !== beforeEpoch))) {
+      toast(t("D1548"), [], false, "error");
+      return;
+    }
+    revisions.set(path, entry.base_revision ?? UNKNOWN_BASE_REVISION);
+    restoredRecords.set(path, { token, epoch: epochOf(path) });
     if (session !== editor.activeSession()) editor.activateSession(session);
     const target = editor.view.state;
     editor.view.dispatch({
-      changes: { from: 0, to: target.doc.length, insert: content },
-      // 事务层兜底按 annotation 点名豁免（change propose-table-selection-shape-dec09 tasks 6.1d）：恢复发生时若前台选区恰是
-      // cell 矩形，不带它这次整篇替换会被拦下、而下面的「已恢复」照弹。
+      changes: { from: 0, to: target.doc.length, insert: entry.content },
       annotations: backupRestore.of(true),
     });
+    dropPrompt(el);
     toast(t("D60"), [], false, "success");
   }
 
-  async function discardBackup(path: string): Promise<void> {
+  /** 丢弃：只清提示指向的那份精确记录，不碰同路径后来的工作备份。 */
+  async function discardBackup(path: string, token: string, vault: number, el: HTMLElement): Promise<void> {
+    if (vault !== vaultSeq || switching) return dropPrompt(el);
     try {
-      await recoveryDiscard(path);
+      await recoveryDiscard(path, token);
+      if (vault !== vaultSeq) return;
+      dropPrompt(el);
       toast(t("D61"), [], false, "success");
     } catch (e) {
+      if (vault !== vaultSeq) return;
       toast(errorText(e), [], false, "error");
     }
   }
@@ -1175,6 +1339,8 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     isCurrent: (s) => s === serial,
     noteOpened,
     noteVaultReset,
+    prepareVaultSwitch,
+    abortVaultSwitch,
     save: async () => {
       const session = editor.activeSession();
       // 图片会话（M629）：⌘S 没有任何落点（attachment-display spec 的「图片标签不产生写入」）。
