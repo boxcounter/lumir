@@ -49,6 +49,7 @@ import {
 // Guards: openspec:editor-live-preview/跨渲染隐藏区的非空选区编辑
 // Guards: openspec:editor-live-preview/IME 组合与键入的撤销分组
 // Guards: openspec:clipboard-image-paste/非图片剪贴板降级
+// Guards: openspec:clipboard-image-paste/图片语义命名与异步重命名
 // Guards: openspec:editor-live-preview/编辑状态迁移矩阵与独立对照模型
 
 const pageTest = (name: string, body: (page: Page, browserName: BrowserName) => Promise<void>): void => {
@@ -597,6 +598,48 @@ pageTest("正文图片粘贴：图优先、恰好一次落盘、引用替换选�
   await expect.poll(async () => (await bodyState(page)).doc).toBe(`al\n![[${name}]]\nta\n`);
   expect((await pastedImageWrites(page)).length).toBe(1);
 });
+
+// 在真实写入命令处挂起，改变等待期间的编辑状态，再核对命名载荷和实际插图位置。
+for (const action of ["移动光标", "继续输入", "反向选区"] as const) {
+  pageTest(`图片命名取材于粘贴瞬间，插图跟随最新选区：${action}`, async (page) => {
+    const doc = "alphaBRAVOend\n\ntarget";
+    await openBodyWithWrites(page, "probe.md", doc);
+    await setBodySelection(page, action === "反向选区" ? 10 : 5, 5);
+    const pending = await page.evaluateHandle(() => {
+      const api = (window as any).__TAURI_INTERNALS__;
+      const invoke = api.invoke;
+      const names: unknown[] = [];
+      let started!: () => void;
+      let release!: () => void;
+      const writing = new Promise<void>((resolve) => { started = resolve; });
+      const resume = new Promise<void>((resolve) => { release = resolve; });
+      api.invoke = async (cmd: string, args: unknown) => {
+        if (cmd === "fs_write_attachment") {
+          started();
+          await resume;
+        }
+        if (cmd === "attachment_semantic_name") names.push(args);
+        return invoke(cmd, args);
+      };
+      return { writing, release, names };
+    });
+    await dispatchPaste(page, bodySelector, { image: { type: "image/png", bytes: PNG_BYTES } });
+    await pending.evaluate((p) => p.writing);
+    const typing = action === "继续输入";
+    if (typing) await page.keyboard.insertText("later");
+    else await setBodySelection(page, doc.length);
+    await pending.evaluate((p) => p.release());
+    const image = "![[pasted-0123456789abcdef.webp]]";
+    await expect.poll(async () => ({
+      names: await pending.evaluate((p) => p.names),
+      doc: (await bodyState(page)).doc,
+    })).toEqual({
+      names: [{ path: "/pasted-0123456789abcdef.webp", note_path: "probe.md",
+        before: "alpha", after: action === "反向选区" ? "end" : "BRAVOend" }],
+      doc: typing ? `alphalater\n${image}\nBRAVOend\n\ntarget` : `${doc}\n${image}`,
+    });
+  });
+}
 
 // ---------------------------------------------------------------------------
 // 六、粘贴优先级：composer（图 > 文本；只读 text/plain；其余不消费）

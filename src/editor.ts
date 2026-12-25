@@ -3107,7 +3107,12 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     const port = pasteImagePort;
     if (port === null) return;
     try {
-      const written = await writePastedImage(port, attachmentDirOf(session.path), blob);
+      // 命名只取粘贴瞬间的内容。保留 CodeMirror 不可变快照，不在粘贴热路径复制全文。
+      const notePath = session.path;
+      const pasteDoc = view.state.doc;
+      const pasteRange = view.state.selection.main;
+      const namingEnabled = port.semanticNaming?.() ?? false;
+      const written = await writePastedImage(port, attachmentDirOf(notePath), blob);
       // 落盘期间前台会话可能已换（切标签 / 关标签）：换过就不插——插进别的文档比不插更糟。
       // 图片本身已落盘（内容寻址，重贴即去重命中），不构成「半截状态」。
       if (active !== session) return;
@@ -3117,7 +3122,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         return;
       }
       const range = view.state.selection.main;
-      const doc = view.state.doc.toString();
+      const insertionDoc = view.state.doc;
+      const doc = insertionDoc.toString();
       const changes = pastedImageInsertion(doc, range.from, range.to, written.name);
       view.dispatch({
         changes,
@@ -3125,10 +3131,9 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         userEvent: "input.paste",
       });
       // 语义命名（change add-semantic-image-naming）：**投递即返回**，不 await、不阻塞插入。
-      // 上下文取粘贴时刻的文档与落点（异步返回后光标早已不在原位，design §4.5）。
-      const task = semanticNameTask(written, port.semanticNaming?.() ?? false, {
-        notePath: session.path,
-        ...paragraphContext(doc, range.from, range.to),
+      const task = semanticNameTask(written, namingEnabled, {
+        notePath,
+        ...paragraphContext(pasteDoc === insertionDoc ? doc : pasteDoc.toString(), pasteRange.from, pasteRange.to),
       });
       if (task !== null) port.name?.(task);
     } catch (error) {
