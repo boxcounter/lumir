@@ -253,11 +253,11 @@ test("驱动发现不静默降级：LUMIR_CU_BIN 配错路径就报错，不落�
     (e) => e instanceof CuError && e.message.includes("/opt/missing-driver"),
     "环境变量配错路径时必须指名报错，不得静默改走 agent 模式",
   );
-  // 显式选 agent 模式：如实报「未实现」，不静默换通道。
+  // 命令行不能继承授权，不为选了 agent 的调用方伪造一个可启动的 bin。
   assert.throws(
     () => resolveDriverBin({ env: { [AGENT_MODE_ENV]: "1" }, exists: () => false }),
-    (e) => e instanceof CuError && /agent 模式/.test(e.message) && /未实现/.test(e.message),
-    "显式 agent 模式必须如实报未实现",
+    (e) => e instanceof CuError && /agent 模式/.test(e.message) && /runSessionAcceptance/.test(e.message),
+    "指向真实会话入口，不静默回落",
   );
 });
 

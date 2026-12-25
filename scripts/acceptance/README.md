@@ -200,9 +200,29 @@ computer use 能力翻译成套件的 8 个工具（`list_apps` / `get_app_state
 **驱动由 `LUMIR_CU_BIN=<命令>` 指定**（2026-12-06 起；旧环境变量名直接切断，不留别名）：缺省**无默认外部
 驱动**，`<命令>` 会被以 `<命令> mcp` 拉起，充当 stdio JSON-RPC 的 MCP server。发现顺序显式：
 显式参数 > `LUMIR_CU_BIN` > 已知外部驱动（当前注册表为空）> 显式 agent 模式（`LUMIR_CU_AGENT=1`，
-会话内 agent 传输本批未实现）；任何一步都没有就退出码 2，**不静默降级**。本仓提供的驱动实现见
+仅限会话内执行）；任何一步都没有就退出码 2，**不静默降级**。本仓提供的驱动实现见
 [scripts/acceptance/drivers/](../../scripts/acceptance/drivers/)（每个 harness 一个适配实现），各 harness 的
 驱动入口与环境变量见 [docs/process/harness/](../../docs/process/harness/)。
+
+### 会话内执行：两项受审场景
+
+`LUMIR_CU_AGENT=1 node scripts/acceptance/run.mjs --list` 列出可运行候选，不启动应用。
+只开放 `09b-keys-config`（快捷键重绑）与 `07c-external-reload`（干净文档的外部重载）。
+[会话入口](session.mjs) 直接调用原来的 `loadScenario`、`runScenario`、`Evidence` 和 `writeSummary`，
+不回放旧屏幕记录。终端只有环境变量、没有授权对象时退出 2；不会暂停安装版、启动外部驱动或改用系统输入。
+若同时指定外部驱动，仍按上面的发现顺序处理；调用会话入口前必须去掉外部驱动选择。
+
+1. 在独立空构建目录使用 `node scripts/acceptance/build-bundle.mjs --session`；需显式给定 `CARGO_TARGET_DIR` 和
+   唯一的 `LUMIR_ACCEPTANCE_BUNDLE_ID=com.lumir.app.acceptance.session-<6 至 32 位小写字母数字>`。沿用仓库构建锁；不安装、不登记或自动启动。
+2. 在授权会话中按宿主驱动说明向 `runSessionAcceptance` 注入驱动、场景 id、专用副本绝对路径和身份、规范的 `.local/acceptance` 证据根。
+   每次只跑一个场景。测试资料和配置为本次新建，不能复用已有应用实例或真实笔记。
+3. 每个场景的 `results` 下单列会话身份、工具版本、文件指纹、动作记录与断言。读取返回的 `exitCode`：
+   0 通过、1 断言失败、2 环境无效。前置参数错误直接拒绝；运行期收尾失败也不能产生通过终态。
+
+只在已审查的重绑场景中用可访问性默认动作建立编辑焦点，并核对焦点和实际编辑结果。
+这不是坐标命中测试。该场景还在按键前后分别核对工作备份、源文件与清理。
+不支持重启、安装版暂停或系统输入。场景文件指纹变化即拒绝执行，须重新审查其动作和断言。
+会话结果不授予独立驱动能力，不证明后台未抢焦，也不进入前后台对照台账。
 
 ### 生产反向断言（Web 验收装配）
 

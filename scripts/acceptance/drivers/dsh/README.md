@@ -26,6 +26,29 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 驱动**不装插件、不改 DSH profile**：profile manifest 是驱动自己在临时 home 里写的那一份
 （`profiles/cua-mcp/package.json`，只选 `@deepseek-ai/dsh-cua-mcp` 一个 bundle）。
 
+## 会话内驱动（与独立驱动分开）
+
+[会话适配器](session.mjs) 只接受当前宿主授权的 `cua` 对象，不由命令行生成或转发它。
+先遵守宿主电脑操作规范，按[套件说明](../../README.md#会话内执行两项受审场景)构建专用副本。
+在仓库根的持久会话中，`toolVersion` 取本次宿主版本（不能从旧能力清单抄）；`appPath` 是刚构建的 `.app` 规范路径，
+`bundleId` 为其独立标识，`evidenceRoot` 为已存在的主仓 `.local/acceptance` 规范路径。
+
+```js
+const { runSessionAcceptance } = await import("./scripts/acceptance/session.mjs");
+const { sessionDriver } = await import("./scripts/acceptance/drivers/dsh/session.mjs");
+const driver = sessionDriver({ cua, toolVersion });
+// 会话环境显式选择 LUMIR_CU_AGENT=1，不指定 LUMIR_CU_BIN。每场重新检查桌面状态。
+const result = await runSessionAcceptance({ driver, appPath, bundleId, evidenceRoot, id: "09b-keys-config" });
+inspect(result);
+```
+
+第二次调用改用 `07c-external-reload`。前一次异常、未退出、授权拒绝或锁屏时不重试，不以另一个入口替代。
+应用身份、进程和用户可见主窗必须唯一。仅对目标窗口读取与截图，按应用定向键入，
+不请求系统输入、主动激活或强制结束应用。遇到意外前台变化、异常弹窗或未保存内容，停止不安全动作，
+保留现场并报告。`foregroundChanged: null` 表示无法采样，不能声称后台跑道通过。
+
+会话专用身份是 `dsh-session`，不写入 `dsh` 能力清单。会话行动作的证据不能替代独立驱动版本更新后的能力探针。
+
 ## 投递方式与身份
 
 - 动作类工具接受可选 `delivery`（`background` / `foreground`，缺省 `foreground`），回执带 `delivery` 与 `verified`（`type_text` 落地自验与 `scroll` 位移自验为 `true`，其余只能报「已发送」为 `false`）。

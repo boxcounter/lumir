@@ -1,0 +1,166 @@
+// 仅在持有授权对象的会话中导入。没有 CLI、进程发现脚本、系统输入或抢前台的兜底。
+import path from "node:path";
+import { readFile } from "node:fs/promises";
+import { InfraError, sleep } from "../../lib/util.mjs";
+import { parseDshTree, renderSnapshot } from "./ax-render.mjs";
+
+function requireState(ok, message) {
+  if (!ok) throw new InfraError(message);
+}
+
+function unique(nodes, match, label) {
+  const found = nodes.filter(match);
+  requireState(found.length === 1 && found[0].index !== null && !found[0].disabled, `${label} 不唯一或不可用`);
+  return found[0];
+}
+
+// 身份、窗口与控件都只在本次观察中有效。只有明确标注为聚焦的动作才可用 AXPress。
+export function sessionDriver({ cua, toolVersion }) {
+  const driver = "dsh-session";
+  async function ready() {
+    const caps = await cua.getCapabilities();
+    requireState(caps.sessionLocked === false, "桌面锁定或状态未知，停止会话验收");
+    requireState(caps.platform === "macos" && caps.permissions.accessibility && caps.permissions.screenRecording,
+      "会话需要已授权的 macOS 可访问性与窗口截图");
+    // getCapabilities 报的是底层方法：会话的 getAccessibilityTree 通过 getState 读树。
+    for (const method of ["listApps", "getApp", "listWindows", "getState", "invoke", "screenshot", "pressKey", "typeText"]) {
+      requireState(caps.methods.includes(method), `会话缺少能力 ${method}`);
+    }
+    requireState(caps.keyboard.includes("app") && caps.appLevelAccessibility, "会话不支持应用定向操作");
+  }
+
+  async function connect(fixture, scenario, record) {
+    const { appPath, bundleId, vault, verify } = fixture;
+    const vaultName = path.basename(vault);
+    const expected = (a) => a.identity === appPath && a.id === bundleId;
+    await ready();
+    await verify();
+    const occupied = (await cua.listApps()).some((a) => a.id === bundleId || a.identity === appPath);
+    requireState(!occupied, "目标验收副本已经在运行，不接管已有窗口");
+    const app = await cua.getApp(appPath);
+    const launched = (await cua.listApps()).filter(expected);
+    requireState(launched.length === 1 && Number.isSafeInteger(launched[0].pid) && launched[0].pid > 0,
+      "启动后无法锁定唯一的验收进程");
+    const { pid } = launched[0];
+    record({ operation: "launch", pid, bundleId, appPath, vaultName });
+    let win, info, seq = 0, stopped = false;
+    let previous;
+
+    async function check(pidArg) {
+      requireState(!stopped && pidArg === pid, "会话已停用或目标进程不符");
+      await ready();
+      await verify();
+      const running = (await cua.listApps()).filter(expected);
+      requireState(running.length === 1 && running[0].pid === pid, "验收实例已更换");
+      const windows = (await app.getWindows()).filter((w) => w.isOnScreen);
+      requireState(windows.length === 1 && windows[0].title === "Lumir" && (!win || windows[0].windowId === win.windowId),
+        "验收主窗口不可见、不唯一或已更换");
+      info = windows[0];
+      win ??= await app.getWindow(info.windowId);
+    }
+
+    function validateTree(tree) {
+      const { nodes, notices } = parseDshTree(tree);
+      requireState(!notices.some((n) => /truncated/i.test(n)), "可访问性树不完整");
+      requireState(!nodes.some((n) => ["AXSheet", "AXDialog"].includes(n.role)), "出现额外对话框");
+      unique(nodes, (n) => n.role === "AXPopUpButton" && n.title?.startsWith(`vault：${vaultName}（`), "合成资料库");
+      return nodes;
+    }
+
+    async function observe(target, { mode = "ax", windowId } = {}) {
+      await check(target);
+      requireState(!windowId || windowId === info.windowId, "请求了不同窗口");
+      const tree = await win.getAccessibilityTree({ details: true });
+      const nodes = validateTree(tree);
+      const img = mode === "full" ? await win.getScreenshot() : null;
+      const image = img ? (await readFile(img.path)).toString("base64") : null;
+      const { text } = renderSnapshot({ appName: info.appName, pid, window: info, tree,
+        shot: img ? { w: img.width, h: img.height } : null, snapshotId: String(++seq), screenshotId: String(seq) });
+      previous = nodes;
+      return { text, image, nodes };
+    }
+
+    // 启动后 WebKit 可能尚未发布内容，不对不明窗口尝试输入。
+    const deadline = Date.now() + 15000;
+    while (true) {
+      try {
+        await observe(pid);
+        break;
+      } catch (e) {
+        if (!(e instanceof InfraError) || !/^(合成资料库|验收主窗口)/.test(e.message) || Date.now() >= deadline) throw e;
+        await sleep(200);
+      }
+    }
+    const editor = (nodes) => unique(nodes, (n) => n.role === "AXTextArea", "编辑器");
+    const focused = (nodes) => {
+      const node = editor(nodes);
+      requireState(node.focused && node.value?.includes(scenario.marker), "编辑器焦点或正文不匹配");
+      return node;
+    };
+    function dispatched(operation, result) {
+      // 未采样的前台变化记录为 null；本通道不声称后台跑道通过，不写入其台账。
+      record({ operation, pid, dispatched: result.dispatched, foregroundChanged: result.foregroundChanged ?? null });
+      requireState(result.foregroundChanged !== true && result.dispatched === true, `${operation} 未派发或意外抢前台`);
+      return { json: result };
+    }
+    async function press(node, operation) {
+      requireState(node.actions.includes("AXPress"), "目标没有默认按下动作");
+      return dispatched(operation, await win.invoke(String(node.index)));
+    }
+    function safe(action) {
+      return async (...args) => {
+        try { return await action(...args); } catch (e) {
+          stopped = true;
+          throw e instanceof InfraError ? e : new InfraError(`会话操作中止：${e.message}`, { cause: e });
+        }
+      };
+    }
+    return {
+      pid, driverLabel: driver, state: safe(observe),
+      click: safe(async (target, { index }) => {
+        const match = (n) => n.role === "AXButton" && n.title === scenario.open;
+        const last = unique(previous, match, "文件入口");
+        requireState(last.index === index, "只支持当前场景文档的默认动作");
+        const { nodes } = await observe(target);
+        return press(unique(nodes, match, "文件入口"), "open");
+      }),
+      focusEditor: safe(async (target) => {
+        const { nodes } = await observe(target);
+        await press(editor(nodes), "focus");
+        focused((await observe(target)).nodes);
+      }),
+      typeText: safe(async (target, text, { index, clear }) => {
+        requireState(!clear && text && previous && editor(previous).index === index, "输入目标已变");
+        const node = focused((await observe(target)).nodes);
+        requireState(!node.value.includes(text), "样本已经包含待输入内容");
+        return dispatched("type", await app.typeText(text));
+      }),
+      pressKey: safe(async (target, chord) => {
+        requireState(chord === "cmd+s" || chord === "ctrl+s", "不支持该快捷键");
+        const { nodes } = await observe(target);
+        const input = scenario.steps.find((step) => step.do === "type").text;
+        requireState(focused(nodes).value.split(input).length === 2, "输入未按预期落地");
+        return dispatched(chord, await app.pressKey("s", [chord === "cmd+s" ? "command" : "control"]));
+      }),
+      close: async () => {
+        await check(pid);
+        const tree = await app.getAccessibilityTree({ details: true, includeMenus: true });
+        const nodes = validateTree(tree);
+        requireState(!tree.includes("（未保存）"), "验收实例仍有未保存修改，不自动关闭或丢弃");
+        const quit = unique(nodes, (n) => n.role === "AXMenuItem" && n.title === "Quit Lumir" && n.actions.includes("AXPress"), "正常退出");
+        dispatched("quit", await app.invoke(String(quit.index)));
+        stopped = true;
+        for (let i = 0; i < 25; i++) {
+          await sleep(200);
+          await ready();
+          if (!(await cua.listApps()).some((a) => a.pid === pid || expected(a))) {
+            record({ operation: "exited", pid });
+            return;
+          }
+        }
+        throw new InfraError("未证实正常退出，不强制终止");
+      },
+    };
+  }
+  return { driver, toolVersion, ready, connect };
+}

@@ -5550,6 +5550,12 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       const channelProblem = channelSpecProblem(step);
       if (channelProblem !== null) throw new StepError(`${channelProblem}——不静默退回驱动 press_key`);
       const route = keyChannel(step, step.key, cu.driverLabel);
+      // 会话只允许前置核验过的应用定向键；不进入外部驱动的抢前台或系统输入路径。
+      if (ctx.sessionInput) {
+        if (route === "cgevent" || step.verify) throw new InfraError("会话不支持该按键通道");
+        await ctx.sessionInput.beforeKey?.(step.key);
+        return pressKey(cu, p, step.key);
+      }
       await noteIfFocusLost(ctx, p);
       if (route === "cgevent") requireFrontmostForChords(p, [step.key]);
       const inject = async () => {
@@ -5719,7 +5725,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       const baselineValue = first.editor ?? "";
       // clear=true 时注入会先清空编辑器，注入前的旧内容不参与计数，基线按 0 算。
       const baseline = step.clear ? 0 : countOf(baselineValue);
-      const max = Math.min(step.retries ?? 3, 3);
+      const max = ctx.sessionInput ? 1 : Math.min(step.retries ?? 3, 3);
       const reread = async () => {
         const ax = await readAx(cu, p);
         if (!ax.textarea) {
@@ -6694,6 +6700,12 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       return cu.click(p, { index: node.index });
     }
     case "clickEditor": {
+      // 仅限已审查为「建立焦点」的场景。精确命中不能用默认动作替代。
+      if (ctx.sessionInput) {
+        if (step.real || !ctx.sessionInput.focusOnly) throw new InfraError("会话不支持坐标点击");
+        evidence.record({ kind: "note", text: "编辑器聚焦：控件默认动作并复核焦点，未测坐标命中" });
+        return cu.focusEditor(p);
+      }
       // 编辑器内没有可点节点（AX 里正文节点无 bbox），只能按坐标点：
       // 取 AXTextArea 的 bbox（full 模式下的坐标即截图像素），**从左上角按窗口点偏移**（M762：
       // `dx` / `dy` 是窗口点，密度无关），再用 ⌃N 逐行下行定位——比猜行高可靠。

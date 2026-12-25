@@ -50,8 +50,10 @@ export class Evidence {
   }
 
   async saveShot(base64, name) {
-    const file = path.join(this.scenarioDir, "shots", `${String(++this.shotSeq).padStart(2, "0")}-${safe(name)}.jpeg`);
-    await writeFile(file, Buffer.from(base64, "base64"));
+    const bytes = Buffer.from(base64, "base64");
+    const ext = bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP" ? "webp" : "jpeg";
+    const file = path.join(this.scenarioDir, "shots", `${String(++this.shotSeq).padStart(2, "0")}-${safe(name)}.${ext}`);
+    await writeFile(file, bytes);
     return file;
   }
 

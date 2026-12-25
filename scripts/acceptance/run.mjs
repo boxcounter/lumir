@@ -20,7 +20,8 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { CuClient, resolveDriverBin } from "./lib/cu.mjs";
+import { CuClient, agentModeMessage, resolveDriverBin } from "./lib/cu.mjs";
+import { sessionIds, sessionPlan, sessionRequested } from "./lib/session-plan.mjs";
 import {
   acceptPort,
   acceptanceBundleId,
@@ -287,6 +288,25 @@ if (args.includes("--check")) {
   }
   log(`\n场景静态校验通过（${all.length} 个）`);
   process.exit(0);
+}
+// 终端只能查询会话支持范围，不持有也不尝试发现桌面授权。必须先于暂停安装版及任何预检副作用。
+if (sessionRequested()) {
+  if (!args.includes("--list")) {
+    log(agentModeMessage());
+    process.exit(2);
+  }
+  try {
+    const wanted = filters.length ? selected : selected.filter((s) => sessionIds.includes(s.id));
+    if (!wanted.length) throw new InfraError("筛选范围中没有支持的会话场景");
+    for (const s of wanted) {
+      const { fingerprint } = sessionPlan(s.id, s.file);
+      log(`${s.id}  ${s.title}  会话候选 ${fingerprint}（未执行）`);
+    }
+    process.exit(0);
+  } catch (error) {
+    log(error.message);
+    process.exit(2);
+  }
 }
 if (args.includes("--list")) {
   if (filters.length) logFilters();
