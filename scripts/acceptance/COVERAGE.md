@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：435
+- 场景：437
 - 验收项（不同 item 编号）：366
-- 分档：core 39 / full 374 / bundle 10 / evidence 12（full 批 = 全部 435 个，含其余各档）
+- 分档：core 39 / full 376 / bundle 10 / evidence 12（full 批 = 全部 437 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -23,7 +23,7 @@
 | 3 | `03-table-ctrl-np` | Ctrl+N/P 表格行为（M118 裁决） | full |
 | 6 | `06-callout-and-width`<br>`06c-callout-node-reveal-dec14` | Callout 光标行源码显露 / cell 内 $$y$$ / 表格宽度证据<br>callout 内容行按节点显露（M119 真机探针）——键盘到达 `**` 旁并键入，同行斜体保持渲染，`>` 恒不显露 | full<br>full |
 | 7 | `07-recovery-paths`<br>`07c-external-reload` | M124 三条恢复路径（冲突双动作 / 另存为 / 外部修改重载）<br>M124 恢复路径之三——外部修改且缓冲干净时自动重载 | core<br>full |
-| 8 | `08c-crash-recovery`<br>`08d-crash-discard` | 崩溃恢复——启动提示双动作与「恢复内容」<br>崩溃恢复——「丢弃备份」动作 | core<br>full |
+| 8 | `08c-crash-recovery`<br>`08d-crash-discard`<br>`08e-crash-pending-old-keeps-new` | 崩溃恢复——启动提示双动作与「恢复内容」<br>崩溃恢复——「丢弃备份」动作<br>崩溃恢复——待处理的旧备份与后来的新编辑并存，丢弃旧备份不删新备份 | core<br>full<br>full |
 | 8.1 | `180-subagent-delegate-discovery` | 子代理 8.1 委派执行链（fixture 驱动，不证明模型主动选择） | core |
 | 8.2 | `181-subagent-default-tools`<br>`182-subagent-explicit-write-tool` | 子代理 8.2 默认只读三件（未声明 tools）<br>子代理 8.2 显式写工具（声明 vault_patch） | full<br>full |
 | 8.3 | `183-subagent-approval-approve`<br>`184-subagent-approval-reject` | 子代理 8.3 批准透传（采纳 ⇒ 文件删除）<br>子代理 8.3 批准透传（拒绝 ⇒ denied_calls=1、文件未删、子运行继续） | full<br>full |
@@ -55,7 +55,7 @@
 | 16 | `16-startup-restore` | 启动自动恢复 last_vault（终态与失效路径） | full |
 | 17 | `17-multi-vault-switch` | 多 vault——树头部入口的列表浮层、切到未打开过的 vault 的空态引导、切回后按会话恢复标签 | full |
 | 18 | `18-vault-session-restore` | 启动按 last_vault 恢复 vault，并一并恢复它的标签列表与激活项 | full |
-| 19 | `19-vault-switch-guard` | 切换 vault 的 dirty 前置门——「取消 / 保存并切换 / 放弃修改并切换」三条出口各自闭环 | full |
+| 19 | `19-vault-switch-guard`<br>`19b-vault-switch-discard-keeps-other-vault-backup` | 切换 vault 的 dirty 前置门——「取消 / 保存并切换 / 放弃修改并切换」三条出口各自闭环<br>放弃 A 的修改并切到 B——只清 A 的备份，B 里同名文件的备份逐字保留且仍可恢复 | full<br>full |
 | 20 | `20-image-fallback` | 图片引用的可见回退（svg 正常显示 / 固有宽度不定者按栏宽填充 / 不可见即占位 / 脚本不执行） | full |
 | 21 | `21-wrap-default` | 折行口径默认值（文件折行、代码块不折行）与代码块横滚容器 | full |
 | 22 | `22-wrap-toggle` | 折行开关运行期翻转（[keys] 绑定后生效、两轴独立、不落盘） | full |
