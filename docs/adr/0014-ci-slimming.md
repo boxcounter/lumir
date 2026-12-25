@@ -1,6 +1,6 @@
 # ADR 0014: 远端 CI 瘦身——只留便宜且确定的检查，visual 整库断言与 perf 判红归本地
 
-- 状态: accepted
+- 状态: superseded by ADR-0017
 - 日期: 2026-12-15
 - 角色: Alex Lee（裁决），AI agent（起草）
 

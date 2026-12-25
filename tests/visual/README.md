@@ -26,7 +26,7 @@ CSS 动画（CodeMirror 光标闪烁）在截图时冻结，保证逐帧确定�
 
 ## 本地与 CI 的渲染口径：不是「一致」，是分工
 
-**整页 / 元素像素对比只在本地跑；CI 只跑结构 / 计算属性断言。**（M173，2026-09-18 Alex 裁决）
+**整页 / 元素像素对比只在本地跑。**（M173，2026-09-18 Alex 裁决）2026-12-15 起（[ADR 0014](../../docs/adr/0014-ci-slimming.md)，现由 [ADR 0017](../../docs/adr/0017-ci-observation.md) 承接）CI 的 `visual.yml` 连结构 / 计算属性断言也不再跑，不跑任何 Playwright 场景，结构与像素都归本地 `scripts/gate.sh visual`；下文凡写「CI 跑结构断言」处均为 ADR 0014 之前的历史口径，保留作像素分工的实证来历。
 
 这条口径来自一次实证：CI runner 与本地**渲染不等价**，整页像素在两套环境下没有可比性。
 
@@ -44,16 +44,16 @@ CSS 动画（CodeMirror 光标闪烁）在截图时冻结，保证逐帧确定�
 - `package.json` 把 `@playwright/test` 钉成**精确版本**（`1.62.1`，不是 caret），浏览器构建随之钉死；
 - `scripts/visual/browser-build.sh` 把 playwright 版本、它要的 chromium revision、本机缓存里
   **实际存在**的构建打进日志；本地 `scripts/visual/run.sh` 与 CI 调同一份脚本，两侧日志逐行可对照；
-- CI 置 `LUMIR_VISUAL_STRUCTURAL=1`：22 处像素断言不执行，只留 `[pixel-skip]` 日志与
+- （历史，ADR 0014 前）CI 曾置 `LUMIR_VISUAL_STRUCTURAL=1`：22 处像素断言不执行，只留 `[pixel-skip]` 日志与
   `pixel-skip` annotation（跳过留痕，不是静默通过），结构 / 计算属性断言照跑；
 - （历史）`visual.yml` 的 runner 曾钉 `macos-26`——原 `macos-latest` 会静默换代，渲染环境随之漂移；ADR 0014 起 CI 不跑浏览器，runner 改为 `ubuntu-latest`；
-- 同口径再收一条（M176）：`scenes/lists.spec.ts` 的「100k 密集项完整回调预算与最终标记」在 CI 上
+- （历史，ADR 0014 前）同口径再收一条（M176）：`scenes/lists.spec.ts` 的「100k 密集项完整回调预算与最终标记」在 CI 上
   `test.skip(!!process.env.CI)`——CI runner 渲染不动 100k 密集列表，属环境能力问题（该测试首次进 CI 的
   run `34689964849` 即 20.4s 超时失败，此后在 CI 从未绿过），不是回归。本地不受影响：`scripts/gate.sh visual`
   的默认全量模式照跑它（本地约 21s），单跑这一条用 `scripts/visual/run.sh --grep 100k密集项`；
   本地结构模式也照跑（`LUMIR_VISUAL_STRUCTURAL` 只关像素断言）。
 
-**代价**：CI 绿不再代表像素层没回归。动了视觉相关代码（`src/style.css`、`src/preview/**`、
+**代价**：CI 绿不代表像素层没回归（ADR 0014 起也不代表结构断言没回归）。动了视觉相关代码（`src/style.css`、`src/preview/**`、
 场景本身）必须本地跑 `scripts/visual/run.sh` 或 `scripts/gate.sh visual`——
 「删左栏 UI」一级的变化只有本地看得见。
 
@@ -108,7 +108,7 @@ CSS 动画（CodeMirror 光标闪烁）在截图时冻结，保证逐帧确定�
 - 现场里排在被红的那条断言**之前**的产品证据全部已成立（`openedPaths` 命中目标、
   `openedUrls` / `noteResolves` 读到空数组）——产品行为是对的，之后页面才消失。
 
-**它是长期 flake，不是本文件独有的偶发**：近 40 次远端 visual run 里 14 次出现同一签名，
+**它是长期 flake，不是本文件独有的偶发**（统计取自 ADR 0014 前 CI 仍跑场景时的记录）：近 40 次远端 visual run 里 14 次出现同一签名，
 逐个核对过的受害用例全部落在 `scenes/render-link.spec.ts` 的 `:195` 与 `:512`（同一用例内的
 致命断言位置还会漂，例如 `:195` 有时死在 `.cm-lp-frontmatter` 的计数上）；这 14 次里有 9 次
 该 run 仍然全绿——CI 的 `retries: 1` 把这一次救了回来。本机完整 gate visual 的日志里同样出现过
@@ -221,7 +221,7 @@ scripts/visual/browser-build.sh # 浏览器构建自证（本地与 CI 共用同
 ## 运行
 
 ```bash
-scripts/visual/run.sh            # 本地全量（含整页像素）；CI 只跑结构断言，二者不等价
+scripts/visual/run.sh            # 本地全量（含整页像素）；CI 不跑 Playwright 场景（ADR 0014）
 # 或分步：
 pnpm build
 pnpm --dir tests/visual install --ignore-workspace --frozen-lockfile
@@ -240,9 +240,9 @@ Playwright 默认 `missing` 会把实际截图写成新基线文件，随后一�
 基线带进提交。要跑比对请用 `scripts/visual/run.sh`（口径见「更新基线」节）。
 
 失败时 diff 制品在 `tests/visual/test-results/`（actual / expected / diff 三张图；`run.sh` 按跑道分
-`test-results/parallel/` 与 `test-results/serial/` 两个子目录），CI 会将其作为 artifact 上传。
+`test-results/parallel/` 与 `test-results/serial/` 两个子目录），只在本地生成，CI 不再跑场景、不上传。
 
-复现 CI 现场（结构断言 + 跳过像素）用同一开关：
+只要结构断言、跳过像素（本地快速模式，也是 ADR 0014 前 CI 的口径）用同一开关：
 
 ```bash
 LUMIR_VISUAL_STRUCTURAL=1 LUMIR_VISUAL_PORT=4273 scripts/visual/run.sh

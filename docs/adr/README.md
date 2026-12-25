@@ -46,6 +46,7 @@
 | [0011](0011-harness-sandbox-and-auto-review.md) | harness 权限重做——OS 沙箱定边界、审查模型代批、vault 内策略文件定路径 | accepted |
 | [0012](0012-editing-reveal-only.md) | 编辑层只显露、不预演——屏幕上的结构与按键判定都以解析树为准 | accepted |
 | [0013](0013-editing-principles-compendium.md) | 编辑区上位原则汇编——手势内布局不动、输入法与原生编辑不可信、判定单一实现、结构与保真的让步次序 | accepted |
-| [0014](0014-ci-slimming.md) | 远端 CI 瘦身——只留便宜且确定的检查，visual 整库断言与 perf 判红归本地 | accepted |
+| [0014](0014-ci-slimming.md) | 远端 CI 瘦身——只留便宜且确定的检查，visual 整库断言与 perf 判红归本地 | superseded by ADR-0017 |
 | [0015](0015-cron-task-delegation.md) | cron 从「到点提醒」转为「任务委托」——任务可见、按需执行、可跨 vault 后台运行 | accepted |
 | [0016](0016-script-executor-approval-dec22.md) | 无人值守脚本执行——按能力清单授权、运行期不再逐次送审 | accepted |
+| [0017](0017-ci-observation.md) | 远端 CI——保留观察责任，把等待从收尾口径里分离出来（取代 0014） | accepted |
