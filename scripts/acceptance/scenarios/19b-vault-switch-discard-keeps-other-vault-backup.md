@@ -44,6 +44,10 @@ steps:
     do: waitForFile
     waitForFile: { path: "env:recovery/*/*", has: "B-EDIT-19B" }
     timeoutMs: 15000
+  - name: 记下 B 备份文件的字节基线（此刻恢复目录里只有 B 这一份，glob 取到的就是它）
+    do: record
+    as: bBackup
+    file: "env:recovery/*/*"
   - name: 硬停机，改从 A 启动（B 的备份留在磁盘上）
     do: configWrite
     lastVault: $vault
@@ -77,6 +81,10 @@ steps:
   - name: 放弃修改并切换
     do: click
     target: { role: AXButton, name: "^放弃修改并切换$" }
+  - name: 等 A 的备份被清掉（file 路径通配只读 mtime 最新的一份：A 的文件在时读到的是 A、不含 B 标记，所以等到含 B 标记就说明 A 已清）
+    do: waitForFile
+    waitForFile: { path: "env:recovery/*/*", has: "B-EDIT-19B" }
+    timeoutMs: 15000
   - name: 等 B 的恢复提示出现（B 的备份仍在）
     do: waitFor
     waitFor:
@@ -87,8 +95,8 @@ steps:
       - shot: 切到 B 之后
       - label: A 的备份已按源库清理，B 的备份留下（旧实现按当前库清，会删 B 的同名备份并留下 A 的）
         glob: { dir: "env:recovery", pattern: ".*", exact: 1 }
-      - label: 留下的是 B 的备份
-        file: { path: "env:recovery/*/*", has: "B-EDIT-19B" }
+      - label: 留下的是 B 的备份，字节与 mtime 同切换前记下的基线完全相同（B 的同名备份没被改写）
+        file: { path: "env:recovery/*/*", has: "B-EDIT-19B", not: "A-EDIT-19B", unchangedSince: bBackup, mtimeUnchangedSince: bBackup }
   - name: 点「恢复内容」
     do: click
     target: { role: AXButton, name: "恢复内容" }
@@ -103,6 +111,8 @@ steps:
 
 说明：对应 change preserve-vault-handoff-dec25 的「放弃时两库同名」。B 的备份由 B 自己的真实流程产生，
 重启后留在磁盘上。
+
+runner 边界（已读 `lib/execute.mjs`）：`file` 与 `waitForFile` 的 `env:recovery/*/*` 通配逐段展开，但多个命中时只取 mtime 最新的一份读正文，没有「任一文件含某串」的原语，也算不出 vault-key；所以两库同名记录靠三件事间接判：glob 文件个数（2 → 1）、B 单独存在时记下的字节 / mtime 基线、等到最新文件含 B 标记（A 已清）。需要逐库读内容的判据只能放 Rust 临时目录测试。
 
 **未覆盖（需 Rust 临时目录测试与浏览器单测）**：切换未提交 / 目标失败 / 重定位取消时两库备份都保留；
 等待期间产生新编辑使旧决定失效；旧库清理失败的提示（需要可控故障注入点）；A→B→A 同库重开乱序；
