@@ -190,10 +190,17 @@ else
     echo "::error::backlog 出口门禁自测失败（node --test scripts/backlog-check.test.mjs）"
     fail=1
   fi
-  # 验收套件契约（第 6 / 8 条）：语法、全部场景静态校验、覆盖表与套件自测共用唯一入口，
-  # 本地 gate.sh quick 的 acceptance-suite 门调同一份（REVIEW.md「同一语义两处真源」条）。
-  if ! bash scripts/acceptance/check-suite.sh; then
-    echo "::error::验收套件契约检查失败（实现 scripts/acceptance/check-suite.sh）"
+  # 触发范围与实际消费者对照：本地能跑但远端单文件变化不触发，同样是漏检。
+  if ! node --test scripts/workflow-coverage.test.mjs; then
+    echo "::error::工作流输入覆盖检查失败"
+    fail=1
+  fi
+  # quick 和独立文档检查均由这里唯一执行验收套件。保留子项日志，不允许传参跳过。
+  suite_log=$(mktemp "${TMPDIR:-/tmp}/lumir-acceptance-suite.XXXXXX")
+  if bash scripts/acceptance/check-suite.sh 2>&1 | tee "$suite_log"; then
+    echo "acceptance-suite: PASS — 完整日志：$suite_log"
+  else
+    echo "::error::acceptance-suite: FAIL（scripts/acceptance/check-suite.sh）— 完整日志：$suite_log"
     fail=1
   fi
   # 视觉 spec 的 Guards 声明（第 9 条）。

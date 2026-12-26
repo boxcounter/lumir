@@ -9,14 +9,25 @@ on:
     paths:
       - "docs/**"
       - "openspec/**"
-      # 验收套件：场景、覆盖表、runner / lib、静态契约与自测入口的改动都必须触发本 job；
-      # 真机行为不进 CI，秒级契约检查与 node:test 自测经 check-suite.sh 统一执行。
-      - "scripts/acceptance/scenarios/**"
-      - "scripts/acceptance/COVERAGE.md"
-      - "scripts/acceptance/*.mjs"
-      - "scripts/acceptance/lib/**"
-      - "scripts/acceptance/check-syntax.sh"
-      - "scripts/acceptance/check-suite.sh"
+      # 跟随实际套件、生成依据和路径检查本身；不在这里逐个登记新驱动。
+      - "scripts/acceptance/**"
+      - "scripts/workflow-coverage.test.mjs"
+      - "scripts/gate.sh"
+      - "scripts/openspec-links.test.mjs"
+      - "scripts/lumir-sources.mjs"
+      - "scripts/skill-eval/**"
+      - "tests/skill-eval/**"
+      - "src/keys.ts"
+      - "src/command-meta.ts"
+      - "src/copy-data.ts"
+      - "src/save-all.ts"
+      - "src-tauri/src/lib.rs"
+      - "src-tauri/tauri.conf.json"
+      - "vite.config.ts"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/rust.yml"
+      - ".github/workflows/perf.yml"
       - "scripts/docs-check.sh"
       # backlog 出口门禁（M692）：判据实现与判据自测自身的改动同样要触发 docs-check。
       - "scripts/backlog-check.mjs"
@@ -45,12 +56,24 @@ on:
     paths:
       - "docs/**"
       - "openspec/**"
-      - "scripts/acceptance/scenarios/**"
-      - "scripts/acceptance/COVERAGE.md"
-      - "scripts/acceptance/*.mjs"
-      - "scripts/acceptance/lib/**"
-      - "scripts/acceptance/check-syntax.sh"
-      - "scripts/acceptance/check-suite.sh"
+      - "scripts/acceptance/**"
+      - "scripts/workflow-coverage.test.mjs"
+      - "scripts/gate.sh"
+      - "scripts/openspec-links.test.mjs"
+      - "scripts/lumir-sources.mjs"
+      - "scripts/skill-eval/**"
+      - "tests/skill-eval/**"
+      - "src/keys.ts"
+      - "src/command-meta.ts"
+      - "src/copy-data.ts"
+      - "src/save-all.ts"
+      - "src-tauri/src/lib.rs"
+      - "src-tauri/tauri.conf.json"
+      - "vite.config.ts"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/rust.yml"
+      - ".github/workflows/perf.yml"
       - "scripts/docs-check.sh"
       - "scripts/backlog-check.mjs"
       - "scripts/backlog-check.test.mjs"
@@ -114,8 +137,7 @@ jobs:
       # docs/process/openspec-workflow.md「backlog 出口的机器判据」；其判据自测
       # `node --test scripts/backlog-check.test.mjs` 同跑、失败即报红（M789）），以及验收套件语法与自测
       # （组数不在此写死：清单的真源是 check-suite.sh 本身）。
-      # 验收部分统一走 scripts/acceptance/check-suite.sh，与本地 gate.sh quick 的 acceptance-suite
-      # 门共用；不起 app、不占端口、不碰验收 vault。八条都随本步继承。
+      # 本地和远端均经 docs-check.sh 运行一次验收自测；不启动桌面。
       # job 名 `ADR 校验` 保持原样：它可能被 GitHub 的分支保护登记为必需检查，改名会让保护规则失配。
       - name: 制品校验（ADR / OpenSpec / 归档 / backlog / 验收场景契约与套件自测，与本地 gate.sh 共用 scripts/docs-check.sh）
         run: bash scripts/docs-check.sh

@@ -344,11 +344,7 @@ run_gate visual-fingerprint-tests node --test scripts/visual/visual-fingerprint.
 # 这些坏掉都只能在读数上伪装成产品回归，因此都不该等下一次 perf run 才暴露。
 # node:test 零依赖，放 quick；任一文件失败即整条 gate 红。
 run_gate perf-fixture-tests node --test scripts/perf/memory.test.mjs scripts/perf/check-thresholds.test.mjs scripts/perf/update-baseline.test.mjs scripts/perf/keypress-startup.test.mjs scripts/perf/isolation.test.mjs
-# 验收套件契约层：JS 语法 + 全部场景静态校验 + 覆盖表 + 套件自测。实现唯一一份在
-# scripts/acceptance/check-suite.sh（docs-check / CI 共用同一实现，REVIEW.md「同一语义两处真源」条）。
-# 不起 app、不占端口、不碰验收 vault。
-run_gate acceptance-suite bash scripts/acceptance/check-suite.sh
-# 制品门禁：与 CI 的 docs-check.yml 共用同一脚本（本地绿才等于 CI 绿）
+# 制品检查本身包含验收套件。只从此处进入，子项日志路径与失败原因保留在 docs-check 输出里。
 run_gate docs-check bash scripts/docs-check.sh
 run_gate openspec-validate npx --yes @fission-ai/openspec@1.12.0 validate --all --strict
 

@@ -9,12 +9,20 @@ on:
     paths:
       - "src-tauri/**"
       - "src/bindings/**"
+      - "src/style.css"
+      - "src/preview/frontmatter.ts"
+      - "docs/specs/config-reference.md"
+      - "tests/unit/fixtures/session-name-fallback.json"
       - ".github/workflows/rust.yml"
   push:
     branches: [master]
     paths:
       - "src-tauri/**"
       - "src/bindings/**"
+      - "src/style.css"
+      - "src/preview/frontmatter.ts"
+      - "docs/specs/config-reference.md"
+      - "tests/unit/fixtures/session-name-fallback.json"
       - ".github/workflows/rust.yml"
 
 permissions:
