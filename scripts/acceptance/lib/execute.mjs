@@ -6939,8 +6939,8 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // 偶发造不出选区（121 当日 4 跑 1 PASS）——选区本身 AX 读不到（README「已知边界」），
       // 可观测的下游产物由场景给 `selection` 模式（与 ax.has 同一 matcher 口径：子串或 /正则/，
       // 如选区驱动的浮动钮）。给了才启用：拖完即验，未命中重试拖选（每次重选重新解析坐标），
-      // 至多 2 次；重试耗尽仍无选区**如实判 FAIL**——不得把产品缺陷掩成绿（REVIEW.md 「键盘注入丢键」条
-      // 同族纪律）。不给 `selection` 的步骤（53 等）行为一字不变。
+      // 至多 2 次；耗尽仍无选区如实判 FAIL，见验收 README「动作」的 drag.selection。
+      // 不给 `selection` 的步骤（53 等）行为一字不变。
       if (step.selection !== undefined) {
         const want = matcher(step.selection);
         const maxRetry = 2;
@@ -6960,7 +6960,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
             throw new Error(
               `drag 后选区未建立：正观测 ${want.show} 在 ${maxRetry + 1} 次真实拖选后仍未命中——` +
                 "真实拖选通道本次未造出选区（121 实证过的 flake 形态），如实判 FAIL，不静默放过；" +
-                "若连续复跑仍红，按产品缺陷归因（与 REVIEW.md 「键盘注入丢键」条同口径：先复跑一次再判）",
+                "先复跑一次场景再归因；仍失败按产品缺陷排查。见 scripts/acceptance/README.md「动作」中 drag 的 selection 说明。",
             );
           }
           evidence.record({
