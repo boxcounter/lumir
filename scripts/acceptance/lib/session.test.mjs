@@ -29,8 +29,10 @@ test("命令行：列出两项、拒绝未审查场景、无会话对象不得�
   const list = cli("--list");
   assert.equal(list.status, 0, list.stderr);
   for (const id of sessionIds) assert.ok(list.stdout.includes(id));
-  assert.equal(list.stdout.includes("08e-crash"), false);
-  const no = cli("--list", "08e");
+  // 负对照必须在主线也存在：否则会因筛选无命中退出，根本没走到会话权限判据。
+  const unsupported = "08c-crash-recovery";
+  assert.equal(list.stdout.includes(unsupported), false);
+  const no = cli("--list", unsupported);
   assert.equal(no.status, 2);
   assert.match(no.stdout, /未支持/);
   const detached = cli("09b");
