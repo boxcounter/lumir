@@ -24,3 +24,10 @@
 本地证据在主仓 `.local/reports/cron-contract-20261226.3brpae/`。`snapshot.rs` 用现有 Rust 库创建状态、落盘、重新读取并调用真实 `CronTaskSummary::to_json`。九项合成任务、十条记录，包含空历史、通知、运行中、失败、重试、脚本和定位信息。没有运行任何任务。
 
 测试判据缺口：旧的单测夹具总补空值，未覆盖键缺席的正常返回。原声明在 `wire-before.log` 与 `fixture-before.log` 中均报错。两个语言版本的视图模型能正确处理两种形态（`render.log`）。未实跑桌面或通知，不能由此推出原生验收通过。
+
+### 归档前对账
+
+- 批准依据见节点 1。仅调整类型和单测，转译的 JavaScript 未变（`js-equivalence.log`）。无 UI、权限、运行逻辑或交互变化；原生验收对本项不适用。
+- 非作者独立评审在 `3dc0a1d3a8fb2b2de56d3b54ed6a3394bc7f4a17` 的结论为 clean / merge。主控另核对 46 项专项测试、11 组合法与 11 组非法输入，及错误库名反例还原（`verified.log`、`type-controls.log`、`wrong-vault.log`、`restored-view.log`）。
+- 同一提交的 `bash scripts/gate.sh visual`：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（`visual.log`）。原有基线未改。
+- 本项无规格增量；全库归档检查扫过 4 份其他增量、1 条 MODIFIED、51 段，无静默丢失；严格校验 39 项通过。只在本地归档，不覆盖其他提案。
