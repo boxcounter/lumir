@@ -5572,13 +5572,13 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       return inject();
     }
     case "keys": {
-      // 回读/重试的判定边界（两条都满足才做，缺一不可）：
+      // 未显式设置 verify 时，只有以下两个条件都满足才按文本回读和重试：
       //   1) 整串都是单个可打印字符——此时「注入的文本」有唯一语义（拼接起来的串），
       //      才有可判定的期望值；chord（⌘S/⌃N/escape）没有文本语义，且重试会重复触发
-      //      副作用（⌘S 再存一次盘、⌃N 再挪一次光标），一律保持原路径；
+      //      副作用（⌘S 再存一次盘、⌃N 再挪一次光标），默认不重发；
       //   2) AX 里有可回读目标——编辑器取 AXTextArea.value，原生 input 取 AX value
       //      （目标怎么选见 keysTarget）。
-      // 不满足就盲发 + 不重试（与加固前逐字一致）。
+      // 显式 verify 走下面独立的副作用回读分支。
       /** 注入通道自报的结果（失败诊断用：KimiCU 的 press_key 会报 occluded/ok 等字段；cgevent
        *  通道记 swift 的回读行）。 */
       const results = [];
@@ -6928,7 +6928,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
           }
         }
         const out = await (ctx.injectDrag ?? injectDrag)(from, to);
-        // 通道自报落盘（REVIEW.md 「证据没落盘」条：证据要落成可 ls 的文件，别只在终端跑过）——
+        // 通道自报写入当次证据，不能只留在终端里。
         // 这三个 swift 通道的动作只回一行文本，落进 steps.md 才能复盘「frontmost 是谁 / 点在哪」。
         evidence.record({ kind: "note", text: `drag 自报：${out}` });
         await sleep(step.settleMs ?? 500); // 松手后的提交（rAF 末帧 + 写盘）之间有一拍

@@ -231,8 +231,8 @@ pnpm --dir tests/visual test
 ```
 
 **手动单跑 spec（`pnpm --dir tests/visual test`）前必须先 `pnpm build`**：webServer 是 `vite preview`，
-服务的是 dist 构建产物而不是 src 编译结果——改了 `src/` 不重建则改动不生效，反向验证会假绿
-（REVIEW.md「测试污染真实环境」条的现场）。`run.sh` 与 `gate.sh visual` 自带构建，只有手动迭代才踩。
+服务的是 dist 构建产物而不是 src 编译结果——改了 `src/` 不重建则改动不生效，反向验证会假绿。
+`pnpm --dir tests/visual run update-baselines` 同样绕过构建防线。更新用 `scripts/visual/run.sh`，权限和顺序见[新增场景](#新增场景)。
 
 **手动路径不受「缺省不写基线」的防线覆盖**：`pnpm --dir tests/visual test`（以及任何裸
 `playwright test`）不经 `scripts/visual/run.sh`，不会钉 `--update-snapshots=none`——缺基线时
