@@ -29,8 +29,18 @@
 #
 # 依赖：纯 bash + find/awk/sort，不引入新依赖（CI 的 docs-check.yml 直接 `bash` 调本脚本，
 # ubuntu runner 无需额外安装）。
+#
+# 字节级处理（2026-12-26）：历史制品混有非 UTF-8 字节（如
+# openspec/changes/archive/2026-12-19-number-vault-read-lines-dec19/proposal.md 第 53 行的
+# GBK 全角分号字节 \xbc\x9b），macOS 默认 UTF-8 locale 下 awk 在 index/substr/length 等
+# 多字节操作时会 towc 崩溃（「multibyte conversion failure」）；本判据只识别 `](`、反引号、
+# `## ` 这类 ASCII 定界符，字节级处理不改变判据语义，故全程 LC_ALL=C。文件发现（find|sort）
+# 与候选提取（awk）拆成两步、任一失败显式退出非零——此前写成
+# `done < <(candidates $(find …))`，进程替换吞掉 awk 的退出码，awk 提取中途崩溃时 while
+# 循环仍读完已输出的部分并报 PASS（真实现场：崩溃点之后的文件从未被校验，仍报「全部可达」）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export LC_ALL=C
 
 # 一趟 awk 抽出候选链接（剥掉不渲染为链接的上下文 + 三类跳过），输出 `文件<TAB>行号<TAB>目标<TAB>落点标志`。
 # 落点标志 = 1 表示该链接在 delta spec 的 requirement 正文里（首个 `## ` 之后），按自身位置或归档后落点任一可达判绿；
@@ -78,6 +88,23 @@ fail=0
 checked=0
 broken=0
 
+tmp=$(mktemp "${TMPDIR:-/tmp}/openspec-links.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+
+# 文件发现：find 失败（如 openspec 目录缺失）或 sort 失败都要退出非零，
+# 不能退化成「没有文件 → 无候选 → 判 PASS」。
+md_files="$(find openspec -type f -name '*.md' | LC_ALL=C sort)" || {
+  echo "openspec-links: FAIL（文件发现失败：find/sort 异常退出）" >&2
+  exit 1
+}
+
+# 候选提取：awk 异常退出（无法打开某文件、或未来再次出现多字节转换失败）要退出非零，
+# 不能带着已输出的部分继续判 PASS。
+if ! candidates $md_files > "$tmp" </dev/null; then
+  echo "openspec-links: FAIL（链接提取失败：awk 异常退出）" >&2
+  exit 1
+fi
+
 while IFS=$'\t' read -r f n t landing; do
   [ -n "$t" ] || continue
   # 角括号包裹的目标（`[x](<https://…>)`）：先剥括号再判 scheme
@@ -113,7 +140,7 @@ while IFS=$'\t' read -r f n t landing; do
     broken=$((broken + 1))
     fail=1
   fi
-done < <(candidates $(find openspec -type f -name '*.md' | LC_ALL=C sort))
+done < "$tmp"
 
 if [ "$fail" -ne 0 ]; then
   echo "openspec-links: FAIL（${broken} 条不可达 / 共校验 ${checked} 条相对链接）"

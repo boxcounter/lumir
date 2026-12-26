@@ -44,6 +44,12 @@ const write = (root, rel, text) => {
   fs.writeFileSync(p, text);
 };
 
+const writeBytes = (root, rel, buf) => {
+  const p = path.join(root, rel);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, buf);
+};
+
 const withFixture = (t) => {
   const root = fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -118,4 +124,54 @@ test('归档后：living spec 并入的链接仍可达，归档 delta 的逐字�
   write(root, 'openspec/changes/archive/2026-12-11-demo/design.md', '# 设计');
   write(root, 'openspec/changes/archive/2026-12-11-demo/specs/table-cap/spec.md', deltaSpec(LIVING_REQ));
   assert.equal(linkGate(root).status, 0, linkGate(root).output);
+});
+
+// 真实编码反例：历史制品混有非 UTF-8 字节（GBK 全角分号 0xBC 0x9B），macOS 默认 UTF-8
+// locale 下 awk 会 towc 崩溃；字节级处理后同一文件内非 UTF-8 字节之后的坏链仍被校验并判红。
+test('非 UTF-8 字节按字节处理：同一文件内的坏链仍判红', (t) => {
+  const root = withFixture(t);
+  writeBytes(root, 'openspec/specs/mix/spec.md', Buffer.concat([
+    Buffer.from('# 标题\n\n系统按 [合同](./real.md) 呈现'),
+    Buffer.from([0xbc, 0x9b]),
+    Buffer.from('\n系统按 [缺失](./missing.md) 呈现。\n'),
+  ]));
+  write(root, 'openspec/specs/mix/real.md', '# 存在');
+  const r = linkGate(root);
+  assert.equal(r.status, 1, '坏链仍须判红（不能因编码问题放宽判据）');
+  assert.match(r.output, /missing\.md/);
+  assert.doesNotMatch(r.output, /real\.md/);
+  assert.doesNotMatch(r.output, /multibyte conversion failure/, '提取器不得再崩溃');
+});
+
+// 反向必红（旧实现假绿的真实现场）：非 UTF-8 文件按排序靠前，旧实现在其上 towc 崩溃后
+// 不再校验后续文件、误报 PASS；字节级处理后后续文件的坏链必须仍被判红。
+test('非 UTF-8 文件之后的文件仍被校验（旧实现会假绿）', (t) => {
+  const root = withFixture(t);
+  writeBytes(root, 'openspec/specs/aaa/spec.md', Buffer.concat([Buffer.from('# aaa\n\n注'), Buffer.from([0xbc, 0x9b]), Buffer.from('\n')]));
+  write(root, 'openspec/specs/zzz/spec.md', '# zzz\n\n[缺失](./does-not-exist.md)\n');
+  const r = linkGate(root);
+  assert.equal(r.status, 1, '非 UTF-8 文件之后的坏链必须仍被判红');
+  assert.match(r.output, /does-not-exist\.md/);
+});
+
+// 文件发现失败（openspec 目录缺失）必须让主检查退出非零，不能退化成「没有文件 → 判 PASS」。
+test('文件发现失败（openspec 目录缺失）使主检查退出非零', (t) => {
+  const root = fixture();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const r = linkGate(root);
+  assert.equal(r.status, 1, 'find 失败必须退出非零');
+  assert.doesNotMatch(r.output, /PASS/);
+});
+
+// 候选提取失败（文件不可读 → awk 异常退出）必须让主检查退出非零，不能带着部分输出判 PASS。
+test('候选提取失败（文件不可读）使主检查退出非零', (t) => {
+  const root = withFixture(t);
+  const p = path.join(root, 'openspec/specs/broken/spec.md');
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, '# x\n[链接](./target.md)\n');
+  fs.chmodSync(p, 0o000);
+  const r = linkGate(root);
+  fs.chmodSync(p, 0o644); // 恢复权限，确保 withFixture 的 after 能清理
+  assert.equal(r.status, 1, 'awk 无法打开文件必须退出非零');
+  assert.doesNotMatch(r.output, /PASS/);
 });
