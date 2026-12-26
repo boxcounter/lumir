@@ -36,11 +36,13 @@ function harness() {
     getWindows: async () => [
       { title: "Lumir", windowId: state.replaced ? "new" : "main", isOnScreen: true, bounds: { x: 0, y: 0, width: 300, height: 200 } },
       { title: "other", windowId: "second", isOnScreen: Boolean(state.extraWindow) },
+      { title: "Window", windowId: "sharing", isOnScreen: Boolean(state.sharing),
+        bounds: { x: state.shifted ? 7 : 6, y: 6, width: 66, height: 20 } },
     ],
-    getWindow: async () => win,
+    getWindow: async id => { assert.equal(id, "main"); return win; },
     async typeText(text) { state.calls.push(text); state.text += text; return reply(); },
     async pressKey(key, mods) { state.calls.push([...mods, key]); return reply(); },
-    getAccessibilityTree: async () => await win.getAccessibilityTree() + `\n- [5] AXMenuItem "Quit Lumir" actions=["AXPress"]`,
+    getAccessibilityTree: async () => await win.getAccessibilityTree() + (state.dialog ? "\n- [9] AXDialog" : "") + `\n- [5] AXMenuItem "Quit Lumir" actions=["AXPress"]`,
     async invoke(id) { assert.equal(id, "5"); state.active = false; state.calls.push("quit"); return reply(); },
   };
   const cua = {
@@ -117,6 +119,21 @@ test("会话：拒绝旧进程、换窗、跨库、锁屏和错误目标，拒�
   const cu = await start();
   await assert.rejects(cu.click(83, { index: 3 }), /文件入口|文档/);
   assert.deepEqual(state.calls, []);
+});
+
+test("截图后出现系统共享小窗仍锁定主窗；同尺寸异位或带对话框的仿冒不放行", async () => {
+  for (const patch of [{}, { shifted: true }, { dialog: true }]) {
+    const { state, start } = harness();
+    const cu = await start();
+    Object.assign(state, { sharing: true }, patch);
+    if (patch.shifted || patch.dialog) {
+      await assert.rejects(cu.focusEditor(83), InfraError);
+      assert.deepEqual(state.calls, []);
+    } else {
+      await cu.focusEditor(83);
+      assert.deepEqual(state.calls, ["3"]);
+    }
+  }
 });
 
 test("会话：已派发但焦点没变、或意外抢前台，不能继续输入", async () => {

@@ -83,9 +83,22 @@ export function sessionDriver({ cua, toolVersion }) {
       const running = (await instances(expected)).filter(expected);
       requireState(running.length === 1 && running[0].pid === pid, "验收实例已更换");
       const windows = (await app.getWindows()).filter((w) => w.isOnScreen);
-      requireState(windows.length === 1 && windows[0].title === "Lumir" && (!win || windows[0].windowId === win.windowId),
+      const main = windows.filter(w => w.title === "Lumir");
+      requireState(main.length === 1 && (!win || main[0].windowId === win.windowId),
         "验收主窗口不可见、不唯一或已更换");
-      info = windows[0];
+      info = main[0];
+      if (windows.length > 1) {
+        // 系统窗口共享控件：截图后出现，窗口本身可能不提供 AX 树。
+        // 只认主窗左上角这一个固定控件；应用树也必须正向证实仅有一个标准主窗和本轮资料库。
+        const aux = windows.find(w => w !== info);
+        const b = aux?.bounds;
+        requireState(windows.length === 2 && aux.title === "Window" && b?.width === 66 && b.height === 20 &&
+          b.x === info.bounds.x + 6 && b.y === info.bounds.y + 6, "出现其他窗口，拒绝输入");
+        const nodes = validateTree(await app.getAccessibilityTree({ details: true }));
+        const roots = nodes.filter(n => n.role === "AXWindow");
+        requireState(roots.length === 1 && roots[0].title === "Lumir" && roots[0].subrole === "AXStandardWindow",
+          "无法确认共享控件下的唯一主窗");
+      }
       win ??= await app.getWindow(info.windowId);
     }
 
