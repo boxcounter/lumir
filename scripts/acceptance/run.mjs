@@ -77,7 +77,6 @@ import {
   registerActiveRunner,
   releasePauseLock,
   runInstalledPause,
-  runPauseThenPreflight,
   triggerSaveAllMenuItem,
   unregisterActiveRunner,
   waitSaveAllCompletion,
@@ -123,6 +122,7 @@ import {
   saveLedger,
   scenarioFingerprint,
 } from "./lib/lanes.mjs";
+import { runPreflight } from "./lib/preflight-order.mjs";
 import { envHome, InfraError, infraNoticeLines, log, mkdirp, repoRoot, resultsRoot, sleep, vaultDir } from "./lib/util.mjs";
 import { startStub } from "./stubs/web-stub.mjs";
 import { startLoopbackStub } from "./stubs/loopback-stub.mjs";
@@ -405,15 +405,14 @@ let loopbackStub = null;
 
 
 /**
- * 起实例前的环境预检（tower 纪律，2026-09-16）：
- * - 驱动不可用 → 直接说清怎么配（`LUMIR_CU_BIN`），不要跑到一半才发现；
- * - 磁盘水位 < 2G 不起真机实例（cargo/vite 会 ENOSPC 硬失败，批次四实证）；
- * - **同机已有 Lumir 实例在场**（安装版 / 残留的开发实例）→ 拒跑并给出 pid 与按归属分档的清除指引
- *   （M478 / M689）；
- * - 报告 1420 端口占用情况（套件自身走 1430，但仍先看一眼：1420 被占说明同机有别的
- *   `pnpm tauri dev` 在跑，机器负载与 AX 稳定性都会受影响）。
+ * 暂停前的**独立无副作用检查**（change unify-acceptance-admission-dec26）：
+ * 这些检查不读安装版界面、不激活、不点菜单、不 ⌘Q，也不依赖「安装版已退出」这个前提。
+ * 在**任何**暂停动作之前跑——先把「没配驱动 / 清单漂移 / 磁盘不足 / 构建身份错」这类机器
+ * 状态问题暴露出来，避免为了一个注定跑不起来的批先把用户手头的安装版退掉。
+ * 跑完这一段，`laneContext.info` / `laneContext.manifest` 已就位，计划（跑道）可据此推导。
+ * 逐项内容与理由照旧见 README「起实例前的环境纪律」。
  */
-async function preflight() {
+async function preflightIndependent() {
   // 驱动发现走 `resolveDriverBin`（单一真源，与 `CuClient.start` 同一份）：显式顺序、
   // 不静默降级、报错文案中性且可执行。这里提前跑一次，是为了让「没配驱动」在碰任何机器
   // 资源之前就退出码 2，而不是跑到一半才发现。
@@ -452,17 +451,6 @@ async function preflight() {
         "点击通知按验收 id 回到本副本）",
     );
   }
-  // 外来实例按计划的跑道推导（README「输入投递」节；Alex 2026-12-20）：含前台跑道 ⇒ 照旧拒跑；
-  // 只含后台跑道 ⇒ 放行并记录（只记 pid 与路径，不读界面），跑前跑后核对。
-  if (foreignPolicyFor(planRun().runs) === "refuse") {
-    assertNoForeignLumir();
-  } else {
-    laneContext.foreignBefore = snapshotForeign();
-    for (const line of foreignLines(laneContext.foreignBefore, "跑前")) {
-      log(line);
-      await appendRunLog(root, `${new Date().toISOString()} ${line}`);
-    }
-  }
   let on1420 = "";
   try {
     on1420 = execFileSync("/usr/sbin/lsof", ["-nP", "-iTCP:1420", "-sTCP:LISTEN"], { encoding: "utf8" }).trim();
@@ -474,6 +462,28 @@ async function preflight() {
       ? `注意：1420 端口被占用（同机有别的 tauri dev 在跑）；套件自身走 ${acceptPort()} 不受影响\n`
       : `1420 端口空闲；套件自身走 ${acceptPort()}\n`,
   );
+}
+
+/**
+ * 最后完整 preflight（tower 纪律，2026-09-16）：先重跑独立无副作用检查（驱动可用 / 漂移 /
+ * 磁盘 / 构建身份 / 1420 端口），再按计划跑道核对外来实例——这是**最终判据**：
+ * 含前台跑道 ⇒ 照旧拒跑（assertNoForeignLumir；暂停成功之后同机应零实例）；
+ * 只含后台跑道 ⇒ 放行并记录（只记 pid 与路径，不读界面），跑前跑后核对。
+ * 不做任何「暂停成功后跳过本段」的捷径：跳过就等于放弃了最终核对。
+ */
+async function preflight() {
+  await preflightIndependent();
+  // 外来实例按计划的跑道推导（README「输入投递」节；Alex 2026-12-20）：含前台跑道 ⇒ 照旧拒跑；
+  // 只含后台跑道 ⇒ 放行并记录（只记 pid 与路径，不读界面），跑前跑后核对。
+  if (foreignPolicyFor(planRun().runs) === "refuse") {
+    assertNoForeignLumir();
+  } else {
+    laneContext.foreignBefore = snapshotForeign();
+    for (const line of foreignLines(laneContext.foreignBefore, "跑前")) {
+      log(line);
+      await appendRunLog(root, `${new Date().toISOString()} ${line}`);
+    }
+  }
 }
 
 
@@ -651,49 +661,55 @@ async function main() {
   // 崩溃残留由下一次判据按「pid 已死」忽略（不删别人的文件）。
   registerActiveRunner({ mode: pauseInstalled ? "run-with-pause" : "run", vault: targets.vault });
   let pauseLockHeld = false;
-  try {
-    if (pauseInstalled) {
-      // 先 `mkdir` 原子拿暂停锁、**再**复核排他：反过来的顺序（先复核、后拿锁）在两步之间
-      // 留了一个窗口——另一条普通跑批恰在这几毫秒里检查「没有暂停锁」并通过，就会与暂停并发。
-      // 拿锁之后复核，普通跑批要么看到锁（拒绝），要么它的登记被我们看见（我们拒绝），
-      // 两者至少命中一方。
-      await acquirePauseLock();
-      pauseLockHeld = true;
-      try {
-        assertPauseExclusive();
-      } catch (e) {
-        releasePauseLock();
-        pauseLockHeld = false;
-        throw e;
-      }
-    } else {
-      const pauseCheck = assertNoActivePause();
-      if (pauseCheck.reclaimed) log("回收上次暂停残留的锁（持有人进程已退出）");
-    }
-  } catch (e) {
-    if (pauseLockHeld) releasePauseLock();
-    unregisterActiveRunner();
-    throw e;
-  }
-  // 锁要在任何动共享资源的动作之前拿（reclaimPort 会杀进程、resetVault 会删文件）。
-  if (needsRmachineLock()) {
-    await acquireRmachineLock();
-    log(`跑批锁：${RMACHINE_LOCK}（持有者 pid ${process.pid}，同一时刻只允许一个真跑）`);
-  } else {
-    log(`跳过跑批锁：LUMIR_ACCEPTANCE_VAULT 显式指向独立 vault（${targets.vault}），按隔离并行放行`);
-    log("  注意：端口仍可能与别的跑批相撞，真并行请同时覆写 LUMIR_ACCEPTANCE_PORT\n");
-  }
-  // 证据目录先建：安装版暂停的每一步都要落 run.log（失败时尤其需要——那是「停在哪一步」的
-  // 唯一证据）。此后原有的 mkdirp 只剩幂等的一行。
+  // 证据目录先建：独立检查的低磁盘越权留痕、安装版暂停的每一步都要落 run.log（失败时尤其
+  // 需要——那是「停在哪一步」的唯一证据）。此后原有的 mkdirp 只剩幂等的一行。
   await mkdirp(root);
-  // 安装版暂停（opt-in）必须在**原有 preflight 之前**：preflight 的 assertNoForeignLumir 会把
-  // 安装版实例挡住，而暂停通道的目的正是先把用户手头的安装版以正常路径关掉。暂停结束后
-  // preflight **原样执行**（它才是最终判据：同机仍应有零实例）。
-  // 暂停段结束时释放暂停锁（跑批继续；登记仍覆盖整轮，第二次暂停据此被挡）。
+  // 前置阶段编排（change unify-acceptance-admission-dec26）：独立无副作用检查 → 计划推导 → 跑批锁 →
+  // （可选）暂停安装版 → 最后完整 preflight，顺序由 lib/preflight-order.mjs 的 runPreflight **按序强制**，不在这里手排。
+  // 暂停锁只在真正要暂停时才拿（拿锁 + 排他 + 跑暂停段都收进 pause 回调）；仅后台 / 探针任务
+  // 即便给了 --pause-installed 也走 guardNormalRun + onSkipPause——不拿暂停锁、不表明退出。
+  // 锁释放仍在下面的 finally 与信号路径（releasePauseLock 幂等，只删自己的锁）。
   try {
-    await runPauseThenPreflight({
+    await runPreflight({
       requested: pauseInstalled,
-      pause: runPausePhase,
+      independent: preflightIndependent,
+      plan: () => planRun().runs,
+      acquireMachineLock: async () => {
+        // 锁要在任何动共享资源的动作之前拿（reclaimPort 会杀进程、resetVault 会删文件）；
+        // 且按原顺序早于暂停段（runPausePhase）。
+        if (needsRmachineLock()) {
+          await acquireRmachineLock();
+          log(`跑批锁：${RMACHINE_LOCK}（持有者 pid ${process.pid}，同一时刻只允许一个真跑）`);
+        } else {
+          log(`跳过跑批锁：LUMIR_ACCEPTANCE_VAULT 显式指向独立 vault（${targets.vault}），按隔离并行放行`);
+          log("  注意：端口仍可能与别的跑批相撞，真并行请同时覆写 LUMIR_ACCEPTANCE_PORT\n");
+        }
+      },
+      pause: async () => {
+        // 先 `mkdir` 原子拿暂停锁、**再**复核排他：反过来的顺序（先复核、后拿锁）在两步之间
+        // 留了一个窗口——另一条普通跑批恰在这几毫秒里检查「没有暂停锁」并通过，就会与暂停并发。
+        // 拿锁之后复核，普通跑批要么看到锁（拒绝），要么它的登记被我们看见（我们拒绝），
+        // 两者至少命中一方。
+        await acquirePauseLock();
+        pauseLockHeld = true;
+        try {
+          assertPauseExclusive();
+        } catch (e) {
+          releasePauseLock();
+          pauseLockHeld = false;
+          throw e;
+        }
+        await runPausePhase();
+      },
+      guardNormalRun: () => {
+        const pauseCheck = assertNoActivePause();
+        if (pauseCheck.reclaimed) log("回收上次暂停残留的锁（持有人进程已退出）");
+      },
+      onSkipPause: async (policy) => {
+        pauseOutcome.state = "background-only";
+        log(`⚠ 未暂停安装版：仅后台 / 探针跑道（${policy}），与安装版可共存，不触碰安装版`);
+        await appendRunLog(root, `${new Date().toISOString()} INSTALLED-PAUSE skip（${policy}）`);
+      },
       preflight,
     });
   } finally {
@@ -1194,6 +1210,15 @@ async function recordInvalid(scenario, e) {
   return { status, records: evidence.records };
 }
 
+/** 安装版结局的收尾声明：仅后台 / 探针任务跳过暂停用专用文案（installed-app.mjs 的
+ *  pauseClosingNote 不知道「background-only」这个状态），其余走原有口径。 */
+function pauseNote() {
+  if (pauseOutcome.state === "background-only") {
+    return "安装版未暂停：本次计划仅后台 / 探针跑道（与安装版可共存），未触碰安装版（本通道不会自动重开或恢复）";
+  }
+  return pauseClosingNote(pauseOutcome);
+}
+
 /** 信号路径的收尾声明（同步 append：`process.exit` 不会再等 await）。只写状态，不写任何
  *  真实 vault 名 / 标签标题 / 正文。 */
 function notePauseOnSignal() {
@@ -1203,7 +1228,7 @@ function notePauseOnSignal() {
     const alive = listLumirInstances().some((instance) => instance.pid === pauseOutcome.target.pid);
     pauseOutcome.state = alive ? "stopped" : "closed";
   }
-  const note = pauseClosingNote(pauseOutcome) ?? "安装版暂停未执行（本通道不会自动启动安装版）";
+  const note = pauseNote() ?? "安装版暂停未执行（本通道不会自动启动安装版）";
   log(note);
   try {
     appendFileSync(path.join(root, "run.log"), `${new Date().toISOString()} INSTALLED-PAUSE ${note}\n`);
@@ -1294,7 +1319,7 @@ try {
   // 安装版结局（成功 / FAIL / INVALID / 异常都走这里）：只声明状态，**不恢复、不重开**。
   // 结果里必须能读到「安装版按请求保持关闭，需时由用户自行启动」这一句。
   if (pauseInstalled) {
-    const note = pauseClosingNote(pauseOutcome) ?? "安装版暂停未执行（本通道不会自动启动安装版）";
+    const note = pauseNote() ?? "安装版暂停未执行（本通道不会自动启动安装版）";
     log(note);
     try {
       await appendRunLog(root, `${new Date().toISOString()} INSTALLED-PAUSE ${note}`);
