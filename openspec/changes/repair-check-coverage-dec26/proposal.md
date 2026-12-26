@@ -35,4 +35,14 @@
 
 ## 节点 2：归档记录
 
-当前只验证本地行为。没有实际推送、合并或远端触发证据。独立评审、主线交付与下一次真实触发分别记录。
+本地行为已验证，未合并或推送。证据位置均相对主仓。
+
+| 状态 | 结论与证据 |
+|---|---|
+| implemented | 是：`035c8b5a`、`7e4ce6a9`、`346d5eef`。检查触发和去重已实现；独立复核针对 `346d5eef`，未替后续提交背书。 |
+| released | 不适用：本次只改工程入口。 |
+| machine PASS | 主线快照只叠加链接、检查和观察策略后，`bash scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0，严格校验 35 项通过。`.local/reports/engineering-close-20261226.TpCUOU/mainline.log`、同目录 `control-trees.txt`、`mainline-steps/openspec-validate.log`。 |
+| native PASS | 不适用：本提案校验触发和工具调用；不证明产品原生操作正确。 |
+| archived | 否：后续真实推送的工作流观察尚未发生。 |
+
+环境 INVALID：第一次把副本放在系统临时区，四项需要临时区外目录的夹具失败（同目录 `standalone.log`）。不改测试和权限设置，在常规位置按相同 Git 目录对象重跑（`first-tree.txt` 与 `retry-tree.txt` 一致）。

@@ -28,7 +28,7 @@
 
 | 状态 | 结论与证据 |
 |---|---|
-| implemented | 是。产品实现及三方复核截至 `ea8972d4`；后续至 `346d5eef` 未更改产品、单测、视觉场景和性能测量器。见 `.local/reports/data-safety-20261225.irbYtI/独立评审与反例.md`。 |
+| implemented | 是。产品实现及三方复核截至 `ea8972d4`；后续至 `346d5eef` 未更改产品代码、前端单测、视觉场景和性能测量器；治理与验收脚本有改动。见 `.local/reports/data-safety-20261225.irbYtI/独立评审与反例.md`。 |
 | released | 否，本批未打包或发布。 |
 | machine PASS | 视觉档通过，完整性能未通过。`346d5eef` 的 `bash scripts/gate.sh visual`：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0；浏览器内部 3,693 项通过、23 项跳过。`.local/reports/phase4-check-20261226.EwB1Fu/visual.log`。只有 1 MiB 读取和解码有本批读数；原性能判据因缺冷启动、按键到帧与驻留内存退出 1，见同目录 `metrics-status.log`。 |
 | native PASS | 否。`08e-crash-pending-old-keeps-new` 与 `19b-vault-switch-discard-keeps-other-vault-backup` 均缺硬停机后的原生结果。`.local/reports/phase4-check-20261226.EwB1Fu/disk-bridge-checked.log` 仅验证真实后端文件及误删反例；另两项正常退出场景不替代。 |

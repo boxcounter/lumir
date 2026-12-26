@@ -32,7 +32,7 @@
 
 | 状态 | 结论与证据 |
 |---|---|
-| implemented | 是。观察责任和等待分界以 ADR 0017 为准；`f60e9390` 引入，统计口径修订见 `72442e33` 和 `ea8972d4`。评审记录：`.local/reports/data-safety-20261225.irbYtI/独立评审与反例.md`。 |
+| implemented | 是。观察责任和等待分界以 ADR 0017 为准；`f60e9390` 引入，统计分母修订见 `72442e33`，裁决经过与回放记录修订见 `ea8972d4`。评审记录：`.local/reports/data-safety-20261225.irbYtI/独立评审与反例.md`。 |
 | released | 不适用，流程规则不是产品功能。 |
 | machine PASS | 是，限本地。主线快照只叠加独立的文档与检查修复及观察规则，`bash scripts/docs-check.sh` 与严格规格校验均退出 0，35 项规格与变更通过。见 `.local/reports/governance-gates-20261226.FpjPPi/release.log`。 |
 | native PASS | 不适用，此变更不改变产品行为。 |

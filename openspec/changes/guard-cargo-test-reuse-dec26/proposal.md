@@ -24,3 +24,13 @@
 本地反例（主仓 `.local/reports/target-guard-20261226.oweaA4/`）：`gate-replay.py` 只在一次性夹具里比较 Cargo 部分，非 Rust 命令为桩。修前 `pre.log` 中第二个项目错误通过；修后 `guarded.log` 中两条 Cargo 测试入口都能判红，正确副本恢复通过。默认目录不触碰构建入口；刷新失败退出 2。
 
 仅当显式指定目录且系统时钟、文件时间与 Cargo 增量规则正常时，跑前刷新才提供本次重编依据；它不证明任意外部产物的归属，不使共享构建成为受支持方案。未正式归档或发布。
+
+### 本地候选核对（2026-12-26）
+
+| 状态 | 证据（路径相对主仓） |
+|---|---|
+| implemented | `4c20d9f8`，显式覆盖 Cargo 输出目录时重编当前包，默认增量不变。 |
+| released | 否：本批不打包，不更改主线。 |
+| machine PASS | `.local/reports/target-guard-20261226.oweaA4/explicit.log`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0。另查 19 个实际运行的测试程序，时间均晚于本次刷新。 |
+| native PASS | 不适用：本变更只影响 Cargo 测试编译，不涉及原生应用交互。 |
+| archived | 否：待本次放行与提交后审计。 |
