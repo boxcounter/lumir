@@ -13,6 +13,8 @@ on:
       - "src/preview/frontmatter.ts"
       - "docs/specs/config-reference.md"
       - "tests/unit/fixtures/session-name-fallback.json"
+      - "tests/wikilink-fixtures/**"
+      - "tests/skill-eval/vault-fixture/**"
       - ".github/workflows/rust.yml"
   push:
     branches: [master]
@@ -23,6 +25,8 @@ on:
       - "src/preview/frontmatter.ts"
       - "docs/specs/config-reference.md"
       - "tests/unit/fixtures/session-name-fallback.json"
+      - "tests/wikilink-fixtures/**"
+      - "tests/skill-eval/vault-fixture/**"
       - ".github/workflows/rust.yml"
 
 permissions:

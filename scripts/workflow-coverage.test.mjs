@@ -44,12 +44,17 @@ test("制品检查覆盖实际调用的脚本、验收适配层、评测题集�
   assert.ok(tests.includes("scripts/acceptance/lib/execute.test.mjs"), "自测入口未读到");
   const sources = [...read("scripts/lumir-sources.mjs").matchAll(/read\(root, "([^"]+)"\)/g)].map(m => m[1]);
   assert.ok(sources.includes("src/keys.ts"));
+  // 构建包自测直接读取 Rust 源码；cargo test 并不执行这些 Node 判据。
+  const bundleTests = read("scripts/acceptance/build-bundle.test.mjs");
+  const bundleSources = [...bundleTests.matchAll(/(?:path\.join\(srcDir, |count\()"([\w/-]+\.rs)"/g)]
+    .map(m => `src-tauri/src/${m[1]}`);
+  assert.ok(bundleSources.includes("src-tauri/src/main.rs") && bundleSources.includes("src-tauri/src/notify/macos.rs"));
   contract("docs-check", [
     ...calls, ...tests, ...sources, "scripts/docs-check.sh", "scripts/gate.sh", "vite.config.ts",
     "scripts/lumir-sources.mjs", "scripts/skill-eval/lib.mjs", "tests/skill-eval/questions.manual.json",
     "tests/skill-eval/questions.generated.json", "scripts/acceptance/driver/ime-cases.mjs",
     "scripts/acceptance/drivers/example/adapter.mjs", "scripts/acceptance/stubs/example.test.mjs",
-    "src-tauri/src/lib.rs", "src-tauri/tauri.conf.json", "src/save-all.ts", "package.json", "pnpm-lock.yaml",
+    ...bundleSources, "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json", "src/save-all.ts", "package.json", "pnpm-lock.yaml",
     fileOf("rust"), fileOf("perf"),
   ], ["src/editor.ts"]);
 });
@@ -64,9 +69,12 @@ test("性能构建覆盖 Vite 配置直接导入的验收模块，不扩大到�
   contract("perf", imports, ["scripts/acceptance/scenarios/other.md", "docs/notes.md"]);
 });
 
-test("后端测试直接读取的跨目录输入也能单独触发 Rust 检查", () => {
+test("Rust 检查覆盖主题、文档头、配置以及会话、双链和模拟评测的共享夹具", () => {
+  // 真服务评测才读取题集文件，CI 的 mock 使用独立内联题目，但仍复制 vault-fixture。
   contract("rust", ["src/style.css", "src/preview/frontmatter.ts", "docs/specs/config-reference.md",
-    "tests/unit/fixtures/session-name-fallback.json"], ["src/editor.ts", "docs/notes.md"]);
+    "tests/unit/fixtures/session-name-fallback.json", "tests/wikilink-fixtures/cases.json",
+    "tests/wikilink-fixtures/vault/example.md", "tests/skill-eval/vault-fixture/example.md"],
+    ["src/editor.ts", "docs/notes.md", "tests/skill-eval/questions.generated.json"]);
 });
 
 test("快速检查只进入一次制品检查，独立制品检查仍运行一次验收套件", () => {
