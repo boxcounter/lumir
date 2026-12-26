@@ -11,6 +11,7 @@ import { InfraError, repoRoot } from "../../lib/util.mjs";
 
 const fixture = { appPath: "/mock/Example.app", bundleId: "com.test.example", vault: "/mock/Vault", verify: async () => {} };
 const scenario = { marker: "测试正文", open: "plain.md", steps: [{ do: "type", text: "SAMPLE" }] };
+const activityScenario = { id: "252-harness-activity-presence", marker: "HNL-ALPHA", open: "harness-note.md", steps: [] };
 const caps = { platform: "macos", sessionLocked: false, appLevelAccessibility: true, keyboard: ["app"],
   permissions: { accessibility: true, screenRecording: true },
   methods: ["listApps", "getApp", "listWindows", "getState", "invoke", "screenshot", "pressKey", "typeText"] };
@@ -206,5 +207,253 @@ test("两项原场景经会话驱动运行：丢失保存反馈时相同派发�
     assert.equal(result.records.filter(r => r.kind === "assert").length, 6);
     if (noToast) assert.match(evidence.failures[0].label, /重绑后/);
     assert.deepEqual(state.calls, plan.focusOnly ? ["2", "3", "KEYSCFG", ["command", "s"], ["control", "s"], "quit"] : ["2", "quit"]);
+  }
+});
+
+// 252-harness-activity-presence：面板展开时树里同时有编辑器与 composer 两个 AXTextArea。
+// 下面的替身用 state 控制 composer 的在场 / 聚焦 / 值 / 可读性与停止钮个数，只驱动会话适配器的
+// 定向动作，不起真实 app、不碰真实 CUA。
+function activityHarness() {
+  const state = {
+    active: false, pid: 83, vault: "Vault", locked: false, moved: false,
+    replaced: false, focusWorks: true, calls: [], foreign: null, denied: false,
+    editor: "HNL-ALPHA 正文。",   // 编辑器内容始终含 marker
+    composer: "",                 // composer 当前值
+    composerFocused: true,        // composer 是否聚焦
+    editorFocused: false,         // 编辑器是否聚焦（负例：焦点错位 / 不唯一）
+    composerReadable: true,       // false → composer 值不可读（value="unavailable"）
+    panelOpen: true,              // harness pane 展开（composer 在场）
+    running: false,               // 停止钮在场（在途）
+    stopCount: 1,                 // 停止钮个数（负例：>1）
+  };
+  const reply = () => ({ dispatched: true, foregroundChanged: state.moved });
+  const win = {
+    windowId: "main",
+    getScreenshot: async () => {
+      const shot = { path: state.shot, width: 300, height: 200 };
+      state.afterShot?.();
+      return shot;
+    },
+    async getAccessibilityTree() {
+      const composerValue = state.composerReadable ? `= "${state.composer}"` : 'value="unavailable"';
+      const composerLine = state.panelOpen
+        ? `- [7] AXTextArea "问点什么…" ${state.composerFocused ? "focused " : ""}${composerValue} actions=["AXPress"]`
+        : "";
+      const stops = state.running
+        ? Array.from({ length: state.stopCount }, (_, i) => `- [${8 + i}] AXButton "停止" actions=["AXPress"]`).join("\n")
+        : "";
+      return [
+        `- [0] AXWindow subrole=AXStandardWindow "Lumir" bounds=[0,0,300,200]`,
+        `- [6] AXScrollArea bounds=[0,0,300,200]`,
+        `- [1] AXPopUpButton "vault：${state.vault}（点击查看全部 vault）" actions=["AXPress"]`,
+        `- [2] AXButton "harness-note.md" actions=["AXPress"]`,
+        `- [3] AXTextArea ${state.editorFocused ? "focused " : ""}= "${state.editor}" actions=["AXPress"]`,
+        composerLine,
+        state.otherComposer ? '- [13] AXTextArea "问点什么…" = "" actions=["AXPress"]' : "",
+        stops,
+        state.panelOpen ? '- [14] AXSplitter "分隔条"' : `- [14] AXCheckBox "Harness 面板" help="${state.badge ?? ""}"`,
+        state.panelOpen && !state.running ? '- [15] AXButton "发送" actions=["AXPress"]' : "",
+        state.panelOpen && state.message ? `- [16] AXStaticText = "${state.message}"` : "",
+      ].filter((line) => line !== "").join("\n");
+    },
+    async invoke(id) {
+      state.calls.push(id);
+      if (id === "7") state.composerFocused = state.focusWorks;
+      if (id === "8") state.onStop?.();
+      return reply();
+    },
+  };
+  const app = {
+    getWindows: async () => [
+      { title: "Lumir", windowId: state.replaced ? "new" : "main", isOnScreen: true, bounds: { x: 0, y: 0, width: 300, height: 200 } },
+    ],
+    getWindow: async (id) => { assert.equal(id, "main"); return win; },
+    async typeText(text) { state.calls.push(text); state.composer += text; return reply(); },
+    async pressKey(key, mods) {
+      state.calls.push([...(mods ?? []), key]);
+      if (key === "a") state.onToggle?.();
+      if (key === "enter") { state.onSend?.(state.composer); state.composer = ""; }
+      return reply();
+    },
+    getAccessibilityTree: async () =>
+      (await win.getAccessibilityTree()) + '\n- [5] AXMenuItem "Quit Lumir" actions=["AXPress"]',
+    async invoke(id) { assert.equal(id, "5"); state.active = false; state.calls.push("quit"); return reply(); },
+  };
+  const cua = {
+    getCapabilities: async () => ({ ...caps, sessionLocked: state.locked }),
+    listApps: async () => [
+      ...(state.active ? [{ identity: fixture.appPath, id: fixture.bundleId, pid: state.pid }] : []),
+      ...(state.foreign ? [state.foreign] : []),
+    ],
+    getApp: async (p) => {
+      assert.equal(p, fixture.appPath);
+      if (state.denied) { state.calls.push("access"); throw Error("APP_ACCESS_TIMED_OUT: PRIVATE_SAMPLE"); }
+      state.active = true; return app;
+    },
+  };
+  const host = sessionDriver({ cua, toolVersion: "1" });
+  return { state, start: (s = activityScenario) => host.connect(fixture, s, () => {}) };
+}
+
+test("活动：打开文件、toggle、composer 注入、Enter 发送与停止钮的完整定向序列", async () => {
+  const { state, start } = activityHarness();
+  const cu = await start();
+  await cu.click(83, { index: 2 });            // 打开 harness-note.md
+  await cu.pressKey(83, "cmd+shift+a");        // 打开面板
+  await cu.click(83, { index: 7 });            // 焦点到 composer
+  await cu.typeText(83, "act");                // 第一轮
+  await cu.pressKey(83, "enter");
+  await cu.pressKey(83, "cmd+shift+a");        // 收起 / 重开（第二轮）
+  await cu.click(83, { index: 7 });
+  await cu.typeText(83, "fail");
+  await cu.pressKey(83, "enter");
+  await cu.pressKey(83, "cmd+shift+a");        // 收起 / 重开（第三轮）
+  await cu.click(83, { index: 7 });
+  await cu.typeText(83, "stop");
+  await cu.pressKey(83, "enter");
+  state.running = true;                        // 在途：停止钮在场
+  await cu.click(83, { index: 8 });            // 停止
+  await cu.close();
+  assert.deepEqual(state.calls, [
+    "2", ["command", "shift", "a"], "7", "act", ["enter"],
+    ["command", "shift", "a"], "7", "fail", ["enter"],
+    ["command", "shift", "a"], "7", "stop", ["enter"], "8", "quit",
+  ]);
+});
+
+test("活动：composer 焦点错位、不唯一或不可读时不注入", async () => {
+  for (const patch of [
+    { composerFocused: false },                       // 零聚焦
+    { composerFocused: true, editorFocused: true },   // 焦点不唯一
+    { composerFocused: false, editorFocused: true },  // 焦点在编辑器
+    { composer: "残段" },                             // composer 非空
+    { composerReadable: false },                      // composer 值不可读
+  ]) {
+    const { state, start } = activityHarness();
+    const cu = await start();
+    Object.assign(state, patch);
+    await assert.rejects(cu.typeText(83, "act"), InfraError);
+    assert.deepEqual(state.calls, []);
+  }
+});
+
+test("活动：Enter 前 composer 实际内容与注入文本不符、或没有待发文本时不发送", async () => {
+  const a = activityHarness();
+  await assert.rejects((await a.start()).pressKey(83, "enter"), /没有待发送/);
+  assert.deepEqual(a.state.calls, []);
+
+  const b = activityHarness();
+  const cu = await b.start();
+  await cu.typeText(83, "act");
+  b.state.composer = "别的";   // 注入后 composer 被外部改写
+  await assert.rejects(cu.pressKey(83, "enter"), /不符/);
+  assert.deepEqual(b.state.calls, ["act"]);
+});
+
+test("活动：停止钮不唯一或不属于本轮时拒绝", async () => {
+  const a = activityHarness();
+  const cua = await a.start();
+  a.state.running = true;
+  a.state.stopCount = 2;
+  await assert.rejects(cua.click(83, { index: 8 }), /停止按钮/);
+  assert.deepEqual(a.state.calls, []);
+
+  const b = activityHarness();
+  const cub = await b.start();
+  await cub.typeText(83, "act");
+  await cub.pressKey(83, "enter");   // lastSent = "act"
+  b.state.running = true;
+  await assert.rejects(cub.click(83, { index: 8 }), /不属于本轮/);
+  assert.deepEqual(b.state.calls, ["act", ["enter"]]);
+});
+
+test("活动：编辑器通道的快捷键与未授权点击目标一律拒绝", async () => {
+  for (const chord of ["cmd+s", "ctrl+s", "cmd+a"]) {
+    const { state, start } = activityHarness();
+    const cu = await start();
+    await assert.rejects(cu.pressKey(83, chord), /不支持此快捷键/);
+    assert.deepEqual(state.calls, []);
+  }
+  for (const index of [3, 6]) {
+    const { state, start } = activityHarness();
+    const cu = await start();
+    await assert.rejects(cu.click(83, { index }), InfraError);
+    assert.deepEqual(state.calls, []);
+  }
+});
+
+test("活动：意外抢前台或派发失败时停止后续输入", async () => {
+  const { state, start } = activityHarness();
+  const cu = await start();
+  state.moved = true;
+  await assert.rejects(cu.pressKey(83, "cmd+shift+a"), InfraError);
+  await assert.rejects(cu.typeText(83, "act"), InfraError);
+  assert.deepEqual(state.calls, [["command", "shift", "a"]]);
+});
+
+test("活动：每次切换前复核进程和已加载正文，实例漂移不派发", async () => {
+  for (const patch of [{ replaced: true }, { editor: "另一份文档" }, { foreign: { id: "com.lumir.app" } }]) {
+    const { state, start } = activityHarness();
+    const cu = await start();
+    Object.assign(state, patch);
+    await assert.rejects(cu.pressKey(83, "cmd+shift+a"), InfraError);
+    assert.deepEqual(state.calls, []);
+  }
+});
+
+test("活动：输入不在当轮计划、焦点漂移或识别不到文档绝不发送", async () => {
+  for (const text of ["other", "fail", "stop"]) {
+    const { state, start } = activityHarness();
+    await assert.rejects((await start()).typeText(83, text), InfraError);
+    assert.deepEqual(state.calls, []);
+  }
+  for (const patch of [{ composerFocused: false, editorFocused: true }, { editor: "另一份文档" },
+    { editorFocused: true }, { otherComposer: true }]) {
+    const { state, start } = activityHarness();
+    const cu = await start();
+    await cu.typeText(83, "act");
+    Object.assign(state, patch);
+    await assert.rejects(cu.pressKey(83, "enter"), InfraError);
+    assert.deepEqual(state.calls, ["act"]);
+  }
+});
+
+test("活动：原 22 步走会话适配器，遗漏末片不能被相同的派发结果掩盖", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "session-activity-stub-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const image = path.join(dir, "stub.webp");
+  await writeFile(image, "RIFF0000WEBP-test-double");
+  const { scenario: real, plan } = await sessionScenario(activityScenario.id);
+  for (const missingTail of [false, true]) {
+    const { state, start } = activityHarness();
+    Object.assign(state, { shot: image, panelOpen: false, message: "", badge: "" });
+    state.onToggle = () => {
+      state.panelOpen = !state.panelOpen;
+      if (state.panelOpen) state.badge = "";
+    };
+    state.onSend = text => {
+      state.running = text !== "fail";
+      state.badge = text === "fail" ? "有失败结果" : "处理中";
+      state.message = { act: "ACT-A 第一片。", fail: "ACT-FAIL", stop: "ACT-STOP-A 第一片。" }[text];
+    };
+    // 场景在收起态的处理中截图之后才收到末片。不靠延时模拟活跃流。
+    state.afterShot = () => {
+      if (!state.panelOpen && state.running && state.message.startsWith("ACT-A")) {
+        state.running = false;
+        state.badge = "有新的回复";
+        if (!missingTail) state.message += "ACT-C 第三片。";
+      }
+    };
+    state.onStop = () => { state.running = false; state.badge = ""; state.message += " 已停止"; };
+    const cu = await start(real);
+    const evidence = new Evidence(path.join(dir, missingTail ? "negative" : "positive"));
+    const seen = await runScenario({ cu, pid: state.pid, evidence, repoRoot: repoRoot(), sessionInput: plan,
+      verifySession: async () => {}, readFrontmostPid() { assert.fail("不得读取或抢占前台"); } }, real);
+    await cu.close();
+    assert.equal(seen.status, missingTail ? "FAIL" : "PASS", JSON.stringify(evidence.failures));
+    assert.equal(seen.records.filter(r => r.kind === "assert").length, 34);
+    assert.equal(evidence.failures.length, missingTail ? 1 : 0);
+    if (missingTail) assert.match(evidence.failures[0].label, /末片/);
+    assert.deepEqual(state.calls.filter(x => typeof x === "string"), ["2", "act", "fail", "stop", "8", "quit"]);
   }
 });

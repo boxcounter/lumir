@@ -22,7 +22,7 @@ test("只接收明确选择的独立会话：没有外部驱动替代或隐式�
   assert.equal(sessionRequested({ [AGENT_MODE_ENV]: "1", [DRIVER_ENV]: "existing" }), false);
 });
 
-test("命令行：列出两项、拒绝未审查场景、无会话对象不得产生结果", async (t) => {
+test("命令行：列出受审候选、拒绝未审查场景、无会话对象不得产生结果", async (t) => {
   const root = await temp(t);
   const env = { ...process.env, [DRIVER_ENV]: "", [AGENT_MODE_ENV]: "1", LUMIR_ACCEPTANCE_RESULTS: root };
   const cli = (...args) => spawnSync(process.execPath, ["scripts/acceptance/run.mjs", ...args], { cwd: repoRoot(), env, encoding: "utf8" });
@@ -110,4 +110,60 @@ test("会话输入不进入前台补救路径；失败和无效读数不会误�
   await assert.rejects(run([{ name: "必须精确点击", do: "clickEditor", real: true }]), InfraError);
   assert.equal(await readStatus(), "INVALID");
   assert.deepEqual(calls, ["focused", "cmd+s"]);
+});
+
+test("会话活动候选：原始 22 步、34 条判据与固定的离线输入绑定", async (t) => {
+  const { sessionScenario } = await import("../session.mjs");
+  const id = "252-harness-activity-presence";
+  const { scenario, plan } = await sessionScenario(id);
+  assert.equal(scenario.steps.length, 22);
+  assert.equal(scenario.steps.flatMap(s => s.expect ?? []).length, 34);
+  assert.equal(plan.activity, true);
+  assert.equal(plan.focusOnly, false);
+  assert.equal(scenario.config.harness.provider, "mock");
+  for (const other of ["253-harness-vault-activity", "994-harness-multisession-dec16", "19b-vault-switch-discard-keeps-other-vault-backup"]) {
+    await assert.rejects(sessionScenario(other), /未支持/);
+  }
+  const copy = await realpath(await temp(t));
+  const file = path.join(copy, "scenarios", `${id}.md`);
+  await mkdir(path.dirname(file));
+  await mkdir(path.join(copy, "fixtures"));
+  await writeFile(file, await readFile(scenario.file));
+  for (const name of ["harness-note.md", "harness-mock-activity.json"]) {
+    const src = path.join(repoRoot(), "scripts/acceptance/fixtures", name);
+    await writeFile(path.join(copy, "fixtures", name), await readFile(src));
+  }
+  assert.equal(sessionPlan(id, file).activity, true);
+  for (const name of ["harness-note.md", "harness-mock-activity.json"]) {
+    const f = path.join(copy, "fixtures", name);
+    const original = await readFile(f);
+    await writeFile(f, "changed");
+    assert.throws(() => sessionPlan(id, file), /夹具/, name);
+    await writeFile(f, original);
+  }
+  await writeFile(file, (await readFile(file, "utf8")).replace("cmd+shift+a", "cmd+q"));
+  assert.throws(() => sessionPlan(id, file), /内容已变/);
+});
+
+test("会话活动：只允许单个定向面板键，不触发前台、系统事件或盲重试", async (t) => {
+  const root = await temp(t);
+  const calls = [];
+  const cu = { driverLabel: "test-session", pressKey: async (_, k) => { calls.push(k); return { json: { dispatched: true } }; } };
+  const ctx = { cu, evidence: new Evidence(root), pid: 12, repoRoot: root, verifySession: async () => {},
+    sessionInput: { activity: true }, readFrontmostPid() { assert.fail("不允许抢前台"); } };
+  const run = step => runScenario(ctx, { id: "mock", item: 0, title: "check", file: path.join(root, "sample"),
+    steps: [{ name: "定向键", ...step }] });
+  const keys = { do: "keys", keys: ["cmd+shift+a"], gapMs: 0 };
+  await run(keys);
+  assert.deepEqual(calls, ["cmd+shift+a"]);
+  for (const step of [{ ...keys, channel: "cgevent" }, { ...keys, keys: ["cmd+q"] },
+    { ...keys, keys: [...keys.keys, ...keys.keys] }, { ...keys, verify: {} },
+    { do: "typeInNode", target: { role: "AXTextField" }, text: "act" },
+    { do: "typeInNode", channel: "cgevent", target: { role: "AXTextArea" }, text: "act" },
+    { do: "typeInNode", replace: true, target: { role: "AXTextArea" }, text: "act" }]) {
+    await assert.rejects(run(step), InfraError);
+  }
+  ctx.sessionInput.activity = false;
+  await assert.rejects(run(keys), InfraError);
+  assert.deepEqual(calls, ["cmd+shift+a"]);
 });

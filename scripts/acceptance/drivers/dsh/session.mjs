@@ -17,6 +17,11 @@ function unique(nodes, match, label) {
 // 同一会话的不同场景不能在拒绝、撤销或超时后再次弹出授权请求。宿主本身仍是权限真源。
 const blockedHosts = new WeakSet();
 
+// 252-harness-activity-presence（单库活动在场）：会话驱动只对这一条场景放开面板 toggle、
+// composer 注入、Enter 发送与停止钮；动作一律经应用定向投递，不用系统输入或抢前台。
+// 其余场景仍走编辑器通道，行为不变。
+const ACTIVITY_SCENARIO_ID = "252-harness-activity-presence";
+
 // 身份、窗口与控件都只在本次观察中有效。只有明确标注为聚焦的动作才可用 AXPress。
 export function sessionDriver({ cua, toolVersion }) {
   const driver = "dsh-session";
@@ -163,6 +168,102 @@ export function sessionDriver({ cua, toolVersion }) {
         }
       };
     }
+    async function close() {
+      await check(pid);
+      const tree = await app.getAccessibilityTree({ details: true, includeMenus: true });
+      const nodes = validateTree(tree);
+      requireState(!tree.includes("（未保存）"), "验收实例仍有未保存修改，不自动关闭或丢弃");
+      const quit = unique(nodes, (n) => n.role === "AXMenuItem" && n.title === "Quit Lumir" && n.actions.includes("AXPress"), "正常退出");
+      dispatched("quit", await app.invoke(String(quit.index)));
+      stopped = true;
+      for (let i = 0; i < 25; i++) {
+        await sleep(200);
+        await checkCapabilities();
+        if (!(await instances(expected)).some((a) => a.pid === pid || expected(a))) {
+          record({ operation: "exited", pid });
+          return;
+        }
+      }
+      throw new InfraError("未证实正常退出，不强制终止");
+    }
+
+    // —— 252-harness-activity-presence：单库活动在场通道 ——
+    // 面板展开时树里同时有编辑器与 composer 两个 AXTextArea；本通道的动作是「toggle + composer
+    // 注入 + Enter 发送 + 停止钮」，与编辑器通道的「type + 保存」不同。只对这一个场景 id 放开，
+    // 其余场景仍走编辑器通道，行为不变。
+    if (scenario.id === ACTIVITY_SCENARIO_ID) {
+      // 不能把「不是编辑器」当作对话输入区：同时复核原合成文档与唯一问答控件。
+      const checkedEditor = (nodes) => unique(nodes,
+        n => n.role === "AXTextArea" && n.value?.includes(scenario.marker), "合成笔记正文");
+      const composer = (nodes, focused = false) => {
+        const body = checkedEditor(nodes);
+        const c = unique(nodes, n => n.role === "AXTextArea" && n.index !== body.index, "composer");
+        if (focused) requireState(c.focused && nodes.filter(n => n.focused).length === 1, "composer 焦点不唯一");
+        return c;
+      };
+      const messages = ["act", "fail", "stop"];
+      let sent = 0;
+      let pending = null;
+      let stoppedRound = false;
+      return {
+        pid, driverLabel: driver, state: safe(observe),
+        click: safe(async (target, { index } = {}) => {
+          const { nodes } = await observe(target);
+          requireState(Number.isInteger(index) && index >= 0, "缺少索引目标");
+          const node = nodes.find((n) => n.index === index);
+          requireState(node, "索引目标不存在或不可用");
+          if (node.role === "AXButton" && node.title === scenario.open) {
+            const file = unique(nodes, (n) => n.role === "AXButton" && n.title === scenario.open, "文件入口");
+            requireState(file.index === index, "只支持当前场景文档的默认动作");
+            return press(file, "open");
+          }
+          if (node.role === "AXTextArea") {
+            const c = composer(nodes);
+            requireState(c.index === index, "composer 目标已更换");
+            requireState(c.value === "" && /问点什么/.test(c.title ?? c.description ?? ""), "未知或非空的 composer");
+            return press(c, "focus");
+          }
+          if (node.role === "AXButton" && node.title === "停止") {
+            const stop = unique(nodes, (n) => n.role === "AXButton" && n.title === "停止", "停止按钮");
+            requireState(stop.index === index, "停止按钮已更换");
+            checkedEditor(nodes);
+            requireState(sent === messages.length && pending === null && !stoppedRound, "停止按钮不属于本轮");
+            stoppedRound = true;
+            return press(stop, "stop");
+          }
+          requireState(false, "未授权的点击目标");
+        }),
+        typeText: safe(async (target, text, options = {}) => {
+          const index = options?.index;
+          const { nodes } = await observe(target);
+          const node = composer(nodes, true);
+          requireState(node.value === "" && /问点什么/.test(node.title ?? node.description ?? ""), "composer 非空或不可读，拒绝输入");
+          requireState(index === undefined || node.index === index, "composer 目标已更换");
+          requireState(sent < messages.length && text === messages[sent] && pending === null, "输入不符合本轮受审顺序");
+          pending = text;
+          return dispatched("type", await app.typeText(text));
+        }),
+        pressKey: safe(async (target, chord) => {
+          if (chord === "cmd+shift+a") {
+            checkedEditor((await observe(target)).nodes);
+            requireState(pending === null, "文本待发送，不切换面板");
+            return dispatched(chord, await app.pressKey("a", ["command", "shift"]));
+          }
+          if (chord === "enter") {
+            const { nodes } = await observe(target);
+            const node = composer(nodes, true);
+            requireState(pending !== null, "没有待发送的注入文本");
+            requireState(node.value === pending, "Enter 前 composer 实际内容与注入文本不符");
+            sent += 1;
+            pending = null;
+            return dispatched(chord, await app.pressKey("enter", []));
+          }
+          requireState(false, "该场景不支持此快捷键");
+        }),
+        close,
+      };
+    }
+
     return {
       pid, driverLabel: driver, state: safe(observe),
       click: safe(async (target, { index }) => {
@@ -192,24 +293,7 @@ export function sessionDriver({ cua, toolVersion }) {
         requireState(focused(nodes).value.split(input).length === 2, "输入未按预期落地");
         return dispatched(chord, await app.pressKey("s", [chord === "cmd+s" ? "command" : "control"]));
       }),
-      close: async () => {
-        await check(pid);
-        const tree = await app.getAccessibilityTree({ details: true, includeMenus: true });
-        const nodes = validateTree(tree);
-        requireState(!tree.includes("（未保存）"), "验收实例仍有未保存修改，不自动关闭或丢弃");
-        const quit = unique(nodes, (n) => n.role === "AXMenuItem" && n.title === "Quit Lumir" && n.actions.includes("AXPress"), "正常退出");
-        dispatched("quit", await app.invoke(String(quit.index)));
-        stopped = true;
-        for (let i = 0; i < 25; i++) {
-          await sleep(200);
-          await checkCapabilities();
-          if (!(await instances(expected)).some((a) => a.pid === pid || expected(a))) {
-            record({ operation: "exited", pid });
-            return;
-          }
-        }
-        throw new InfraError("未证实正常退出，不强制终止");
-      },
+      close,
     };
   }
   // 不提供 installed：该宿主不能承诺开始时刻或关闭用户原有窗口的权限。

@@ -12,7 +12,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { assertSessionBundleId } from "../build-bundle.mjs";
-import { BUNDLE_ISOLATION_TOKEN } from "./app.mjs";
+import { BUNDLE_ISOLATION_TOKEN, fixturesDir } from "./app.mjs";
 import { NO_STARTUP_FOCUS_ENV } from "./delivery.mjs";
 import {
   SESSION_ENV_KEYS,
@@ -349,7 +349,11 @@ function stubDeps(tmp, { overrides = {} } = {}) {
       tokenFile: "/fake/token",
       assertSessionBundle: async (a) => events.push(`bundle:${path.basename(a.env)}`),
       assertSafeTargets: () => events.push("safe"),
-      writeConfig: async (cfg) => events.push(`config:${cfg.language}:${cfg.keys ? JSON.stringify(cfg.keys) : "none"}`),
+      writeConfig: async (cfg) =>
+        events.push(
+          `config:${cfg.language}:${cfg.keys ? JSON.stringify(cfg.keys) : "none"}` +
+            (cfg.harness ? `:harness=${JSON.stringify(cfg.harness)}` : ""),
+        ),
       copyFixture: async (n) => events.push(`fixture:${n}`),
       mkdirp: async (d) => events.push(`mkdir:${path.basename(d)}`),
       mkdtempVault: () => {
@@ -378,7 +382,7 @@ test("withSessionFixtureImpl：搭环境、body 参数正确、copyFixture 读 s
     const sessionRoot = path.join(tmp, "acceptance", "session-abc12345");
     mkdirSync(sessionRoot, { recursive: true });
     const { events, deps, vault, env } = stubDeps(tmp);
-    const scenario = { id: "scenario-1", fixtures: ["plain.md"], config: { keys: { editor: { font_size: 18 } } } };
+    const scenario = { id: "07c-external-reload", fixtures: ["plain.md"], config: { keys: { editor: { font_size: 18 } } } };
     let bodyArgs = null;
     let verifyResult = null;
     const result = await withSessionFixtureImpl(
@@ -397,8 +401,8 @@ test("withSessionFixtureImpl：搭环境、body 参数正确、copyFixture 读 s
     assert.equal(bodyArgs.vault, vault);
     assert.equal(bodyArgs.env, env);
     assert.equal(bodyArgs.results, path.join(sessionRoot, "results"));
-    assert.ok(!bodyArgs.env.includes("scenario-1"), "env 不插 scenario.id");
-    assert.ok(!bodyArgs.results.includes("scenario-1"), "results 不插 scenario.id");
+    assert.ok(!bodyArgs.env.includes("07c-external-reload"), "env 不插 scenario.id");
+    assert.ok(!bodyArgs.results.includes("07c-external-reload"), "results 不插 scenario.id");
     assert.equal(events[0], "lock", "先拿锁");
     assert.ok(events.includes("bundle:env"), "核验 bundle 用的就是 sessionRoot/env");
     assert.ok(events.includes("config:zh:{\"editor\":{\"font_size\":18}}"), "language zh、keys 按原样");
@@ -419,7 +423,7 @@ test("withSessionFixtureImpl：body 抛错时 finally 仍还原 token 与锁", a
     mkdirSync(sessionRoot, { recursive: true });
     const { events, deps } = stubDeps(tmp);
     await assert.rejects(
-      () => withSessionFixtureImpl({ appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario: {}, sessionRoot }, async () => { throw new Error("boom"); }, deps),
+      () => withSessionFixtureImpl({ appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario: { id: "07c-external-reload" }, sessionRoot }, async () => { throw new Error("boom"); }, deps),
       /boom/,
     );
     assert.ok(events.includes("env-restore"), "失败也还原 env");
@@ -437,7 +441,7 @@ test("withSessionFixtureImpl：releaseLock 返回 false（锁被接管）即保�
     mkdirSync(sessionRoot, { recursive: true });
     const { events, deps } = stubDeps(tmp, { overrides: { releaseLock: () => { events.push("unlock"); return false; } } });
     await assert.rejects(
-      () => withSessionFixtureImpl({ appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario: {}, sessionRoot }, async () => {}, deps),
+      () => withSessionFixtureImpl({ appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario: { id: "07c-external-reload" }, sessionRoot }, async () => {}, deps),
       /锁已被外部接管/,
     );
     assert.ok(events.includes("unlock"), "仍执行了释放锁");
@@ -455,7 +459,7 @@ test("withSessionFixtureImpl：restore 抛错仍释放锁（嵌套 finally）", 
       overrides: { takeoverToken: async (tf, v) => ({ restore: async () => { events.push("token-restore-fail"); throw new Error("restore-failed"); }, round: { dev: 1, ino: 2, value: `${v}\n` } }) },
     });
     await assert.rejects(
-      () => withSessionFixtureImpl({ appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario: {}, sessionRoot }, async () => {}, deps),
+      () => withSessionFixtureImpl({ appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario: { id: "07c-external-reload" }, sessionRoot }, async () => {}, deps),
       /restore-failed/,
     );
     assert.ok(events.includes("unlock"), "token restore 抛错仍释放锁");
@@ -469,11 +473,164 @@ test("withSessionFixtureImpl：sessionRoot 不在验收布局即抛，且不拿�
   try {
     const { events, deps } = stubDeps(tmp);
     await assert.rejects(
-      () => withSessionFixtureImpl({ appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario: {}, sessionRoot: "/tmp/not-acceptance" }, async () => {}, deps),
+      () => withSessionFixtureImpl({ appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario: { id: "07c-external-reload" }, sessionRoot: "/tmp/not-acceptance" }, async () => {}, deps),
       /acceptance/,
     );
     assert.deepEqual(events, [], "布局检查在拿锁/接管之前");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// 受审的单库活动只拷贝原合成笔记，配置必须使用原模拟回复。
+
+const HARNESS_ACTIVITY_ID = "252-harness-activity-presence";
+const harnessActivityFixturePath = () => path.join(fixturesDir(), "harness-mock-activity.json");
+
+function harnessActivityScenario(overrides = {}) {
+  const base = {
+    id: HARNESS_ACTIVITY_ID,
+    open: "harness-note.md",
+    marker: "HNL-ALPHA",
+    config: { harness: { provider: "mock", fixture: harnessActivityFixturePath() } },
+  };
+  return { ...base, ...overrides, config: "config" in overrides ? overrides.config : base.config };
+}
+
+test("withSessionFixtureImpl：252 经 writeConfig 的 mock 路径写原 reply fixture，vault 只拷贝原始 harness-note.md", async () => {
+  const tmp = mkdtempSync(path.join(tmpdir(), "lumir-session-252-"));
+  try {
+    const sessionRoot = path.join(tmp, "acceptance", "session-abc12345");
+    mkdirSync(sessionRoot, { recursive: true });
+    const { events, deps, vault, env } = stubDeps(tmp);
+    const scenario = harnessActivityScenario();
+    const snapshot = JSON.stringify(scenario);
+    let bodyArgs = null;
+    let verifyResult = null;
+    const result = await withSessionFixtureImpl(
+      { appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario, sessionRoot },
+      async (args) => {
+        bodyArgs = args;
+        verifyResult = await args.verify();
+        events.push("body");
+        return "252-done";
+      },
+      deps,
+    );
+    assert.equal(result, "252-done");
+    assert.equal(verifyResult, true);
+    assert.equal(bodyArgs.bundleId, SESSION_ID);
+    assert.equal(bodyArgs.vault, vault);
+    assert.equal(bodyArgs.env, env);
+    assert.equal(bodyArgs.results, path.join(sessionRoot, "results"));
+    assert.equal(JSON.stringify(scenario), snapshot, "不改传入的 scenario / fixture 参数");
+    const expectedConfig =
+      "config:zh:none:harness=" +
+      JSON.stringify({ provider: "mock", fixture: harnessActivityFixturePath() });
+    assert.ok(events.includes(expectedConfig), "用现有 writeConfig 的 harness.mock 路径、原 reply fixture");
+    assert.deepEqual(events.filter(e => e.startsWith("fixture:")), ["fixture:harness-note.md"]);
+    const configIdx = events.findIndex((e) => e.startsWith("config:"));
+    const noteIdx = events.indexOf("fixture:harness-note.md");
+    const bodyIdx = events.indexOf("body");
+    assert.ok(configIdx > -1 && noteIdx > configIdx && bodyIdx > noteIdx, "config → 合成笔记 → body");
+    assert.equal(events[0], "lock", "先拿锁");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("withSessionFixtureImpl：前两场保持原样（只写 keys / 拷声明 fixtures，不写 harness、不合成笔记）", async () => {
+  const cases = [
+    ["07c-external-reload", undefined, "config:zh:none"],
+    ["09b-keys-config", { keys: { "Cmd-s": null, "Ctrl-s": "document.save" } },
+      "config:zh:{\"Cmd-s\":null,\"Ctrl-s\":\"document.save\"}"],
+  ];
+  for (const [id, config, expectedConfig] of cases) {
+    const tmp = mkdtempSync(path.join(tmpdir(), "lumir-session-legacy-"));
+    try {
+      const sessionRoot = path.join(tmp, "acceptance", "session-abc12345");
+      mkdirSync(sessionRoot, { recursive: true });
+      const { events, deps, vault } = stubDeps(tmp);
+      const scenario = { id, fixtures: ["plain.md"], ...(config ? { config } : {}) };
+      let bodyVault = null;
+      await withSessionFixtureImpl(
+        { appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario, sessionRoot },
+        async (args) => { bodyVault = args.vault; },
+        deps,
+      );
+      assert.equal(bodyVault, vault);
+      assert.ok(events.includes(expectedConfig), `${id} 的 config 原样`);
+      assert.ok(events.includes("fixture:plain.md"), `${id} 拷贝声明的 fixtures`);
+      assert.deepEqual(events.filter(e => e.startsWith("fixture:")), ["fixture:plain.md"]);
+      assert.ok(!events.some((e) => e.includes("harness")), `${id} 不写 harness 配置`);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+test("withSessionFixtureImpl：252 的非受审配置与路径漂移在副作用前一律拒绝", async () => {
+  const expected = harnessActivityFixturePath();
+  const cases = [
+    ["别的 mock fixture", harnessActivityScenario({ config: { harness: { provider: "mock", fixture: path.join(fixturesDir(), "harness-mock-activity-unread.json") } } })],
+    ["未展开的 $fixtures 记号", harnessActivityScenario({ config: { harness: { provider: "mock", fixture: "$fixtures/harness-mock-activity.json" } } })],
+    ["相对路径", harnessActivityScenario({ config: { harness: { provider: "mock", fixture: "scripts/acceptance/fixtures/harness-mock-activity.json" } } })],
+    ["未规范化的等价路径", harnessActivityScenario({ config: { harness: { provider: "mock", fixture: `${path.dirname(expected)}/../fixtures/harness-mock-activity.json` } } })],
+    ["harness 多出键", harnessActivityScenario({ config: { harness: { provider: "mock", fixture: expected, loopMax: 2 } } })],
+    ["provider 不是 mock", harnessActivityScenario({ config: { harness: { provider: "kimi", fixture: expected } } })],
+    ["缺 fixture", harnessActivityScenario({ config: { harness: { provider: "mock" } } })],
+    ["config 多出 keys", harnessActivityScenario({ config: { harness: { provider: "mock", fixture: expected }, keys: { "Cmd-s": null } } })],
+    ["config 缺 harness", harnessActivityScenario({ config: {} })],
+    ["config 缺失", harnessActivityScenario({ config: undefined })],
+    ["open 漂移", harnessActivityScenario({ open: "plain.md" })],
+    ["marker 漂移", harnessActivityScenario({ marker: "HNL-BETA" })],
+    ["附加 fixtures", harnessActivityScenario({ fixtures: ["harness-note.md"] })],
+  ];
+  for (const [label, scenario] of cases) {
+    const tmp = mkdtempSync(path.join(tmpdir(), "lumir-session-252-bad-"));
+    try {
+      const sessionRoot = path.join(tmp, "acceptance", "session-abc12345");
+      mkdirSync(sessionRoot, { recursive: true });
+      const { events, deps } = stubDeps(tmp);
+      await assert.rejects(
+        () => withSessionFixtureImpl(
+          { appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario, sessionRoot },
+          async () => { throw new Error("拒绝时 body 不应执行"); },
+          deps,
+        ),
+        /未受审|只支持已审场景/,
+        label,
+      );
+      assert.deepEqual(events, [], `${label}：拒绝不得拿锁 / 接管 token / 写配置 / 碰 env`);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+test("withSessionFixtureImpl：未受审 scenario.id 不回落旧分支，且拒绝时无副作用", async () => {
+  for (const scenario of [
+    { id: "253-harness-vault-activity" },
+    { id: "08e-crash-pending-old-keeps-new" },
+    {},
+  ]) {
+    const tmp = mkdtempSync(path.join(tmpdir(), "lumir-session-unknown-"));
+    try {
+      const sessionRoot = path.join(tmp, "acceptance", "session-abc12345");
+      mkdirSync(sessionRoot, { recursive: true });
+      const { events, deps } = stubDeps(tmp);
+      await assert.rejects(
+        () => withSessionFixtureImpl(
+          { appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario, sessionRoot },
+          async () => {},
+          deps,
+        ),
+        /只支持已审场景/,
+        JSON.stringify(scenario.id),
+      );
+      assert.deepEqual(events, [], `未受审 id ${JSON.stringify(scenario.id)}：不拿锁不接管`);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   }
 });

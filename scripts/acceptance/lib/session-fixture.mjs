@@ -26,6 +26,7 @@ import {
   writeFile as writeFileP,
 } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { PLIST_BUDDY, assertBuiltBundle, assertSessionBundleId } from "../build-bundle.mjs";
 import {
@@ -33,6 +34,7 @@ import {
   assertBundleIsolation,
   assertSafeTargets,
   copyFixture,
+  fixturesDir,
   readBundleId,
   writeConfig,
 } from "./app.mjs";
@@ -47,6 +49,26 @@ export const SESSION_ENV_KEYS = [
   "LUMIR_ACCEPTANCE_RESULTS",
   "XDG_CONFIG_HOME",
 ];
+
+// 只准备受审的配置和文件；在拿锁或接管全机标记前拒绝新增配置。
+function sessionFixturePlan(scenario) {
+  switch (scenario?.id) {
+    case "09b-keys-config":
+    case "07c-external-reload":
+      return { config: { keys: scenario.config?.keys }, files: scenario.fixtures ?? [] };
+    case "252-harness-activity-presence": {
+      const config = { harness: { provider: "mock", fixture: path.join(fixturesDir(), "harness-mock-activity.json") } };
+      if (scenario.open !== "harness-note.md" || scenario.marker !== "HNL-ALPHA" ||
+          scenario.fixtures !== undefined || !isDeepStrictEqual(scenario.config, config)) {
+        throw new InfraError("面板活动场景的模拟回复、合成文档或配置未受审");
+      }
+      // 受审内容由 sessionPlan 核对；复用原始夹具，不另存第二份笔记。
+      return { config, files: [scenario.open] };
+    }
+    default:
+      throw new InfraError("会话 fixture 只支持已审场景");
+  }
+}
 
 /** 词法判「…/acceptance/env 或 …/acceptance/<run>/env」——config_dir（src-tauri/src/acceptance_isolation.rs）只接受这两种布局。 */
 export function isAcceptanceEnvLayout(p) {
@@ -332,6 +354,8 @@ export async function withSessionFixture(args, body) {
 export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sessionRoot }, body, deps) {
   if (typeof body !== "function") throw new Error("withSessionFixture 需要 body 函数");
   assertSessionBundleId(bundleId);
+  // 按 scenario.id 分派；252 的非受审配置 / 路径漂移在此拒绝（拿锁、接管 token、改 env 之前）。
+  const fixturePlan = sessionFixturePlan(scenario);
 
   const env = path.join(sessionRoot, "env");
   const results = path.join(sessionRoot, "results");
@@ -359,8 +383,8 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     await deps.mkdirp(env);
     await deps.mkdirp(path.join(env, "home"));
     await deps.mkdirp(results);
-    await deps.writeConfig({ mode: "md", language: "zh", keys: scenario?.config?.keys });
-    for (const f of scenario?.fixtures ?? []) await deps.copyFixture(f);
+    await deps.writeConfig({ mode: "md", language: "zh", ...fixturePlan.config });
+    for (const f of fixturePlan.files) await deps.copyFixture(f);
     const verify = () =>
       deps.verifyStillOwned({
         tokenFile: deps.tokenFile,

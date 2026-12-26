@@ -128,7 +128,7 @@ export async function runSessionAcceptance({ driver, id, appPath, bundleId, evid
   const results = path.join(sessionRoot, "results");
   await mkdir(results);
   const identity = { driver: driver.driver, toolVersion: driver.toolVersion, fingerprint: plan.fingerprint,
-    lane: "session", bundleId, appPath, focusOnly: plan.focusOnly };
+    lane: "session", bundleId, appPath, focusOnly: plan.focusOnly, inputs: plan.inputs };
   const events = [];
   const record = (event) => events.push({ ...event, at: new Date().toISOString() });
   const evidence = new SessionEvidence(results, identity);
@@ -139,7 +139,7 @@ export async function runSessionAcceptance({ driver, id, appPath, bundleId, evid
     await checkSessionDisk(evidenceRoot);
     await checkAppPath(appPath);
     await withSessionRegistration(pauseInstalled, () => withSessionFixture({ appPath, bundleId, scenario, sessionRoot }, async (fixture) => {
-      const guards = sessionGuards(fixture);
+      const guards = sessionGuards(fixture, scenario);
       await admitSession({ driver, pauseInstalled, verify: guards.verifySession, record });
       const cu = await driver.connect({ ...fixture, verify: guards.verifySession }, scenario, record);
       try {

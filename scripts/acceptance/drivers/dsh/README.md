@@ -29,7 +29,7 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 ## 会话内驱动（与独立驱动分开）
 
 [会话适配器](session.mjs) 只接受当前宿主授权的 `cua` 对象，不由命令行生成或转发它。
-先遵守宿主电脑操作规范，按[套件说明](../../README.md#会话内执行两项受审场景)构建专用副本。
+先遵守宿主电脑操作规范，按[套件说明](../../README.md#会话内执行受审场景与现场资格)构建专用副本。
 在仓库根的持久会话中，`toolVersion` 取本次宿主版本（不能从旧能力清单抄）；`appPath` 是刚构建的 `.app` 规范路径，
 `bundleId` 为其独立标识，`evidenceRoot` 为已存在的主仓 `.local/acceptance` 规范路径。
 
@@ -44,7 +44,8 @@ inspect(await inspectSessionAcceptance(input)); // 只读，不启动应用，�
 // inspect(await runSessionAcceptance(input));
 ```
 
-若第一项通过且副本已正常退出，再用 `09b-keys-config`。在接手时排最短的实际受审场景，不另造不同身份副本来证明权限。
+按本次受审场景选择 `id`。首个示例外，另有 `09b-keys-config` 和 `252-harness-activity-presence`。后一项只允许定向打开合成笔记、切换面板、按序向已聚焦的对话框输入并核对三轮测试文字、发送与停止。候选不代表正式通过或可后台共存。
+不另造不同身份副本来证明权限。
 同一会话继续使用身份、签名和构建输入仍相符的专用测试包；每个场景的合成库和配置仍须新建。
 `getCapabilities` 成功只说明系统能力；`getApp` 仍可能请求许可。出现 `APP_ACCESS_TIMED_OUT`、拒绝或权限撤销时，
 同一应用的后续操作全部停止，不重新实例化桥或切换驱动；先做不依赖该应用的工作。得到用户明确许可后才可在新会话中重新请求。

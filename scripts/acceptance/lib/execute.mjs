@@ -5588,6 +5588,14 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // **配置错误先判**（在注入 / 抢前台之前）：写错的 channel 不该先产生副作用再报错。
       const channelProblem = channelSpecProblem(step);
       if (channelProblem !== null) throw new StepError(`${channelProblem}——不静默退回驱动 press_key`);
+      if (ctx.sessionInput) {
+        // 原场景只有这一个面板切换组合键。绝不进入前台补救、系统输入或自动重发。
+        if (!ctx.sessionInput.activity || step.keys.length !== 1 || step.keys[0] !== "cmd+shift+a" ||
+            step.channel !== undefined || step.verify !== undefined) throw new InfraError("会话不支持该按键序列");
+        await pressKey(cu, p, step.keys[0]);
+        await sleep(step.gapMs ?? 250);
+        return;
+      }
       await noteIfFocusLost(ctx, p);
       const chords = step.keys.filter((k) => keyChannel(step, k, cu.driverLabel) === "cgevent");
       // 真键盘事件是 **HID tap → 前台 app**，不是 pid 寻址：Lumir 不在前台时 chord 会投给别的
@@ -5803,6 +5811,10 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
     case "typeInNode": {
       const channelProblem = channelSpecProblem(step);
       if (channelProblem !== null) throw new StepError(`${channelProblem}——不静默退回 type_text`);
+      if (ctx.sessionInput && (!ctx.sessionInput.activity || step.target?.role !== "AXTextArea" ||
+          step.channel !== undefined || step.replace || step.allowNoLanding)) {
+        throw new InfraError("会话只允许审查过的对话输入区定向键入");
+      }
       if (step.channel === "cgevent") await noteIfFocusLost(ctx, p);
       const t = step.target ?? {};
       const resolve = (ax) =>
@@ -5812,7 +5824,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       const out = await typeInNode(cu, p, {
         resolve,
         text: step.text,
-        retries: step.retries ?? 3,
+        retries: ctx.sessionInput ? 1 : step.retries ?? 3,
         label: JSON.stringify(t),
         replace: step.replace === true,
         channel: step.channel,
