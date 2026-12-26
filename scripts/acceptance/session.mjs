@@ -103,7 +103,13 @@ export async function inspectSessionAcceptance({ driver, id, appPath, bundleId, 
     try { await probe(); checks.push({ stage, ok: true }); }
     catch (error) { checks.push({ stage, ok: false, message: error.message }); }
   };
-  await check("desktop", () => checkDesktop(driver, pauseInstalled));
+  // 分开宿主权限与实例互斥。没有前者就不再查询其他应用；存储和构建仍各自检查。
+  if (typeof driver.checkCapabilities === "function" && !(pauseInstalled && driver.installed)) {
+    await check("desktop", () => driver.checkCapabilities());
+    if (checks.at(-1).ok) await check("instances", () => driver.ready());
+  } else {
+    await check("desktop", () => checkDesktop(driver, pauseInstalled));
+  }
   await check("storage", () => checkSessionDisk(evidenceRoot));
   await check("bundle", async () => {
     await checkAppPath(appPath);

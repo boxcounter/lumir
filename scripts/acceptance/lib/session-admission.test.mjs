@@ -128,3 +128,28 @@ test("接手检查：锁屏仍能查构建与磁盘，不要把普通系统许�
   assert.equal(launched, false);
   assert.deepEqual(await readdir(evidenceRoot), []);
 });
+
+test("接手检查：宿主可用与安装版共存未认证分开报告，不为探路打开窗口", async (t) => {
+  const temp = await mkdtemp(path.join(tmpdir(), "precheck-session-"));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const evidenceRoot = path.join(await realpath(temp), ".local/acceptance");
+  await mkdir(evidenceRoot, { recursive: true });
+  for (const locked of [false, true]) {
+    const calls = [];
+    const driver = { driver: "test-session", toolVersion: "unit",
+      checkCapabilities() { calls.push("caps"); if (locked) throw Error("锁屏"); },
+      ready() { calls.push("ready"); throw Error("不能与安装版共存"); },
+      connect() { assert.fail("不应启动"); },
+    };
+    const result = await inspectSessionAcceptance({ driver, id: "252-harness-activity-presence", evidenceRoot });
+    assert.equal(result.status, "BLOCKED");
+    assert.deepEqual(calls, locked ? ["caps"] : ["caps", "ready"]);
+    assert.equal(result.checks[0].ok, !locked);
+    assert.equal(result.checks[0].stage, "desktop");
+    assert.equal(result.checks.at(-2).stage, "storage");
+    assert.equal(result.checks.at(-1).stage, "bundle");
+    if (!locked) assert.deepEqual(result.checks[1], { stage: "instances", ok: false, message: "不能与安装版共存" });
+    assert.equal(result.appAccess, "unconfirmed");
+    assert.deepEqual(await readdir(evidenceRoot), []);
+  }
+});

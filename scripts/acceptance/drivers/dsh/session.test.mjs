@@ -419,6 +419,9 @@ test("活动：输入不在当轮计划、焦点漂移或识别不到文档绝�
 });
 
 test("活动：原 22 步走会话适配器，遗漏末片不能被相同的派发结果掩盖", async (t) => {
+  // 本替身的所有界面变化由动作和截图事件同步推进。只加速本用例，不改真机的任何超时。
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
   const dir = await mkdtemp(path.join(tmpdir(), "session-activity-stub-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const image = path.join(dir, "stub.webp");
