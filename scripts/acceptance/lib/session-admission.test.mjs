@@ -146,6 +146,7 @@ test("接手检查：宿主可用与安装版共存未认证分开报告，不�
     assert.deepEqual(calls, locked ? ["caps"] : ["caps", "ready"]);
     assert.equal(result.checks[0].ok, !locked);
     assert.equal(result.checks[0].stage, "desktop");
+    assert.match(result.historicalNote, /历史对照.*不授予本次资格/);
     assert.equal(result.checks.at(-2).stage, "storage");
     assert.equal(result.checks.at(-1).stage, "bundle");
     if (!locked) assert.deepEqual(result.checks[1], { stage: "instances", ok: false, message: "不能与安装版共存" });

@@ -226,6 +226,7 @@ computer use 能力翻译成套件的 8 个工具（`list_apps` / `get_app_state
 ### 会话内执行：受审场景与现场资格
 
 `LUMIR_CU_AGENT=1 node scripts/acceptance/run.mjs --list` 列出可运行候选，不启动应用。
+列表及只读预检的历史提示仅按同一场景文件指纹查已有前后台对照，标明来源和实测版本。结果一致不代表通过，也不能证明安装版当时在场。它不参与执行计划、不授予当前驱动资格。
 当前候选包括 `09b-keys-config`（快捷键重绑）、`07c-external-reload`（外部重载）、`252-harness-activity-presence`（面板活动）和 `253-harness-vault-activity`（跨库活动）。
 前两项仅在先前的独占现场验证过；后两项待真机核验，候选不表示可与安装版共存。
 面板场景只使用固定的模拟回复和合成笔记；原场景、模拟回复或笔记变化均须重新核对。保留原动作顺序与全部断言，不通过系统级通道补发输入。

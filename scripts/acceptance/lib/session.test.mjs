@@ -29,6 +29,9 @@ test("命令行：列出受审候选、拒绝未审查场景、无会话对象�
   const list = cli("--list");
   assert.equal(list.status, 0, list.stderr);
   for (const id of sessionIds) assert.ok(list.stdout.includes(id));
+  const lines = list.stdout.trim().split("\n").filter(l => l.includes("会话候选"));
+  assert.equal(lines.length, sessionIds.length);
+  for (const line of lines) assert.match(line, /未执行.*历史对照.*不授予本次资格/);
   // 负对照必须在主线也存在：否则会因筛选无命中退出，根本没走到会话权限判据。
   const unsupported = "08c-crash-recovery";
   assert.equal(list.stdout.includes(unsupported), false);
@@ -166,4 +169,29 @@ test("会话活动：只允许单个定向面板键，不触发前台、系统�
   ctx.sessionInput.activity = false;
   await assert.rejects(run(keys), InfraError);
   assert.deepEqual(calls, ["cmd+shift+a"]);
+});
+
+test("只读接手提示：同文件旧对照不是本次许可，也不覆盖变更、坏记录或未登记的场景", async (t) => {
+  const root = await temp(t);
+  const { priorComparisonNote, capabilitiesDir, saveLedger } = await import("./lanes.mjs");
+  const id = "sample", fingerprint = "aa1234567890bbcd";
+  const note = () => priorComparisonNote(id, fingerprint, root);
+  assert.match(note(), /无可核对/);
+  const row = { fingerprint, verdict: "same", at: "2026-12-20T00:00:00.000Z" };
+  const base = { schema: 1, driver: "example", toolVersion: "2.1-rc.4", scenarios: { [id]: row } };
+  saveLedger(base, root);
+  assert.match(note(), /example@2.1-rc.4.*前后台一致.*不授予本次资格/);
+  assert.doesNotMatch(note(), /PASS|已通过|已获准/);
+  assert.match(priorComparisonNote(id, "0011223344556677", root), /无可核对/);
+  saveLedger({ ...base, driver: "different", scenarios: { [id]: { ...row, verdict: "differs" } } }, root);
+  assert.match(note(), /different@2.1-rc.4.*前后台不一致/);
+  const dir = capabilitiesDir(root);
+  const invalid = ["not-json", "null", JSON.stringify({ ...base, driver: "wrong-file" }),
+    JSON.stringify({ ...base, schema: 42 }), JSON.stringify({ ...base, toolVersion: "bad\nPASS" }),
+    JSON.stringify({ ...base, scenarios: { [id]: { ...row, verdict: "unknown" } } })];
+  for (const raw of invalid) {
+    await writeFile(path.join(dir, "example.lane-ledger.json"), raw);
+    assert.doesNotMatch(note(), /example@|wrong-file|PASS/);
+    assert.match(note(), /different@2.1-rc.4/);
+  }
 });

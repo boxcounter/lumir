@@ -6,6 +6,7 @@ import { checkScenario, loadScenario, runScenario } from "./lib/execute.mjs?sess
 import { waitAppReady, waitUntil } from "./lib/drive.mjs";
 import { InfraError, repoRoot } from "./lib/util.mjs";
 import { sessionGuards, sessionIds, sessionPlan, sessionRequested } from "./lib/session-plan.mjs";
+import { priorComparisonNote } from "./lib/lanes.mjs";
 import { assertSessionArtifact, withSessionFixture } from "./lib/session-fixture.mjs";
 import { admitSession, checkSessionDisk, withSessionRegistration } from "./lib/session-admission.mjs";
 
@@ -116,6 +117,7 @@ export async function inspectSessionAcceptance({ driver, id, appPath, bundleId, 
     assertSessionArtifact({ appPath, bundleId });
   });
   return { id, fingerprint: plan.fingerprint, checks, appAccess: "unconfirmed",
+    historicalNote: priorComparisonNote(id, plan.fingerprint),
     status: checks.every(c => c.ok) ? "NEEDS_LIVE_CHECK" : "BLOCKED" };
 }
 

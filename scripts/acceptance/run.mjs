@@ -118,6 +118,7 @@ import {
 } from "./lib/delivery.mjs";
 import {
   loadLedger,
+  priorComparisonNote,
   loadManifest,
   parseLaneArgs,
   readDriverInfo,
@@ -304,7 +305,7 @@ if (sessionRequested()) {
     if (!wanted.length) throw new InfraError("筛选范围中没有支持的会话场景");
     for (const s of wanted) {
       const { fingerprint } = sessionPlan(s.id, s.file);
-      log(`${s.id}  ${s.title}  会话候选 ${fingerprint}（未执行）`);
+      log(`${s.id}  ${s.title}  会话候选 ${fingerprint}（未执行）  ${priorComparisonNote(s.id, fingerprint)}`);
     }
     process.exit(0);
   } catch (error) {
