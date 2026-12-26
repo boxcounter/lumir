@@ -168,6 +168,8 @@ node scripts/openspec-archive-check.mjs --archived <change-id>
 2. **自验**：`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 必须通过；CI 会重复此校验。
 3. **提案 PR**：提交并在 PR 描述中 @ Alex 请求节点 1 评审。未通过则按批注修订，保持 change 不进入实现。
 4. **实现**：按 `tasks.md` 逐项实现并勾选（`- [x]`）。发现 proposal 意图需要变更时，停下：更新 proposal 并重新走节点 1，不静默扩 scope。**修复类 PR（收掉某个既有 backlog 条目）MUST 同批删除 `docs/backlog.md` 对应条目，reviewer 合并前核对本批 diff 是否带删除**——不把删除留给下一批清理。
+   **验证节奏**：实现中先用相关用例复现、修正和反向验证。候选稳定后，按[门禁分档](../../scripts/gate.sh)跑本次要求的最高档。同一候选、同一运行条件下，不另跑已被该档包含的低档；已有相同检查在跑时收取其结果，期间继续独立工作。
+   定向验证不能替代放行。返修改变了验证输入就重验；失败或中断不能算通过。整档视觉结果能否沿用由门禁判定，不凭改动文件名或产物相同自行跳过。
 5. **归档放行**：tasks 全部勾选（或标注放弃原因）后，同一 PR 在 `docs/backlog.md` 的归档跟踪队列落一条记录（判据见「批次收尾 checklist（归档跟踪）」下的「归档队列的机器判据」——缺条目 / 重复条目会让 docs-check 报红），逐条核对「节点 2 五要件」并把记录写进 proposal 的节点 2 块；五要件齐即由编排方归档，命中「必须找 Alex 的例外类别」才送裁。
 6. **归档与归档后审计**：五要件齐（例外项另经 Alex 裁决）后执行 `node scripts/openspec-archive.mjs <change-id>`（包装器内调 `npx --yes @fission-ai/openspec@1.12.0 archive <change-id> --yes`，living spec 自动并入 `openspec/specs/`，随后修归档链接并自跑相对链接门禁、重新生成 lumir skill——不要绕过包装器直接调 CLI）；**提交归档结果**（归档目录 + living spec + 修链改动 + 重新生成的 `src-tauri/src/harness/skills/lumir/` 目录（SKILL.md 与 references/*）），再按上文「归档后的强制完成步骤」跑 `node scripts/openspec-archive-check.mjs --archived <change-id>` 并取得 `PASS`、把归档提交 hash 与两次读数记进归档记录——**归档提交后审计不 PASS 不算归档完成**。
 

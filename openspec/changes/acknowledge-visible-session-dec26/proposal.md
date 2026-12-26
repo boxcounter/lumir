@@ -27,4 +27,12 @@
 
 ## 节点 2：归档记录
 
-待门禁及独立评审。
+实施提交 `7f6bfff04e0f6f134f56bd30aa4671d56b8a4849` 已有独立评审 clean / merge。审阅与门禁证据在主仓 `.local/reports/session-visible-20261226.rEsgwk/`。
+
+| 状态 | 值 | 证据 |
+|---|---|---|
+| implemented | 是 | `3ca40392` 修正显示时机；`7f6bfff0` 修正旧快照失败后新结果的确认 |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0，见 `gate-final.log`；八项新场景和独立评审见 `gate-steps/visual-regression.log`、`review.md` |
+| native PASS | 否 | 现有会话入口只支持先前受审的两项其他场景；未据合成测试宣称原生验证 |
+| archived | 否 | 待原生验证边界收口和独立归档放行 |
