@@ -377,6 +377,7 @@ if [ "$tier" = all ]; then
     local bin
     bin=$(cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml \
       --message-format=json-render-diagnostics | node scripts/perf/release-path.mjs) || return 1
+    [ -n "$bin" ] || { echo "未取得本次测量程序路径，拒绝跳过测量后报成功" >&2; return 1; }
     perf_binary=$bin
     printf "本次测量程序：%s\n" "$perf_binary"
   }
