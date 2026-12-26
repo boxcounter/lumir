@@ -39,7 +39,6 @@ import {
   registerActiveRunner,
   releasePauseLock,
   runInstalledPause,
-  runPauseThenPreflight,
   triggerSaveAllMenuItem,
   unregisterActiveRunner,
   verifyInstalledTarget,
@@ -954,39 +953,6 @@ test("默认依赖：不注入 fs 时 registerActiveRunner / acquirePauseLock �
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test("顺序外壳：暂停成功后才跑 preflight；暂停失败 / 未请求时的分支各自正确", async () => {
-  const calls = [];
-  const preflight = async () => void calls.push("preflight");
-
-  await runPauseThenPreflight({
-    requested: true,
-    pause: async () => void calls.push("pause"),
-    preflight,
-  });
-  assert.deepEqual(calls, ["pause", "preflight"], "暂停成功 → preflight 原样执行（不跳过）");
-
-  calls.length = 0;
-  await assert.rejects(() =>
-    runPauseThenPreflight({
-      requested: true,
-      pause: async () => {
-        calls.push("pause");
-        throw new PauseFailed("保存屏障失败");
-      },
-      preflight,
-    }),
-  );
-  assert.deepEqual(calls, ["pause"], "暂停失败 → MUST NOT 跑批（preflight 不执行）");
-
-  calls.length = 0;
-  await runPauseThenPreflight({
-    requested: false,
-    pause: async () => void calls.push("pause"),
-    preflight,
-  });
-  assert.deepEqual(calls, ["preflight"], "没有 --pause-installed → 不触达安装版，preflight 照旧");
 });
 
 test("退出码：暂停拒绝 / 失败都映射为 2（本次读数不算数），其它错误留给 runner 兜底", () => {

@@ -887,16 +887,6 @@ export async function runInstalledPause({
 }
 
 /**
- * 「先暂停、后 preflight」的顺序外壳（可单测）：暂停失败时 **不执行 preflight**（不跑批），
- * 暂停成功后 preflight **原样执行**——它是安装版退出之后的最终判据（同机仍应有零实例）。
- * 不做任何「暂停成功后跳过 preflight」的捷径：跳过就等于放弃了最终核对。
- */
-export async function runPauseThenPreflight({ requested, pause, preflight } = {}) {
-  if (requested) await pause();
-  return preflight();
-}
-
-/**
  * 暂停控制错误 → runner 退出码：`PauseRefused` / `PauseFailed` 都是「本次运行的读数不算数」，
  * 与跑批三档退出码的第三档（2）对齐；其它错误返回 null，由 runner 的既有兜底处理。
  * 单测钉住这条映射——暂停失败不得被记成产品 FAIL（1），也不得被静默吞成 0。

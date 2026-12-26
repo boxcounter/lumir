@@ -21,7 +21,7 @@ import { foreignPolicyFor } from "./foreign-lumir.mjs";
  *   "refuse"（含前台跑道）⇒ 暂停；"record"（仅后台 / 探针）⇒ 与安装版可共存，跳过暂停。
  * 计划为空（含 null / 缺失）即拒绝：没有可跑的场景，不暂停、不跑 preflight。
  *
- * 返回 { paused, policy }：paused = 是否真的调用了 pause（仅后台任务即便给了 --pause-installed 也是 false）。
+ * 只返回分支选择，不代表安装版已退出。实际结局以 runInstalledPause 的 state 为准。
  */
 export async function runPreflight({
   requested,
@@ -42,14 +42,14 @@ export async function runPreflight({
   }
   if (runs.some(r => !["foreground", "background"].includes(r?.lane))) throw Error("未知跑道，拒绝执行");
   const policy = foreignPolicyFor(runs);
-  const paused = requested && policy === "refuse";
+  const pauseSelected = requested && policy === "refuse";
   await acquireMachineLock?.();
-  if (paused) {
+  if (pauseSelected) {
     await pause();
   } else {
     await guardNormalRun?.();
     if (requested) await onSkipPause?.(policy);
   }
   await preflight();
-  return { paused, policy };
+  return { pauseSelected, policy };
 }

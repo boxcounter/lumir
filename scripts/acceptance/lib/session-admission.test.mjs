@@ -90,6 +90,19 @@ test("激活后换进程、保存后接管或错误带用户文本时不发退�
   }
 });
 
+test("未提供暂停能力时显式记为跳过；不能将请求当作退出", async () => {
+  const e = example();
+  delete e.driver.installed;
+  e.state.instances = [];
+  await e.run();
+  assert.ok(e.events.some(v => v.phase === "skipped-no-port"));
+  assert.ok(!e.calls().includes("activate"));
+  const mixed = example();
+  mixed.state.instances.push({ kind: "dev", pid: 442 });
+  await assert.rejects(mixed.run(), /暂停失败/);
+  assert.deepEqual(mixed.calls(), ["register", "available", "lock", "unlock", "unregister"]);
+});
+
 test("持久会话并发禁止覆盖自己的登记；清理丢锁不能通过", async () => {
   const e = example();
   await withSessionRegistration(false, () => assert.rejects(e.run(), /已有验收/), e.registry);

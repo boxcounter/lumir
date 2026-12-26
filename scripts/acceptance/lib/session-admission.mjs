@@ -48,7 +48,10 @@ export async function admitSession({ driver, pauseInstalled, verify, record }, r
   const state = {};
   const pause = async () => {
     // 没有适配能力时不能触碰安装版，仍须经最终实例检查。
-    if (!port) return;
+    if (!port) {
+      record({ operation: "installed", phase: "skipped-no-port" });
+      return;
+    }
     for (const method of required) {
       if (typeof port[method] !== "function") throw new InfraError(`宿主无法安全暂停安装版：缺 ${method}`);
     }
