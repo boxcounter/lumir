@@ -662,7 +662,7 @@ test("双库：在隔离目录生效后绑定原始种子，切换目标与注�
     assert.deepEqual(paths(boundScenario), [vault, secondVault]);
     assert.notDeepEqual(paths(scenario), paths(boundScenario));
     assert.equal(boundScenario.steps.length, 44);
-    assert.equal(boundScenario.steps.flatMap(s => s.expect ?? []).length, 31);
+    assert.equal(boundScenario.steps.flatMap(s => s.expect ?? []).length, 32);
     const note = path.join(vault, "harness-note.md");
     assert.match(readFileSync(note, "utf8"), /HNL-ALPHA/);
     assert.equal(existsSync(path.join(secondVault, "harness-note.md")), false);

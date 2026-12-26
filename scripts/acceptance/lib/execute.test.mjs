@@ -5873,6 +5873,32 @@ test("checkScenario：ax.notInValue 的 /…/flags 写错在 --check 报 problem
   assert.ok(p.some((x) => /notInValue.*无法解析/.test(x)), JSON.stringify(p));
 });
 
+
+test("原独立执行器：跨库收口时同一行重复、跨行重复与正文缺失均不能通过", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-reply-check-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(repoRoot(), "scripts/acceptance/scenarios/253-harness-vault-activity.md");
+  const scenario = await loadScenario(file);
+  const expect = scenario.steps.at(-1).expect.filter(item => item.ax);
+  const marker = "VAULT3-A 第一片。";
+  const row = `- [1] AXStaticText = "${marker}VAULT3-B 第二片。"`;
+  for (const [kind, text, failures] of [
+    ["完整", row, []],
+    ["同一行", row.replace(marker, `${marker}中间文字${marker}`), [/同一行/]],
+    ["不同节点", row + "\n" + row.replace("[1]", "[2]"), [/重复消息/]],
+    ["缺开头", row.replace(marker, ""), [/回答完整/, /重复消息/]],
+  ]) {
+    let reads = 0;
+    const cu = { state: async () => { reads++; return { text }; } };
+    const result = await drive(root, { file, steps: [{ name: "收口", do: "none", expect }] }, { cu });
+    const rejected = result.records.filter(item => !item.ok);
+    assert.equal(result.status, failures.length ? "FAIL" : "PASS", kind);
+    assert.equal(reads, 1, "同一步不能混用两次界面读数");
+    assert.equal(rejected.length, failures.length, kind);
+    failures.forEach((pattern, i) => assert.match(rejected[i].label, pattern, kind));
+  }
+});
+
 // ───── 后台跑道前台守卫（change background-acceptance-lanes-dec20 §4.3）─────
 test("前台守卫：后台跑道里前台变成被测实例 ⇒ 整场 INVALID（InfraError），并写明是哪一步", async () => {
   const root = tmpRoot("lane-guard");

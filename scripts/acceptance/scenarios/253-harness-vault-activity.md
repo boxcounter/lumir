@@ -283,6 +283,8 @@ steps:
         ax: { has: "VAULT3-A 第一片。" }
       - label: transcript 里没有重复消息（同一条开头只出现一次）
         ax: { count: { pattern: "VAULT3-A 第一片。", exact: 1 } }
+      - label: 同一行里也不重复回复开头
+        ax: { not: "/VAULT3-A 第一片。.*VAULT3-A 第一片。/" }
       - shot: 09-反复切换收口
 
 ---

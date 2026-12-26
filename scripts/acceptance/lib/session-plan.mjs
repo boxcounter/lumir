@@ -10,7 +10,7 @@ const reviewed = new Map([
   ["07c-external-reload", { fingerprint: "ea88ff8c08edc77d", focusOnly: false }],
   ["252-harness-activity-presence", { fingerprint: "0f6b21821bca596d", focusOnly: false, activity: true,
     inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", "harness-mock-activity.json": "94a056e9a811da34" }) }],
-  ["253-harness-vault-activity", { fingerprint: "95cd707cc0752a81", focusOnly: false, activity: true, checkOccurrences: true,
+  ["253-harness-vault-activity", { fingerprint: "1af76c8fdb6d241c", focusOnly: false, activity: true,
     inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", "harness-mock-activity-vault.json": "99bdaaa19d98a380" }) }],
 ]);
 

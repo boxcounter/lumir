@@ -558,7 +558,7 @@ test("双库：复核切换目标、菜单、身份、方向与读回；不允�
   }
 });
 
-test("双库：原 44 步，消息重复或同一行重复均只触发一次计数失败", async (t) => {
+test("双库：原 44 步，跨节点和同一行重复分别触发对应的原场景断言", async (t) => {
   const schedule = globalThis.setTimeout;
   t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
   const dir = await mkdtemp(path.join(tmpdir(), "session-pair-stub-"));
@@ -585,8 +585,8 @@ test("双库：原 44 步，消息重复或同一行重复均只触发一次计�
     await cu.close();
     assert.equal(state.crossings, 8);
     assert.equal(result.status, duplicate ? "FAIL" : "PASS", JSON.stringify(evidence.failures));
-    assert.equal(result.records.filter(r => r.kind === "assert").length, 31);
+    assert.equal(result.records.filter(r => r.kind === "assert").length, 32);
     assert.equal(evidence.failures.length, duplicate ? 1 : 0);
-    if (duplicate) assert.match(evidence.failures[0].label, /重复消息/);
+    if (duplicate) assert.match(evidence.failures[0].label, duplicate === "same-line" ? /同一行/ : /重复消息/);
   }
 });
