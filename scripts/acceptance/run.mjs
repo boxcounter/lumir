@@ -358,17 +358,19 @@ if (args.includes("--list")) {
       return null;
     }
   })();
-  const listManifest = (() => {
-    try {
-      return loadManifest(listInfo?.driver ?? null);
-    } catch (e) {
-      log(`⚠ ${e.message}`);
-      return loadManifest(null);
-    }
-  })();
+  // 列举不是授权。保留筛选结果，但不能把过期或损坏的清单当成本版跑道。
+  let listManifest, problem;
+  try {
+    listManifest = loadManifest(listInfo?.driver ?? null);
+    problem = driftProblem(listManifest, listInfo);
+  } catch (e) {
+    problem = e.message;
+  }
+  if (problem) log(`仅列举，无法确认本版跑道：${problem}`);
   for (const s of selected) {
-    const d = deriveLane(s, listManifest);
-    log(`${s.id}\t（验收项 ${s.item}）\t${s.tier}\t${s.title}\t能力类[${d.classes.join(",") || "无输入"}]\t跑道 ${d.lane}`);
+    const d = problem ? scenarioCapabilities(s) : deriveLane(s, listManifest);
+    const laneText = problem ? "跑道未确认" : `跑道 ${d.lane}`;
+    log(`${s.id}\t（验收项 ${s.item}）\t${s.tier}\t${s.title}\t能力类[${d.classes.join(",") || "无输入"}]\t${laneText}`);
   }
   log(
     filters.length

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { buildPlan } from "./delivery.mjs";
+import { capabilitiesDir, loadManifest } from "./lanes.mjs";
 import { runIndependent, splitIndependentRuns } from "./independent-runs.mjs";
 
 const item = id => ({ id, steps: [{ do: "key", key: "cmd+s" }] });
@@ -55,5 +56,33 @@ test("真实入口的只读预览使用精确分组，不建验收目录、暂�
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /仅预览.*--pause-installed.*07c-external-reload/);
   assert.equal(preview("--keep-app").status, 2);
+  assert.equal(existsSync(results), false);
+});
+
+test("普通列表不能把过期清单宣告为本次跑道；仅版本查询，正式规划仍拒绝", async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), "list-drift-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const driver = path.join(dir, "info-only");
+  const results = path.join(dir, "must-not-exist");
+  // 从现有清单发现驱动名，不绑定某个宿主或实际安装版本。替身仅能回答 info。
+  const name = (await readdir(capabilitiesDir())).find(f => f.endsWith(".json") && !f.endsWith(".lane-ledger.json"));
+  const manifest = loadManifest(name.slice(0, -5));
+  await writeFile(driver, `#!/bin/sh\n[ "$1" = info ] || exit 90\nprintf '%s\\n' "$TEST_INFO"\n`, { mode: 0o700 });
+  const list = (version, ...flags) => spawnSync(process.execPath, ["scripts/acceptance/run.mjs",
+    "--list", "--batch", "full", ...flags, "252-harness-activity-presence"], { encoding: "utf8",
+    env: { ...process.env, LUMIR_CU_BIN: driver, LUMIR_CU_AGENT: "", LUMIR_ACCEPTANCE_RESULTS: results,
+      TEST_INFO: JSON.stringify({ driver: manifest.driver, toolVersion: version }) } });
+  const stale = list("mismatched-test-version");
+  assert.equal(stale.status, 0, stale.stderr);
+  assert.match(stale.stdout, /工具版本不符/);
+  assert.match(stale.stdout, /252-harness-activity-presence.*跑道未确认/);
+  assert.doesNotMatch(stale.stdout, /跑道 (?:background|foreground)/);
+  const preview = list("mismatched-test-version", "--split-independent");
+  assert.equal(preview.status, 2);
+  assert.match(preview.stdout, /工具版本不符/);
+  const known = list(manifest.toolVersion);
+  assert.equal(known.status, 0);
+  assert.doesNotMatch(known.stdout, /跑道未确认/);
+  assert.match(known.stdout, /跑道 (?:background|foreground)/);
   assert.equal(existsSync(results), false);
 });
