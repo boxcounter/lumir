@@ -5819,12 +5819,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   function clearNotified(token: number): void {
     for (const key of [...notified]) if (key.startsWith(`${token}:`)) notified.delete(key);
   }
-  /** vault 级聚合读数（标题栏钮）：视图会话的 store 记录 ∪ 同 vault 其余会话的账本。 */
+  /** 当前会话相位只由 store 驱动。切入尚未显示的会话时，账本可能仍有未读。 */
   function toggleReading(): ActivityState {
     const base = currentActivity();
     if (currentVault === null) return base;
-    const others = sessionBook.list(currentVault).filter((entry) => entry.token !== viewToken);
-    return mergeVaultReading(base, others);
+    const readings = sessionBook.list(currentVault).filter(({ token, rec }) =>
+      token !== viewToken || (rec.phase === "idle" && rec.unread !== null),
+    );
+    return mergeVaultReading(base, readings);
   }
   /** 当前视图已投影的相位（`renderActivity` 的差分基准）：与 `activity.of(当前 vault).phase`
    *  可能短暂不同——切 vault 后由进入快照回填，投影只落一次 DOM。 */
@@ -5835,6 +5837,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    *  `applyStoredLayout` 末尾给出的落定信号）。已读判据 = `activityDisplayed(vault, currentVault,
    *  panePresent)`（单一辅助，MUST NOT 在别处再写一遍）。 */
   let panePresent = false;
+  // 切入驻留会话时，命令先按新令牌寻址，正文要等进入快照。此时重开空面板不算查看。
+  let awaitingLiveTranscript = false;
+  function acknowledgeDisplayedSession(): void {
+    if (viewToken === null || awaitingLiveTranscript) return;
+    const vault = sessionBook.vaultOf(viewToken);
+    if (vault === null || !activityDisplayed(vault, currentVault, panePresent)) return;
+    sessionBook.dispatch(vault, viewToken, { type: "viewed" });
+  }
   /** 相位世代（design §4）：任何**经事件**推进的相位变化 +1；发起快照请求时记下当时的
    *  epoch，响应 epoch 不一致时**按档位分开**——进入档只丢相位（消息 / usage 照旧应用），
    *  只内容档整条丢弃（清面 + 重放会清掉请求之后乐观上屏的新消息）。它防「请求在发送前发出、
@@ -8820,6 +8830,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       case "terminal":
         turnOpen = false;
         midTakeover = false;
+        break;
+      case "displayed":
+        acknowledgeDisplayedSession();
         break;
       case "enter_snapshot":
         // 判据与模型同源（`enterSnapshotApplies`）：被丢弃的快照 MUST NOT 碰闸门与标志。
@@ -13381,7 +13394,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    * 与闸门，消息 / usage 等照旧应用）；**只内容档整条丢弃**（清面 + 重放会清掉请求之后乐观上屏
    * 的新消息）。
    */
-  /** 进入快照 → 视图会话令牌 + 账本对账（`in_flight` 与待批数是权威）；看到的会话即已读。 */
+  /** 进入快照只对账令牌和状态。已读要等正文渲染且面板在场。 */
   function adoptSnapshotSession(state: ReturnType<typeof parseSnapshot> & object): void {
     const token = persistenceSessionTokenOf((state as Record<string, unknown>).session_token);
     setViewToken(token);
@@ -13392,7 +13405,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       inFlight: (state as Record<string, unknown>).in_flight === true,
       waiting: Array.isArray(pending) ? pending.length : 0,
     });
-    sessionBook.dispatch(currentVault, token, { type: "viewed" });
     clearNotified(token);
   }
 
@@ -13523,6 +13535,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (mode === "enter") {
       // 分流表 #15：进入快照收尾必须看到末尾（白名单动作，既有语义）。
       follow.jumpToBottom();
+      awaitingLiveTranscript = false;
+      acknowledgeDisplayedSession();
       if (landOnApprovalNext) {
         landOnApprovalNext = false;
         landOnApproval();
@@ -13729,6 +13743,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     persistenceSnapshotSeq += 1;
     // 视图世代（发送拒绝回包的归属判据，见 `viewGeneration` 的注释）：与快照作废同一个换代点。
     viewGeneration += 1;
+    awaitingLiveTranscript = false;
     composerIme.reset(viewGeneration);
     clearTranscriptSurface();
     // 引用失败的输入区状态行属于上一段输入（M662）：换会话即清（卡片上的留痕随卡片一起消失）。
@@ -14781,6 +14796,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         preserveComposerAcrossSessionSwitch();
         hidePersistenceLine();
         landOnApprovalNext = land;
+        awaitingLiveTranscript = true;
         fetchSnapshot("enter");
         refreshThinkingState();
         refreshTaskState();

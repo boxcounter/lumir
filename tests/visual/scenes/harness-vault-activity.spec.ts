@@ -56,7 +56,7 @@ interface RaceStubOptions {
   /** **内部字段，场景 MUST NOT 写**：`stubRace` 把首装载根挂在这里过桥进 init script。 */
   __root?: string;
   /** 按 vault 根的 `harness_state`（messages / in_flight）。缺省空会话、空闲。 */
-  state?: Record<string, { messages: Array<{ role: string; text: string }>; inFlight: boolean }>;
+  state?: Record<string, { messages: Array<{ role: string; text: string }>; inFlight: boolean; token?: number }>;
   /** 把第 N 次（0 基）`harness_send` 挂起到 `__release('send')`。 */
   holdSend?: number[];
   /** 把第 N 次 `harness_abort` 挂起到 `__release('abort')`，并在释放时按该信封 reject。 */
@@ -119,6 +119,7 @@ async function stubRace(page: Page, options: RaceStubOptions = {}): Promise<void
       w.__stateCalls += 1;
       return JSON.stringify({
         vault: root,
+        session_token: entry.token,
         messages: entry.messages.map((m) => ({ role: m.role, text: m.text, ts: 1759912345 })),
         usage: { ctx_pct: 0, cache_pct_session: 0, has_usage: false },
         in_flight: entry.inFlight,
@@ -460,6 +461,36 @@ test("显示门时序：布局未落定时到达的终态按「不在屏幕上�
   await expect(toggle(page)).toHaveAttribute("data-activity", "reply");
   await page.locator(".lumir-hp-toggle").click();
   await expect(toggle(page)).toHaveAttribute("data-activity", "idle");
+});
+
+test("已读归属：在另一库展示正文不清原库未读，切回原库并打开面板才确认", async ({ page }) => {
+  await stubTauri(page, A_FIXTURE);
+  await stubRace(page, {
+    state: {
+      [A_ROOT]: { token: 31, messages: [{ role: "assistant", text: "原库会话内容" }], inFlight: false },
+      [B_ROOT]: { token: 32, messages: [{ role: "assistant", text: "另一个库内容" }], inFlight: false },
+    },
+  });
+  await page.goto("/");
+  await page.locator('.ft-row[title="a-note.md"]').click();
+  await toggle(page).click();
+  await expect(page.getByText("原库会话内容", { exact: true })).toBeVisible();
+  await page.keyboard.press("Meta+Shift+A");
+  await fire(page, { type: "done", vault: A_ROOT, session_token: 31 });
+  await expect(toggle(page)).toHaveAttribute("data-activity", "reply");
+  await switchTo(page, "act-b", "lumir-activity-b");
+  await toggle(page).click();
+  await expect(page.getByText("另一个库内容", { exact: true })).toBeVisible();
+  await openSwitcher(page);
+  expect((await rowMarker(page, "act-a"))?.kind).toBe("reply");
+  await closeSwitcher(page);
+  await switchTo(page, "act-a", "lumir-activity-a");
+  await expect(toggle(page)).toHaveAttribute("data-activity", "reply");
+  await toggle(page).click();
+  await expect(page.getByText("原库会话内容", { exact: true })).toBeVisible();
+  await switchTo(page, "act-b", "lumir-activity-b");
+  await openSwitcher(page);
+  expect(await rowMarker(page, "act-a")).toBeNull();
 });
 
 test("目标布局有 harness pane：布局落定后随在场清算", async ({ page }) => {

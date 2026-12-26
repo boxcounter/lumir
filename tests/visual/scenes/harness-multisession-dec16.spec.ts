@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 // Guards: openspec:harness/会话列表的后台状态与入口
+// Guards: openspec:harness/面板收起与跨 vault 的活动在场
 // Guards: openspec:harness/同一 vault 内多会话并行
 // Guards: openspec:harness/写冲突检测与重新审批
 
@@ -31,9 +32,15 @@ async function stubHarness(page: Page): Promise<void> {
     w.__deleted = [] as string[];
     internals.invoke = async (cmd: string, args: any) => {
       if (cmd === "harness_state") {
+        const switched = w.__holdSwitched && w.__resumeArgs.includes("live-2");
+        // 切换会并发读取正文、思考档位和任务。三个调用共享同一个放行点。
+        if (switched) {
+          w.__switchedSnapshot ??= new Promise<void>((resolve) => { w.__resolveSwitched = resolve; });
+          await w.__switchedSnapshot;
+        }
         return JSON.stringify({
-          session_token: 5,
-          messages: [],
+          session_token: switched ? 2 : 5,
+          messages: switched ? [{ role: "assistant", text: "切入的会话正文", ts: 1759912345 }] : [],
           usage: { ctx_pct: 0, cache_pct_session: 0 },
           pending_approvals: [],
           auto_wake: { chain: 0, max: 3, blocked: null },
@@ -86,14 +93,88 @@ async function openPane(page: Page): Promise<void> {
   await page.locator('.ft-row[title="harness-note.md"]').click();
   await page.locator(".lumir-hp-toggle").click();
   await expect(page.locator(".lumir-harness")).toBeVisible();
-  // 进入快照落地：视图会话令牌 = 1。
+  // 其他场景还包含清单读取失败，此处不要求能打开会话列表。
   await page.waitForTimeout(100);
+}
+
+async function openBoundPane(page: Page): Promise<void> {
+  await openPane(page);
+  // 先核实进入快照已绑定当前令牌，再投递带令牌的事件。
+  await page.locator(".lumir-hp-session").click();
+  await expect(page.locator(".lumir-hp-sesspop-row.is-current .lumir-hp-sesspop-name")).toHaveText("当前会话");
+  await page.locator(".lumir-hp-session").click();
 }
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env.LUMIR_MULTISESSION_SHOTS;
   if (dir === undefined || dir === "") return;
   await page.locator(".lumir-harness").screenshot({ path: `${dir}/${name}.png` });
+}
+
+// 当前会话在屏幕上才算查看；同库后台行的未读不随它清算。
+for (const terminal of ["done", "error"] as const) {
+  for (const background of [false, true]) {
+    test(`已读归属：收起后 ${terminal}，重开只读当前会话，后台未读=${background}`, async ({ page }) => {
+      await openBoundPane(page);
+      const toggle = page.locator(".lumir-hp-toggle");
+      await page.locator(".lumir-hp-composer .cm-content").fill("摘要");
+      await page.locator(".lumir-hp-send").click();
+      await expect(page.locator(".lumir-hp-stop")).toBeVisible();
+      await page.keyboard.press("Meta+Shift+A");
+      await expect(page.locator(".lumir-harness")).toBeHidden();
+      await fire(page, { type: "text_chunk", session_token: 5, text: "本轮内容已显示" });
+      await fire(page, { type: terminal, session_token: 5, code: "harness_http_failed", message: "合成失败" });
+      await expect(toggle).toHaveAttribute("data-activity", terminal === "done" ? "reply" : "failure");
+      if (background) await fire(page, { type: "done", session_token: 2 });
+      await toggle.click();
+      await expect(page.getByText("本轮内容已显示", { exact: true })).toBeVisible();
+      await page.locator(".lumir-hp-session").click();
+      const current = page.locator(".lumir-hp-sesspop-row.is-current");
+      await expect(current.locator(".lumir-hp-sesspop-st")).toHaveText(terminal === "done" ? "已完成" : "失败");
+      await expect(current.locator(".lumir-hp-dot")).toHaveCount(0);
+      if (background) {
+        const other = page.locator(".lumir-hp-sesspop-row").filter({ hasText: "规范变更梳理" });
+        await expect(other.locator(".lumir-hp-sesspop-st")).toHaveText("完成未读");
+      }
+      await page.locator(".lumir-hp-session").click();
+      await page.keyboard.press("Meta+Shift+A");
+      await expect(toggle).toBeVisible();
+      await expect(toggle).toHaveAttribute("data-activity", background ? "reply" : "idle");
+    });
+  }
+}
+
+for (const first of ["snapshot", "pane"] as const) {
+  test(`已读归属：切入未读会话后收起，${first} 先到不等于已经查看`, async ({ page }) => {
+    await openBoundPane(page);
+    const toggle = page.locator(".lumir-hp-toggle");
+    const sessions = page.locator(".lumir-hp-session");
+    await fire(page, { type: "done", session_token: 2 });
+    await sessions.click();
+    const target = page.locator(".lumir-hp-sesspop-row").filter({ hasText: "规范变更梳理" });
+    await expect(target).toHaveClass(/is-unread/);
+    await page.evaluate(() => { (window as any).__holdSwitched = true; });
+    await target.locator(".lumir-hp-sesspop-item").click();
+    await expect.poll(() => page.evaluate(() => typeof (window as any).__resolveSwitched)).toBe("function");
+    await page.keyboard.press("Meta+Shift+A");
+    await expect(toggle).toBeVisible();
+    const release = () => page.evaluate(() => (window as any).__resolveSwitched());
+    if (first === "snapshot") await release();
+    await expect(toggle).toHaveAttribute("data-activity", "reply");
+    await toggle.click();
+    if (first === "pane") {
+      await sessions.click();
+      await expect(target).toHaveClass(/is-current/);
+      await expect(target).toHaveClass(/is-unread/);
+      await sessions.click();
+      await release();
+    }
+    await expect(page.getByText("切入的会话正文", { exact: true })).toBeVisible();
+    await sessions.click();
+    await expect(target).toHaveClass(/is-current/);
+    await expect(target.locator(".lumir-hp-sesspop-st")).toHaveText("已完成");
+    await expect(toggle).toHaveAttribute("data-activity", "idle");
+  });
 }
 
 const approval = (session: number, id: string): Record<string, unknown> => ({
