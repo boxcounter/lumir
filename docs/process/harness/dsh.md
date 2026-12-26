@@ -77,6 +77,10 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 
 ## 升级后必做
 
+**先判入口，再判是否需要独占。** 版本不符说明实测记录到期，不说明工具失效。第 1 项针对原独立驱动，只能在已获准运行它的环境执行。
+默认后台探针可在安装版在场时运行，不要求先暂停；它与随后首次前后台对照是两回事。前者更新能力记录，后者才决定该版本与场景能否长期只跑后台。
+若当前会话只允许宿主定向操作，不能改走外部 CLI。现有[会话适配器说明](../../../scripts/acceptance/drivers/dsh/README.md#会话内驱动与独立驱动分开)明确不提供安装版暂停接口；用户同意安全暂停也不能补足启动时间和操作能力。只停下受限部分，不要求用户退出。
+
 DSH 升级（`dsh --version` 变了）后依次做，缺一项都不算升级完成：
 
 1. **重跑能力探针并提交新清单**：`LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" node scripts/acceptance/capability-probe.mjs`
