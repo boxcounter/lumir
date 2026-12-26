@@ -27,15 +27,15 @@ export interface CronRun {
   retry: boolean;
   /** 失败归类（闭集合码）；成功 / 未终态记录为 null。 */
   failure: { step: string; reason: string } | null;
-  /** 落地目标快照（本次运行回报的落地位置；无回报为 null）。字段与 cron-state.json 的 runs 段同源。 */
-  landing: LandingTarget | null;
-  /** 该次运行的 token 用量（运行终态捕获；无模型调用时为 null）。 */
-  usage: { input_tokens: number; output_tokens: number } | null;
+  /** 落地目标快照（本次运行回报的落地位置；无回报时省略）。字段与 cron-state.json 的 runs 段同源。 */
+  landing?: LandingTarget | null;
+  /** 该次运行的 token 用量（运行终态捕获；无模型调用时省略）。 */
+  usage?: { input_tokens: number; output_tokens: number } | null;
   /** 只补最近一次时被跳过的更早应触发时刻数（仅 scheduled 来源且 > 0 时在场）。 */
-  missed: number | null;
+  missed?: number | null;
   /** 跨 vault 运行的目标 vault 显示名（vault 目录名，不是绝对路径；change
    *  add-cron-cross-vault-run-dec21 D6）：运行发起时目标 vault 不是用户当前打开的 vault 才在场。 */
-  vault: string | null;
+  vault?: string | null;
   /** 脚本任务的运行事实（后端 `cron_list` 的 `script` 段，change add-cron-script-executor-dec22 §4.1）：
    *  agent 任务与旧读数缺省。只含退出码、耗时、指纹与 vault 相对路径，不含输出与脚本全文。 */
   script?: ScriptRun | null;

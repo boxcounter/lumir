@@ -28,6 +28,7 @@ const NOW = new Date(2026, 11, 21, 16, 50).getTime();
 const at = (hour: number, minute: number, dayOffset = 0): number =>
   new Date(2026, 11, 21 + dayOffset, hour, minute).getTime();
 
+// 与后端 run_json 相同：无值的可选字段缺席，不能全部填成 null 掩盖类型漂移。
 function run(overrides: Partial<CronRun> = {}): CronRun {
   return {
     started_at: at(9, 0),
@@ -36,10 +37,6 @@ function run(overrides: Partial<CronRun> = {}): CronRun {
     session_id: "s-1",
     retry: false,
     failure: null,
-    landing: null,
-    usage: null,
-    missed: null,
-    vault: null,
     ...overrides,
   };
 }
@@ -467,7 +464,7 @@ test("跨 vault：时间线行带目标 vault 显示名，失败详情带该次�
 });
 
 // 反向必红（change add-cron-cross-vault-run-dec21 D6 可见面）：显示名 / 未登记 / ask 档三条判据
-// 各配正反输入；旧读数缺键（vault_name / run.vault 为 undefined）归一成 null，不 crash 也不误显。
+// 旧任务缺 vault_name 和本次运行未跨库缺 vault，两者都归一成 null。
 test("跨 vault 可见面反向必红：三条判据的正反输入与旧读数缺键归一", () => {
   // 显示名：目标 vault ≠ 当前 vault（vault_name 在场）→ 显示；null（当前 vault）→ 不显示。
   assert.equal(taskRows([task([], { id: "cross", name: "跨库", vault_name: "另一个库" })])[0].vault, "另一个库");
@@ -487,10 +484,9 @@ test("跨 vault 可见面反向必红：三条判据的正反输入与旧读数�
   assert.equal(ask.askTierHint, "后台运行时，需要你确认的操作不会执行");
   assert.equal(taskRows([task([], { id: "i", name: "w" })])[0].askTierHint, null);
 
-  // 失败详情 / 时间线的 vault：run.vault 在场即点名、缺键（旧读数）归一 null。
+  // 跨库时显示运行记录中的名称；未跨库时后端省略该字段。
   const failed = task([run({ started_at: at(9, 0), status: "failed", failure: { step: "run", reason: "model" }, vault: "另一个库" })]);
   assert.equal(failureDetail(failed, 0).vault, "另一个库");
-  const legacyRunTask = task([run({ started_at: at(9, 0), status: "failed", failure: { step: "run", reason: "model" } })]);
-  delete (legacyRunTask.runs[0] as { vault?: string | null }).vault;
-  assert.equal(failureDetail(legacyRunTask, 0).vault, null);
+  const localTask = task([run({ started_at: at(9, 0), status: "failed", failure: { step: "run", reason: "model" } })]);
+  assert.equal(failureDetail(localTask, 0).vault, null);
 });
