@@ -34,15 +34,22 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 `bundleId` 为其独立标识，`evidenceRoot` 为已存在的主仓 `.local/acceptance` 规范路径。
 
 ```js
-const { runSessionAcceptance } = await import("./scripts/acceptance/session.mjs");
+const { inspectSessionAcceptance, runSessionAcceptance } = await import("./scripts/acceptance/session.mjs");
 const { sessionDriver } = await import("./scripts/acceptance/drivers/dsh/session.mjs");
 const driver = sessionDriver({ cua, toolVersion });
-// 会话环境显式选择 LUMIR_CU_AGENT=1，不指定 LUMIR_CU_BIN。每场重新检查桌面状态。
-const result = await runSessionAcceptance({ driver, appPath, bundleId, evidenceRoot, id: "09b-keys-config" });
-inspect(result);
+const input = { driver, appPath, bundleId, evidenceRoot, id: "07c-external-reload" };
+inspect(await inspectSessionAcceptance(input)); // 只读，不启动应用，不等于已获应用授权
+// 只有宿主允许且没有既往拒绝、超时或锁屏，才在会话中显式设置 LUMIR_CU_AGENT=1 并实跑。
+// 不指定 LUMIR_CU_BIN。下行是实际验收，不是预检查。
+// inspect(await runSessionAcceptance(input));
 ```
 
-第二次调用改用 `07c-external-reload`。前一次异常、未退出、授权拒绝或锁屏时不重试，不以另一个入口替代。
+若第一项通过且副本已正常退出，再用 `09b-keys-config`。在接手时排最短的实际受审场景，不另造不同身份副本来证明权限。
+同一会话继续使用身份、签名和构建输入仍相符的专用测试包；每个场景的合成库和配置仍须新建。
+`getCapabilities` 成功只说明系统能力；`getApp` 仍可能请求许可。出现 `APP_ACCESS_TIMED_OUT`、拒绝或权限撤销时，
+同一应用的后续操作全部停止，不重新实例化桥或切换驱动；先做不依赖该应用的工作。得到用户明确许可后才可在新会话中重新请求。
+当前宿主不提供可核实的启动时刻，也不能据此假定有操作用户原窗口的许可；本适配器不提供 `installed`，
+不能靠传布尔值、命令行暂停或环境变量补足这些条件。若已有用户应用，报告真实缺口而不是要求手动退出。
 应用身份、进程和用户可见主窗必须唯一。仅对目标窗口读取与截图，按应用定向键入，
 不请求系统输入、主动激活或强制结束应用。遇到意外前台变化、异常弹窗或未保存内容，停止不安全动作，
 保留现场并报告。`foregroundChanged: null` 表示无法采样，不能声称后台跑道通过。

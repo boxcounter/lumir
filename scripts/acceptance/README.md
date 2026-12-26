@@ -204,12 +204,31 @@ computer use 能力翻译成套件的 8 个工具（`list_apps` / `get_app_state
 [scripts/acceptance/drivers/](../../scripts/acceptance/drivers/)（每个 harness 一个适配实现），各 harness 的
 驱动入口与环境变量见 [docs/process/harness/](../../docs/process/harness/)。
 
+## 单机无人值守验收
+
+验收依赖的是某些操作条件，不是 Alex 按时完成一张清单。接手就做以下选择；不能把它们留到编译、长批或夜间最后一刻。
+
+1. **先分离不用桌面的工作**。源码、编译、自测、静态验收、独立评审按自身依赖执行。宿主锁屏或无权限，停止界面操作而非整个任务。不得代答授权、改系统设置、绕过拒绝或盲等。
+2. **尽早区分三层就绪**。检查桌面、磁盘和构建；再检查具体驱动及目标授权；最后是场景真实运行。系统可访问性和录屏许可不能证明已获得具体应用许可。使用会话入口时先调用 `inspectSessionAcceptance`，它不唤起应用。`NEEDS_LIVE_CHECK` 不算运行成功。已获准且具备条件时立即用最短的实际受审场景验证通道，不以另起一个不同身份的试点替代。授权不明及时报告具体目标；超时、拒绝或撤销不能自动重试。
+3. **先共存、最后才独占**。仅对彼此独立的场景分批。已对照后台场景优先执行；首次双条件对照的两半仍属同一组。未经当前驱动、版本及场景指纹验证的能力不得继承。受限宿主不能通过改用 CLI 绕过限制。
+4. **确需暂停时由 agent 选择**。已获准的外部驱动使用 `--pause-installed`。只有能提供受保护操作和身份证据的会话宿主才可以通过 `pauseInstalled: true` 请求相同的保存屏障。非授权宿主遇安装版在场仍停止，并具体报告能力缺口。未请求时不触碰安装版。暂停前核授权、驱动、场景、构建、磁盘和锁；有其他阻碍时不先关应用。
+5. **分开报告**。分列已经完成、仍需现场和因权限无法执行的工作；记录阻塞阶段、可恢复条件和未跑项。没有接手者不能宣称会自动续跑。下一次使用同类入口时，以能否无须 Alex 补做例行操作为验效标准。
+
+### 独立场景拆批（仅已获准使用独立外部驱动的环境）
+
+`node scripts/acceptance/run.mjs --split-independent --list …` 先预览所选场景的执行组，不建锁、不开应用。
+`--split-independent` 是编排方对所选场景可独立执行的明确声明。执行时去掉 `--list`，只有确需独占且已获准的任务再由 agent 传 `--pause-installed`。
+必须有可核实的驱动身份，只支持 `--lane all`，不保留实例；禁止在受限的会话宿主中用它替代应用授权。
+已验证且可后台完成的组先执行，不向该组转交暂停请求；首次对照的两半在后一组走原计划。每一组均重新核验资格。
+任一组产品失败保留退出码 1；基建失败或执行中断为 2，不继续投入同一桌面，列明剩余工作，已产生的证据不丢弃。
+若无共同前提（如无有效驱动、权限或版本不一致），停止这条桌面链路，非桌面工作继续。
+
 ### 会话内执行：两项受审场景
 
 `LUMIR_CU_AGENT=1 node scripts/acceptance/run.mjs --list` 列出可运行候选，不启动应用。
 只开放 `09b-keys-config`（快捷键重绑）与 `07c-external-reload`（干净文档的外部重载）。
 [会话入口](session.mjs) 直接调用原来的 `loadScenario`、`runScenario`、`Evidence` 和 `writeSummary`，
-不回放旧屏幕记录。终端只有环境变量、没有授权对象时退出 2；不会暂停安装版、启动外部驱动或改用系统输入。
+不回放旧屏幕记录。只在终端设置会话环境变量、没有注入授权对象时返回 2，不启动任何驱动，也不暂停安装版。
 若同时指定外部驱动，仍按上面的发现顺序处理；调用会话入口前必须去掉外部驱动选择。
 
 1. 在独立空构建目录使用 `node scripts/acceptance/build-bundle.mjs --session`；需显式给定 `CARGO_TARGET_DIR` 和
@@ -221,8 +240,9 @@ computer use 能力翻译成套件的 8 个工具（`list_apps` / `get_app_state
 
 只在已审查的重绑场景中用可访问性默认动作建立编辑焦点，并核对焦点和实际编辑结果。
 这不是坐标命中测试。该场景还在按键前后分别核对工作备份、源文件与清理。
-未认证后台能力，按严格的外来实例规则处理：另有 Lumir 在运行即拒跑，不读取外来实例的界面。
-不支持重启、安装版暂停或系统输入。场景文件指纹变化即拒绝执行，须重新审查其动作和断言。
+会话默认按独占处理。无暂停能力的宿主遇到其他实例仍拒跑，不读取外来实例的界面。
+受保护暂停仅供明确支持的宿主：`driver.installed` 必须提供只读实例枚举（含可靠启动时间）、允许操作与无用户干扰复核、定向激活、读保存状态、原生保存全部菜单和定向按键。宿主须确认能操作安装版及本轮副本，任一缺失不得虚构；`assertReady` 必须在每次动作前重新核实，而不是固定返回成功。
+不支持重启或系统输入。场景文件指纹变化即拒绝执行，须重新审查其动作和断言。
 会话结果不授予独立驱动能力，不证明后台未抢焦，也不进入前后台对照台账。
 
 ### 生产反向断言（Web 验收装配）
@@ -451,7 +471,7 @@ runner 在启动前做预检，不满足直接退出且不产生半截证据：
 | 副屏放置变量 | `LUMIR_ACCEPTANCE_DISPLAY` 只接受未设 / 空串 / `primary` / `secondary`；其它值退出码 2。`secondary` 在少于 2 块屏时**启动前**退出码 2 | opt-in 的写动作：变量拼错或单屏静默落回主屏，会让人以为副屏生效了（判据见「副屏放置」） |
 | 1420 端口 | 只报告占用情况 | 全机同一时刻只能有一个 `pnpm tauri dev`（vite strictPort 1420）；本套件走独立端口，但仍先看一眼同机负载 |
 | 跑批独占锁 | 需持锁的真跑批先 `mkdir` 抢 `/tmp/lumir-acceptance-rmachine.lock`；已被别人持有时拒绝启动（退出码 2） | 合成 vault 与 dev 端口都是**全机共享**的，光靠人工约定会漏——两条跑批错开启动就能互相 `resetVault`（见下节） |
-| 锁屏 / 息屏 | `ioreg -n Root -d1 \| grep IOConsoleLocked` 为 `Yes` 即拒绝启动（退出码 2）；跑批期间 `caffeinate -dimsu`，合盖状态本身仍会强制息屏 | 锁屏 / 息屏时 macOS 不向后台暴露窗口 AX 内容，一切 AX / 截图通道失效，重注册 KimiCU 也无效——只能等唤醒（M508/M511） |
+| 桌面锁定 | 外部驱动启动前核 `IOConsoleLocked`，缺失、矛盾或已锁一律拒跑（退出码 2）。会话以授权宿主的锁屏信号为准 | 不解锁、不改安全策略；只停止界面工作。屏幕可用不代表已取得应用授权。 |
 | display-sleep 探针前置 | `defaults read com.apple.screensaver askForPassword` 为 1 时，先请 Alex 临时关闭或改走不触发锁屏的路径 | 该机「显示器睡眠后立即要求密码」会让 `pmset displaysleepnow` 唤醒后直接锁屏，后续步骤全被挡且只能等 Alex 输密码 |
 | computer use 服务龄期 / CPU | 按当前 harness 的服务口径查龄期与 CPU：龄期 >1 天或 CPU 十几小时先重注册（命令与路径见 [docs/process/harness/](../../docs/process/harness/)） | 老化服务会污染注入的修饰键状态（press_key 字母全大写而系统级修饰键读数干净），也能让 AX 树整体退化；重启服务即恢复 |
 | 场景的本机 rawProvider 端点 | 场景 front-matter 的 `config.harness.rawProviders.<id>.base_url` 指向 loopback（`127.0.0.1` / `localhost` / `::1`）而该端口没有在监听时，该场拒跑（整场 INVALID、整轮退出码 2），提示带端点并指向「本地桩端点」节 | 套件**不托管**本地桩：缺了只会在场景的 40s `waitFor` 上超时，读起来像产品缺陷（2026-12-09 sweep 的 915）。提示只给端点、不写死某个桩的启动命令（换一个 loopback provider 时那条命令就是错的）。**前瞻边界**：将来若有场景**故意**指向一个不监听的本机端口（验「连接被拒」），要给这条前置留 opt-out 键——本仓暂无此用法，loopback 的 rawProvider 只有 915 一处 |
@@ -706,7 +726,7 @@ bundle 身份，按名字解析会落到安装版（激活一律用按 pid 的
 三条都要求「停下来问」，不是「挑一个损失小的选项接着干」。真实 vault 仍**只读**——代为退出不是
 碰用户数据的入口。
 
-**安装版实例不在本节授权内**：`/Applications/Lumir.app` 这类打包实例只在空闲 ≥10 分钟且前台是别的 app 时才可优雅退出（Apple Event quit）并登记；活跃使用时先问编排方。它同样受「不得丢数据」约束：Apple Event 不经过退出守卫，拿不准 dirty 状态就先停手问 Alex，别把「空闲」当成「没有未保存修改」。**唯一的例外是显式 `--pause-installed` 通道**（下一节）：那是一条 opt-in、有保存屏障与身份复核的机器流程，不是「代退出」的通用授权。
+**安装版不适用通用代退**。空闲、非前台、看不到脏标记都不能证明数据已保存。不得用 Apple Event、进程信号或点击放弃代替下节受保护的流程。
 
 ### 安装版显式暂停（`--pause-installed`，change add-acceptance-installed-app-pause；仅前台跑道需要）
 
@@ -714,7 +734,7 @@ bundle 身份，按名字解析会落到安装版（激活一律用按 pid 的
 node scripts/acceptance/run.mjs --pause-installed --batch core
 ```
 
-**目的**：agent 跑批被用户手头常驻的 `/Applications/Lumir.app` 挡住时，不必再等人肉 ⌘Q——先把
+**目的**：独占批次仅剩常驻的 `/Applications/Lumir.app` 阻挡时，agent 主动选择此通道。先把
 安装版**按请求**暂停（保存全部 → 正常退出），再照常跑隔离验收。Alex 2026-11-26 的决定：
 **退出后不需要恢复**（「如果我需要用安装版我会自己启动」），因此本通道没有恢复 / 重开 /
 LaunchServices 复原 / `--recover-installed` 之类出口；崩溃 / 断电同样没有恢复入口，也**不得**
@@ -722,7 +742,7 @@ LaunchServices 复原 / `--recover-installed` 之类出口；崩溃 / 断电同�
 
 | 合同 | 机器判据 |
 |---|---|
-| 默认行为不变 | 没有 `--pause-installed` 时 `lib/installed-app.mjs` 一行都不执行；`--check` / `--list` 不会碰安装版 |
+| 默认行为不变 | 没有显式请求不暂停；`--check` / `--list` 不碰安装版。仅后台批次即使带请求也不退出安装版 |
 | 只认唯一、canonical 的 `/Applications/Lumir.app` | `discoverInstalledApp`：dev 实例 / 验收 bundle / 别的 `.app` 副本 / 多实例 / pid 或 startedAt 读不到 / bundle id ≠ 产品 id ⇒ **退出码 2、零副作用**（不激活、不点菜单、不 ⌘Q） |
 | 保存前与 ⌘Q 前复核身份 | `verifyInstalledTarget`：pid + startedAt（±2s，抗 pid 复用）+ app 根 + bundle id；任一变化即停手 |
 | 保存屏障 | 经原生 **File → Save All**（按 pid 走 Swift Accessibility helper `lib/ax-menu.swift`，与场景 880/880b 的 `clickMenuItem` 同一实现）触发产品侧 `document.save-all`。产品维护**追加式**状态日志 `save-all-log s<seq>:g<代次>:<状态> …`（视觉隐藏、AX 可达）。触发前读基线（最后一条的 seq / 代次）；触发后**第一条新记录必须是 running**，锁定它的代次 G，随后只接受 **G 的 ok**。直接出现更高代 ok、同一代次旧 ok、`busy`（并发被单飞拒绝，即使之后有别代 ok）、`failed`、缺日志 / 空树 / 读失败 / 超时 ⇒ 不 ⌘Q、不跑批。屏障本身含 saveAllDirty → 标签会话真实 flush → 阅读位置真实 flush → 后端 dirty 镜像同步；两个 flush 的 `false` 来自后端的**真实磁盘写结果**（不是「resolved 即成功」） |

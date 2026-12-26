@@ -26,6 +26,7 @@ import {
   acceptPort,
   acceptanceBundleId,
   assertAcceptanceBundleIdentity,
+  assertBundleExecutable,
   assertSafeTargets,
   bundleBinary,
   copyFixture,
@@ -77,6 +78,7 @@ import {
   registerActiveRunner,
   releasePauseLock,
   runInstalledPause,
+  verifyInstalledTarget,
   triggerSaveAllMenuItem,
   unregisterActiveRunner,
   waitSaveAllCompletion,
@@ -123,6 +125,8 @@ import {
   scenarioFingerprint,
 } from "./lib/lanes.mjs";
 import { runPreflight } from "./lib/preflight-order.mjs";
+import { assertDesktopUnlocked, pauseActivityGuard } from "./lib/desktop-check.mjs";
+import { runIndependent, splitIndependentRuns } from "./lib/independent-runs.mjs";
 import { envHome, InfraError, infraNoticeLines, log, mkdirp, repoRoot, resultsRoot, sleep, vaultDir } from "./lib/util.mjs";
 import { startStub } from "./stubs/web-stub.mjs";
 import { startLoopbackStub } from "./stubs/loopback-stub.mjs";
@@ -308,6 +312,40 @@ if (sessionRequested()) {
     process.exit(2);
   }
 }
+// 只供原有外部驱动 CLI 显式分批。父进程不碰桌面、端口或锁。每个子批回到相同的正式校验入口。
+async function dispatchIndependent() {
+  const { spawnSync } = await import("node:child_process");
+  if (lane !== "all" || keepApp || process.env.LUMIR_CU_AGENT === "1") {
+    throw Error("独立分批仅限外部驱动、--lane all 且不保留实例；不能用它替代会话授权");
+  }
+  const info = readDriverInfo(resolveDriverBin().bin);
+  if (!info) throw Error("无法核实驱动身份，不能拆批");
+  const manifest = loadManifest(info.driver);
+  const problem = driftProblem(manifest, info);
+  if (problem) throw Error(problem);
+  const runs = planFor(selected, "all", manifest, info).runs;
+  const result = await runIndependent({ runs, pauseInstalled, execute: ({ lane, ids, pause }) => {
+    const flags = ["--lane", lane, ...(lane === "background" ? ["--verified-only"] : []), ...(pause ? ["--pause-installed"] : []), ...ids];
+    if (args.includes("--list")) {
+      log(`仅预览：${JSON.stringify(flags)}`);
+      return 0;
+    }
+    const child = spawnSync(process.execPath, [process.argv[1], ...flags], { stdio: "inherit" });
+    if (child.error || child.signal) throw child.error ?? Error(`子批被信号 ${child.signal} 中止`);
+    return child.status;
+  }});
+  if (!args.includes("--list")) log(`独立分批结果：${JSON.stringify(result)}`);
+  return result.exitCode;
+}
+
+if (args.includes("--split-independent")) {
+  try {
+    process.exit(await dispatchIndependent());
+  } catch (error) {
+    log(`独立分批中止：${error.message}`);
+    process.exit(2);
+  }
+}
 if (args.includes("--list")) {
   if (filters.length) logFilters();
   // 每行带推导出的能力类集合与跑道（README「输入投递」节）；跑道需要驱动身份 + 清单，读不到就按仅前台。
@@ -373,21 +411,23 @@ process.env.LUMIR_ACCEPTANCE_PORT ??= String(acceptPort());
  * 跑批计划（README「输入投递」节）：跑道由能力清单推导，没有手标字段；先后台、再前台。
  * preflight（决定外来实例要不要拒跑）与 main（真排队）共用这一份，且只算一次。
  */
-function planRun() {
-  if (laneContext.plan) return laneContext.plan;
-  const ledger = laneContext.info ? loadLedger(laneContext.info) : null;
+function planFor(scenarios, selectedLane, manifest, info) {
+  const ledger = info ? loadLedger(info) : null;
   const ledgerStateOf = (s) =>
     ledger
       ? ledgerState(ledger, {
-          driver: laneContext.info.driver,
-          toolVersion: laneContext.info.toolVersion,
+          driver: info.driver,
+          toolVersion: info.toolVersion,
           scenarioId: s.id,
           fingerprint: scenarioFingerprint(s.file),
         })
       : "unverified";
-  const { runs, skipped } = buildPlan({ scenarios: selected, lane, manifest: laneContext.manifest, ledgerStateOf });
-  laneContext.plan = { runs, skipped, ledger };
-  return laneContext.plan;
+  const { runs, skipped } = buildPlan({ scenarios, lane: selectedLane, manifest, ledgerStateOf });
+  return { runs, skipped, ledger };
+}
+
+function planRun() {
+  return laneContext.plan ??= planFor(selected, lane, laneContext.manifest, laneContext.info);
 }
 
 /** 本次跑批的驱动身份与能力清单（preflight 里读、过漂移门禁；main 据此排计划）。 */
@@ -420,9 +460,11 @@ async function preflightIndependent() {
   // 能力清单漂移门禁（README「输入投递」节）：清单记录的驱动名 / 工具版本必须与本机一致，
   // 否则拒跑——不静默沿用旧清单把场景分到错的跑道。没有清单的驱动全部走前台，不涉及漂移。
   laneContext.info = readDriverInfo(driverBin);
+  laneContext.plan = null; // 再检查也要重新推导，不能在能力漂移时仍用缓存计划。
   laneContext.manifest = loadManifest(laneContext.info?.driver ?? null);
   const drift = driftProblem(laneContext.manifest, laneContext.info);
   if (drift) throw new Error(drift);
+  assertDesktopUnlocked();
   const { statfsSync } = await import("node:fs");
   const fs = statfsSync(repoRoot());
   const freeGb = (fs.bavail * fs.bsize) / 1e9;
@@ -445,6 +487,26 @@ async function preflightIndependent() {
   // 每个场景起 app 时才判——构建漏了 `--config` 时整轮直接退出码 2，不产出一串「点击落到安装版」
   // 的假 FAIL。dev flavour 没有 .app，返回 null。
   const identity = assertAcceptanceBundleIdentity();
+  const { runs } = planRun();
+  if (pauseInstalled && !laneContext.info) throw new InfraError("无法核实驱动身份，不暂停安装版");
+  if (args.includes("--verified-only")) {
+    const full = planFor(selected, "all", laneContext.manifest, laneContext.info);
+    if (lane !== "background" || runs.length !== selected.length || splitIndependentRuns(full.runs).exclusive.length) {
+      throw new InfraError("已对照后台组的资格发生变化，停止并重新规划");
+    }
+  }
+  if (pauseInstalled) {
+    const unique = new Set(runs.map(r => r.scenario));
+    for (const scenario of unique) {
+      const issues = checkScenario(scenario);
+      if (issues.length) throw new InfraError(`场景 ${scenario.id} 未通过静态校验：${issues.join("；")}`);
+      if (scenario.requires === "bundle" && !identity) throw new InfraError(`${scenario.id} 需要验收包，不能先暂停安装版`);
+      for (const ep of localProviderEndpoints(scenario.config)) {
+        if (!await probeTcpPort(ep.port, { host: ep.host })) throw new InfraError(`${scenario.id} 所需本地桩未就绪，不暂停安装版`);
+      }
+    }
+    if (identity) assertBundleExecutable({ appPath: identity.appPath });
+  }
   if (identity) {
     log(
       `打包实例 bundle id：${identity.bundleId}（产品 id ${identity.productBundleId}——身份已隔离，` +
@@ -514,18 +576,32 @@ async function runPausePhase() {
     }
     return cu;
   };
-  const readState = async (pid) => (await (await ensureCu()).state(pid, { mode: "ax" })).text;
+  const checkActivity = pauseActivityGuard();
+  const guard = () => {
+    checkActivity();
+    assertPauseExclusive();
+    verifyInstalledTarget(pauseOutcome.target, { instances: listLumirInstances(), productId: productBundleId(), readBundleId });
+  };
+  const activate = async (pid) => {
+    await ensureCu(); // 驱动未能连接时不能先改变用户前台。
+    guard();
+    await activateByPid({ pid });
+  };
+  const readState = async (pid) => {
+    guard();
+    return (await cu.state(pid, { mode: "ax" })).text;
+  };
   await runInstalledPause({
     requested: true,
     state: pauseOutcome,
     listInstances: () => listLumirInstances(),
     productId: productBundleId(),
     readBundleId: (appPath) => readBundleId(appPath),
-    activate: (pid) => activateByPid({ pid }).then(() => undefined),
+    activate,
     readLog: (pid) => readSaveAllLog({ pid, readState }),
     // 保存全部走与场景 880/880b 相同的按 pid 原生菜单 helper（File → Save All），不读驱动
     // 的 AX 文本——真实安装版的 `AXMenuBarItem` 在驱动文本里不是可点节点（菜单栏被折叠）。
-    triggerSaveAll: (pid) => triggerSaveAllMenuItem({ pid }),
+    triggerSaveAll: (pid) => { guard(); return triggerSaveAllMenuItem({ pid }); },
     waitSaveAll: (pid, baseline) =>
       waitSaveAllCompletion({
         pid,
@@ -537,7 +613,8 @@ async function runPausePhase() {
       const client = await ensureCu();
       return quitInstalledByCmdQ({
         pid,
-        pressKey: (targetPid, keys) => client.pressKey(targetPid, keys),
+        activate,
+        pressKey: (targetPid, keys) => { guard(); return client.pressKey(targetPid, keys); },
         findInstances: () => listLumirInstances(),
       });
     },
@@ -1288,7 +1365,7 @@ async function reportStrayBundleInstances({ keepPid = null } = {}) {
   if (strays.length) {
     log(
       "⚠ 跑批结束后仍有 .app 实例在场：本次跑批不自动清退它们（只清点击窗口内新起的）。" +
-        "请确认是不是你自己打开的 Lumir；若是，⌘Q 后再跑下一批（M478 起跑自检会挡）。",
+        "核对实例归属；可共存批次不动安装版，确需独占由 agent 选用受保护的暂停流程。",
     );
   }
   return strays;

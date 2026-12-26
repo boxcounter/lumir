@@ -51,9 +51,7 @@ test("判据复用 foreignPolicyFor：只认含前台跑道，后台 / 未知 la
   ({ result } = await run({ requested: true, runs: [{ lane: "foreground" }] }));
   assert.equal(result.paused, true);
 
-  // 未知 lane 值（运行期不会出现）按「不含前台」保守处理：宁可多留安装版，不误暂停。
-  ({ result } = await run({ requested: true, runs: [{ lane: "unknown" }] }));
-  assert.equal(result.paused, false);
+  await assert.rejects(run({ requested: true, runs: [{ lane: "unknown" }] }), /未知跑道/);
 });
 
 test("计划为空（含 null / 缺失）即拒绝：不拿锁、不暂停、不跑 preflight", async () => {

@@ -2,10 +2,11 @@
 import { statfs } from "node:fs/promises";
 import { productBundleId, readBundleId } from "./app.mjs";
 import { InfraError } from "./util.mjs";
+import { runPreflight } from "./preflight-order.mjs";
 import {
   acquirePauseLock, assertNoActivePause, assertPauseExclusive, pauseClosingNote,
   quitInstalledByCmdQ, readSaveAllLog, registerActiveRunner, releasePauseLock,
-  runInstalledPause, runPauseThenPreflight, unregisterActiveRunner, verifyInstalledTarget, waitSaveAllCompletion,
+  runInstalledPause, unregisterActiveRunner, verifyInstalledTarget, waitSaveAllCompletion,
 } from "./installed-app.mjs";
 
 const locks = { acquirePauseLock, assertNoActivePause, assertPauseExclusive,
@@ -43,18 +44,14 @@ export async function admitSession({ driver, pauseInstalled, verify, record }, r
     await verify();
     await driver.ready();
   };
-  if (pauseInstalled !== true) return preflight();
-  await verify();
   const port = driver.installed;
-  if (!port) {
-    // 没有安装版时不需要暂停能力。拒跑原因由宿主报告，不替它假定桌面可用。
-    return driver.ready();
-  }
-  for (const method of required) {
-    if (typeof port[method] !== "function") throw new InfraError(`宿主无法安全暂停安装版：缺 ${method}`);
-  }
   const state = {};
   const pause = async () => {
+    // 没有适配能力时不能触碰安装版，仍须经最终实例检查。
+    if (!port) return;
+    for (const method of required) {
+      if (typeof port[method] !== "function") throw new InfraError(`宿主无法安全暂停安装版：缺 ${method}`);
+    }
     await registry.acquirePauseLock();
     try {
       registry.assertPauseExclusive();
@@ -89,5 +86,7 @@ export async function admitSession({ driver, pauseInstalled, verify, record }, r
       if (!released) throw new InfraError("安装版暂停锁已换主，拒绝继续");
     }
   };
-  await runPauseThenPreflight({ requested: true, pause, preflight });
+  // 当前会话场景都未认证后台运行；机器锁已由外层 withSessionFixture 持有。
+  await runPreflight({ requested: pauseInstalled === true, independent: verify,
+    plan: () => [{ lane: "foreground" }], pause, preflight });
 }

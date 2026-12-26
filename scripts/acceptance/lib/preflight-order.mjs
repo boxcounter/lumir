@@ -8,11 +8,8 @@ import { foreignPolicyFor } from "./foreign-lumir.mjs";
 /**
  * 前置阶段编排。参数全部可注入（真机与单测共用同一条顺序）：
  *   - requested：是否显式给了 --pause-installed；
- *   - independent：独立无副作用检查（驱动可用 / 漂移 / 磁盘 / 构建身份 / 跑道 / 机器状态）。
- *     跑完它，驱动身份 / 清单已加载，计划才能据此推导跑道；
- *   - plan：返回跑批计划（每项带 lane）。在 independent 之后才调用——没有驱动信息时 deriveLane
- *     按 foregroundOnly 走（全部前台），属「已知前台」而非「未知跑道」，因此暂停判据永远建立在
- *     已加载的驱动信息上，不出现「未知跑道时暂停」；
+ *   - independent：检查驱动、能力漂移、构建、磁盘及机器状态。
+ *   - plan：在 independent 通过后返回当前跑批计划；无清单一律不授予后台能力。
  *   - acquireMachineLock：跑批独占锁。在计划非空之后、暂停之前拿（原顺序：锁早于任何动共享资源
  *     的动作与暂停段）；
  *   - pause：暂停安装版（只在 requested 且计划含前台跑道时被调用；拿暂停锁 / 排他 / 跑暂停段都由调用方包进这个回调）；
@@ -43,6 +40,7 @@ export async function runPreflight({
       "跑批计划为空：没有可跑的场景（--lane 过滤或清单推导后为空），拒绝继续——不暂停安装版、不跑 preflight",
     );
   }
+  if (runs.some(r => !["foreground", "background"].includes(r?.lane))) throw Error("未知跑道，拒绝执行");
   const policy = foreignPolicyFor(runs);
   const paused = requested && policy === "refuse";
   await acquireMachineLock?.();
