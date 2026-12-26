@@ -121,7 +121,7 @@ test("会话活动候选：原始 22 步、34 条判据与固定的离线输入�
   assert.equal(plan.activity, true);
   assert.equal(plan.focusOnly, false);
   assert.equal(scenario.config.harness.provider, "mock");
-  for (const other of ["253-harness-vault-activity", "994-harness-multisession-dec16", "19b-vault-switch-discard-keeps-other-vault-backup"]) {
+  for (const other of ["994-harness-multisession-dec16", "19b-vault-switch-discard-keeps-other-vault-backup"]) {
     await assert.rejects(sessionScenario(other), /未支持/);
   }
   const copy = await realpath(await temp(t));

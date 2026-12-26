@@ -252,14 +252,17 @@ function activityHarness() {
         state.otherComposer ? '- [13] AXTextArea "问点什么…" = "" actions=["AXPress"]' : "",
         stops,
         state.panelOpen ? '- [14] AXSplitter "分隔条"' : `- [14] AXCheckBox "Harness 面板" help="${state.badge ?? ""}"`,
-        state.panelOpen && !state.running ? '- [15] AXButton "发送" actions=["AXPress"]' : "",
+        state.panelOpen ? '- [15] AXButton "发送" actions=["AXPress"]' : "",
+        ...(state.rows?.() ?? []),
         state.panelOpen && state.message ? `- [16] AXStaticText = "${state.message}"` : "",
+        state.panelOpen && state.duplicateMessage ? `- [17] AXStaticText = "${state.message}"` : "",
       ].filter((line) => line !== "").join("\n");
     },
     async invoke(id) {
       state.calls.push(id);
       if (id === "7") state.composerFocused = state.focusWorks;
       if (id === "8") state.onStop?.();
+      state.onSelect?.(id);
       return reply();
     },
   };
@@ -292,7 +295,7 @@ function activityHarness() {
     },
   };
   const host = sessionDriver({ cua, toolVersion: "1" });
-  return { state, start: (s = activityScenario) => host.connect(fixture, s, () => {}) };
+  return { state, start: (s = activityScenario, f = fixture) => host.connect(f, s, () => {}) };
 }
 
 test("活动：打开文件、toggle、composer 注入、Enter 发送与停止钮的完整定向序列", async () => {
@@ -458,5 +461,106 @@ test("活动：原 22 步走会话适配器，遗漏末片不能被相同的派�
     assert.equal(evidence.failures.length, missingTail ? 1 : 0);
     if (missingTail) assert.match(evidence.failures[0].label, /末片/);
     assert.deepEqual(state.calls.filter(x => typeof x === "string"), ["2", "act", "fail", "stop", "8", "quit"]);
+  }
+});
+
+// 由界面动作驱动，不访问真实窗口、应用、系统输入或默认资料库。
+function pairHarness() {
+  const { state, start } = activityHarness();
+  const vault = "/mock/private/lumir-m102-acceptance";
+  const pair = { ...fixture, vault, secondVault: `${vault}-b` };
+  const first = path.basename(vault);
+  const second = path.basename(pair.secondVault);
+  Object.assign(state, { vault: first, panelOpen: false, round: 0, crossings: 0, badge: "" });
+  state.onToggle = () => {
+    state.panelOpen = !state.panelOpen;
+    state.badge = state.panelOpen || !state.running ? "" : "处理中";
+  };
+  state.onSend = () => { state.running = true; state.round++; };
+  state.rows = () => !state.switching ? [] : [
+    `- [20] AXStaticText = "${first}" actions=["AXPress"]`,
+    `- [21] AXStaticText = "${second}" actions=["AXPress"]`,
+  ];
+  state.onSelect = id => {
+    if (id === "1") state.switching = true;
+    if (id !== "20" && id !== "21") return;
+    state.crossings++;
+    state.switching = false;
+    state.vault = id === "20" ? first : second;
+    state.badge = state.vault === second ? "" : state.round === 2 ? "Harness 面板 · 有新的回复" : "处理中";
+    if (state.round === 2) {
+      state.running = false;
+      state.message = "VAULT2-A 第一片。VAULT2-C 第三片。";
+    }
+  };
+  state.afterShot = () => {
+    if (state.panelOpen && state.round === 1 && state.running) {
+      state.running = false;
+      state.message = "VAULT-A 第一片。VAULT-C 第三片。";
+    }
+  };
+  return { state, first, second, pair, start: real => start(real, pair) };
+}
+
+test("双库：复核切换目标、菜单、身份、方向与读回；不允许在 B 键入或退回坐标", async () => {
+  const { scenario } = await sessionScenario("253-harness-vault-activity");
+  for (const invalid of ["wrong", "unknown", "ambiguous", "changed", "missing-action", "no-receipt", "wrong-vault"]) {
+    const { state, start, second } = pairHarness();
+    const cu = await start(scenario);
+    await cu.pressKey(83, "cmd+shift+a");
+    await cu.typeText(83, "vlt");
+    await cu.pressKey(83, "enter");
+    await cu.pressKey(83, "cmd+shift+a");
+    await cu.state(83);
+    await cu.click(83, { index: 1 });
+    await cu.state(83);
+    const before = state.calls.length;
+    if (invalid === "wrong") await assert.rejects(cu.click(83, { index: 20 }), InfraError);
+    else if (invalid === "unknown") await assert.rejects(cu.click(83, { x: 1, y: 2 }), InfraError);
+    else if (["ambiguous", "changed", "missing-action"].includes(invalid)) {
+      const rows = state.rows();
+      state.rows = () => invalid === "ambiguous" ? [...rows, rows[1].replace("21", "22")] :
+        [rows[0], invalid === "changed" ? rows[1].replace(second, second + "-other") : rows[1].split(" actions=")[0]];
+      await assert.rejects(cu.click(83, { index: 21 }), InfraError);
+    } else {
+      if (invalid === "no-receipt") state.onSelect = () => {};
+      await cu.click(83, { index: 21 });
+      await cu.state(83);
+      await assert.rejects(cu.pressKey(83, "cmd+shift+a"), InfraError);
+    }
+    assert.equal(state.calls.length, before + Number(["no-receipt", "wrong-vault"].includes(invalid)), invalid);
+  }
+});
+
+test("双库：原 44 步，消息重复或同一行重复均只触发一次计数失败", async (t) => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  const dir = await mkdtemp(path.join(tmpdir(), "session-pair-stub-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const shot = path.join(dir, "stub.webp");
+  await writeFile(shot, "RIFF0000WEBP-test-double");
+  const { scenario, plan } = await sessionScenario("253-harness-vault-activity");
+  for (const duplicate of [null, "second-node", "same-line"]) {
+    const { state, start } = pairHarness();
+    state.shot = shot;
+    const toggle = state.onToggle;
+    state.onToggle = () => {
+      toggle();
+      if (state.panelOpen && state.round === 3 && state.crossings === 8) {
+        state.running = false;
+        state.message = "VAULT3-A 第一片。".repeat(duplicate === "same-line" ? 2 : 1);
+        state.duplicateMessage = duplicate === "second-node";
+      }
+    };
+    const cu = await start(scenario);
+    const evidence = new Evidence(path.join(dir, duplicate ? "negative" : "positive"));
+    const result = await runScenario({ cu, pid: state.pid, evidence, repoRoot: repoRoot(), sessionInput: plan,
+      verifySession: async () => {}, readFrontmostPid() { assert.fail("不得读前台"); } }, scenario);
+    await cu.close();
+    assert.equal(state.crossings, 8);
+    assert.equal(result.status, duplicate ? "FAIL" : "PASS", JSON.stringify(evidence.failures));
+    assert.equal(result.records.filter(r => r.kind === "assert").length, 31);
+    assert.equal(evidence.failures.length, duplicate ? 1 : 0);
+    if (duplicate) assert.match(evidence.failures[0].label, /重复消息/);
   }
 });

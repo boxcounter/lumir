@@ -17,9 +17,7 @@ function unique(nodes, match, label) {
 // 同一会话的不同场景不能在拒绝、撤销或超时后再次弹出授权请求。宿主本身仍是权限真源。
 const blockedHosts = new WeakSet();
 
-// 252-harness-activity-presence（单库活动在场）：会话驱动只对这一条场景放开面板 toggle、
-// composer 注入、Enter 发送与停止钮；动作一律经应用定向投递，不用系统输入或抢前台。
-// 其余场景仍走编辑器通道，行为不变。
+// 面板活动只使用定向默认动作，不使用系统输入或抢前台。
 const ACTIVITY_SCENARIO_ID = "252-harness-activity-presence";
 
 // 身份、窗口与控件都只在本次观察中有效。只有明确标注为聚焦的动作才可用 AXPress。
@@ -57,6 +55,15 @@ export function sessionDriver({ cua, toolVersion }) {
   async function connect(fixture, scenario, record) {
     const { appPath, bundleId, vault, verify } = fixture;
     const vaultName = path.basename(vault);
+    const pair = scenario.id === "253-harness-vault-activity";
+    const alternate = pair && path.basename(fixture.secondVault ?? "");
+    if (pair) requireState(vaultName === "lumir-m102-acceptance" && fixture.secondVault === `${vault}-b`,
+      "双库不属于本次合成环境");
+    let activeVault = vaultName;
+    let movingTo = null;
+    let choosing = false;
+    let crossings = 0;
+    const vaultLabel = name => `vault：${name}（点击查看全部 vault）`;
     const expected = (a) => a.identity === appPath && a.id === bundleId;
     await ready();
     await verify();
@@ -111,7 +118,13 @@ export function sessionDriver({ cua, toolVersion }) {
       const { nodes, notices } = parseDshTree(tree);
       requireState(!notices.some((n) => /truncated/i.test(n)), "可访问性树不完整");
       requireState(!nodes.some((n) => ["AXSheet", "AXDialog"].includes(n.role)), "出现额外对话框");
-      unique(nodes, (n) => n.role === "AXPopUpButton" && n.title?.startsWith(`vault：${vaultName}（`), "合成资料库");
+      if (pair) {
+        const header = unique(nodes, n => n.role === "AXPopUpButton" && n.title?.startsWith("vault："), "合成资料库");
+        requireState(header.title === vaultLabel(activeVault) || (movingTo && header.title === vaultLabel(movingTo)),
+          "出现未授权的资料库");
+      } else {
+        unique(nodes, (n) => n.role === "AXPopUpButton" && n.title?.startsWith(`vault：${vaultName}（`), "合成资料库");
+      }
       return nodes;
     }
 
@@ -120,6 +133,12 @@ export function sessionDriver({ cua, toolVersion }) {
       requireState(!windowId || windowId === info.windowId, "请求了不同窗口");
       const tree = await win.getAccessibilityTree({ details: true });
       const nodes = validateTree(tree);
+      if (movingTo && !nodes.some(n => n.role === "AXProgressIndicator") &&
+          nodes.some(n => n.role === "AXPopUpButton" && n.title === vaultLabel(movingTo))) {
+        activeVault = movingTo;
+        movingTo = null;
+        crossings++;
+      }
       const img = mode === "full" ? await win.getScreenshot() : null;
       const image = img ? (await readFile(img.path)).toString("base64") : null;
       const { text } = renderSnapshot({ appName: info.appName, pid, window: info, tree,
@@ -187,11 +206,7 @@ export function sessionDriver({ cua, toolVersion }) {
       throw new InfraError("未证实正常退出，不强制终止");
     }
 
-    // —— 252-harness-activity-presence：单库活动在场通道 ——
-    // 面板展开时树里同时有编辑器与 composer 两个 AXTextArea；本通道的动作是「toggle + composer
-    // 注入 + Enter 发送 + 停止钮」，与编辑器通道的「type + 保存」不同。只对这一个场景 id 放开，
-    // 其余场景仍走编辑器通道，行为不变。
-    if (scenario.id === ACTIVITY_SCENARIO_ID) {
+    if (pair || scenario.id === ACTIVITY_SCENARIO_ID) {
       // 不能把「不是编辑器」当作对话输入区：同时复核原合成文档与唯一问答控件。
       const checkedEditor = (nodes) => unique(nodes,
         n => n.role === "AXTextArea" && n.value?.includes(scenario.marker), "合成笔记正文");
@@ -201,17 +216,42 @@ export function sessionDriver({ cua, toolVersion }) {
         if (focused) requireState(c.focused && nodes.filter(n => n.focused).length === 1, "composer 焦点不唯一");
         return c;
       };
-      const messages = ["act", "fail", "stop"];
+      const messages = pair ? ["vlt", "vlt2", "vlt3"] : ["act", "fail", "stop"];
       let sent = 0;
+      const expectedCrossings = [0, 2, 4];
+      function requireTurn() {
+        if (pair) requireState(crossings === expectedCrossings[sent], "当前轮次还未完成预定的切换");
+      }
       let pending = null;
       let stoppedRound = false;
+      const choose = async (nodes, node, prior) => {
+        requireState(!movingTo && !pending && !nodes.some(n => n.role === "AXProgressIndicator"), "切换或输入尚未收口");
+        // 三轮依次往返一次、一次、两次。未证实新库就绪之前只允许读状态。
+        requireState([1, 1, 2, 2, 3, 3, 3, 3][crossings] === sent, "切换次序不符合原场景");
+        const destination = activeVault === vaultName ? alternate : vaultName;
+        const resolve = list => choosing
+          ? unique(list, n => n.role === "AXStaticText" && (n.value ?? n.title) === destination, "目标库行")
+          : unique(list, n => n.role === "AXPopUpButton" && n.title === vaultLabel(activeVault), "资料库选择器");
+        requireState(prior && resolve(prior).index === node.index && resolve(nodes).index === node.index,
+          "库选择目标已变化或方向不符");
+        const result = await press(node, choosing ? "switch-vault" : "vault-selector");
+        if (choosing) movingTo = destination;
+        choosing = !choosing;
+        return result;
+      };
+      function requirePrimary() {
+        requireState(!choosing && !movingTo && activeVault === vaultName, "仅可在已确认的主库输入");
+      }
       return {
         pid, driverLabel: driver, state: safe(observe),
         click: safe(async (target, { index } = {}) => {
+          const prior = previous;
           const { nodes } = await observe(target);
           requireState(Number.isInteger(index) && index >= 0, "缺少索引目标");
           const node = nodes.find((n) => n.index === index);
           requireState(node, "索引目标不存在或不可用");
+          if (pair && (choosing || node.role === "AXPopUpButton")) return choose(nodes, node, prior);
+          requirePrimary();
           if (node.role === "AXButton" && node.title === scenario.open) {
             const file = unique(nodes, (n) => n.role === "AXButton" && n.title === scenario.open, "文件入口");
             requireState(file.index === index, "只支持当前场景文档的默认动作");
@@ -223,7 +263,7 @@ export function sessionDriver({ cua, toolVersion }) {
             requireState(c.value === "" && /问点什么/.test(c.title ?? c.description ?? ""), "未知或非空的 composer");
             return press(c, "focus");
           }
-          if (node.role === "AXButton" && node.title === "停止") {
+          if (!pair && node.role === "AXButton" && node.title === "停止") {
             const stop = unique(nodes, (n) => n.role === "AXButton" && n.title === "停止", "停止按钮");
             requireState(stop.index === index, "停止按钮已更换");
             checkedEditor(nodes);
@@ -235,6 +275,8 @@ export function sessionDriver({ cua, toolVersion }) {
         }),
         typeText: safe(async (target, text, options = {}) => {
           const index = options?.index;
+          requireTurn();
+          requirePrimary();
           const { nodes } = await observe(target);
           const node = composer(nodes, true);
           requireState(node.value === "" && /问点什么/.test(node.title ?? node.description ?? ""), "composer 非空或不可读，拒绝输入");
@@ -244,6 +286,7 @@ export function sessionDriver({ cua, toolVersion }) {
           return dispatched("type", await app.typeText(text));
         }),
         pressKey: safe(async (target, chord) => {
+          requirePrimary();
           if (chord === "cmd+shift+a") {
             checkedEditor((await observe(target)).nodes);
             requireState(pending === null, "文本待发送，不切换面板");

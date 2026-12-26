@@ -145,20 +145,21 @@ export async function runSessionAcceptance({ driver, id, appPath, bundleId, evid
     await checkSessionDisk(evidenceRoot);
     await checkAppPath(appPath);
     await withSessionRegistration(pauseInstalled, () => withSessionFixture({ appPath, bundleId, scenario, sessionRoot }, async (fixture) => {
-      const guards = sessionGuards(fixture, scenario);
+      const boundScenario = fixture.boundScenario ?? scenario;
+      const guards = sessionGuards(fixture, boundScenario);
       await admitSession({ driver, pauseInstalled, verify: guards.verifySession, record });
-      const cu = await driver.connect({ ...fixture, verify: guards.verifySession }, scenario, record);
+      const cu = await driver.connect({ ...fixture, verify: guards.verifySession }, boundScenario, record);
       try {
         await waitAppReady(cu, cu.pid);
-        const save = plan.focusOnly ? await observeSave(fixture, scenario, evidence) : null;
+        const save = plan.focusOnly ? await observeSave(fixture, boundScenario, evidence) : null;
         await runScenario({ ...guards, cu, pid: cu.pid, repoRoot: repoRoot(), evidence,
-          sessionInput: { ...plan, beforeKey: save?.before } }, scenario);
+          sessionInput: { ...plan, beforeKey: save?.before } }, boundScenario);
         if (save && !evidence.failures.length) {
           try { await save.saved(); } catch (e) {
             evidence.record({ kind: "assert", label: e.message, ok: false });
           }
         }
-        const expected = scenario.steps.flatMap((s) => s.expect ?? []).length;
+        const expected = boundScenario.steps.flatMap((s) => s.expect ?? []).length;
         const actual = evidence.records.filter((r) => r.kind === "assert").length;
         if (!evidence.failures.length && (!expected || actual !== expected)) throw new InfraError("断言执行数不符");
         await guards.verifySession();

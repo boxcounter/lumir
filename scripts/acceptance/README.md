@@ -226,9 +226,10 @@ computer use 能力翻译成套件的 8 个工具（`list_apps` / `get_app_state
 ### 会话内执行：受审场景与现场资格
 
 `LUMIR_CU_AGENT=1 node scripts/acceptance/run.mjs --list` 列出可运行候选，不启动应用。
-当前候选包括 `09b-keys-config`（快捷键重绑）、`07c-external-reload`（外部重载）和 `252-harness-activity-presence`（收起期间的活动与未读）。
-前两项仅在先前的独占现场验证过；第三项是待真机核验的候选，列表出现不表示可与安装版共存或已实跑。
+当前候选包括 `09b-keys-config`（快捷键重绑）、`07c-external-reload`（外部重载）、`252-harness-activity-presence`（面板活动）和 `253-harness-vault-activity`（跨库活动）。
+前两项仅在先前的独占现场验证过；后两项待真机核验，候选不表示可与安装版共存。
 面板场景只使用固定的模拟回复和合成笔记；原场景、模拟回复或笔记变化均须重新核对。保留原动作顺序与全部断言，不通过系统级通道补发输入。
+跨库场景的两个原名子库建在同一私有随机目录下，隔离变量就位后重新加载原始场景。只允许受审库名和注册路径，未完成切换回读不得键入；正文计数除原命中行数外，还要核对同一快照中标记的实际出现次数。
 [会话入口](session.mjs) 直接调用原来的 `loadScenario`、`runScenario`、`Evidence` 和 `writeSummary`，
 不回放旧屏幕记录。只在终端设置会话环境变量、没有注入授权对象时返回 2，不启动任何驱动，也不暂停安装版。
 若同时指定外部驱动，仍按上面的发现顺序处理；调用会话入口前必须去掉外部驱动选择。

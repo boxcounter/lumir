@@ -3,13 +3,15 @@ import path from "node:path";
 import { realpathSync, statSync } from "node:fs";
 import { scenarioFingerprint } from "./lanes.mjs";
 import { AGENT_MODE_ENV, DRIVER_ENV } from "./cu.mjs";
-import { InfraError, envHome, resultsRoot, vaultDir } from "./util.mjs";
+import { InfraError, envHome, resultsRoot, secondVaultDir, vaultDir } from "./util.mjs";
 
 const reviewed = new Map([
   ["09b-keys-config", { fingerprint: "e6c67283784b1743", focusOnly: true }],
   ["07c-external-reload", { fingerprint: "ea88ff8c08edc77d", focusOnly: false }],
   ["252-harness-activity-presence", { fingerprint: "0f6b21821bca596d", focusOnly: false, activity: true,
     inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", "harness-mock-activity.json": "94a056e9a811da34" }) }],
+  ["253-harness-vault-activity", { fingerprint: "95cd707cc0752a81", focusOnly: false, activity: true, checkOccurrences: true,
+    inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", "harness-mock-activity-vault.json": "99bdaaa19d98a380" }) }],
 ]);
 
 export const sessionIds = [...reviewed.keys()];
@@ -41,7 +43,8 @@ export function sessionPlan(id, file) {
 export function sessionGuards(fixture, scenario) {
   function denied() { throw new InfraError("会话不使用外部前台和系统输入通道"); }
   async function verifySession() {
-    if (vaultDir() !== fixture.vault || envHome() !== fixture.env || resultsRoot() !== fixture.results) {
+    if ((fixture.secondVault && secondVaultDir() !== fixture.secondVault) ||
+        vaultDir() !== fixture.vault || envHome() !== fixture.env || resultsRoot() !== fixture.results) {
       throw new InfraError("场景输入或证据目录已偏离本次会话隔离路径");
     }
     await fixture.verify();

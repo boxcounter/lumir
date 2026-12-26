@@ -3613,6 +3613,11 @@ export async function runScenario(ctx, scenario) {
         const m = matcher(pattern);
         const n = ax.text.split("\n").filter((l) => m.test(l)).length;
         const ok = (exact === undefined || n === exact) && (min === undefined || n >= min) && (max === undefined || n <= max);
+        // 受审场景若还要求单次正文，保留行数断言，并在同一快照中拒绝单行内的重复。
+        if (ok && ctx.sessionInput?.checkOccurrences && exact !== undefined) {
+          const occurrences = countOccurrences(ax.text, pattern);
+          if (occurrences !== exact) return fail(`${label}（期望出现 ${exact} 次，实际 ${occurrences} 次）`, "", ax);
+        }
         return ok ? pass(label, `命中 ${n} 次`) : fail(`${label}（期望命中 ${exact ?? `${min ?? ""}..${max ?? ""}`}，实际 ${n}）`, "", ax);
       }
       return fail(`${label}（ax 断言缺少 has/not/count/focused）`, "", ax);

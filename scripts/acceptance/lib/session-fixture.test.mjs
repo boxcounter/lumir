@@ -610,7 +610,7 @@ test("withSessionFixtureImpl：252 的非受审配置与路径漂移在副作用
 
 test("withSessionFixtureImpl：未受审 scenario.id 不回落旧分支，且拒绝时无副作用", async () => {
   for (const scenario of [
-    { id: "253-harness-vault-activity" },
+    { id: "994-harness-multisession-dec16" },
     { id: "08e-crash-pending-old-keeps-new" },
     {},
   ]) {
@@ -633,4 +633,63 @@ test("withSessionFixtureImpl：未受审 scenario.id 不回落旧分支，且拒
       rmSync(tmp, { recursive: true, force: true });
     }
   }
+});
+
+test("双库：在隔离目录生效后绑定原始种子，切换目标与注册路径每次复核", async (t) => {
+  const { sessionScenario } = await import("../session.mjs");
+  const { sessionGuards } = await import("./session-plan.mjs");
+  const { assertSafeTargets, prepareSeed, copyFixture, writeConfig } = await import("./app.mjs");
+  const { lstat, readFile, mkdir, realpath } = await import("node:fs/promises");
+  const tmp = await realpath(mkdtempSync(path.join(tmpdir(), "session-pair-")));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const root = path.join(tmp, ".local/acceptance/run");
+  const parent = path.join(tmp, "private");
+  await mkdir(root, { recursive: true });
+  await mkdir(parent);
+  const id = "253-harness-vault-activity";
+  const { scenario } = await sessionScenario(id);
+  const before = SESSION_ENV_KEYS.map(k => process.env[k]);
+  const { deps, events } = stubDeps(tmp, { overrides: {
+    lstat, readFile, switchEnv, restoreEnv, assertSafeTargets, writeConfig, copyFixture, prepareSeed,
+    verifyStillOwned: async () => true, mkdtempVault: () => parent,
+    mkdirp: d => mkdir(d, { recursive: true }),
+  } });
+  const args = { appPath: "/mock/Test.app", bundleId: SESSION_ID, sessionRoot: root, scenario };
+  await withSessionFixtureImpl(args, async fixture => {
+    const { vault, secondVault, env, boundScenario } = fixture;
+    assert.deepEqual([vault, secondVault], ["lumir-m102-acceptance", "lumir-m102-acceptance-b"].map(f => path.join(parent, f)));
+    const paths = s => s.seed.registry.map(r => r.path);
+    assert.deepEqual(paths(boundScenario), [vault, secondVault]);
+    assert.notDeepEqual(paths(scenario), paths(boundScenario));
+    assert.equal(boundScenario.steps.length, 44);
+    assert.equal(boundScenario.steps.flatMap(s => s.expect ?? []).length, 31);
+    const note = path.join(vault, "harness-note.md");
+    assert.match(readFileSync(note, "utf8"), /HNL-ALPHA/);
+    assert.equal(existsSync(path.join(secondVault, "harness-note.md")), false);
+    const registry = path.join(env, "lumir/vault-registry");
+    const file = path.join(registry, "acc-b.json");
+    const original = readFileSync(file, "utf8");
+    const entry = JSON.parse(original);
+    assert.equal(entry.path, secondVault);
+    const { verifySession } = sessionGuards(fixture, boundScenario);
+    const extra = path.join(registry, "other.json");
+    writeFileSync(extra, JSON.stringify({ id: "other", path: vault }));
+    await assert.rejects(verifySession, /注册/);
+    rmSync(extra);
+    await verifySession();
+    for (const change of [{ path: vault }, { id: "other" }, { path: path.join(tmp, "elsewhere") }]) {
+      writeFileSync(file, JSON.stringify({ ...entry, ...change }));
+      await assert.rejects(verifySession, /注册/);
+    }
+    writeFileSync(file, original);
+    process.env.LUMIR_ACCEPTANCE_VAULT2 = vault;
+    await assert.rejects(verifySession, /偏离/);
+    process.env.LUMIR_ACCEPTANCE_VAULT2 = secondVault;
+    await verifySession();
+    renameSync(secondVault, `${secondVault}-original`);
+    mkdirSync(secondVault);
+    await assert.rejects(verifySession, /第二|替换/);
+  }, deps);
+  assert.deepEqual(SESSION_ENV_KEYS.map(k => process.env[k]), before);
+  assert.deepEqual(events.slice(-2), ["token-restore", "unlock"]);
 });

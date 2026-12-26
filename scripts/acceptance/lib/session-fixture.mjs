@@ -18,6 +18,8 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import {
   link as linkP,
   lstat as lstatP,
+  realpath,
+  readdir,
   mkdtemp as mkdtempP,
   readFile as readFileP,
   rename as renameP,
@@ -35,10 +37,14 @@ import {
   assertSafeTargets,
   copyFixture,
   fixturesDir,
+  prepareSeed,
+  REGISTRY_DIR,
   readBundleId,
   writeConfig,
 } from "./app.mjs";
 import { NO_STARTUP_FOCUS_ENV } from "./delivery.mjs";
+import { loadScenario } from "./execute.mjs?session";
+import { sessionPlan } from "./session-plan.mjs";
 import { acquireRmachineLock, releaseRmachineLock } from "./rmachine-lock.mjs";
 import { InfraError, mkdirp, repoRoot } from "./util.mjs";
 
@@ -56,18 +62,60 @@ function sessionFixturePlan(scenario) {
     case "09b-keys-config":
     case "07c-external-reload":
       return { config: { keys: scenario.config?.keys }, files: scenario.fixtures ?? [] };
+    case "253-harness-vault-activity":
     case "252-harness-activity-presence": {
-      const config = { harness: { provider: "mock", fixture: path.join(fixturesDir(), "harness-mock-activity.json") } };
+      const pair = scenario.id === "253-harness-vault-activity";
+      const reply = pair ? "harness-mock-activity-vault.json" : "harness-mock-activity.json";
+      const config = { harness: { provider: "mock", fixture: path.join(fixturesDir(), reply) } };
       if (scenario.open !== "harness-note.md" || scenario.marker !== "HNL-ALPHA" ||
           scenario.fixtures !== undefined || !isDeepStrictEqual(scenario.config, config)) {
         throw new InfraError("面板活动场景的模拟回复、合成文档或配置未受审");
       }
       // 受审内容由 sessionPlan 核对；复用原始夹具，不另存第二份笔记。
-      return { config, files: [scenario.open] };
+      return { config, pair, files: [scenario.open] };
     }
     default:
       throw new InfraError("会话 fixture 只支持已审场景");
   }
+}
+
+// 旧的预检对象在进程环境切换前解析，绝不能拿它的 $vault / $vault2 写注册表。
+async function bindVaultPair(scenario, vault, secondVault, env, deps) {
+  const file = path.join(repoRoot(), "scripts/acceptance/scenarios", `${scenario.id}.md`);
+  sessionPlan(scenario.id, file);
+  const bound = await loadScenario(file);
+  sessionPlan(scenario.id, file);
+  const rows = bound.seed?.registry;
+  if (bound.id !== scenario.id || !isDeepStrictEqual(bound.config, scenario.config) ||
+      Object.keys(bound.seed ?? {}).length !== 1 || rows?.length !== 2 ||
+      rows[0].id !== "acc-a" || rows[0].path !== vault || rows[1].id !== "acc-b" || rows[1].path !== secondVault) {
+    throw new InfraError("双库场景未绑定本次资料库，拒绝写入注册表");
+  }
+  await deps.prepareSeed(bound.seed);
+  const dir = path.join(env, "lumir", REGISTRY_DIR);
+  const roots = await Promise.all([vault, secondVault, dir].map(async file => {
+    const stat = await lstatP(file);
+    if (!stat.isDirectory() || await realpath(file) !== file) throw new InfraError("双库目录不是独立规范目录");
+    return { file, dev: stat.dev, ino: stat.ino };
+  }));
+  async function verifyPair() {
+    for (const { file, dev, ino } of roots) {
+      const stat = await lstatP(file);
+      if (!stat.isDirectory() || stat.dev !== dev || stat.ino !== ino || await realpath(file) !== file) {
+        throw new InfraError("双库目录已被替换");
+      }
+    }
+    const entries = (await readdir(dir)).filter(name => name.endsWith(".json"));
+    if (entries.length !== rows.length) throw new InfraError("双库注册表出现未知或缺失条目");
+    for (const row of rows) {
+      const file = path.join(dir, `${row.id}.json`);
+      if (!(await lstatP(file)).isFile()) throw new InfraError("注册项非普通文件");
+      const current = JSON.parse(await readFileP(file, "utf8"));
+      if (current.id !== row.id || current.path !== row.path) throw new InfraError("双库注册身份或路径不匹配");
+    }
+  }
+  await verifyPair();
+  return { bound, verifyPair };
 }
 
 /** 词法判「…/acceptance/env 或 …/acceptance/<run>/env」——config_dir（src-tauri/src/acceptance_isolation.rs）只接受这两种布局。 */
@@ -333,6 +381,7 @@ export async function withSessionFixture(args, body) {
     tokenFile: BUNDLE_ISOLATION_TOKEN,
     assertSessionBundle,
     assertSafeTargets,
+    prepareSeed,
     writeConfig,
     copyFixture,
     mkdirp,
@@ -370,11 +419,17 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
   let tokenTakeover = null;
   try {
     tokenTakeover = await deps.takeoverToken(deps.tokenFile, env);
-    const vault = deps.mkdtempVault();
+    const parent = deps.mkdtempVault();
+    const vault = fixturePlan.pair ? path.join(parent, "lumir-m102-acceptance") : parent;
+    const secondVault = `${vault}-b`;
+    if (fixturePlan.pair) {
+      mkdirSync(vault, { mode: 0o700 });
+      mkdirSync(secondVault, { mode: 0o700 });
+    }
     const vaultInode = await deps.lstat(vault);
     savedEnv = deps.switchEnv({
       LUMIR_ACCEPTANCE_VAULT: vault,
-      LUMIR_ACCEPTANCE_VAULT2: `${vault}-b`,
+      LUMIR_ACCEPTANCE_VAULT2: secondVault,
       LUMIR_ACCEPTANCE_RESULTS: results,
       XDG_CONFIG_HOME: env,
     });
@@ -383,10 +438,12 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     await deps.mkdirp(env);
     await deps.mkdirp(path.join(env, "home"));
     await deps.mkdirp(results);
+    const pair = fixturePlan.pair ? await bindVaultPair(scenario, vault, secondVault, env, deps) : null;
     await deps.writeConfig({ mode: "md", language: "zh", ...fixturePlan.config });
     for (const f of fixturePlan.files) await deps.copyFixture(f);
-    const verify = () =>
-      deps.verifyStillOwned({
+    const verify = async () => {
+      if (pair) await pair.verifyPair();
+      return deps.verifyStillOwned({
         tokenFile: deps.tokenFile,
         round: tokenTakeover.round,
         vault,
@@ -397,7 +454,9 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
         readFile: deps.readFile,
         readBundleId: deps.readBundleId,
       });
-    return await body({ appPath, bundleId, vault, env, results, verify });
+    };
+    return await body({ appPath, bundleId, vault, env, results, verify,
+      ...(pair && { secondVault, boundScenario: pair.bound }) });
   } finally {
     // 嵌套 try/finally：每一步失败都不阻断后续——env 还原失败仍还 token，token 还原失败仍释放锁。
     try {
