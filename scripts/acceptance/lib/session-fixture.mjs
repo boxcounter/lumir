@@ -126,11 +126,9 @@ export function readLSEnvironmentNoStartupFocus(appPath, exec = execText) {
  *   6. codesign --verify --strict 通过（签名有效）。
  * `exec` / `codesign` / `verifySignature` 可注入（自测用），默认用绝对工具路径。
  */
-export async function assertSessionBundle({
+export function assertSessionArtifact({
   appPath,
   bundleId,
-  env,
-  tokenFile = BUNDLE_ISOLATION_TOKEN,
   exec = execText,
   codesign = codesignDisplayAbs,
   verifySignature = codesignVerifyStrict,
@@ -141,7 +139,6 @@ export async function assertSessionBundle({
     throw new InfraError(`打包实例的 CFBundleIdentifier 是 ${actualId}，与期望的会话 id ${bundleId} 不一致：不是本会话的验收副本`);
   }
   const built = assertBuiltBundle({ appPath, bundleId, exec, codesign });
-  const isolation = await assertBundleIsolation({ appPath, env, tokenFile, exec });
   const noStartupFocus = readLSEnvironmentNoStartupFocus(appPath, exec);
   if (noStartupFocus !== "1") {
     throw new InfraError(
@@ -150,7 +147,13 @@ export async function assertSessionBundle({
     );
   }
   verifySignature(appPath);
-  return { appPath, bundleId, env, tokenFile, ...built, ...isolation, actualId, noStartupFocus };
+  return { appPath, bundleId, ...built, actualId, noStartupFocus };
+}
+
+export async function assertSessionBundle({ env, tokenFile = BUNDLE_ISOLATION_TOKEN, ...inputs } = {}) {
+  const artifact = assertSessionArtifact(inputs);
+  const isolation = await assertBundleIsolation({ appPath: artifact.appPath, env, tokenFile, exec: inputs.exec ?? execText });
+  return { ...artifact, ...isolation, env, tokenFile };
 }
 
 /** 临时切换 process.env（可注入 envObject 供自测）；返回旧值，交给 restoreEnv 还原。 */

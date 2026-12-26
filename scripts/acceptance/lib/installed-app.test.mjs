@@ -125,7 +125,7 @@ test("发现：canonical 安装版有两个实例 → 拒绝（归属不明，�
 });
 
 test("发现：pid / startedAt 读不到 → 拒绝（不猜）", () => {
-  for (const over of [{ startedAt: null }, { pid: 0 }]) {
+  for (const over of [{ startedAt: null }, { startedAt: NaN }, { startedAt: Infinity }, { startedAt: 0 }, { pid: 0 }]) {
     const decision = discoverInstalledApp({
       instances: [canonicalInstance(over)],
       productId: PRODUCT_ID,

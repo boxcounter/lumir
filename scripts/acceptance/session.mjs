@@ -6,7 +6,8 @@ import { checkScenario, loadScenario, runScenario } from "./lib/execute.mjs?sess
 import { waitAppReady, waitUntil } from "./lib/drive.mjs";
 import { InfraError, repoRoot } from "./lib/util.mjs";
 import { sessionGuards, sessionIds, sessionPlan, sessionRequested } from "./lib/session-plan.mjs";
-import { withSessionFixture } from "./lib/session-fixture.mjs";
+import { assertSessionArtifact, withSessionFixture } from "./lib/session-fixture.mjs";
+import { admitSession, checkSessionDisk, withSessionRegistration } from "./lib/session-admission.mjs";
 
 export async function sessionScenario(id) {
   if (!sessionIds.includes(id)) throw new InfraError(`会话模式未支持场景 ${id}`);
@@ -75,10 +76,8 @@ async function observeSave(fixture, scenario, evidence) {
   };
 }
 
-// 每次只执行一项，环境变量和隔离标记跟场景一起释放。不同驱动不能共享台账或复用旧 PASS。
-export async function runSessionAcceptance({ driver, id, appPath, bundleId, evidenceRoot }) {
-  if (!sessionRequested()) throw new InfraError("需要显式选择 LUMIR_CU_AGENT=1，且不能同时指定外部驱动");
-  const { scenario, plan } = await sessionScenario(id);
+async function validateOptions({ driver, evidenceRoot, pauseInstalled }) {
+  if (typeof pauseInstalled !== "boolean") throw new InfraError("pauseInstalled 必须显式传布尔值");
   if (!driver?.driver?.endsWith("-session") || !driver.toolVersion?.trim() ||
       typeof driver.ready !== "function" || typeof driver.connect !== "function") {
     throw new InfraError("需要由会话注入独立的驱动身份、实测版本及操作接口");
@@ -87,6 +86,44 @@ export async function runSessionAcceptance({ driver, id, appPath, bundleId, evid
       path.basename(path.dirname(evidenceRoot)) !== ".local" || await realpath(evidenceRoot) !== evidenceRoot) {
     throw new InfraError("会话证据根必须是已存在的 .local/acceptance 规范绝对路径");
   }
+}
+
+async function checkDesktop(driver, pauseInstalled) {
+  if (pauseInstalled && driver.installed) await driver.checkCapabilities();
+  else await driver.ready();
+}
+
+// 接手时即可调用。只核桌面可用性、实例清单、磁盘和本次构建；绝不为测试权限而打开应用。
+// 这里的就绪不包含应用级授权，更不代表场景已经运行。正式执行在锁内重新验证。
+export async function inspectSessionAcceptance({ driver, id, appPath, bundleId, evidenceRoot, pauseInstalled = false }) {
+  const { plan } = await sessionScenario(id);
+  await validateOptions({ driver, evidenceRoot, pauseInstalled });
+  const checks = [];
+  const check = async (stage, probe) => {
+    try { await probe(); checks.push({ stage, ok: true }); }
+    catch (error) { checks.push({ stage, ok: false, message: error.message }); }
+  };
+  await check("desktop", () => checkDesktop(driver, pauseInstalled));
+  await check("storage", () => checkSessionDisk(evidenceRoot));
+  await check("bundle", async () => {
+    await checkAppPath(appPath);
+    assertSessionArtifact({ appPath, bundleId });
+  });
+  return { id, fingerprint: plan.fingerprint, checks, appAccess: "unconfirmed",
+    status: checks.every(c => c.ok) ? "NEEDS_LIVE_CHECK" : "BLOCKED" };
+}
+
+async function checkAppPath(appPath) {
+  if (!appPath || !path.isAbsolute(appPath) || !appPath.endsWith(".app") || await realpath(appPath) !== appPath) {
+    throw new InfraError("只接受专用验收包的规范绝对路径");
+  }
+}
+
+// 每次只执行一项，环境变量和隔离标记跟场景一起释放。不同驱动不能共享台账或复用旧 PASS。
+export async function runSessionAcceptance({ driver, id, appPath, bundleId, evidenceRoot, pauseInstalled = false }) {
+  if (!sessionRequested()) throw new InfraError("需要显式选择 LUMIR_CU_AGENT=1，且不能同时指定外部驱动");
+  const { scenario, plan } = await sessionScenario(id);
+  await validateOptions({ driver, evidenceRoot, pauseInstalled });
   const sessionRoot = await mkdtemp(path.join(evidenceRoot, "session-"));
   const results = path.join(sessionRoot, "results");
   await mkdir(results);
@@ -97,13 +134,13 @@ export async function runSessionAcceptance({ driver, id, appPath, bundleId, evid
   const evidence = new SessionEvidence(results, identity);
   const started = Date.now();
   try {
-    await driver.ready();
-    if (!path.isAbsolute(appPath) || !appPath.endsWith(".app") || await realpath(appPath) !== appPath) {
-      throw new InfraError("只接受专用验收包的规范绝对路径");
-    }
-    await withSessionFixture({ appPath, bundleId, scenario, sessionRoot }, async (fixture) => {
+    // 无暂停请求仍按原入口拒绝其他实例。能暂停的宿主先只查执行条件，不动安装版。
+    await checkDesktop(driver, pauseInstalled);
+    await checkSessionDisk(evidenceRoot);
+    await checkAppPath(appPath);
+    await withSessionRegistration(pauseInstalled, () => withSessionFixture({ appPath, bundleId, scenario, sessionRoot }, async (fixture) => {
       const guards = sessionGuards(fixture);
-      await guards.verifySession();
+      await admitSession({ driver, pauseInstalled, verify: guards.verifySession, record });
       const cu = await driver.connect({ ...fixture, verify: guards.verifySession }, scenario, record);
       try {
         await waitAppReady(cu, cu.pid);
@@ -122,7 +159,7 @@ export async function runSessionAcceptance({ driver, id, appPath, bundleId, evid
       } finally {
         await cu.close();
       }
-    });
+    }));
   } catch (e) {
     if (!evidence.scenarioDir) await evidence.startScenario(id, { id, title: scenario.title });
     evidence.statusOverride = "INVALID";

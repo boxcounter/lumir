@@ -14,10 +14,14 @@ function unique(nodes, match, label) {
   return found[0];
 }
 
+// 同一会话的不同场景不能在拒绝、撤销或超时后再次弹出授权请求。宿主本身仍是权限真源。
+const blockedHosts = new WeakSet();
+
 // 身份、窗口与控件都只在本次观察中有效。只有明确标注为聚焦的动作才可用 AXPress。
 export function sessionDriver({ cua, toolVersion }) {
   const driver = "dsh-session";
   async function checkCapabilities() {
+    requireState(!blockedHosts.has(cua), "本会话应用访问已中止，须获用户明确许可后才能再次申请；继续非桌面工作");
     const caps = await cua.getCapabilities();
     requireState(caps.sessionLocked === false, "桌面锁定或状态未知，停止会话验收");
     requireState(caps.platform === "macos" && caps.permissions.accessibility && caps.permissions.screenRecording,
@@ -36,7 +40,7 @@ export function sessionDriver({ cua, toolVersion }) {
       a.id === "com.lumir.app" || a.id?.startsWith("com.lumir.app.") ||
       a.displayName?.toLowerCase() === "lumir" || /\/lumir(?:\.app)?$/i.test(a.identity ?? "")
     ));
-    requireState(!foreign, "其他 Lumir 实例仍在运行，会话未获后台跑道认证，拒绝执行");
+    requireState(!foreign, "其他 Lumir 实例在场；此宿主缺少启动时间证据及受保护暂停能力，且未经后台对照。不要手工退出或改走其他通道");
     return apps;
   }
 
@@ -53,7 +57,15 @@ export function sessionDriver({ cua, toolVersion }) {
     await verify();
     const occupied = (await instances()).some((a) => a.id === bundleId || a.identity === appPath);
     requireState(!occupied, "目标验收副本已经在运行，不接管已有窗口");
-    const app = await cua.getApp(appPath);
+    let app;
+    try {
+      app = await cua.getApp(appPath);
+    } catch (error) {
+      blockedHosts.add(cua);
+      const code = String(error.message).match(/APP_ACCESS_[A-Z_]+/)?.[0] ?? "APP_ACCESS_UNCONFIRMED";
+      record({ operation: "app-access", status: code });
+      throw new InfraError(`${code}：验收副本未获应用访问许可；停止后续界面操作，不自动重试`, { cause: error });
+    }
     const launched = (await instances(expected)).filter(expected);
     requireState(launched.length === 1 && Number.isSafeInteger(launched[0].pid) && launched[0].pid > 0,
       "启动后无法锁定唯一的验收进程");
@@ -131,6 +143,7 @@ export function sessionDriver({ cua, toolVersion }) {
         try {
           return await action(...args);
         } catch (e) {
+          if (/APP_ACCESS|ACCESS_REVOKED|PERMISSION_DENIED|SESSION_LOCKED/.test(e.message)) blockedHosts.add(cua);
           failure = e instanceof InfraError ? e : new InfraError(`会话操作中止：${e.message}`, { cause: e });
           record({ operation: "stop", pid, reason: failure.message });
           throw failure;
@@ -186,5 +199,6 @@ export function sessionDriver({ cua, toolVersion }) {
       },
     };
   }
-  return { driver, toolVersion, ready, connect };
+  // 不提供 installed：该宿主不能承诺开始时刻或关闭用户原有窗口的权限。
+  return { driver, toolVersion, checkCapabilities, ready, connect };
 }

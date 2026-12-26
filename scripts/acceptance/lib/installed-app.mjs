@@ -167,7 +167,7 @@ export function discoverInstalledApp({
   }
   const instance = canonicalOnes[0];
   const pid = Number(instance.pid);
-  if (!Number.isInteger(pid) || pid <= 0 || typeof instance.startedAt !== "number") {
+  if (!Number.isInteger(pid) || pid <= 0 || !Number.isFinite(instance.startedAt) || instance.startedAt <= 0) {
     return { running: false, refused: true, reason: "identity-unreadable", details: [instance] };
   }
   let bundleId;
@@ -766,7 +766,7 @@ export async function quitInstalledByCmdQ({
   const startedAt = now();
   const deadline = startedAt + timeoutMs;
   for (;;) {
-    const alive = findInstances().some((instance) => Number(instance?.pid) === Number(pid));
+    const alive = (await findInstances()).some((instance) => Number(instance?.pid) === Number(pid));
     if (!alive) return { ms: now() - startedAt };
     if (now() >= deadline) {
       throw new PauseFailed(
@@ -821,7 +821,7 @@ export async function runInstalledPause({
   const phase = async (name, fields) => evidence(evidenceLine(`phase=${name} ${fields}`));
 
   const decision = discoverInstalledApp({
-    instances: listInstances(),
+    instances: await listInstances(),
     appPath: INSTALLED_APP_PATH,
     productId,
     readBundleId,
@@ -844,8 +844,8 @@ export async function runInstalledPause({
   ).toISOString()}`;
   await phase("discover", `result=ok ${safe}`);
 
-  const reverify = (checkpoint) => {
-    verifyTarget(target, { instances: listInstances(), productId, readBundleId, realpath });
+  const reverify = async (checkpoint) => {
+    await verifyTarget(target, { instances: await listInstances(), productId, readBundleId, realpath });
     return phase("identity", `checkpoint=${checkpoint} result=ok pid=${target.pid}`);
   };
 

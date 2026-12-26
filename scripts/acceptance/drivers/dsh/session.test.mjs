@@ -49,11 +49,25 @@ function harness() {
       ...(state.active ? [{ identity: fixture.appPath, id: fixture.bundleId, pid: state.pid }] : []),
       ...(state.foreign ? [state.foreign] : []),
     ],
-    getApp: async (p) => { assert.equal(p, fixture.appPath); state.active = true; return app; },
+    getApp: async (p) => {
+      assert.equal(p, fixture.appPath);
+      if (state.denied) { state.calls.push("access"); throw Error("APP_ACCESS_TIMED_OUT: PRIVATE_SAMPLE"); }
+      state.active = true; return app;
+    },
   };
   const host = sessionDriver({ cua, toolVersion: "1" });
-  return { state, start: (s = scenario) => host.connect(fixture, s, () => {}) };
+  return { state, cua, start: (s = scenario) => host.connect(fixture, s, () => {}) };
 }
+
+test("授权超时后不重复申请，另一场重建适配器也不能绕过", async () => {
+  const { start, state, cua } = harness();
+  state.denied = true;
+  await assert.rejects(start(), e => /APP_ACCESS_TIMED_OUT/.test(e.message) && !e.message.includes("PRIVATE_SAMPLE"));
+  await assert.rejects(start(), /明确许可/);
+  const other = sessionDriver({ cua, toolVersion: "1" });
+  await assert.rejects(other.connect(fixture, scenario, () => {}), /明确许可/);
+  assert.deepEqual(state.calls, ["access"]);
+});
 
 test("会话：只用目标元素、定向按键、干净退出，不需要系统输入", async () => {
   const { state, start } = harness();
