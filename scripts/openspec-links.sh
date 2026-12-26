@@ -98,9 +98,19 @@ md_files="$(find openspec -type f -name '*.md' | LC_ALL=C sort)" || {
   exit 1
 }
 
-# 候选提取：awk 异常退出（无法打开某文件、或未来再次出现多字节转换失败）要退出非零，
-# 不能带着已输出的部分继续判 PASS。
-if ! candidates $md_files > "$tmp" </dev/null; then
+# 按行取排序后的路径，不做 shell 分词或通配符展开。
+files=()
+while IFS= read -r file; do
+  [ -n "$file" ] || continue
+  files+=("$file")
+done <<< "$md_files"
+if [ "${#files[@]}" -eq 0 ]; then
+  echo "openspec-links: FAIL（没有找到待检查的 Markdown 文件）" >&2
+  exit 1
+fi
+
+# 候选提取失败不能带着部分输出继续。
+if ! candidates "${files[@]}" > "$tmp" </dev/null; then
   echo "openspec-links: FAIL（链接提取失败：awk 异常退出）" >&2
   exit 1
 fi

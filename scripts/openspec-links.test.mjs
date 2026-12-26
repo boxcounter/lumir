@@ -29,9 +29,9 @@ function fixture() {
   return root;
 }
 
-const linkGate = (root) => {
+const linkGate = (root, env = process.env) => {
   try {
-    const out = execFileSync('bash', [path.join(root, 'scripts', 'openspec-links.sh')], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const out = execFileSync('bash', [path.join(root, 'scripts', 'openspec-links.sh')], { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     return { status: 0, output: out };
   } catch (err) {
     return { status: typeof err.status === 'number' ? err.status : 1, output: `${err.stdout ?? ''}${err.stderr ?? ''}` };
@@ -42,12 +42,6 @@ const write = (root, rel, text) => {
   const p = path.join(root, rel);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, text);
-};
-
-const writeBytes = (root, rel, buf) => {
-  const p = path.join(root, rel);
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, buf);
 };
 
 const withFixture = (t) => {
@@ -130,7 +124,7 @@ test('归档后：living spec 并入的链接仍可达，归档 delta 的逐字�
 // locale 下 awk 会 towc 崩溃；字节级处理后同一文件内非 UTF-8 字节之后的坏链仍被校验并判红。
 test('非 UTF-8 字节按字节处理：同一文件内的坏链仍判红', (t) => {
   const root = withFixture(t);
-  writeBytes(root, 'openspec/specs/mix/spec.md', Buffer.concat([
+  write(root, 'openspec/specs/mix/spec.md', Buffer.concat([
     Buffer.from('# 标题\n\n系统按 [合同](./real.md) 呈现'),
     Buffer.from([0xbc, 0x9b]),
     Buffer.from('\n系统按 [缺失](./missing.md) 呈现。\n'),
@@ -147,7 +141,7 @@ test('非 UTF-8 字节按字节处理：同一文件内的坏链仍判红', (t) 
 // 不再校验后续文件、误报 PASS；字节级处理后后续文件的坏链必须仍被判红。
 test('非 UTF-8 文件之后的文件仍被校验（旧实现会假绿）', (t) => {
   const root = withFixture(t);
-  writeBytes(root, 'openspec/specs/aaa/spec.md', Buffer.concat([Buffer.from('# aaa\n\n注'), Buffer.from([0xbc, 0x9b]), Buffer.from('\n')]));
+  write(root, 'openspec/specs/aaa/spec.md', Buffer.concat([Buffer.from('# aaa\n\n注'), Buffer.from([0xbc, 0x9b]), Buffer.from('\n')]));
   write(root, 'openspec/specs/zzz/spec.md', '# zzz\n\n[缺失](./does-not-exist.md)\n');
   const r = linkGate(root);
   assert.equal(r.status, 1, '非 UTF-8 文件之后的坏链必须仍被判红');
@@ -163,15 +157,23 @@ test('文件发现失败（openspec 目录缺失）使主检查退出非零', (t
   assert.doesNotMatch(r.output, /PASS/);
 });
 
-// 候选提取失败（文件不可读 → awk 异常退出）必须让主检查退出非零，不能带着部分输出判 PASS。
-test('候选提取失败（文件不可读）使主检查退出非零', (t) => {
+// 不依赖执行用户是否能读取 mode 000；注入一个已输出部分结果后失败的提取器。
+test('候选提取中断后不能拿部分结果通过', (t) => {
   const root = withFixture(t);
-  const p = path.join(root, 'openspec/specs/broken/spec.md');
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, '# x\n[链接](./target.md)\n');
-  fs.chmodSync(p, 0o000);
-  const r = linkGate(root);
-  fs.chmodSync(p, 0o644); // 恢复权限，确保 withFixture 的 after 能清理
-  assert.equal(r.status, 1, 'awk 无法打开文件必须退出非零');
+  write(root, 'openspec/some dir/demo.md', '# x');
+  const fake = path.join(root, 'scripts', 'awk');
+  fs.writeFileSync(fake, '#!/bin/sh\nprintf "openspec/some dir/demo.md\\t1\\t#title\\t0\\n"\nexit 23\n', { mode: 0o700 });
+  const r = linkGate(root, { ...process.env, PATH: `${path.dirname(fake)}:${process.env.PATH}` });
+  assert.equal(r.status, 1);
+  assert.match(r.output, /链接提取失败/);
   assert.doesNotMatch(r.output, /PASS/);
+});
+
+test('文件路径中的空格和方括号不改变输入集合', (t) => {
+  const root = withFixture(t);
+  write(root, 'openspec/a dir/[v1].md', '[目标](./target.md)');
+  write(root, 'openspec/a dir/target.md', '# target');
+  const r = linkGate(root);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /校验 1 条/);
 });
