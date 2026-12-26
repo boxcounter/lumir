@@ -34,5 +34,5 @@
 | implemented | 是 | `3ca40392` 修正显示时机；`7f6bfff0` 修正旧快照失败后新结果的确认 |
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0，见 `gate-final.log`；八项新场景和独立评审见 `gate-steps/visual-regression.log`、`review.md` |
-| native PASS | 否 | 现有会话入口只支持先前受审的两项其他场景；未据合成测试宣称原生验证 |
+| native PASS | 否 | 面板活动和跨库活动已可列为会话候选，仅完成离线对照；多会话还需前台及审批条件。三项均缺本版原生结果，候选不等于放行。 |
 | archived | 否 | 待原生验证边界收口和独立归档放行 |
