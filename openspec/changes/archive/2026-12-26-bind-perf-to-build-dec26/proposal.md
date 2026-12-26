@@ -44,3 +44,9 @@
 - 独立评审：非作者 `assert-audit27` 在 `d71e77bb37bb2075e91a535fe36998f73018eb71` 的结论为 clean / merge。各自 5/5 个归档前任务已完成；提交后审计另记在下方，不计作前置证据。
 - 主仓证据目录 `.local/reports/engineering-close-20261226.TpCUOU/`：`review.md`、`prearchive.log`（`bash scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0）、`prearchive-steps/openspec-validate.log`（严格校验 40 项通过）。
 - `snapshot-review.log`：全库归档前检查 PASS，4 份增量、1 条 MODIFIED、51 段无静默丢失；两项已完成变更在队列各有唯一条目。本项为零增量，不把其他提案的四份规格算到本项。
+
+### 归档后审计
+
+- 本地归档提交 `f755532d04982b4795fc2a0f6aead33413c69a8f`。包装器输出：`Task status: ✓ Complete`，`Change 'bind-perf-to-build-dec26' archived as '2026-12-26-bind-perf-to-build-dec26'.`。本项为无规格增量的开发工具，未更改现行产品规格。
+- `openspec-archive: 归档后修链 0 处（扫过 2 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 842 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`。
+- archived：是，仅本地分支。2026-12-26 14:01:03 +0800，`openspec-archive-check: PASS（openspec/changes/archive/2026-12-26-bind-perf-to-build-dec26 没有 specs/ 增量，无需对账）`，退出码 0。日志见上列主仓证据目录的 `archive-1.log`、`audit-1.log`。未合并、推送或发布。
