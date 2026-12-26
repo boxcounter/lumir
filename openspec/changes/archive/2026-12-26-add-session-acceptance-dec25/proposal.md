@@ -33,7 +33,7 @@
 | released | 不适用 | 测试工具，本批不发布产品 |
 | machine PASS | 是 | `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（本次实现）；归档前文档检查、专项反例及旧试点读数范围见下文 |
 | native PASS | 是（限批准两项） | 外部自动重载与快捷键重绑各 6 条原断言通过，进程正常退出，隔离标记与锁恢复；无后台并行认证 |
-| archived | 否 | 待本批归档条件核对 |
+| archived | 是（仅本地） | `6306ce66dd62875c14d0da9c137fdbd91648bba9`；`--archived` 审计 PASS，见下文 |
 
 ### 本地归档前复核
 
@@ -43,3 +43,9 @@
 
 - 机器 + 独立评审放行。复核时提交 `626d8beffec9d43e97ceefa2963785e4e14a3f99`，非作者评审 clean / merge，节点 1 依据见开头，任务 8/8。仅本地归档上述两项会话工具，见 `.local/reports/two-session-scope-20261226.si7RpH/review.md`。
 - `.local/reports/two-session-scope-20261226.si7RpH/queue.log`：当前版本文档检查通过，验收工具自测 643 项通过；严格校验 39 项通过。全库归档前扫描其他 4 份增量，1 条 MODIFIED、51 段无静默丢失，跟踪队列本项唯一。试点工具无规格增量。
+
+### 归档后审计
+
+- `6306ce66dd62875c14d0da9c137fdbd91648bba9`：`Change 'add-session-acceptance-dec25' archived as '2026-12-26-add-session-acceptance-dec25'.`。
+- `openspec-archive: 归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 842 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`。
+- 2026-12-26 16:12:50 +0800，`openspec-archive-check: PASS（openspec/changes/archive/2026-12-26-add-session-acceptance-dec25 没有 specs/ 增量，无需对账）`，退出码 0。证据：`.local/reports/two-session-scope-20261226.si7RpH/archive.log` 与同目录 `post-audit.log`。本地已归档，未合并主线、未推送、未发布。
