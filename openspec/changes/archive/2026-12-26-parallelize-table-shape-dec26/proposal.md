@@ -21,4 +21,18 @@
 
 ## 节点 2：归档记录
 
-待独立复核与正式门禁。
+### 归档前对账
+
+机器 + 独立评审放行。批准范围见节点 1；非作者评审在 `1d3e93f863f71226ab97eb9d99fe8dbefbdc5643` 给出 clean / merge。五项任务完成。证据根为主仓 `.local/reports/visual-reuse-20261226.cIXfhk/`，独立评审摘要见 `review.md`。
+
+| 状态 | 值 | 依据 |
+|---|---|---|
+| implemented | 是 | `1d3e93f863f71226ab97eb9d99fe8dbefbdc5643`，只改变既有并行段的生成样本调度及相应说明 |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-verified.log`）。原中断不计。 |
+| native PASS | 不适用 | 仅测试调度，未更改产品或原生执行 |
+| archived | 否 | 待归档提交与事后审计 |
+
+前后完整浏览器记录按跑道、引擎、文件、标题、状态逐条相同，含 3,701 项实际通过和 23 个原有跳过项。视觉回归步骤由 1,782 秒降至 1,646 秒（`case-parity.json`、`steps/visual-regression.log`）。不改变复用或重试判据。
+
+本项无规格增量。`queue.log`：全库检查了其他 4 份增量、1 条 MODIFIED 和 51 段，没有静默丢段；本项在队列中唯一，严格校验 39 项全部通过。
