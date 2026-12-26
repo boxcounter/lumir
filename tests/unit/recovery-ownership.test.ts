@@ -151,11 +151,12 @@ test("恢复：缺基准按哨兵保存必冲突，不吸收当前磁盘版本",
   await rig.controller.checkRecovery();
   click(rig.prompts()[0]!, 0);
   await flush();
-  rig.backend.handle("document_save", (args: { expected_revision: string }) => {
-    assert.notEqual(args.expected_revision, "r-open");
+  rig.backend.handle("document_save", () => {
     throw { code: "document_conflict", message: "冲突" };
   });
   await rig.controller.save();
+  // 在请求完成后查真实入参。回调中的断言异常会被保存流程当作普通失败捕获。
+  assert.deepEqual(rig.backend.argsOf("document_save").map(args => args.expected_revision), ["recovery-unknown-base"]);
   assert.equal(rig.editor.handle.sessionForPath("a.md")!.dirty, true);
   rig.controller.noteVaultReset();
 });
