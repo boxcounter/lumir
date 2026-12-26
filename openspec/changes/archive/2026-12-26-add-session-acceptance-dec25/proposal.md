@@ -31,7 +31,7 @@
 |---|---|---|
 | implemented | 是 | 本分支会话入口、专用构建、隔离与自测 |
 | released | 不适用 | 测试工具，本批不发布产品 |
-| machine PASS | 是（快速门禁） | 真实窗口适配修订：`GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0；643 项验收工具自测，37 项规格校验通过 |
+| machine PASS | 是 | `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（本次实现）；归档前文档检查、专项反例及旧试点读数范围见下文 |
 | native PASS | 是（限批准两项） | 外部自动重载与快捷键重绑各 6 条原断言通过，进程正常退出，隔离标记与锁恢复；无后台并行认证 |
 | archived | 否 | 待本批归档条件核对 |
 
@@ -40,3 +40,6 @@
 - 试点实现与实跑版本：`66b7ad77b1d3e90c4e39a83416037cf70ca679c6`。快捷键重绑和外部重载各 6 条原断言通过，均正常退出。原始记录：`.local/acceptance/session-3DCZ83/results/07c-external-reload/status.txt`、`.local/acceptance/session-ZuPppP/results/09b-keys-config/status.txt`。
 - 在 `7f6bfff04e0f6f134f56bd30aa4671d56b8a4849` 重核工具：试点对应的驱动、受审场景及指纹均未变。对照两条拒绝消息和 43 项专项测试通过（主仓 `.local/reports/two-session-scope-20261226.si7RpH/verified.log`）。已有原生结果不代表当前产品的重新试跑，不能延续应用授权。
 - 当前实现的本地门禁：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（主仓 `.local/reports/session-visible-20261226.rEsgwk/gate-final.log`）。原始报告及归属见 `.local/reports/two-session-scope-20261226.si7RpH/scope.md`。未试验安装版在场时的共存与暂停；不作为其他提案的放行依据。
+
+- 机器 + 独立评审放行。复核时提交 `626d8beffec9d43e97ceefa2963785e4e14a3f99`，非作者评审 clean / merge，节点 1 依据见开头，任务 8/8。仅本地归档上述两项会话工具，见 `.local/reports/two-session-scope-20261226.si7RpH/review.md`。
+- `.local/reports/two-session-scope-20261226.si7RpH/queue.log`：当前版本文档检查通过，验收工具自测 643 项通过；严格校验 39 项通过。全库归档前扫描其他 4 份增量，1 条 MODIFIED、51 段无静默丢失，跟踪队列本项唯一。试点工具无规格增量。
