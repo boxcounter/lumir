@@ -252,8 +252,8 @@ LUMIR_VISUAL_STRUCTURAL=1 LUMIR_VISUAL_PORT=4273 scripts/visual/run.sh
 
 `scripts/visual/run.sh`（以及调用它的 `scripts/gate.sh visual`）把整库拆成两段**先后**执行：
 
-- **parallel 段**：判据既不读像素也不读墙钟的 spec 文件，按文件并行（同一文件内的用例仍按声明顺序
-  串行）。worker 数取 `LUMIR_VISUAL_WORKERS`，缺省为核数的一半。
+- **parallel 段**：不读像素和墙钟的场景默认按文件并行。仅[表格选区绘制属性组](scenes/table-selection-shape-dec10.spec.ts)
+  在此段按独立样本并行；其他组和手动单跑仍按文件内声明顺序。共用 `LUMIR_VISUAL_WORKERS` 上限，缺省为核数的一半。
 - **serial 段**：判据读像素或墙钟的 spec 文件，workers 1，在 parallel 段跑完后单独执行。机器上此时只有
   这一个浏览器，像素判据与墙钟判据所处的环境与改动前的整库串行相同。收录规则（`playwright.config.ts`
   跑道注释处为准）：spec 正文有 `.screenshot(` 或 `toHaveScreenshot(`（自己解码截图像素的也算）；

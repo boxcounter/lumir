@@ -56,7 +56,7 @@ export const tolerance = {
 export const structuralOnly = process.env.LUMIR_VISUAL_STRUCTURAL === "1";
 
 // 跑道（lane）：本地 scripts/visual/run.sh 把整库拆成两段先后执行，缩短整档墙钟时间。
-// - parallel：其余 spec 文件，按文件并行（同一文件内的用例仍按声明顺序串行，fullyParallel 不开）。
+// - parallel：默认按文件并行，fullyParallel 不开。仅表格选区属性组在此段把独立样本分开排队。
 //   worker 数取 LUMIR_VISUAL_WORKERS，缺省为核数的一半。
 // - serial：判据读像素或墙钟的 spec 文件，workers 1，在 parallel 段**跑完之后**单独执行——机器此时
 //   只剩一个浏览器，像素与墙钟判据所处的环境与改动前的整库串行相同（「截图场景串行执行，避免并发

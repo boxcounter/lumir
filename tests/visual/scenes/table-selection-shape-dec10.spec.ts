@@ -152,6 +152,8 @@ for (const [prefix, head] of [["", ""], ["> ", ""], ["  ", "- 列表项"]] as co
       }
 
 test.describe("选区形状：绘制合同属性测试（P1–P4）", () => {
+  // 各样本独占 page，文档、期望和统计量均在用例内创建；单跑和串行回退仍按声明顺序。
+  if (process.env.LUMIR_VISUAL_LANE === "parallel") test.describe.configure({ mode: "parallel" });
   for (const sample of SAMPLES) {
     test("属性 " + sample.id, async ({ page }, info) => {
       test.setTimeout(240_000);
