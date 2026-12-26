@@ -477,10 +477,18 @@ function pairHarness() {
     state.badge = state.panelOpen || !state.running ? "" : "处理中";
   };
   state.onSend = () => { state.running = true; state.round++; };
-  state.rows = () => !state.switching ? [] : [
-    `- [20] AXStaticText = "${first}" actions=["AXPress"]`,
-    `- [21] AXStaticText = "${second}" actions=["AXPress"]`,
-  ];
+  // 真实窗口给出的可访问名包括摘要，当前库还带「当前」；移除钮在同一列表内。
+  state.rows = () => {
+    if (!state.switching) return [];
+    const inA = state.vault === first;
+    const a = `  - [20] AXStaticText "${first} ${inA ? "当前 1 个标签 · 现在打开" : "1 个标签 · 刚刚"}" actions=["AXPress"]`;
+    const b = `  - [21] AXStaticText "${second} ${inA ? "" : "当前 "}还没有打开过文件" actions=["AXPress"]`;
+    return [
+      '- [19] AXList "vault" actions=["AXPress"]',
+      ...(inA ? [a, b] : [b, a]),
+      `  - [22] AXButton "从列表移除 ${inA ? second : first}" actions=["AXPress"]`,
+    ];
+  };
   state.onSelect = id => {
     if (id === "1") state.switching = true;
     if (id !== "20" && id !== "21") return;
@@ -504,7 +512,9 @@ function pairHarness() {
 
 test("双库：复核切换目标、菜单、身份、方向与读回；不允许在 B 键入或退回坐标", async () => {
   const { scenario } = await sessionScenario("253-harness-vault-activity");
-  for (const invalid of ["wrong", "unknown", "ambiguous", "changed", "missing-action", "no-receipt", "wrong-vault"]) {
+  for (const invalid of ["wrong", "unknown", "ambiguous", "changed", "missing-action", "no-receipt", "wrong-vault",
+    "remove", "outside-list", "other-list", "stale-current", "two-current", "invalid-summary", "duplicate-list",
+    "missing-row", "disabled", "alias-index", "name-only", "off-list-mirror"]) {
     const { state, start, second } = pairHarness();
     const cu = await start(scenario);
     await cu.pressKey(83, "cmd+shift+a");
@@ -517,10 +527,26 @@ test("双库：复核切换目标、菜单、身份、方向与读回；不允�
     const before = state.calls.length;
     if (invalid === "wrong") await assert.rejects(cu.click(83, { index: 20 }), InfraError);
     else if (invalid === "unknown") await assert.rejects(cu.click(83, { x: 1, y: 2 }), InfraError);
-    else if (["ambiguous", "changed", "missing-action"].includes(invalid)) {
+    else if (invalid === "remove") await assert.rejects(cu.click(83, { index: 22 }), InfraError);
+    else if (!["no-receipt", "wrong-vault"].includes(invalid)) {
       const rows = state.rows();
-      state.rows = () => invalid === "ambiguous" ? [...rows, rows[1].replace("21", "22")] :
-        [rows[0], invalid === "changed" ? rows[1].replace(second, second + "-other") : rows[1].split(" actions=")[0]];
+      const [list, current, target, remove] = rows;
+      state.rows = () => ({
+        ambiguous: [...rows, target.replace("[21]", "[23]")],
+        changed: [list, current, target.replace(second, second + "-other")],
+        "missing-action": [list, current, target.split(" actions=")[0]],
+        "outside-list": [list, current, remove, target.trim()],
+        "other-list": [list.replace("vault", "other"), current, target],
+        "stale-current": [list, current.replace("当前 ", ""), target],
+        "two-current": [list, current, target.replace(second, second + " 当前")],
+        "invalid-summary": [list, current, target.replace("还没有打开过文件", "路径不可用")],
+        "duplicate-list": [...rows, list.replace("[19]", "[25]")],
+        "missing-row": [list, current, remove],
+        "alias-index": [...rows, remove.replace("[22]", "[21]")],
+        "name-only": [list, current, target.replace(" 还没有打开过文件", "")],
+        "off-list-mirror": [list, current, target.replace("[21]", "[28]"), remove, target.trim()],
+        "disabled": [list, current, target.replace("AXStaticText", "AXStaticText disabled")],
+      })[invalid];
       await assert.rejects(cu.click(83, { index: 21 }), InfraError);
     } else {
       if (invalid === "no-receipt") state.onSelect = () => {};

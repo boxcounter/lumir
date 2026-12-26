@@ -14,6 +14,33 @@ function unique(nodes, match, label) {
   return found[0];
 }
 
+// 原生切换器把库名、「当前」和摘要拼成同一行。只在标题为 vault 的列表里认这两个直接子项；
+// 不能在整个窗口搜库名（正文、帮助或旁边的移除按钮都能命中）。
+function vaultDestination(nodes, active, destination) {
+  const label = n => n.title || n.description || n.value || "";
+  const list = unique(nodes, n => n.role === "AXList" && label(n) === "vault", "资料库列表");
+  const rows = [];
+  for (let i = nodes.indexOf(list) + 1; i < nodes.length && nodes[i].level > list.level; i++) {
+    const n = nodes[i];
+    if (n.level === list.level + 1 && n.role === "AXStaticText") rows.push(n);
+  }
+  requireState(rows.length === 2, "资料库列表不是预期的双库");
+  function row(name, current) {
+    const prefix = `${name} ${current ? "当前 " : ""}`;
+    return unique(rows, n => {
+      const text = label(n);
+      if (!text.startsWith(prefix)) return false;
+      const summary = text.slice(prefix.length);
+      return summary === "还没有打开过文件" || /^[1-9][0-9]* 个标签(?: · .+)?$/.test(summary);
+    }, current ? "当前库行" : "目标库行");
+  }
+  row(active, true);
+  const target = row(destination, false);
+  requireState(nodes.filter(n => n.index === target.index).length === 1 && target.actions.includes("AXPress"),
+    "目标库行索引不唯一或不支持默认动作");
+  return target;
+}
+
 // 同一会话的不同场景不能在拒绝、撤销或超时后再次弹出授权请求。宿主本身仍是权限真源。
 const blockedHosts = new WeakSet();
 
@@ -230,9 +257,9 @@ export function sessionDriver({ cua, toolVersion }) {
         requireState([1, 1, 2, 2, 3, 3, 3, 3][crossings] === sent, "切换次序不符合原场景");
         const destination = activeVault === vaultName ? alternate : vaultName;
         const resolve = list => choosing
-          ? unique(list, n => n.role === "AXStaticText" && (n.value ?? n.title) === destination, "目标库行")
+          ? vaultDestination(list, activeVault, destination)
           : unique(list, n => n.role === "AXPopUpButton" && n.title === vaultLabel(activeVault), "资料库选择器");
-        requireState(prior && resolve(prior).index === node.index && resolve(nodes).index === node.index,
+        requireState(prior && resolve(prior).index === node.index && resolve(nodes) === node,
           "库选择目标已变化或方向不符");
         const result = await press(node, choosing ? "switch-vault" : "vault-selector");
         if (choosing) movingTo = destination;
