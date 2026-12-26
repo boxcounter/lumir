@@ -43,8 +43,8 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { repoRoot, resultsDir, sleep, writeResult } from "./lib/stats.mjs";
-import { createAppFixture } from "./lib/app-isolation.mjs";
+import { resultsDir, sleep, writeResult } from "./lib/stats.mjs";
+import { appBinary, createAppFixture } from "./lib/app-isolation.mjs";
 
 const execFileP = promisify(execFile);
 const READY_PREFIX = "LUMIR_READY ";
@@ -734,7 +734,7 @@ async function main() {
     console.error(`[perf] PERF_MEM_SETTLE_MS 只接受非负数，收到 ${JSON.stringify(process.env.PERF_MEM_SETTLE_MS)}`);
     process.exit(2);
   }
-  const bin = path.join(repoRoot(), "src-tauri/target/release/lumir");
+  const bin = appBinary();
   const fixture = await createAppFixture({ panes });
   const spawnEnv = fixture.env;
   const metric = explicitPanes === undefined ? "resident-memory" : `resident-memory-pane${panes}`;

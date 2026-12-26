@@ -10,10 +10,10 @@
 // 现场见 .local/missions/batch-dec08/gate-quick-after-restart-merge.log。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -94,6 +94,7 @@ const { spawn } = require("node:child_process");
   try { config = JSON.parse(fs.readFileSync(configPath, "utf8")); } catch (error) { configError = String(error); }
   fs.appendFileSync(process.env.PERF_TEST_LAUNCH_LOG, JSON.stringify({
     pid: process.pid,
+    binary: process.argv[1],
     home: process.env.HOME,
     xdg,
     configPath,
@@ -162,7 +163,7 @@ const { spawn } = require("node:child_process");
   };
 }
 
-async function runPerf(harness, script, { panes } = {}) {
+async function runPerf(harness, script, { panes, binary } = {}) {
   const env = {
     ...process.env,
     HOME: harness.hostHome,
@@ -176,7 +177,9 @@ async function runPerf(harness, script, { panes } = {}) {
   };
   if (panes === undefined) delete env.PERF_MEM_PANES;
   else env.PERF_MEM_PANES = String(panes);
-  return await execFileP(process.execPath, [path.join(harness.root, "scripts/perf", script)], {
+  const args = [path.join(harness.root, "scripts/perf", script)];
+  if (binary !== undefined) args.push("--binary", binary);
+  return await execFileP(process.execPath, args, {
     env,
     timeout: RUN_TIMEOUT_MS,
     maxBuffer: 4 * 1024 * 1024,
@@ -278,7 +281,42 @@ test("探测器有区分度：直接继承宿主配置时会读 vault、改写�
   assert.equal(await readFile(path.join(harness.hostVault, "beta.md"), "utf8"), "synthetic vault write\n");
 });
 
+test("本次构建必须成功且只选当前包的唯一二进制产物", async (t) => {
+  const { root, bin } = await makeHarness(t);
+  const artifact = {
+    reason: "compiler-artifact", target: { name: "lumir", kind: ["bin"] },
+    manifest_path: path.join(realpathSync(root), "src-tauri/Cargo.toml"),
+    profile: { test: false }, executable: bin,
+  };
+  const done = { reason: "build-finished", success: true };
+  const run = (...messages) => spawnSync(process.execPath, [path.join(perfDir, "release-path.mjs")], {
+    cwd: root, encoding: "utf8", input: messages.map(m => JSON.stringify(m)).join("\n"),
+  });
+  const other = { ...artifact, manifest_path: path.join(root, "other/Cargo.toml") };
+  const ok = run(other, { ...artifact, profile: { test: true } }, artifact, done);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stdout.trim(), bin);
+  for (const bad of [run(other, done), run(artifact, artifact, done), run(artifact),
+    run(artifact, { ...done, success: false }), run({ ...artifact, executable: bin + "-missing" }, done)]) {
+    assert.equal(bad.status, 1, bad.stderr);
+    assert.equal(bad.stdout, "");
+  }
+});
+
 for (const [script, metric] of [["memory.mjs", "resident-memory"], ["cold-start.mjs", "cold-start"]]) {
+  test(`${script} 指定本次产物时不启动默认目录中的旧程序`, async (t) => {
+    const harness = await makeHarness(t);
+    const binary = path.join(harness.root, "custom build", "release", "lumir");
+    await mkdir(path.dirname(binary), { recursive: true });
+    await cp(harness.bin, binary);
+    if (script === "memory.mjs") await runMemoryPerf(harness, { binary });
+    else await runPerf(harness, script, { binary });
+    const launches = await readLaunches(harness);
+    assert.ok(launches.length > 0);
+    for (const launch of launches) assert.equal(realpathSync(launch.binary), realpathSync(binary));
+    await assertHostUntouched(harness);
+  });
+
   test(`${script} 缺省启动使用独立合成 HOME/XDG，宿主配置与 vault 零读写`, async (t) => {
     const harness = await makeHarness(t);
     if (script === "memory.mjs") {

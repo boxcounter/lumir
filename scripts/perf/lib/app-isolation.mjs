@@ -2,6 +2,17 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// gate.sh 传本次构建的确切产物。单独运行及 CI 不传参数时保留默认入口。
+export function appBinary() {
+  const args = process.argv.slice(2);
+  if (args.length === 0) return fileURLToPath(new URL("../../../src-tauri/target/release/lumir", import.meta.url));
+  if (args.length !== 2 || args[0] !== "--binary" || !path.isAbsolute(args[1])) {
+    throw new Error("性能测量只接受 --binary <程序绝对路径>，不回退旧产物");
+  }
+  return args[1];
+}
 
 async function writeJson(file, value) {
   await writeFile(file, `${JSON.stringify(value, null, 2)}\n`);

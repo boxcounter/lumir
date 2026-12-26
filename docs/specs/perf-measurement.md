@@ -27,6 +27,7 @@
 
 - CI runner：`macos-15`（Apple Silicon，arm64）。四个数字仅在此环境定义；本地或其他机型的读数不可直接对阈值。
 - 前端构建：release 口径（`pnpm build` 产物 + `cargo build --release`）。
+- 本地 `scripts/gate.sh all` 只在两段构建均成功后测量。冷启动和内存共用 Cargo 本轮报告的唯一主程序绝对路径（`--binary`）；没有明确产物时构建检查失败，不读取旧程序或旧读数。单独执行测量脚本及 CI 未传参时仍使用 `src-tauri/target/release/lumir`。
 - Node：>= 22.4（脚本使用内置全局 `WebSocket`，无新增 npm 依赖）。
 - **Lumir app 启动隔离（本地与 CI 同一缺省口径）**：`cold-start.mjs` 与 `memory.mjs` 经 `lib/app-isolation.mjs` 为每次脚本运行创建唯一的临时 `HOME` / `XDG_CONFIG_HOME`，写入固定合成配置（`version=1`、`editor.mode=md`、无 `last_vault`），缺省不创建也不恢复任何 vault。两者不得继承宿主 `~/.config/lumir`、真实 vault 或调用方预设的 `XDG_CONFIG_HOME`；结束后清理临时目录。CI 不再依赖「hosted runner 恰好无历史」这一隐式前提，本地 `gate all` 与独立脚本调用也走同一入口。`memory.mjs` 的显式 `PERF_MEM_PANES=0|1|2` 变体保留，结果仍写独立的 `resident-memory-pane{0,1,2}.json`；1/2 只恢复合成 vault。
 - **不启动 Lumir app 的两项**：keypress 只加载 `dist/` 且使用一次性 Chrome profile；open-file 只读入库的 1 MiB 合成 fixture，均不读取 Lumir 配置或 vault。
@@ -91,7 +92,7 @@
 
 ### 工具链
 
-- `scripts/perf/cold-start.mjs`：spawn `src-tauri/target/release/lumir`，逐行读 stdout，命中 ready 行后记录两端时间戳并 kill 进程。单次运行 15s 未出现 ready 行记为失败样本并中止该轮。所有 warm-up 与正式样本均显式传入同一份本次运行独立的合成 `HOME` / `XDG_CONFIG_HOME`（无 `last_vault`），结果 meta 记录隔离路径；结束后清理。
+- `scripts/perf/cold-start.mjs`：启动本轮选定的 release 程序，逐行读 stdout，命中 ready 行后记录两端时间戳并 kill 进程。单次运行 15s 未出现 ready 行记为失败样本并中止该轮。所有 warm-up 与正式样本均显式传入同一份本次运行独立的合成 `HOME` / `XDG_CONFIG_HOME`（无 `last_vault`），结果 meta 记录隔离路径；结束后清理。
 
 ### 采样口径
 

@@ -2,16 +2,15 @@
 // 本地与 CI 缺省均使用每次运行独立的合成 HOME/XDG（无 last_vault），不得继承宿主配置/vault。
 // 辅口径 app 自报 elapsed_ms 一并上报，供归因（进程装载 vs Tauri 初始化）。
 import { spawn } from "node:child_process";
-import path from "node:path";
-import { repoRoot, writeResult } from "./lib/stats.mjs";
-import { createAppFixture } from "./lib/app-isolation.mjs";
+import { writeResult } from "./lib/stats.mjs";
+import { appBinary, createAppFixture } from "./lib/app-isolation.mjs";
 
 const RUNS = Number(process.env.PERF_COLD_START_RUNS ?? 20);
 // warm-up：首轮含 dyld 绑定/TCC 授权等一次性开销，是系统性离群值（实测首轮可达后续轮 5 倍），
 // 丢弃后正式样本才反映 spec §1 定义的"热缓存冷启动"。
 const WARMUP_RUNS = Number(process.env.PERF_COLD_START_WARMUP ?? 1);
 const TIMEOUT_MS = 15_000;
-const BIN = path.join(repoRoot(), "src-tauri/target/release/lumir");
+const BIN = appBinary();
 const READY_PREFIX = "LUMIR_READY ";
 
 function measureOnce(spawnEnv) {

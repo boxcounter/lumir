@@ -81,6 +81,7 @@ run_gate() {
     echo "GATE FAIL ${name} $((SECONDS - start))s — 完整日志：$log"
     tail -n 30 "$log"
     fail=$((fail + 1))
+    return 1
   fi
 }
 
@@ -371,13 +372,32 @@ fi
 # --- perf 层（对应 perf.yml） ---
 
 if [ "$tier" = all ]; then
-  run_gate vite-build pnpm build
-  run_gate cargo-build-release cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
-  run_gate perf-cold-start node scripts/perf/cold-start.mjs
-  run_gate perf-keypress-to-paint node scripts/perf/keypress-to-paint.mjs
-  run_gate perf-open-file node scripts/perf/open-file.mjs
-  run_gate perf-memory node scripts/perf/memory.mjs
-  run_gate perf-thresholds node scripts/perf/check-thresholds.mjs
+  # pipefail：即便已输出程序路径，Cargo 非零或产物不明都不能启动测量器。
+  build_perf_release() {
+    local bin
+    bin=$(cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml \
+      --message-format=json-render-diagnostics | node scripts/perf/release-path.mjs) || return 1
+    perf_binary=$bin
+    printf "本次测量程序：%s\n" "$perf_binary"
+  }
+
+  perf_binary=
+  if run_gate vite-build pnpm build; then
+    run_gate cargo-build-release build_perf_release
+  else
+    skip_gate cargo-build-release "前端构建失败"
+  fi
+  if [ -n "$perf_binary" ]; then
+    run_gate perf-cold-start node scripts/perf/cold-start.mjs --binary "$perf_binary"
+    run_gate perf-keypress-to-paint node scripts/perf/keypress-to-paint.mjs
+    run_gate perf-open-file node scripts/perf/open-file.mjs
+    run_gate perf-memory node scripts/perf/memory.mjs --binary "$perf_binary"
+    run_gate perf-thresholds node scripts/perf/check-thresholds.mjs
+  else
+    for step in perf-cold-start perf-keypress-to-paint perf-open-file perf-memory perf-thresholds; do
+      skip_gate "$step" "本次构建未成功或产物不明"
+    done
+  fi
 fi
 
 echo "GATE RESULT: ${pass}/$((pass + fail)) PASS（SKIP ${skip}，沿用 ${reused}）"
