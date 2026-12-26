@@ -256,6 +256,16 @@ run_visual_regression() {
 
 # --- quick 层（对应 rust.yml + docs-check.yml + visual.yml 的 tsc 步 + perf.yml 的夹具测试 step） ---
 
+# 显式 target 可能留有另一工作树的同名产物，且比本树源码更新。仅比较 mtime 拦不住。
+# 按既有裁决在编译前刷新本包构建入口；不清共享目录，也不破坏默认目录的增量命中。
+if [ -n "${CARGO_TARGET_DIR:-${CARGO_BUILD_TARGET_DIR:-}}" ]; then
+  if [ ! -f src-tauri/build.rs ] || [ -L src-tauri/build.rs ] || ! touch -c src-tauri/build.rs; then
+    echo "错误：无法刷新 src-tauri/build.rs，拒绝将自定义 target 中的旧测试程序计为本轮结果" >&2
+    exit 2
+  fi
+  echo "INFO 自定义 Cargo target：已刷新 src-tauri/build.rs，触发当前包重编译"
+fi
+
 run_gate cargo-fmt cargo fmt --check --manifest-path src-tauri/Cargo.toml
 run_gate cargo-clippy cargo clippy --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
 # cargo test 同时是 ADR 0003 §4 fixture 测试集与 ts-rs bindings 导出的载体

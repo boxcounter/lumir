@@ -275,8 +275,7 @@ function main() {
     fail(`worktree 缺 node_modules（${path.join(root, "node_modules")}）：先 pnpm install --frozen-lockfile`);
   }
 
-  // 产物路径与 tauri CLI 同一口径：CARGO_TARGET_DIR 在场时落在它下面（worktree 常把它指向主仓
-  // 的 warm target 以省掉一次全量构建），否则是 `src-tauri/target`。
+  // 显式目录应独立于其他工作树；缺省仍用本工作树的 src-tauri/target。
   const targetDir = process.env.CARGO_TARGET_DIR
     ? path.resolve(process.env.CARGO_TARGET_DIR)
     : path.join(root, "src-tauri", "target");

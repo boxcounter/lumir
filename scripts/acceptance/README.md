@@ -327,7 +327,7 @@ LUMIR_ACCEPTANCE_BUNDLE="$PWD/src-tauri/target/debug/bundle/macos/Lumir.app/Cont
   node scripts/acceptance/run.mjs 170 171 213
 ```
 
-产物路径随 `CARGO_TARGET_DIR` 走（worktree 常把它指向主仓的 warm target 以省掉一次全量构建）——
+产物路径随 `CARGO_TARGET_DIR` 走。各工作树请用独立目录，不要指向其他工作树的构建缓存。
 构建脚本结尾会打印本机的绝对路径与现成的 `LUMIR_ACCEPTANCE_BUNDLE=…` 命令行，直接用它即可；
 上面的 `$PWD/src-tauri/target/...` 是缺省 target dir 的形态。
 
@@ -783,7 +783,7 @@ LaunchServices 复原 / `--recover-installed` 之类出口；崩溃 / 断电同�
 | 配置目录 | app 进程带 `XDG_CONFIG_HOME=<结果目录>/../env` 启动，套件自带 `config.json`；**每场景清空其中的 `recovery/`、`vault-registry/`（含更名前的旧目录 `workspaces/`）、`vault-sessions/`、`window-state.json`** | `src-tauri/src/config.rs` 优先读 `XDG_CONFIG_HOME`；用户的 `~/.config/lumir` 全程不读不写。三个子目录都必须清：崩溃备份在配置目录下而非 vault 里（不清会让上一场景的备份串场——实证：08c 恢复出了 keys.md 的内容）；`vault-registry/` 决定列表浮层有几行、按路径命中哪个 id；`vault-sessions/` 决定装载后恢复哪些标签。后两者是 M164 补的（多 vault 场景会预置它们，残留会让下一场景看到上一场景的 vault 列表与标签）。旧名目录一并清是 M248 补的：迁移场景 48 把注册项预置在 `workspaces/` 里等 app 搬走，只清新名会让它残留到下一场景。`window-state.json`（M437）是主窗口尺寸的存档：M434 起启动尺寸「有档按档、无档按工作区 90%」，残留会让下一场景的首启读到上一场景的窗口尺寸 |
 | 验收 vault（两个） | `/tmp/lumir-m102-acceptance` 与 `/tmp/lumir-m102-acceptance-b`，每次运行把 vault **根下全部条目（含子目录递归）清空**，再重铺 `fixtures/` 与 `fixtures/second-vault/` 的 `.md` 副本 | 合成 vault；用户真实 vault（真实路径按信息卫生纪律不落库）永不写入。两个 vault 的入口（`resetVault` / `resetSecondVault`）共用同一道白名单护栏 `assertVaultPathAllowed`：`realpath` 后必须严格位于 OS 临时根（`os.tmpdir()` / `/private/tmp`）或 `repoRoot()/.local/acceptance` 之下**至少一层**（`/tmp`、`/Users`、`/Volumes` 根本身与相对路径一律拒绝），且第二个 vault 不得与第一个同路径。第二个 vault 是多 vault 场景的切换目标，文件名与第一个刻意不重叠。**第一个 vault 自 M489、第二个 vault 自 2026-12-10 起连非 `.md` 产物一起清**（此前根下残留的 `.gitignore` / `x.jsonc` / `huge.log` / `pasted-*.webp` / 空目录会跨场景污染断言）；非 md fixture 由 `fixtures:` 在起 app 前重拷，新场景 MUST NOT 依赖残留（`resetVault` / `resetSecondVault` 的注释是这条口径的 canonical 居所） |
 | 孤儿进程 | 批次收尾巡检 `ps -o pid,ppid,etime,command \| grep -E 'playwright\|chromium\|vite preview'`，回收 ppid=1 且 elapsed >1 天的孤儿；别碰 Alex 的 dogfood 实例（1420 端口的 vite / `target/debug/lumir`） | 残留的浏览器 / dev server 会占内存与端口，且让下一次跑批的前台归属不可判 |
-| target 纪律 | 每个 worktree 同一时刻至多一份 cargo target；最后一次 cargo 门禁跑完立即删 target 并广播释放；进真机验收前 `df -h`，<3G 不起构建。共享 / 复用 `CARGO_TARGET_DIR` 时，跑完须核对测试二进制 mtime 晚于本轮最早源码改动（或跑前 `touch` 目标源码触发重编） | 拿不出「本轮确实重编译」的证据就不算跑过——cargo 会拿 target 里既有产物的 fingerprint 判本轮已最新（M372 假绿现场） |
+| target 纪律 | 每个 worktree 同一时刻至多一份 cargo target；最后一次 cargo 门禁跑完立即删 target 并广播释放；进真机验收前 `df -h`，<3G 不起构建。不跨工作树共享 target。显式指定 `CARGO_TARGET_DIR` 或 `CARGO_BUILD_TARGET_DIR` 时，`scripts/gate.sh` 跑前刷新本包 `build.rs` 触发重编；门禁外单独跑 Cargo 不含这步保护，仍须核对测试二进制 mtime 晚于本轮最早源码改动，或跑前 `touch` 目标源码触发重编。会话专用包仍用独立空目录 | 拿不出「本轮确实重编译」的证据就不算跑过——cargo 会拿 target 里既有产物的 fingerprint 判本轮已最新（M372 假绿现场） |
 | 端口 | dev server 走 `LUMIR_ACCEPTANCE_PORT`（默认 1430），经 `--config` 覆写 | 绝不与 Alex 手头的 `pnpm tauri dev` 抢 1420 |
 | 跑批串行 | 真跑批持 `/tmp/lumir-acceptance-rmachine.lock`（缺省 vault 下强制；显式覆写 `LUMIR_ACCEPTANCE_VAULT` 则跳过，见「跑批独占锁」） | 上面三项都到位也只保证「一条跑批内部」不串扰——两条跑批之间共享 vault 与端口，靠人工约定会漏，故由 runner 强制 |
 | dev server watch | 验收实例的 vite 忽略 `**/.tower/**`、`**/.local/**`、`**/dist/**`、`**/playwright-report/**`（`vite.config.ts` 按 `LUMIR_ACCEPTANCE_PORT` 在场判定，只有验收实例装得上；`app.log` 里有一行 `[vite] 验收模式 watch-ignore 生效` 作正向见证） | 同机别的 agent 在自己的 worktree 里 checkout / 构建时写下 `.html` / `tsconfig.json`，会让验收实例的前端整页重载、把正在跑的场景打断，产出与产品缺陷无法区分的级联假 FAIL（2026-10-07 实证：一次跑批的 18 条 reload 全部来自 `.tower/worktrees/` 下） |
