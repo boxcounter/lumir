@@ -1,7 +1,7 @@
 # Proposal: 指定 Cargo 构建目录时，不把另一份工作树的测试当成本轮结果
 
 - 日期：2026-12-26
-- 节点 1：沿用 [已裁决的构建目录边界](../../../docs/specs/standing-decisions.md) 和原待办允许的「跑前触发重编」。本地门禁纠偏，不改变产品、放行条件或目录共享政策。
+- 节点 1：沿用 [已裁决的构建目录边界](../../../../docs/specs/standing-decisions.md) 和原待办允许的「跑前触发重编」。本地门禁纠偏，不改变产品、放行条件或目录共享政策。
 
 ## Why
 
@@ -34,3 +34,11 @@
 | machine PASS | `.local/reports/target-guard-20261226.oweaA4/explicit.log`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0。另查 19 个实际运行的测试程序，时间均晚于本次刷新。 |
 | native PASS | 不适用：本变更只影响 Cargo 测试编译，不涉及原生应用交互。 |
 | archived | 否：待本次放行与提交后审计。 |
+
+### 归档前放行核对（2026-12-26）
+
+- 机器 + 独立评审放行，限本地工具。方案依据见节点 1。本项只对显式构建目录的测试入口负责，不启用目录共享。两项均无产品规格增量或原生交互，不替其他活动提案放行。
+- 节点 1 依据：`docs/specs/standing-decisions.md` 的共享目录决策和原待办（`0bc1a403:docs/backlog.md`）允许跑前刷新或测后核对。采用前者；19 个程序的测后时间核实只是本次佐证，不扩大承诺。
+- 独立评审：非作者 `assert-audit27` 在 `d71e77bb37bb2075e91a535fe36998f73018eb71` 的结论为 clean / merge。各自 5/5 个归档前任务已完成；提交后审计另记在下方，不计作前置证据。
+- 主仓证据目录 `.local/reports/engineering-close-20261226.TpCUOU/`：`review.md`、`prearchive.log`（`bash scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0）、`prearchive-steps/openspec-validate.log`（严格校验 40 项通过）。
+- `snapshot-review.log`：全库归档前检查 PASS，4 份增量、1 条 MODIFIED、51 段无静默丢失；两项已完成变更在队列各有唯一条目。本项为零增量，不把其他提案的四份规格算到本项。

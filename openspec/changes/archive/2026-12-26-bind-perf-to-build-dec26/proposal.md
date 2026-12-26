@@ -36,3 +36,11 @@
 | machine PASS | `.local/reports/perf-build-20261226.W6CQAs/final-quick.log`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0。另有四条正常路径与四个中止条件的合成对照。 |
 | native PASS | 不适用：本变更验证路径传递和失败传播，不修改采集合同；合成启动不属于真实产品测量。 |
 | archived | 否：待本次放行与提交后审计。 |
+
+### 归档前放行核对（2026-12-26）
+
+- 机器 + 独立评审放行，限本地工具。方案依据见节点 1。本项在测试重编保护之后独立核对，消费的是本轮 release 构建返回的程序；不改变性能口径。两项均无产品规格增量或原生交互，不替其他活动提案放行。
+- 节点 1 依据：`AGENTS.md`「可自决清单」允许修正有复现且不改产品设定的确定性缺陷；`docs/specs/perf-measurement.md`「前端构建」要求测量 release 产物。选择旧程序违背测量对象约定，本次只修正交接，不改阈值或授权。
+- 独立评审：非作者 `assert-audit27` 在 `d71e77bb37bb2075e91a535fe36998f73018eb71` 的结论为 clean / merge。各自 5/5 个归档前任务已完成；提交后审计另记在下方，不计作前置证据。
+- 主仓证据目录 `.local/reports/engineering-close-20261226.TpCUOU/`：`review.md`、`prearchive.log`（`bash scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0）、`prearchive-steps/openspec-validate.log`（严格校验 40 项通过）。
+- `snapshot-review.log`：全库归档前检查 PASS，4 份增量、1 条 MODIFIED、51 段无静默丢失；两项已完成变更在队列各有唯一条目。本项为零增量，不把其他提案的四份规格算到本项。
