@@ -8828,6 +8828,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         midTakeover = false;
         break;
       case "terminal":
+        // 进入快照可能失败或被取代。当前会话已有新结果时，重开应能读掉这次结果；
+        // 停止不是新结果，不能借此把尚未显示的旧回复当作已读。
+        if (event.kind !== "aborted") awaitingLiveTranscript = false;
         turnOpen = false;
         midTakeover = false;
         break;

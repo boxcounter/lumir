@@ -35,8 +35,8 @@ async function stubHarness(page: Page): Promise<void> {
         const switched = w.__holdSwitched && w.__resumeArgs.includes("live-2");
         // 切换会并发读取正文、思考档位和任务。三个调用共享同一个放行点。
         if (switched) {
-          w.__switchedSnapshot ??= new Promise<void>((resolve) => { w.__resolveSwitched = resolve; });
-          await w.__switchedSnapshot;
+          w.__switchedSnapshot ??= new Promise<boolean>((resolve) => { w.__resolveSwitched = resolve; });
+          if (await w.__switchedSnapshot) throw new Error("合成快照读取失败");
         }
         return JSON.stringify({
           session_token: switched ? 2 : 5,
@@ -144,8 +144,9 @@ for (const terminal of ["done", "error"] as const) {
   }
 }
 
-for (const first of ["snapshot", "pane"] as const) {
-  test(`已读归属：切入未读会话后收起，${first} 先到不等于已经查看`, async ({ page }) => {
+for (const first of ["snapshot", "pane", "reject"] as const) {
+  const order = { snapshot: "快照先到", pane: "面板先打开", reject: "快照失败后收到新回复" }[first];
+  test(`已读归属：切入未读会话后收起，${order}，只在内容上屏时清除`, async ({ page }) => {
     await openBoundPane(page);
     const toggle = page.locator(".lumir-hp-toggle");
     const sessions = page.locator(".lumir-hp-session");
@@ -158,8 +159,8 @@ for (const first of ["snapshot", "pane"] as const) {
     await expect.poll(() => page.evaluate(() => typeof (window as any).__resolveSwitched)).toBe("function");
     await page.keyboard.press("Meta+Shift+A");
     await expect(toggle).toBeVisible();
-    const release = () => page.evaluate(() => (window as any).__resolveSwitched());
-    if (first === "snapshot") await release();
+    const release = (reject = false) => page.evaluate((fail) => (window as any).__resolveSwitched(fail), reject);
+    if (first !== "pane") await release(first === "reject");
     await expect(toggle).toHaveAttribute("data-activity", "reply");
     await toggle.click();
     if (first === "pane") {
@@ -169,7 +170,22 @@ for (const first of ["snapshot", "pane"] as const) {
       await sessions.click();
       await release();
     }
-    await expect(page.getByText("切入的会话正文", { exact: true })).toBeVisible();
+    if (first === "reject") {
+      // 读取失败不表示已查看。旧快照失败也不能挡住后续实际到达的新回复。
+      await sessions.click();
+      await expect(target).toHaveClass(/is-unread/);
+      await sessions.click();
+      await page.locator(".lumir-hp-composer .cm-content").fill("继续");
+      await page.locator(".lumir-hp-send").click();
+      await expect(page.locator(".lumir-hp-stop")).toBeVisible();
+      await page.keyboard.press("Meta+Shift+A");
+      await expect(toggle).toBeVisible();
+      await fire(page, { type: "text_chunk", session_token: 2, text: "新一轮回复" });
+      await fire(page, { type: "done", session_token: 2 });
+      await expect(toggle).toHaveAttribute("data-activity", "reply");
+      await toggle.click();
+    }
+    await expect(page.getByText(first === "reject" ? "新一轮回复" : "切入的会话正文", { exact: true })).toBeVisible();
     await sessions.click();
     await expect(target).toHaveClass(/is-current/);
     await expect(target.locator(".lumir-hp-sesspop-st")).toHaveText("已完成");
