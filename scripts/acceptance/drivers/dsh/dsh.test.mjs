@@ -1274,3 +1274,68 @@ test("scroll / type_text 的坐标形态：投递前截图重试，输入各只�
   assert.equal(typed.count("getScreenshot"), 2);
   assert.equal(typed.count("click:point"), 1, "type_text 的聚焦点击只投一次");
 });
+
+// 只运行参数和目录装配。拦截客户端构造，另把可执行路径钉到不存在的测试文件。
+test("独立验收启动：不覆盖已有配置、不写个人 home，失败只清理自建目录", async t => {
+  const fs = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "driver-home-test-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bin = fileURLToPath(new URL("./bin.mjs", import.meta.url));
+  const client = new URL("./dsh-client.mjs", import.meta.url).href;
+  const fake = [
+    `import { DshClient } from ${JSON.stringify(client)};`,
+    `import { readdirSync } from "node:fs";`,
+    `DshClient.start = async ({env, args}) => {`,
+    `  console.log(JSON.stringify({args,home:env.DSH_HOME,files:readdirSync(env.DSH_HOME),workspace:env.DSH_CUA_WORKSPACE}));`,
+    `  if (env.TEST_OK === "1") return { stop: async () => {} };`,
+    `  throw Error("FAKE_INITIALIZE_ONLY");`,
+    `};`,
+  ].join("\n");
+  function run(extra = {}) {
+    const result = spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(fake), bin, "mcp"], {
+      cwd: root, timeout: 6000, encoding: "utf8",
+      env: { HOME: root, TMPDIR: root, PATH: "", LUMIR_DSH_BIN: join(root, "no-such-bin"), ...extra },
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, extra.TEST_OK === "1" ? 0 : 2, result.stderr);
+    return result;
+  }
+  const existing = join(root, "existing");
+  const manifest = join(existing, "profiles", "cua-mcp", "package.json");
+  fs.mkdirSync(join(existing, "profiles", "cua-mcp"), { recursive: true });
+  const marker = JSON.stringify({ name: "synthetic-only" });
+  fs.writeFileSync(manifest, marker);
+  const link = join(root, "alias");
+  const empty = join(root, "empty");
+  fs.mkdirSync(empty);
+  fs.symlinkSync(empty, link, "dir");
+  for (const home of [existing, join(root, ".dsh"), join(root, ".dsh", "child"), link, "relative", ""]) {
+    const bad = run({ LUMIR_DSH_HOME: home });
+    assert.equal(fs.readFileSync(manifest, "utf8"), marker);
+    assert.match(bad.stderr, /LUMIR_DSH_HOME/);
+    assert.equal(bad.stdout, "", "拒绝发生在客户端启动前");
+  }
+  assert.equal(fs.existsSync(join(root, ".dsh")), false);
+  const ws = join(root, "ws");
+  for (const home of [undefined, empty, join(root, "new-home")]) {
+    const trial = run(home ? { LUMIR_DSH_HOME: home, LUMIR_DSH_WORKSPACE: ws } : {});
+    assert.match(trial.stderr, /FAKE_INITIALIZE_ONLY/);
+    const got = JSON.parse(trial.stdout);
+    assert.deepEqual(got.args, ["--profile", "cua-mcp"]);
+    assert.deepEqual(got.files, [], "独立驱动不再自写模板");
+    if (home) { assert.equal(got.home, home); assert.equal(got.workspace, ws); }
+    assert.equal(fs.existsSync(got.home), !!home);
+    assert.equal(fs.existsSync(got.workspace), !!home);
+  }
+  const normal = JSON.parse(run({ TEST_OK: "1" }).stdout);
+  assert.equal(fs.existsSync(normal.home), false);
+  assert.equal(fs.existsSync(normal.workspace), false);
+  const conflict = run({ LUMIR_DSH_HOME: join(root, "nonexistent-parent", "home") });
+  assert.equal(conflict.stdout, "");
+  assert.equal(fs.existsSync(join(root, "nonexistent-parent")), false);
+  assert.deepEqual(fs.readdirSync(root).sort(), ["alias", "empty", "existing", "new-home", "ws"]);
+});

@@ -31,13 +31,8 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 - **给外部 harness / 脚本用**：`dsh --profile cua-mcp` —— 一个 MCP stdio server，暴露
   `cua_get_api_reference` / `cua_run_code` / `cua_reset`。每个 DSH 安装都自带该 profile bundle
   （`@deepseek-ai/dsh-cua-mcp`）；一条连接独占一个 Agent，程序里的 app / window 对象在多次调用之间保留。
-  **一次性前置**：该 profile 的 manifest 要先建一次（2026-12-06 复核本机 `~/.dsh/profiles/` 只有 `desktop` /
-  `headless` / `web`，没有 `cua-mcp`）：
-
-  ```sh
-  mkdir -p "${DSH_HOME:-$HOME/.dsh}/profiles/cua-mcp"
-  printf '%s\n' '{ "name": "dsh-profile-cua-mcp", "private": true, "dependencies": {}, "dsh": { "profile": { "bundles": ["@deepseek-ai/dsh-cua-mcp"] } } }' > "${DSH_HOME:-$HOME/.dsh}/profiles/cua-mcp/package.json"
-  ```
+  当前随附版本已内置 `cua-mcp` 模板，首次使用由 CLI 初始化，无需手工创建或覆盖用户配置。
+  这只说明安装包提供独立服务，不代表当前会话有权启动它。受限宿主按下文「升级后必做」先核对执行边界。
 
   环境变量：
 
@@ -63,8 +58,8 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
   驱动自己的环境变量（缺省都不需要设）：
 
   - `LUMIR_DSH_BIN`：dsh 可执行文件（缺省 PATH 上的 `dsh`，其次 app 包内路径）。
-  - `LUMIR_DSH_HOME`：Harness home。**缺省是驱动自建的临时目录**——驱动 MUST NOT 写 `~/.dsh`，
-    并自己在其中写 `profiles/cua-mcp/package.json`（只选 `@deepseek-ai/dsh-cua-mcp` 一个 bundle）。
+  - `LUMIR_DSH_HOME`：缺省由驱动自建临时目录；只有在需要保留试验配置时才指定专用空目录。
+    使用规范绝对路径、父目录已存在；目录本身可以尚未创建。已有配置、符号链接和个人 `~/.dsh` 不能作验收 home。
   - `LUMIR_DSH_WORKSPACE`：程序工作目录（缺省临时目录）。
   - `LUMIR_DSH_PERMISSION_MODE`：服务端沙箱档位，缺省 `danger-full-access`（无人值守不能被 approval 卡住）。
 

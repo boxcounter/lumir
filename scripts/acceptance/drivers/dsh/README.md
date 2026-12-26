@@ -19,12 +19,12 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 | 环境变量 | 缺省 | 含义 |
 |---|---|---|
 | `LUMIR_DSH_BIN` | PATH 上的 `dsh`，其次 app 包内路径 | dsh 可执行文件 |
-| `LUMIR_DSH_HOME` | 临时目录 | Harness home。**MUST NOT 写 `~/.dsh`**：驱动自己建临时 home 并写 profile manifest |
+| `LUMIR_DSH_HOME` | 临时目录 | 仅接受专用空目录，不得写入个人 `~/.dsh` |
 | `LUMIR_DSH_WORKSPACE` | 临时目录 | 程序工作目录（能力侧 `workspace-write` 的可写根） |
 | `LUMIR_DSH_PERMISSION_MODE` | `danger-full-access` | 服务端沙箱档位。缺省取这一档是因为无人值守不能被 approval 卡住 |
 
-驱动**不装插件、不改 DSH profile**：profile manifest 是驱动自己在临时 home 里写的那一份
-（`profiles/cua-mcp/package.json`，只选 `@deepseek-ai/dsh-cua-mcp` 一个 bundle）。
+驱动不装插件、不写 profile 清单。首次配置交给 DSH 随附的 `cua-mcp` 模板。显式指定的 home 必须位于个人配置之外，
+使用规范绝对路径、父目录须存在；目标目录可不存在或为空，不能复用已有配置。调用方提供的目录不由驱动删除。
 
 ## 会话内驱动（与独立驱动分开）
 

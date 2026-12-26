@@ -4,24 +4,29 @@
 //
 // 环境变量（DSH 专有细节，canonical 居所在 docs/process/harness/dsh.md）：
 //   LUMIR_DSH_BIN               dsh 可执行文件（缺省：PATH 上的 dsh，其次 app 包内路径）
-//   LUMIR_DSH_HOME              Harness home（缺省：临时目录；MUST NOT 写 ~/.dsh）
+//   LUMIR_DSH_HOME              独立空目录（缺省：临时目录；MUST NOT 写 ~/.dsh）
 //   LUMIR_DSH_WORKSPACE         程序工作目录（缺省：临时目录）
 //   LUMIR_DSH_PERMISSION_MODE   服务端沙箱档位（缺省 danger-full-access：无人值守不能被 approval 卡住）
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
 import { DshClient } from "./dsh-client.mjs";
 import { driverInfo } from "./info.mjs";
 import { serve } from "./server.mjs";
 
-const PROFILE_MANIFEST = {
-  name: "dsh-profile-cua-mcp",
-  private: true,
-  dependencies: {},
-  dsh: { profile: { bundles: ["@deepseek-ai/dsh-cua-mcp"] } },
-};
+// 只有临时、空白的 home 可以交给自动初始化。不要替调用者覆盖已有 profile。
+function dedicatedHome(dir) {
+  const fail = () => { throw new Error("LUMIR_DSH_HOME 必须是个人配置之外的独立空目录（规范绝对路径）"); };
+  if (!path.isAbsolute(dir) || path.resolve(dir) !== dir) fail();
+  const personal = path.join(realpathSync(homedir()), ".dsh");
+  if (dir === personal || dir.startsWith(personal + path.sep)) fail();
+  if (realpathSync(path.dirname(dir)) !== path.dirname(dir)) fail();
+  if (!existsSync(dir)) mkdirSync(dir, { mode: 0o700 });
+  if (realpathSync(dir) !== dir || readdirSync(dir).length !== 0) fail();
+  return dir;
+}
 
 const BUNDLED_DSH = "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh";
 
@@ -52,28 +57,35 @@ async function main() {
     process.exit(0);
   }
   const owned = [];
-  const home = env.LUMIR_DSH_HOME ?? mkdtempSync(path.join(tmpdir(), "lumir-dsh-home-"));
-  const workspace = env.LUMIR_DSH_WORKSPACE ?? mkdtempSync(path.join(tmpdir(), "lumir-dsh-ws-"));
-  if (!env.LUMIR_DSH_HOME) owned.push(home);
-  if (!env.LUMIR_DSH_WORKSPACE) owned.push(workspace);
-  mkdirSync(path.join(home, "profiles", "cua-mcp"), { recursive: true });
-  mkdirSync(workspace, { recursive: true });
-  writeFileSync(
-    path.join(home, "profiles", "cua-mcp", "package.json"),
-    JSON.stringify(PROFILE_MANIFEST, null, 2) + "\n",
-  );
-
-  const client = await DshClient.start({
-    bin,
-    args: ["--profile", "cua-mcp"],
-    env: {
-      ...env,
-      DSH_HOME: home,
-      DSH_CUA_CONSENT: "allow",
-      DSH_CUA_WORKSPACE: workspace,
-      DSH_PERMISSION_MODE: env.LUMIR_DSH_PERMISSION_MODE ?? "danger-full-access",
-    },
-  });
+  const temporary = prefix => {
+    const dir = mkdtempSync(path.join(tmpdir(), prefix));
+    owned.push(dir);
+    return dir;
+  };
+  const cleanup = () => {
+    for (const dir of owned) rmSync(dir, { recursive: true, force: true });
+  };
+  let client;
+  try {
+    const home = env.LUMIR_DSH_HOME === undefined ? temporary("lumir-dsh-home-") : dedicatedHome(env.LUMIR_DSH_HOME);
+    const workspace = env.LUMIR_DSH_WORKSPACE ?? temporary("lumir-dsh-ws-");
+    mkdirSync(workspace, { recursive: true });
+    // 由 CLI 首次加载时的内置模板创建 cua-mcp，不写第二份清单。
+    client = await DshClient.start({
+      bin,
+      args: ["--profile", "cua-mcp"],
+      env: {
+        ...env,
+        DSH_HOME: home,
+        DSH_CUA_CONSENT: "allow",
+        DSH_CUA_WORKSPACE: workspace,
+        DSH_PERMISSION_MODE: env.LUMIR_DSH_PERMISSION_MODE ?? "danger-full-access",
+      },
+    });
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
 
   const server = serve({
     input: process.stdin,
@@ -87,7 +99,7 @@ async function main() {
     closing = true;
     server.close();
     await client.stop().catch(() => {});
-    for (const dir of owned) rmSync(dir, { recursive: true, force: true });
+    cleanup();
     process.exit(0);
   };
   process.stdin.on("end", shutdown);
