@@ -1059,6 +1059,116 @@ test("file.has / file.jsonl 与 file.jsonlOutput 的分工：手写未转义片�
   assert.deepEqual(records.map((r) => r.ok), [false, true, true], `期望 [FAIL, PASS, PASS]，实际：${JSON.stringify(records)}`);
 });
 
+// 用原场景的末步骤判据判合成留存。输入取自模拟服务脚本和笔记，不从被测判据反推。
+async function exerciseRoundtrip(id, afterAbort) {
+  const root = tmpRoot(`read-roundtrip-${id}`);
+  useTmpEnv(root);
+  const scenario = await loadScenario(path.join(repoRoot(), "scripts/acceptance/scenarios", `${id}.md`));
+  const { responses } = JSON.parse(fs.readFileSync(scenario.config.harness.fixture, "utf8"));
+  const answered = responses.at(-1).text;
+  const model = responses.at(-2);
+  const [call] = model.tool_calls;
+  const file = JSON.parse(call.arguments).path;
+  assert.equal(file, "harness-note.md");
+  assert.equal(file, scenario.open);
+  const note = fs.readFileSync(path.join(fixturesDir(), file), "utf8").split("\n");
+  assert.equal(note.pop(), "");
+  assert.equal(note.length, 5);
+  const content = note.map((line, i) => `${i + 1}→${line}`).join("\n");
+  const full = { ok: true, path: file, from_line: 1, to_line: 5, total_lines: 5, truncated: false, content };
+  const pair = toolPair(call.id, call.name, full);
+  pair[0].arguments = call.arguments;
+  const request = messages => ({ kind: "llm_request", request: { messages } });
+  const response = (text, tool_calls) => ({ kind: "llm_response", text, tool_calls });
+  const original = [
+    { kind: "session_open" },
+    ...(afterAbort ? [request([]), response(responses[0].chunks[0], responses[0].tool_calls), { kind: "turn_aborted" }] : []),
+    request([]), response(model.text, model.tool_calls), request(pair), response(answered),
+  ];
+  const dir = path.join(root, "env/lumir/harness/sessions/synthetic");
+  fs.mkdirSync(dir, { recursive: true });
+  const expect = scenario.steps.at(-1).expect.filter(e => e.file);
+  assert.ok(expect.length > 0);
+  async function check(label, expected, change = () => {}) {
+    const log = structuredClone(original);
+    const msgs = log.at(-2).request.messages;
+    change(log, msgs, msgs[1]);
+    fs.writeFileSync(path.join(dir, "test.jsonl"), log.map(payload => JSON.stringify({ payload, ts: 1 })).join("\n"));
+    const result = await drive(root, { steps: [{ name: label, expect }] });
+    assert.equal(result.records.length, expect.length);
+    assert.equal(result.status, expected, `${label}：${JSON.stringify(result.records)}`);
+  }
+  await check("正常往返", "PASS");
+  await check("错编号", "FAIL", (_r, _m, output) => { output.call_id = "other"; });
+  await check("回送缺失", "FAIL", (_r, msgs) => msgs.pop());
+  await check("次序倒置", "FAIL", (_r, msgs) => msgs.reverse());
+  await check("重复回送", "FAIL", (_r, msgs, output) => msgs.push(output));
+  await check("内嵌的正确值不能掩盖失败", "FAIL", (_r, _m, output) => {
+    output.output = JSON.stringify({ ok: false, nested: full });
+  });
+  await check("另一调用的完整结果", "FAIL", (_r, msgs, output) => {
+    output.output = JSON.stringify({ ok: false });
+    msgs.push(...toolPair("other", call.name, full));
+  });
+  await check("错误参数", "FAIL", (_r, msgs) => { msgs[0].arguments = JSON.stringify({ path: file, limit: 3 }); });
+  await check("响应错绑", "FAIL", log => { log.at(-3).tool_calls[0].id = "other"; });
+  await check("提前回送", "FAIL", (log, msgs) => log[1].request.messages.push(...msgs.splice(0)));
+  await check("回答后才回送", "FAIL", log => log.push(...log.splice(-2, 1)));
+  await check("错误回答", "FAIL", log => { log.at(-1).text = "另一条回答"; });
+  if (afterAbort) await check("中断事件丢失", "FAIL", log => log.splice(3, 1));
+  for (const bad of [
+    { ok: false }, { path: "other.md" }, { content: `1→${scenario.marker}` },
+    { truncated: true }, { from_line: 2 }, { to_line: 4 }, { total_lines: 6 },
+    { content: content.replace(note[3], "已改变的中间行") },
+  ]) {
+    await check(`结果不符 ${JSON.stringify(bad)}`, "FAIL", (_r, _m, output) => {
+      output.output = JSON.stringify({ ...full, ...bad });
+    });
+  }
+  await check("字段换序不改变含义", "PASS", (log, msgs, output) => {
+    msgs[1] = { type: output.type, output: output.output, call_id: output.call_id };
+    log[log.length - 1] = { text: answered, kind: "llm_response" };
+  });
+}
+
+test("读文件往返：单次调用的实际回送与回答", () => exerciseRoundtrip("71-harness-tool-loop-read", false));
+test("读文件往返：中断之后的下一问必须另有正确回送", () => exerciseRoundtrip("104-harness-stop-immediacy", true));
+
+test("读文件往返：续问后仍保留首片，已取消的内容不能迟到", async () => {
+  const root = tmpRoot("read-follow-up");
+  useTmpEnv(root);
+  const sc = await loadScenario(path.join(repoRoot(), "scripts/acceptance/scenarios/104-harness-stop-immediacy.md"));
+  const { responses } = JSON.parse(fs.readFileSync(sc.config.harness.fixture, "utf8"));
+  const [first, middle, last] = responses[0].chunks;
+  const expect = sc.steps.at(-1).expect.filter(e => e.ax);
+  const run = async (kept, late = "") => {
+    const text = [kept, "已停止", '- [1] AXStaticText = "vault_read"', `- [2] AXButton (${sc.open})`,
+      responses.at(-1).text, late].join("\n");
+    const { status } = await drive(root, { steps: [{ name: "续问终态", expect }] }, { cu: { state: async () => ({ text }) } });
+    return status;
+  };
+  assert.equal(await run(first), "PASS");
+  assert.equal(await run(""), "FAIL");
+  for (const late of [middle, last]) assert.equal(await run(first, late), "FAIL");
+});
+
+test("读文件往返：单次读取必须明确调用、轮次、应答和受限原件", () => {
+  const valid = { callId: "a", afterAbort: false, answer: "done" };
+  const spec = { tool: "vault_read", has: { ok: true, path: "harness-note.md", truncated: false }, singleRead: valid };
+  const problems = jsonlOutput => checkScenario({ id: "read-shape", item: 0,
+    steps: [{ name: "字段校验", expect: [{ file: { path: "log.jsonl", jsonlOutput } }] }],
+  });
+  assert.deepEqual(problems(spec), []);
+  for (const bad of [
+    ...[null, {}, { ...valid, callId: "" }, { ...valid, afterAbort: "false" }, { ...valid, answer: "" },
+      { ...valid, ordre: 2 }].map(singleRead => ({ ...spec, singleRead })),
+    { ...spec, tool: "other" }, { ...spec, has: { ...spec.has, path: "../x.md" } },
+    { ...spec, has: { ...spec.has, truncated: true } }, { ...spec, has: { ...spec.has, ok: false } },
+  ]) {
+    assert.ok(problems(bad).some(p => p.includes("singleRead")), JSON.stringify(bad));
+  }
+});
+
 test("ax / file 的 has·not 写数组即报 problem（数组只有 waitFor.has 支持）", () => {
   const errs = (expect) => checkScenario({ id: "array-has", item: 0, steps: [{ name: "校验", expect: [expect] }] });
   assert.ok(
