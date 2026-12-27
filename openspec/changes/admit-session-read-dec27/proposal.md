@@ -20,3 +20,9 @@
 ## Impact
 
 只改会话验收工具、相关测试与说明，无产品规格增量。实机仍须另行明确交接，仅在符合授权条件的会话中执行，实机证据未齐不归档。
+
+## 本地归档前对账
+
+- 节点 1 依据见开头；无产品规格增量。只读合成笔记在专用副本监督下通过。首次实测与中断保护后的同指纹复测均有证据，不附带停止续问或其他场景准入。
+- 两项工具的最近共同受测提交 `892ce737d0bfb67c1d947a2204188e9e51cb4139`。主仓 `.local/reports/session-guard-20261227.R6obkG/final-verification.log`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0。`71-harness-tool-loop-read` 实机证据：`.local/acceptance/session-EPlswF/results/71-harness-tool-loop-read/status.txt`。
+- 状态：实现已提交，机器与本项正常实机验收通过。未发布（无打包任务）。只在任务分支核对本地归档，不合并或推送。交接核对及归档审计材料保存在主仓 `.local/reports/session-close-20261227.qAFxhU/`。
