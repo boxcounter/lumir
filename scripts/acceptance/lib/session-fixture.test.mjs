@@ -138,6 +138,40 @@ test("中断保护：并发接管只成功一次；记录移位后不把多链�
   assert.equal(readFileSync(file, "utf8"), cur.round.value);
 });
 
+test("中断保护：额外写入可改变原件和硬链接，但不能覆盖私有原值或授权恢复", async t => {
+  const { link } = await import("node:fs/promises");
+  const { file, env, pending } = isolationSample(t);
+  await writeBundleIsolation({ tokenFile: file, env: env("original") });
+  const original = readFileSync(file, "utf8");
+  const backup = path.join(pending, "token");
+  await assert.rejects(takeoverIsolationToken(file, env("one"), { link: async (src, dst) => {
+    await link(src, dst);
+    if (dst === backup) await writeBundleIsolation({ tokenFile: file, env: env("external") });
+  } }), /改写/);
+  for (const p of [file, backup]) assert.equal(readFileSync(p, "utf8"), env("external") + "\n");
+  const prior = path.join(pending, "prior");
+  assert.equal(readFileSync(prior, "utf8"), original);
+  assert.notEqual(lstatSync(prior).ino, lstatSync(backup).ino);
+  assert.equal(lstatSync(prior).mode & 0o077, 0);
+  await assert.rejects(takeoverIsolationToken(file, env("two")), /未完成/);
+  assert.equal(readFileSync(file, "utf8"), env("external") + "\n");
+});
+
+test("中断保护：独立留证被替换后不还原、不删除、不外泄内容", async t => {
+  const { dir, file, env, pending } = isolationSample(t);
+  writeFileSync(file, env("original"));
+  const held = await takeoverIsolationToken(file, env("one"));
+  const prior = path.join(pending, "prior");
+  assert.equal(readFileSync(prior, "utf8"), env("original"));
+  const external = path.join(dir, "external");
+  writeFileSync(external, "untrusted-value");
+  renameSync(external, prior);
+  await assert.rejects(held.restore(), e => /替换/.test(e.message) && !e.message.includes("untrusted-value"));
+  assert.equal(readFileSync(prior, "utf8"), "untrusted-value");
+  assert.equal(readFileSync(held.backupPath, "utf8"), env("original"));
+  assert.equal(readFileSync(file, "utf8"), held.round.value);
+});
+
 test("中断保护：原标记刚还原又被改写时不得解除记录", async t => {
   const { unlink } = await import("node:fs/promises");
   for (const prior of [true, false]) {

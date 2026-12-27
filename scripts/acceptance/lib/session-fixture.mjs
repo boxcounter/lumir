@@ -6,10 +6,9 @@
 // **不启动、不控制任何应用**。
 //
 // 硬约束：
-//   1. 隔离 token（BUNDLE_ISOLATION_TOKEN = /tmp/lumir-acceptance-isolate）是全机共享的旧标记：接管前
-//      用 lstat 查它是普通文件、非符号链接、本人所有、单行绝对路径且落在验收布局；**硬链接**一份私有
-//      备份保留原 inode/权限，原子改名写入本轮内容；退出前复核当前标记仍是本轮的 inode+内容，
-//      第三方替换则不触碰、保留备份并报位置（不打印旧内容）。
+//   1. 接管共享标记前检查未完成记录及原件归属；持锁排他建立记录。硬链接保留原文件，
+//      另存一份私有标记原值供核对。还原只用经复核的原件，不从原值副本猜测恢复。
+//      身份、链接数或内容不符时保留现场；核实还原后才解除记录。详见 takeoverIsolationToken。
 //   2. 全部构建元数据核验只用**绝对工具路径**（PTC 无 PATH）；签名须 codesign --verify --strict。
 //   3. verify() 只复核轻量标记（token 的 inode+内容、vault 的 lstat dev/ino、bundle id），
 //      **不重读巨型 Mach-O 二进制**。
@@ -336,13 +335,14 @@ export async function assertSessionIsolationReady(tokenFile = BUNDLE_ISOLATION_T
 }
 
 // 原子接管。私有目录本身表示未完成（空目录也算）；next 硬链接绑定本轮标记，
-// token 保留旧原件。只有本轮还原并复核成功后才能解除记录，绝不递归删未知文件。
+// token 保留旧原件，prior 仅留存旧值。核实还原后才解除记录，绝不递归删未知文件。
 export async function takeoverIsolationToken(tokenFile, value, {
   lstat = lstatP, readFile = readFileP, writeFile = writeFileP,
   rename = renameP, unlink = unlinkP, link = linkP,
 } = {}) {
   const pending = pendingDirectory(tokenFile);
   const next = path.join(pending, "next");
+  const prior = path.join(pending, "prior");
   const staged = path.join(pending, "staged");
   const content = `${value}\n`;
   assertTokenLayout(content, { tokenFile });
@@ -377,16 +377,25 @@ export async function takeoverIsolationToken(tokenFile, value, {
     }
   };
 
+  const writePrivate = async (file, text) => {
+    await writeFile(file, text, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    const stat = await lstat(file);
+    assertTokenStat(stat, { tokenFile: file });
+    if (stat.mode & 0o077) throw new InfraError("隔离记录权限异常，保留现场");
+    await checkFile(file, stat, text, 1);
+    return stat;
+  };
+
   // 从此处至还原完成，任何异常都留下记录；后来者无权替本轮猜测清理进度。
   await checkDirectory([]);
-  await writeFile(next, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
-  const current = await lstat(next);
-  assertTokenStat(current, { tokenFile: next });
-  await checkFile(next, current, content, 1);
+  // 其他写入者原地写标记时，硬链接也会变。单独保存已核验的那一行，不复制其指向的配置。
+  const snapshot = original && await writePrivate(prior, originalText);
+  const current = await writePrivate(next, content);
   if (original) {
     await link(next, staged);
     await link(tokenFile, backupPath);
-    await checkDirectory(["next", "staged", "token"]);
+    await checkDirectory(["next", "prior", "staged", "token"]);
+    await checkFile(prior, snapshot, originalText, 1);
     await checkFile(staged, current, content, 2);
     await checkFile(backupPath, original, originalText, original.nlink + 1);
     await checkFile(tokenFile, original, originalText, original.nlink + 1);
@@ -396,8 +405,11 @@ export async function takeoverIsolationToken(tokenFile, value, {
   }
 
   const verify = async () => {
-    await checkDirectory(hadLegacy ? ["next", "token"] : ["next"]);
-    if (original) await checkFile(backupPath, original, originalText, original.nlink);
+    await checkDirectory(hadLegacy ? ["next", "prior", "token"] : ["next"]);
+    if (original) {
+      await checkFile(prior, snapshot, originalText, 1);
+      await checkFile(backupPath, original, originalText, original.nlink);
+    }
     await checkFile(next, current, content, 2);
     await checkFile(tokenFile, current, content, 2);
   };
@@ -409,10 +421,16 @@ export async function takeoverIsolationToken(tokenFile, value, {
     await verify();
     if (original) await rename(backupPath, tokenFile);
     else await unlink(tokenFile);
-    await checkDirectory(["next"]);
+    await checkDirectory(hadLegacy ? ["next", "prior"] : ["next"]);
     await checkFile(next, current, content, 1);
     await checkRestored();
     await unlink(next);
+    if (original) {
+      await checkDirectory(["prior"]);
+      await checkRestored();
+      await checkFile(prior, snapshot, originalText, 1);
+      await unlink(prior);
+    }
     await checkDirectory([]);
     await checkRestored();
     await rmdir(pending);
