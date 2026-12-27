@@ -26,3 +26,9 @@
 - 节点 1 依据见开头；无产品规格增量。只读合成笔记在专用副本监督下通过。首次实测与中断保护后的同指纹复测均有证据，不附带停止续问或其他场景准入。
 - 两项工具的最近共同受测提交 `892ce737d0bfb67c1d947a2204188e9e51cb4139`。主仓 `.local/reports/session-guard-20261227.R6obkG/final-verification.log`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0。`71-harness-tool-loop-read` 实机证据：`.local/acceptance/session-EPlswF/results/71-harness-tool-loop-read/status.txt`。
 - 状态：实现已提交，机器与本项正常实机验收通过。未发布（无打包任务）。只在任务分支核对本地归档，不合并或推送。交接核对及归档审计材料保存在主仓 `.local/reports/session-close-20261227.qAFxhU/`。
+
+### 节点 2 归档放行（2026-12-27）
+
+- 机器 + 独立评审放行。节点 1 见开头，任务 7/7。归档前提交 `ceec3183bf78520c0fbcb03306577f2f6bd9431d`，非作者 clean / merge。读取接入的原复核、隔离保护后续两轮复核和本次五份跟踪资料的核对共同覆盖当前版本。
+- 主仓 `.local/reports/session-close-20261227.qAFxhU/`：`归档前复核.md`、`review-tip-scope.log` 及 `pre-archive.log`。严格校验 44 项；全库 4 份增量、1 条 MODIFIED、51 段无静默丢失；两项跟踪各唯一。本项无规格增量，两项之间无规格顺序依赖。
+- 归档前状态：否，待包装器移动、提交和逐项审计；未发布。
