@@ -12,11 +12,12 @@ import path from "node:path";
 import test from "node:test";
 
 import { assertSessionBundleId } from "../build-bundle.mjs";
-import { BUNDLE_ISOLATION_TOKEN, fixturesDir } from "./app.mjs";
+import { BUNDLE_ISOLATION_TOKEN, fixturesDir, writeBundleIsolation } from "./app.mjs";
 import { NO_STARTUP_FOCUS_ENV } from "./delivery.mjs";
 import {
   SESSION_ENV_KEYS,
   assertSessionBundle,
+  assertSessionIsolationReady,
   assertTokenLayout,
   assertTokenStat,
   isAcceptanceEnvLayout,
@@ -88,6 +89,131 @@ test("assertTokenStat：普通文件本人所有通过，符号链接/目录/他
 });
 
 // ── token 硬链接接管与还原 ───────────────────────────────────────────────────────
+
+// 与机器共享的标记无关：每个用例各有私有父目录。新一次尝试不持有上一次的 JS 对象。
+function isolationSample(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), "session-guard-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "token");
+  const env = name => path.join(dir, ".local", "acceptance", name, "env");
+  return { dir, file, env, pending: `${file}.session-pending` };
+}
+
+test("中断保护：只读检查不建记录，干净的新旧初态可连续运行", async t => {
+  for (const prior of [true, false]) {
+    const { file, env, pending } = isolationSample(t);
+    const old = env("session-ABC123"); // 合法的独立入口也可能使用这个名字。
+    if (prior) await writeBundleIsolation({ tokenFile: file, env: old });
+    const ino = prior && lstatSync(file).ino;
+    for (const batch of ["one", "two"]) {
+      await assertSessionIsolationReady(file);
+      assert.equal(existsSync(pending), false);
+      const cur = await takeoverIsolationToken(file, env(batch));
+      await assert.rejects(assertSessionIsolationReady(file), /未完成/);
+      await cur.verify();
+      await cur.restore();
+      assert.equal(existsSync(pending), false);
+      assert.equal(existsSync(file), prior);
+      if (prior) {
+        assert.equal(lstatSync(file).ino, ino);
+        assert.equal(readFileSync(file, "utf8"), old + "\n");
+      }
+    }
+    await assertSessionIsolationReady(file);
+  }
+});
+
+test("中断保护：并发接管只成功一次；记录移位后不把多链接标记认作原件", async t => {
+  const { file, env, pending } = isolationSample(t);
+  const attempts = await Promise.allSettled(["one", "two"].map(n => takeoverIsolationToken(file, env(n))));
+  const winners = attempts.filter(r => r.status === "fulfilled");
+  assert.equal(winners.length, 1);
+  const cur = winners[0].value;
+  await cur.verify();
+  renameSync(pending, pending + "-aside");
+  await assert.rejects(cur.verify());
+  await assert.rejects(cur.restore());
+  await assert.rejects(assertSessionIsolationReady(file), /链接/);
+  await assert.rejects(takeoverIsolationToken(file, env("three")), /链接/);
+  assert.equal(readFileSync(file, "utf8"), cur.round.value);
+});
+
+test("中断保护：原标记刚还原又被改写时不得解除记录", async t => {
+  const { unlink } = await import("node:fs/promises");
+  for (const prior of [true, false]) {
+    const { file, env, pending } = isolationSample(t);
+    if (prior) writeFileSync(file, env("prior"));
+    const held = await takeoverIsolationToken(file, env("one"), { unlink: async p => {
+      await unlink(p);
+      if (p === path.join(pending, "next")) writeFileSync(file, env("other"));
+    } });
+    await assert.rejects(held.restore());
+    assert.equal(readFileSync(file, "utf8"), env("other"));
+    await assert.rejects(takeoverIsolationToken(file, env("two")), /未完成/);
+  }
+});
+
+test("中断保护：进程退出后即使换了会话，锁内仍拒绝再次接管", async t => {
+  const { spawnSync } = await import("node:child_process");
+  const module = new URL("./session-fixture.mjs", import.meta.url).href;
+  for (const prior of [true, false]) {
+    const { dir, file, env } = isolationSample(t);
+    if (prior) writeFileSync(file, env("session-ABC123") + "\n");
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", [
+      `import { takeoverIsolationToken } from ${JSON.stringify(module)};`,
+      "await takeoverIsolationToken(process.argv[1], process.argv[2]);",
+      "process.exit(86);", // 只结束此用例自身，模拟来不及执行 finally。
+    ].join("\n"), file, env("interrupted")], { encoding: "utf8", timeout: 15000 });
+    assert.equal(child.status, 86, child.stderr);
+    const held = lstatSync(file);
+    assert.equal(readFileSync(file, "utf8"), env("interrupted") + "\n");
+    const { deps, events } = stubDeps(dir, { overrides: { tokenFile: file, takeoverToken: takeoverIsolationToken } });
+    const args = { sessionRoot: path.dirname(env("next")), appPath: "/mock/Test.app", bundleId: SESSION_ID,
+      scenario: { id: "07c-external-reload" } };
+    await assert.rejects(withSessionFixtureImpl(args, () => assert.fail("不得进入应用阶段"), deps), /未完成|待核实/);
+    assert.deepEqual(events, ["lock", "unlock"]);
+    assert.equal(lstatSync(file).ino, held.ino);
+    assert.equal(readFileSync(file, "utf8"), env("interrupted") + "\n");
+  }
+});
+
+test("中断保护：不可用的记录、未知文件和旧版备份都原样保留", async t => {
+  for (const kind of ["file", "link", "dir", "old"]) {
+    const { dir, file, env, pending } = isolationSample(t);
+    const target = kind === "old" ? path.join(dir, ".lumir-isolation-backup-Ab0cd9") : pending;
+    writeFileSync(file, env("prior"));
+    if (kind === "link") symlinkSync(file, target);
+    else if (kind === "file") writeFileSync(target, "untrusted");
+    else mkdirSync(target);
+    const original = lstatSync(target);
+    await assert.rejects(takeoverIsolationToken(file, env("next")), /未完成|待核实/);
+    assert.equal(lstatSync(target).ino, original.ino);
+    assert.equal(readFileSync(file, "utf8"), env("prior"));
+  }
+});
+
+test("中断保护：原件、记录或本轮标记被换后不覆盖，不删除现场", async t => {
+  for (const kind of ["backup", "content", "directory", "extra", "token", "missing"]) {
+    const { dir, file, env, pending } = isolationSample(t);
+    if (kind !== "missing") writeFileSync(file, env("prior"));
+    const cur = await takeoverIsolationToken(file, env("one"));
+    const foreign = path.join(dir, "external");
+    writeFileSync(foreign, env("other"));
+    if (kind === "backup") renameSync(foreign, cur.backupPath);
+    if (kind === "content") writeFileSync(cur.backupPath, env("other"));
+    if (kind === "directory") { renameSync(pending, pending + "-aside"); mkdirSync(pending); }
+    if (kind === "extra") writeFileSync(path.join(pending, "unknown"), "untrusted");
+    if (kind === "token" || kind === "missing") renameSync(foreign, file);
+    const held = lstatSync(file);
+    await assert.rejects(cur.restore());
+    assert.equal(lstatSync(file).ino, held.ino);
+    assert.equal(readFileSync(file, "utf8"), kind === "token" || kind === "missing" ? env("other") : env("one") + "\n");
+    assert.ok(existsSync(pending));
+    if (kind === "extra") assert.equal(readFileSync(path.join(pending, "unknown"), "utf8"), "untrusted");
+    if (kind === "backup" || kind === "content") assert.equal(readFileSync(cur.backupPath, "utf8"), env("other"));
+    await assert.rejects(takeoverIsolationToken(file, env("two")), /未完成|待核实/);
+  }
+});
 
 test("接管时获取新文件身份失败：不能把共享标记留在无人负责的新值", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "lumir-session-lstat-"));
@@ -342,6 +468,7 @@ function stubDeps(tmp, { overrides = {} } = {}) {
       takeoverToken: async (tf, v) => {
         events.push(`token:${path.basename(v)}`);
         return {
+          verify: async () => {},
           restore: async () => events.push("token-restore"),
           round: { dev: 1, ino: 2, value: `${v}\n` },
         };

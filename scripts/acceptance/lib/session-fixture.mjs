@@ -20,10 +20,10 @@ import {
   lstat as lstatP,
   realpath,
   readdir,
-  mkdtemp as mkdtempP,
+  mkdir,
   readFile as readFileP,
   rename as renameP,
-  rm as rmP,
+  rmdir,
   unlink as unlinkP,
   writeFile as writeFileP,
 } from "node:fs/promises";
@@ -307,96 +307,120 @@ export function restoreEnv(saved, envObject = process.env) {
   }
 }
 
-/**
- * 原子接管隔离 token：
- *   - 读旧标记（lstat 查普通文件、非符号链接、本人所有、单行验收布局），**硬链接**到私有临时目录
- *     保留原 inode/权限（不能靠文本改写还原——那会丢原 inode/权限）；
- *   - 原子改名写入本轮内容，并记录本轮 inode（lstat 的 dev/ino）与内容；
- *   - 返回 { hadLegacy, backupPath, round, restore }。restore() 退出前复核当前标记仍是本轮的
- *     inode+内容：仍是则原子改回原文件（旧标记不存在则删除我们写的这份）；被第三方替换则**不触碰**、
- *     保留备份并报位置（不打印旧内容）。
- * fs 原语可注入（自测用临时 token 路径，不碰真实 /tmp/lumir-acceptance-isolate）。
- */
-export async function takeoverIsolationToken(
-  tokenFile,
-  value,
-  {
-    lstat = lstatP,
-    readFile = readFileP,
-    writeFile = writeFileP,
-    rename = renameP,
-    unlink = unlinkP,
-    link = linkP,
-    mkdtemp = mkdtempP,
-    rm = rmP,
-  } = {},
-) {
-  let original;
-  try {
-    const st = await lstat(tokenFile);
-    assertTokenStat(st, { tokenFile });
-    const raw = await readFile(tokenFile, "utf8");
-    assertTokenLayout(raw, { tokenFile });
-    original = { dev: st.dev, ino: st.ino, content: raw };
-  } catch (e) {
-    if (e?.code !== "ENOENT") throw e;
-  }
-  const hadLegacy = original !== undefined;
+const pendingDirectory = tokenFile => `${tokenFile}.session-pending`;
 
-  // 身份和备份都在切换前取好；rename 一旦成功，必须能直接返回还原句柄。
-  const backupDir = await mkdtemp(path.join(path.dirname(tokenFile), ".lumir-isolation-backup-"));
-  const backupPath = hadLegacy ? path.join(backupDir, "token") : null;
-  const staged = path.join(backupDir, "staged");
+async function lookupToken(file, lstat) {
+  try { return await lstat(file); }
+  catch (e) { if (e.code !== "ENOENT") throw e; }
+}
+
+// 只读预检不是授权：正式接管仍须持全机锁复查，且 mkdir 排他建本次记录。
+// 上版中断可能只留下随机备份目录。只辨认保留名称，不遍历其内容、不猜测旧值。
+export async function assertSessionIsolationReady(tokenFile = BUNDLE_ISOLATION_TOKEN, lstat = lstatP) {
+  let entries;
+  try {
+    entries = await readdir(path.dirname(tokenFile));
+  } catch (cause) {
+    throw new InfraError("无法确认隔离记录，拒绝接管", { cause });
+  }
+  if (await lookupToken(pendingDirectory(tokenFile), lstat) || entries.some(name => /^\.lumir-isolation-backup-[A-Za-z0-9]{6}$/.test(name))) {
+    throw new InfraError("存在未完成或待核实的会话隔离记录，拒绝接管；保留原标记与备份，不自动清理");
+  }
+  const original = await lookupToken(tokenFile, lstat);
+  if (original) {
+    assertTokenStat(original, { tokenFile });
+    // 接管中的标记还有一份私有链接。即使记录目录被移走，也不能把它当作独立的旧值。
+    if (original.nlink !== 1) throw new InfraError("隔离标记另有硬链接，归属待核实，拒绝接管");
+  }
+  return original;
+}
+
+// 原子接管。私有目录本身表示未完成（空目录也算）；next 硬链接绑定本轮标记，
+// token 保留旧原件。只有本轮还原并复核成功后才能解除记录，绝不递归删未知文件。
+export async function takeoverIsolationToken(tokenFile, value, {
+  lstat = lstatP, readFile = readFileP, writeFile = writeFileP,
+  rename = renameP, unlink = unlinkP, link = linkP,
+} = {}) {
+  const pending = pendingDirectory(tokenFile);
+  const next = path.join(pending, "next");
+  const staged = path.join(pending, "staged");
   const content = `${value}\n`;
-  let round;
-  try {
-    await writeFile(staged, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
-    const st = await lstat(staged);
-    round = { dev: st.dev, ino: st.ino, value: content };
-    if (hadLegacy) {
-      await link(tokenFile, backupPath);
-      const saved = await lstat(backupPath);
-      const live = await lstat(tokenFile);
-      if (live.dev !== original.dev || live.ino !== original.ino ||
-          saved.dev !== original.dev || saved.ino !== original.ino || await readFile(backupPath, "utf8") !== original.content) {
-        throw new InfraError("接管前原隔离标记被替换，未提交");
-      }
-      await rename(staged, tokenFile);
-    } else {
-      // 原来没有文件，排他创建：其他执行者先写入时不得覆盖它。
-      await link(staged, tokenFile);
-    }
-  } catch (e) {
-    await rm(backupDir, { recursive: true, force: true });
-    throw e;
+  assertTokenLayout(content, { tokenFile });
+  const original = await assertSessionIsolationReady(tokenFile, lstat);
+  const lookup = file => lookupToken(file, lstat);
+  const hadLegacy = Boolean(original);
+  const backupPath = hadLegacy ? path.join(pending, "token") : null;
+  let originalText;
+  if (original) {
+    originalText = await readFile(tokenFile, "utf8");
+    assertTokenLayout(originalText, { tokenFile });
   }
 
-  const restore = async () => {
-    // 先核文件身份；第三方换成链接、目录或已删除时不读入替代文件。
-    const cur = await lstat(tokenFile).catch((e) => {
-      if (e.code !== "ENOENT") throw e;
-      return null;
-    });
-    const ours = cur?.dev === round.dev && cur.ino === round.ino && (await readFile(tokenFile, "utf8")) === round.value;
-    if (ours) {
-      if (!hadLegacy) {
-        await unlink(tokenFile);
-      } else {
-        await rename(backupPath, tokenFile);
-      }
-      await rm(backupDir, { recursive: true, force: true });
-      return { restored: true };
+  try {
+    await mkdir(pending, { mode: 0o700 });
+  } catch (cause) {
+    throw new InfraError("无法排他建立会话隔离记录，已有记录或目录待核实", { cause });
+  }
+  const owner = await lstat(pending);
+  const same = (a, b) => a && a.dev === b.dev && a.ino === b.ino && a.uid === b.uid && a.mode === b.mode;
+  const checkDirectory = async names => {
+    if (!owner.isDirectory() || owner.uid !== process.getuid() || (owner.mode & 0o077) !== 0 ||
+        !same(await lookup(pending), owner) || !isDeepStrictEqual((await readdir(pending)).sort(), names)) {
+      throw new InfraError("会话隔离记录被替换或含未知条目，保留现场");
     }
-    if (!hadLegacy) {
-      await rm(backupDir, { recursive: true, force: true });
-      throw new InfraError("隔离 token 在退出前被外部替换，且本轮无旧标记可还原：本轮读数作废");
+  };
+  const checkFile = async (file, expected, text, links) => {
+    const actual = await lookup(file);
+    if (!same(actual, expected) || !actual.isFile() || actual.nlink !== links ||
+        actual.mtimeMs !== expected.mtimeMs || await readFile(file, "utf8") !== text) {
+      throw new InfraError(`隔离 token 或备份已被外部替换或改写；保留现场 ${pending}`);
     }
-    throw new InfraError(
-      `隔离 token 在退出前被外部替换：不触碰第三方文件；原旧标记已保留在 ${backupPath}（内容不外泄）`,
-    );
   };
 
-  return { hadLegacy, backupPath, round, restore };
+  // 从此处至还原完成，任何异常都留下记录；后来者无权替本轮猜测清理进度。
+  await checkDirectory([]);
+  await writeFile(next, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
+  const current = await lstat(next);
+  assertTokenStat(current, { tokenFile: next });
+  await checkFile(next, current, content, 1);
+  if (original) {
+    await link(next, staged);
+    await link(tokenFile, backupPath);
+    await checkDirectory(["next", "staged", "token"]);
+    await checkFile(staged, current, content, 2);
+    await checkFile(backupPath, original, originalText, original.nlink + 1);
+    await checkFile(tokenFile, original, originalText, original.nlink + 1);
+    await rename(staged, tokenFile);
+  } else {
+    await link(next, tokenFile); // 原先没有：排他创建，绝不覆盖后来出现的文件。
+  }
+
+  const verify = async () => {
+    await checkDirectory(hadLegacy ? ["next", "token"] : ["next"]);
+    if (original) await checkFile(backupPath, original, originalText, original.nlink);
+    await checkFile(next, current, content, 2);
+    await checkFile(tokenFile, current, content, 2);
+  };
+  const checkRestored = async () => {
+    if (original) await checkFile(tokenFile, original, originalText, original.nlink);
+    else if (await lookup(tokenFile)) throw new InfraError("隔离标记重新出现，保留现场");
+  };
+  const restore = async () => {
+    await verify();
+    if (original) await rename(backupPath, tokenFile);
+    else await unlink(tokenFile);
+    await checkDirectory(["next"]);
+    await checkFile(next, current, content, 1);
+    await checkRestored();
+    await unlink(next);
+    await checkDirectory([]);
+    await checkRestored();
+    await rmdir(pending);
+    return { restored: true };
+  };
+  await verify();
+  const round = { dev: current.dev, ino: current.ino, value: content };
+  return { hadLegacy, backupPath, round, verify, restore };
 }
 
 /**
@@ -557,6 +581,7 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
       if (!isDeepStrictEqual(initialNote, await noteStamp())) throw new InfraError("合成笔记已变，保留现场");
     };
     const verify = async options => {
+      await tokenTakeover.verify();
       if (pair) await pair.verifyPair();
       const owned = await deps.verifyStillOwned({
         tokenFile: deps.tokenFile,
