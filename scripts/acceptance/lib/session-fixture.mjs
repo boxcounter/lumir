@@ -127,6 +127,20 @@ function verifyReadOrigin(content, file, vault) {
   }
 }
 
+// 固定 mock 没有 titles。首轮完成后后台命名可晚于文件断言，只会追加这一条无标题附记。
+// 不能泛化成允许追加任意行：第二轮请求、重复附记和半行都必须作废。
+function onlyFirstMockTitleAppended(before, after) {
+  if (!before?.endsWith("\n") || !after?.startsWith(before)) return false;
+  const extra = after.slice(before.length);
+  try {
+    const row = JSON.parse(extra);
+    if (!Number.isSafeInteger(row?.ts) || row.ts < 0 || JSON.stringify(row) + "\n" !== extra) return false;
+    const payload = { kind: "session_title", reason: "first-turn", decision: "error", code: "harness_title_invalid" };
+    if (!isDeepStrictEqual(row, { ts: row.ts, payload })) return false;
+    return !before.slice(0, -1).split("\n").some(line => JSON.parse(line).payload?.kind === "session_title");
+  } catch { return false; }
+}
+
 // 旧的预检对象在进程环境切换前解析，绝不能拿它的 $vault / $vault2 写注册表。
 async function bindVaultPair(scenario, vault, secondVault, env, deps) {
   const file = path.join(repoRoot(), "scripts/acceptance/scenarios", `${scenario.id}.md`);
@@ -526,7 +540,9 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
       // 请求期间仍在追加。到原文件断言才固定内容，并一直核对到正常退出之后。
       if (beforeFile || checkedLog !== undefined) {
         const content = current && await deps.readFile(current.file, "utf8");
-        if (checkedLog !== undefined && checkedLog !== content) throw new InfraError("判定后的会话留存已变");
+        if (checkedLog !== undefined && checkedLog !== content && !onlyFirstMockTitleAppended(checkedLog, content)) {
+          throw new InfraError("判定后的会话留存已变");
+        }
         if (beforeFile && current) verifyReadOrigin(content, current.file, vault);
         checkedLog = content;
       }

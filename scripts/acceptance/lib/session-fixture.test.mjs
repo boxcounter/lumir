@@ -746,7 +746,7 @@ test("只读笔记：实际配置和副本、会话留存各自绑定本次合�
     const log = path.join(sessions, "a.jsonl");
     const other = path.join(sessions, "b.jsonl");
     const header = { kind: "session_open", session_id: "a", provider: "mock", opened_from: "new", vault_root: vault };
-    const good = JSON.stringify({ payload: header });
+    const good = JSON.stringify({ payload: header }) + "\n";
     writeFileSync(log, good);
     writeFileSync(other, good);
     await assert.rejects(() => fixture.verify(), /会话留存/);
@@ -765,9 +765,26 @@ test("只读笔记：实际配置和副本、会话留存各自绑定本次合�
     writeFileSync(log, good);
     await verifySession({ beforeFile: true });
     await fixture.verifyUnchangedNote(baseline, { sent: true });
-    writeFileSync(log, good + " ");
-    await assert.rejects(verifySession, /判定后/);
+    const title = { kind: "session_title", reason: "first-turn", decision: "error", code: "harness_title_invalid" };
+    const row = payload => JSON.stringify({ payload, ts: 1 }) + "\n";
+    const tail = row(title);
+    // 只允许首轮的固定模拟命名附记。其他追加、内容覆盖和重复附记一律拒绝。
+    for (const bad of [tail + tail, tail.slice(0, -1), row({ ...title, reason: "retry" }),
+      row({ ...title, tool_calls: [] }), row({ kind: "llm_response" }), tail + row({ kind: "llm_request" })]) {
+      writeFileSync(log, good + bad);
+      await assert.rejects(() => fixture.verify(), /判定后/);
+    }
+    const complete = good + tail;
+    writeFileSync(log, complete);
+    await verifySession();
+    await fixture.verifyUnchangedNote(baseline, { sent: true });
+    writeFileSync(log, complete + tail);
+    await assert.rejects(() => fixture.verify(), /判定后/);
     writeFileSync(log, good);
+    await assert.rejects(() => fixture.verify(), /判定后/);
+    writeFileSync(log, complete + " ");
+    await assert.rejects(verifySession, /判定后/);
+    writeFileSync(log, complete);
     await fixture.verify();
     await assert.rejects(verifySession, /判定后/, "恢复文件也不能清掉同一会话的失败");
     renameSync(log, path.join(tmp, "first"));
