@@ -4019,6 +4019,8 @@ export async function runScenario(ctx, scenario) {
       return fail(`${label}（editor 断言缺少 has/not）`, "", state.ax);
     }
     if (expect.file) {
+      // 上次窗口快照到文件断言之间仍可能发生替换；先复核本轮隔离，再解析通配符。
+      if (ctx.sessionInput) await ctx.verifySession({ beforeFile: true });
       // 一条 `file` 断言里写了几个判据键，就**逐键判几条、逐键落一条记录**（M543）。
       //
       // 旧实现是一条 `if` 链、命中优先级最高的键就 `return`：同一个 `file` 对象里多写的键被

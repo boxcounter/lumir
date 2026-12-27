@@ -10,8 +10,9 @@ import { sessionDriver } from "./session.mjs";
 import { InfraError, repoRoot } from "../../lib/util.mjs";
 
 const fixture = { appPath: "/mock/Example.app", bundleId: "com.test.example", vault: "/mock/Vault", verify: async () => {} };
-const scenario = { marker: "测试正文", open: "plain.md", steps: [{ do: "type", text: "SAMPLE" }] };
-const activityScenario = { id: "252-harness-activity-presence", marker: "HNL-ALPHA", open: "harness-note.md", steps: [] };
+const scenario = { id: "09b-keys-config", marker: "测试正文", open: "plain.md", steps: [{ do: "type", text: "SAMPLE" }] };
+// 真实场景供 activityHarness 默认使用；面板策略从已审原始场景推导，不复用占位对象。
+const activityScenario = (await sessionScenario("252-harness-activity-presence")).scenario;
 const caps = { platform: "macos", sessionLocked: false, appLevelAccessibility: true, keyboard: ["app"],
   permissions: { accessibility: true, screenRecording: true },
   methods: ["listApps", "getApp", "listWindows", "getState", "invoke", "screenshot", "pressKey", "typeText"] };
@@ -300,7 +301,7 @@ function activityHarness() {
     async pressKey(key, mods) {
       state.calls.push([...(mods ?? []), key]);
       if (key === "a") state.onToggle?.();
-      if (key === "enter") { state.onSend?.(state.composer); state.composer = ""; }
+      if (key === "enter") { await state.onSend?.(state.composer); state.composer = ""; }
       return reply();
     },
     getAccessibilityTree: async () => {
@@ -327,6 +328,7 @@ function activityHarness() {
   state.events = [];
   return { state, start: (s = activityScenario, f = fixture) => host.connect({ ...f,
     verifyUnchangedNote: async editor => {
+      (state.checkpoints ??= []).push(state.calls.at(-1));
       if (state.modified || editor !== "HNL-ALPHA 正文。") throw new InfraError("合成笔记已变");
     },
   }, s, event => state.events.push(event)) };
@@ -857,5 +859,111 @@ test("双库：原 44 步，跨节点和同一行重复分别触发对应的原�
     assert.equal(result.records.filter(r => r.kind === "assert").length, 32);
     assert.equal(evidence.failures.length, duplicate ? 1 : 0);
     if (duplicate) assert.match(evidence.failures[0].label, duplicate === "same-line" ? /同一行/ : /重复消息/);
+  }
+});
+
+// 原场景、模拟回复和笔记各取一份。只替代窗口与留存的产生，不另写断言。
+test("只读笔记：原十项判据、一次按需聚焦和回答正确但回送错误", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  const root = await mkdtemp(path.join(tmpdir(), "session-read-"));
+  const saved = process.env.LUMIR_ACCEPTANCE_RESULTS;
+  t.after(async () => {
+    if (saved === undefined) delete process.env.LUMIR_ACCEPTANCE_RESULTS;
+    else process.env.LUMIR_ACCEPTANCE_RESULTS = saved;
+    await rm(root, { recursive: true, force: true });
+  });
+  const image = path.join(root, "stub.webp");
+  await writeFile(image, "RIFF0000WEBP-test-double");
+
+  const { scenario, plan } = await sessionScenario("71-harness-tool-loop-read");
+  const prompt = scenario.steps.find(s => s.do === "typeInNode").text;
+  const { responses: [request, reply] } = JSON.parse(await readFile(scenario.config.harness.fixture, "utf8"));
+  const [call] = request.tool_calls;
+  const source = await readFile(path.join(repoRoot(), "scripts/acceptance/fixtures", scenario.open), "utf8");
+  const lines = source.trimEnd().split("\n");
+  assert.equal(lines.length, 5);
+  const content = lines.map((l, i) => `${i + 1}→${l}`).join("\n");
+  const full = { ok: true, path: scenario.open, from_line: 1, to_line: 5, total_lines: 5, truncated: false, content };
+  const writeLog = (file, echo) => writeFile(file, [
+    { kind: "session_open" },
+    { kind: "llm_request", request: { messages: [] } },
+    { kind: "llm_response", text: request.text, tool_calls: [call] },
+    { kind: "llm_request", request: { messages: [
+      { arguments: call.arguments, call_id: call.id, name: call.name, type: "function_call" },
+      { call_id: call.id, output: JSON.stringify(echo), type: "function_call_output" },
+    ] } },
+    { kind: "llm_response", text: reply.text },
+  ].map(payload => JSON.stringify({ payload, ts: 1 })).join("\n") + "\n", { flag: "wx" });
+
+  async function run(echo, focused = true) {
+    const dir = await mkdtemp(path.join(root, "case-"));
+    const sessions = path.join(dir, "env/lumir/harness/sessions/synthetic");
+    await mkdir(sessions, { recursive: true });
+    process.env.LUMIR_ACCEPTANCE_RESULTS = path.join(dir, "results");
+    const { state, start } = activityHarness();
+    Object.assign(state, { shot: image, panelOpen: false, emptyValue: "\n", composerFocused: focused });
+    state.onToggle = () => { state.panelOpen = true; };
+    state.onSend = async text => {
+      assert.equal(text, prompt);
+      await writeLog(path.join(sessions, "test.jsonl"), echo);
+      state.message = reply.text;
+    };
+    state.rows = () => state.message ? [
+      `- [40] AXStaticText = "${call.name}"`,
+      `- [41] AXButton "${scenario.open}" actions=["AXPress"]`,
+    ] : [];
+    const cu = await start(scenario);
+    const evidence = new Evidence(process.env.LUMIR_ACCEPTANCE_RESULTS);
+    const result = await runScenario({ cu, pid: state.pid, evidence, repoRoot: repoRoot(), sessionInput: plan,
+      verifySession: async () => {}, readFrontmostPid() { assert.fail("不得读取或抢占前台"); } }, scenario);
+    await cu.close();
+    assert.equal(result.records.filter(r => r.kind === "assert").length, 10);
+    assert.deepEqual(state.calls, ["2", ["command", "shift", "a"], ...(focused ? [] : ["7"]), prompt, ["enter"], "quit"]);
+    assert.deepEqual(state.checkpoints, ["2", ...(focused ? [] : [["command", "shift", "a"]]),
+      focused ? ["command", "shift", "a"] : "7", prompt, ["enter"]]);
+    return result;
+  }
+  for (const focused of [true, false]) assert.equal((await run(full, focused)).status, "PASS");
+  const bad = await run({ ...full, path: "other.md" });
+  assert.equal(bad.status, "FAIL");
+  const failures = bad.records.filter(r => r.kind === "assert" && !r.ok);
+  assert.equal(failures.length, 1);
+  assert.match(failures[0].label, /回送/);
+});
+
+test("只读笔记：拒绝错序、重放、越权和退出前的状态变化", async () => {
+  const { scenario } = await sessionScenario("71-harness-tool-loop-read");
+  const prompt = scenario.steps.find(s => s.do === "typeInNode").text;
+  const toggle = cu => cu.pressKey(cu.pid, "cmd+shift+a");
+  const enter = cu => cu.pressKey(cu.pid, "enter");
+  const file = cu => cu.click(cu.pid, { index: 2 });
+  const focus = cu => cu.click(cu.pid, { index: 7 });
+  const type = cu => cu.typeText(cu.pid, prompt);
+  const close = cu => cu.close();
+  for (const [phase, action, mutate] of [
+    [0, toggle], [1, file], [1, type], [2, toggle], [2, focus], [2, enter],
+    [2, cu => cu.click(cu.pid, { index: 1 })],
+    [2, cu => cu.click(cu.pid, { index: 8 }), s => { s.running = true; }],
+    [2, cu => cu.typeText(cu.pid, prompt + " ")],
+    [2, cu => cu.typeText(cu.pid, prompt, { clear: true })],
+    [2, type, s => { s.composerFocused = false; }],
+    [2, type, s => { s.foreign = { id: "com.lumir.app" }; }],
+    [3, type], [3, enter, s => { s.composer += "\n"; }], [4, enter], [4, type],
+    [4, cu => cu.click(cu.pid, { index: 41 }), s => { s.extra = '- [41] AXButton "harness-note.md" actions=["AXPress"]'; }],
+    [4, close, s => { s.lineCount = 2; }], [4, close, s => { s.composer = "draft"; }],
+    [4, close, s => { s.extra = '- [5] AXButton "other" actions=["AXPress"]'; }],
+    [4, close, s => { s.onMenuRead = () => { s.revoked = true; }; }],
+  ]) {
+    const { state, start } = activityHarness();
+    state.panelOpen = false;
+    state.onToggle = () => { state.panelOpen = true; };
+    const cu = await start(scenario);
+    for (const act of [file, toggle, type, enter].slice(0, phase)) await act(cu);
+    const before = [...state.calls];
+    mutate?.(state);
+    await assert.rejects(action(cu), InfraError);
+    await assert.rejects(cu.close(), InfraError);
+    assert.deepEqual(state.calls, before, `阶段 ${phase} 拒绝后不得继续派发`);
   }
 });

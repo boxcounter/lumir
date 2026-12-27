@@ -1,29 +1,43 @@
 // 每一行是经动作与副作用审查的完整场景。改了文件后必须重审，不能继承上次的能力结论。
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { realpathSync, statSync } from "node:fs";
 import { scenarioFingerprint } from "./lanes.mjs";
 import { AGENT_MODE_ENV, DRIVER_ENV } from "./cu.mjs";
-import { InfraError, envHome, resultsRoot, secondVaultDir, vaultDir } from "./util.mjs";
+import { InfraError, envHome, repoRoot, resultsRoot, secondVaultDir, vaultDir } from "./util.mjs";
+
+export const READ_NOTE_ID = "71-harness-tool-loop-read";
 
 const reviewed = new Map([
   ["09b-keys-config", { fingerprint: "e6c67283784b1743", focusOnly: true }],
   ["07c-external-reload", { fingerprint: "ea88ff8c08edc77d", focusOnly: false }],
-  ["252-harness-activity-presence", { fingerprint: "0f6b21821bca596d", focusOnly: false, activity: true,
+  ["252-harness-activity-presence", { fingerprint: "0f6b21821bca596d", focusOnly: false, activity: true, canStop: true,
     inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", "harness-mock-activity.json": "94a056e9a811da34" }) }],
   ["253-harness-vault-activity", { fingerprint: "1af76c8fdb6d241c", focusOnly: false, activity: true,
+    switchAfter: Object.freeze([1, 1, 2, 2, 3, 3, 3, 3]),
     inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", "harness-mock-activity-vault.json": "99bdaaa19d98a380" }) }],
+  [READ_NOTE_ID, { fingerprint: "324905873761393e", focusOnly: false, activity: true, singleSend: true,
+    inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", "harness-mock-read.json": "460617a8f849f92b" }) }],
 ]);
 
-export const sessionIds = [...reviewed.keys()];
+export const sessionIds = Object.freeze([...reviewed.keys()]);
 
 export function sessionRequested(env = process.env) {
   return env[AGENT_MODE_ENV] === "1" && !env[DRIVER_ENV];
 }
 
+function matchesReviewedFile(file, fingerprint) {
+  try {
+    if (realpathSync(file) !== path.resolve(file)) return false;
+    const stat = statSync(file);
+    return stat.isFile() && stat.nlink === 1 && scenarioFingerprint(file) === fingerprint;
+  } catch { return false; }
+}
+
 export function sessionPlan(id, file) {
   const plan = reviewed.get(id);
   if (!plan) throw new InfraError(`会话模式未支持场景 ${id}，不得回落到外部驱动`);
-  if (scenarioFingerprint(file) !== plan.fingerprint) {
+  if (!matchesReviewedFile(file, plan.fingerprint)) {
     throw new InfraError(`场景 ${id} 内容已变；请重新审查动作、判据和输入通道`);
   }
   if (plan.activity) {
@@ -31,24 +45,53 @@ export function sessionPlan(id, file) {
     const fixtures = path.resolve(path.dirname(file), "../fixtures");
     for (const [name, pinned] of Object.entries(plan.inputs)) {
       const input = path.join(fixtures, name);
-      try {
-        if (realpathSync(input) === input && statSync(input).isFile() && scenarioFingerprint(input) === pinned) continue;
-      } catch { /* 缺失或不可读同样拒绝 */ }
-      throw new InfraError(`会话夹具 ${name} 已变、不可读或非规范文件`);
+      if (!matchesReviewedFile(input, pinned)) throw new InfraError(`会话夹具 ${name} 已变、不可读或非规范文件`);
     }
   }
   return { ...plan };
 }
 
+// 仅在即将建立会话时按仓内原件生成技术约束。输入文字来自经过审查的原文件，
+// 不从调用方传入的对象获取权限；切库和停止的权限也不能由场景自行增加。
+export async function sessionPanelPolicy(scenario) {
+  const id = scenario?.id;
+  const allowed = reviewed.get(id);
+  if (!allowed) throw new InfraError("未受审的会话场景");
+  if (!allowed.activity) return null;
+  const file = path.join(repoRoot(), "scripts/acceptance/scenarios", `${id}.md`);
+  sessionPlan(id, file);
+  const { loadScenario } = await import("./execute.mjs?session");
+  const original = await loadScenario(file);
+  sessionPlan(id, file);
+  if (!isDeepStrictEqual(original, scenario)) throw new InfraError("面板操作与已审场景不符");
+  const messages = original.steps.filter(s => s.do === "typeInNode").map(s => s.text);
+  if (allowed.singleSend && (messages.length !== 1 || !messages[0])) throw new InfraError("只允许一次受审提问");
+  return Object.freeze({
+    messages: Object.freeze(messages),
+    singleSend: allowed.singleSend === true,
+    canStop: allowed.canStop === true,
+    switchAfter: allowed.switchAfter,
+  });
+}
+
 export function sessionGuards(fixture, scenario) {
   function denied() { throw new InfraError("会话不使用外部前台和系统输入通道"); }
-  async function verifySession() {
-    if ((fixture.secondVault && secondVaultDir() !== fixture.secondVault) ||
-        vaultDir() !== fixture.vault || envHome() !== fixture.env || resultsRoot() !== fixture.results) {
-      throw new InfraError("场景输入或证据目录已偏离本次会话隔离路径");
+  // 文件判定直接从执行器调用，错误不一定经过驱动。不能在 finally 中因复核成功而恢复退出权限。
+  const single = scenario?.id === READ_NOTE_ID;
+  let failure;
+  async function verifySession(options) {
+    if (failure) throw failure;
+    try {
+      if ((fixture.secondVault && secondVaultDir() !== fixture.secondVault) ||
+          vaultDir() !== fixture.vault || envHome() !== fixture.env || resultsRoot() !== fixture.results) {
+        throw new InfraError("场景输入或证据目录已偏离本次会话隔离路径");
+      }
+      await fixture.verify(options);
+      if (scenario) sessionPlan(scenario.id, scenario.file);
+    } catch (e) {
+      if (single) failure = e instanceof InfraError ? e : new InfraError("无法核对只读会话的隔离状态", { cause: e });
+      throw failure ?? e;
     }
-    await fixture.verify();
-    if (scenario) sessionPlan(scenario.id, scenario.file);
   }
   return { verifySession, readFrontmostPid: denied, tryForeground: denied, injectPointer: denied,
     injectDrag: denied, injectModifierCGEvent: denied };

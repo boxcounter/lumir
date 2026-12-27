@@ -2,6 +2,7 @@
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { InfraError, sleep } from "../../lib/util.mjs";
+import { sessionPanelPolicy } from "../../lib/session-plan.mjs";
 import { parseDshTree, renderSnapshot } from "./ax-render.mjs";
 
 function requireState(ok, message) {
@@ -94,9 +95,6 @@ function composerPlaceholder(nodes, field, expected = "") {
 // 同一会话的不同场景不能在拒绝、撤销或超时后再次弹出授权请求。宿主本身仍是权限真源。
 const blockedHosts = new WeakSet();
 
-// 面板活动只使用定向默认动作，不使用系统输入或抢前台。
-const ACTIVITY_SCENARIO_ID = "252-harness-activity-presence";
-
 // 身份、窗口与控件都只在本次观察中有效。只有明确标注为聚焦的动作才可用 AXPress。
 export function sessionDriver({ cua, toolVersion }) {
   const driver = "dsh-session";
@@ -132,8 +130,12 @@ export function sessionDriver({ cua, toolVersion }) {
   async function connect(fixture, scenario, record) {
     const { appPath, bundleId, vault, verify } = fixture;
     const vaultName = path.basename(vault);
-    const pair = scenario.id === "253-harness-vault-activity";
-    const activity = pair || scenario.id === ACTIVITY_SCENARIO_ID;
+    const panel = await sessionPanelPolicy(scenario);
+    const activity = panel !== null;
+    const pair = Boolean(panel?.switchAfter);
+    const single = panel?.singleSend;
+    if (single) requireState(!fixture.secondVault && typeof fixture.verifyUnchangedNote === "function",
+      "单次提问必须有独立合成库和原笔记复核");
     const alternate = pair && path.basename(fixture.secondVault ?? "");
     if (pair) requireState(vaultName === "lumir-m102-acceptance" && fixture.secondVault === `${vault}-b`,
       "双库不属于本次合成环境");
@@ -171,7 +173,7 @@ export function sessionDriver({ cua, toolVersion }) {
       return verifyTarget(pidArg);
     }
 
-    async function verifyTarget(pidArg, singleWindow = false) {
+    async function verifyTarget(pidArg, singleWindow = false, menuNodes) {
       requireState(!stopped && pidArg === pid, "会话已停用或目标进程不符");
       await checkCapabilities();
       await verify();
@@ -191,7 +193,8 @@ export function sessionDriver({ cua, toolVersion }) {
         const b = aux?.bounds;
         requireState(windows.length === 2 && aux.title === "Window" && b?.width === 66 && b.height === 20 &&
           b.x === info.bounds.x + 6 && b.y === info.bounds.y + 6, "出现其他窗口，拒绝输入");
-        const nodes = validateTree(await app.getAccessibilityTree({ details: true }));
+        // 已取退出菜单时只用这次快照，不能再取一份树令即将调用的菜单索引失效。
+        const nodes = menuNodes ?? validateTree(await app.getAccessibilityTree({ details: true }));
         const roots = nodes.filter(n => n.role === "AXWindow");
         requireState(roots.length === 1 && roots[0].title === "Lumir" && roots[0].subrole === "AXStandardWindow",
           "无法确认共享控件下的唯一主窗");
@@ -211,7 +214,7 @@ export function sessionDriver({ cua, toolVersion }) {
         requireState(root.length === 1 && root[0].title === "Lumir" && root[0].subrole === "AXStandardWindow",
           "无法确认唯一活动主窗");
       }
-      if (pair) {
+      if (pair || single) {
         const header = unique(nodes, n => n.role === "AXPopUpButton" && n.title?.startsWith("vault："), "合成资料库");
         requireState(header.title === vaultLabel(activeVault) || (movingTo && header.title === vaultLabel(movingTo)),
           "出现未授权的资料库");
@@ -287,7 +290,7 @@ export function sessionDriver({ cua, toolVersion }) {
         }
       };
     }
-    async function close(verifyEmpty) {
+    async function close(verifyEmpty, sourceText) {
       // 仅首次输入前缺失占位这一项可尝试重新取证。错误锁不清除，失败也不重试。
       const recovery = beforeInputStop;
       beforeInputStop = null;
@@ -303,11 +306,16 @@ export function sessionDriver({ cua, toolVersion }) {
       requireState(!tree.includes("（未保存）"), "验收实例仍有未保存修改，不自动关闭或丢弃");
       const quit = unique(nodes, (n) => n.role === "AXMenuItem" && n.title === "Quit Lumir" && n.actions.includes("AXPress"), "正常退出");
       if (activity) verifyEmpty(nodes, recovery);
-      if (recovery) {
+      if (recovery || single) {
         requireState(nodes.filter(n => n.index === quit.index).length === 1, "退出菜单索引重复");
+      }
+      if (recovery) {
         await fixture.verifyUnchangedNote(recovery.editor);
         await verifyTarget(pid, true);
         record({ operation: "cleanup-only", pid });
+      } else if (single) {
+        await fixture.verifyUnchangedNote(sourceText(nodes), { sent: true });
+        await verifyTarget(pid, false, nodes);
       }
       dispatched("quit", await app.invoke(String(quit.index)));
       stopped = true;
@@ -332,18 +340,23 @@ export function sessionDriver({ cua, toolVersion }) {
         if (focused) requireState(c.focused && nodes.filter(n => n.focused).length === 1, "composer 焦点不唯一");
         return c;
       };
-      const messages = pair ? ["vlt", "vlt2", "vlt3"] : ["act", "fail", "stop"];
+      const { messages, switchAfter, canStop } = panel;
+      let opened = false, revealed = false, focusAttempted = false;
       let sent = 0;
-      const expectedCrossings = [0, 2, 4];
-      function requireTurn() {
-        if (pair) requireState(crossings === expectedCrossings[sent], "当前轮次还未完成预定的切换");
-      }
       let pending = null;
       let stoppedRound = false;
+      function requireTurn() {
+        if (pair) requireState(crossings === switchAfter.filter(n => n <= sent).length, "当前轮次还未完成预定的切换");
+        if (single) requireState(revealed && sent === 0 && pending === null, "单次提问未就绪或已输入");
+      }
+      function requireClosed(nodes) {
+        requireState(!nodes.some(n => n.role === "AXProgressIndicator" ||
+          (n.role === "AXButton" && ["发送", "停止"].includes(n.title ?? n.description))),
+          "面板不在初始状态");
+      }
       const choose = async (nodes, node, prior) => {
         requireState(!movingTo && !pending && !nodes.some(n => n.role === "AXProgressIndicator"), "切换或输入尚未收口");
-        // 三轮依次往返一次、一次、两次。未证实新库就绪之前只允许读状态。
-        requireState([1, 1, 2, 2, 3, 3, 3, 3][crossings] === sent, "切换次序不符合原场景");
+        requireState(switchAfter[crossings] === sent, "切换次序不符合原场景");
         const destination = activeVault === vaultName ? alternate : vaultName;
         const resolve = list => choosing
           ? vaultDestination(list, activeVault, destination)
@@ -398,6 +411,14 @@ export function sessionDriver({ cua, toolVersion }) {
           if (pair && (choosing || node.role === "AXPopUpButton")) return choose(nodes, node, prior);
           requirePrimary();
           if (node.role === "AXButton" && node.title === scenario.open) {
+            if (single) {
+              // 工具结果也可能显示同名路径按钮。只允许在面板打开前点击一次原文件入口。
+              requireState(!opened, "文档已打开");
+              requireClosed(nodes);
+              const initial = unique(prior, n => n.role === "AXButton" && n.title === scenario.open, "初始文件");
+              requireState(initial.index === index && nodes.filter(n => n.index === index).length === 1, "初始文件目标已变化");
+              opened = true;
+            }
             const file = unique(nodes, (n) => n.role === "AXButton" && n.title === scenario.open, "文件入口");
             requireState(file.index === index, "只支持当前场景文档的默认动作");
             return press(file, "open");
@@ -406,10 +427,16 @@ export function sessionDriver({ cua, toolVersion }) {
             requireIdle(nodes);
             const c = composer(nodes);
             requireState(c.index === index, "composer 目标已更换");
+            if (single) {
+              requireTurn();
+              requireState(!focusAttempted && !c.focused && composer(prior).index === index, "不重复聚焦或改投输入区");
+              await fixture.verifyUnchangedNote(sourceText(nodes));
+              focusAttempted = true;
+            }
             requireState(composerPlaceholder(nodes, c), "未确认输入区独立占位");
             return press(c, "focus");
           }
-          if (!pair && node.role === "AXButton" && node.title === "停止") {
+          if (canStop && node.role === "AXButton" && node.title === "停止") {
             const stop = unique(nodes, (n) => n.role === "AXButton" && n.title === "停止", "停止按钮");
             requireState(stop.index === index, "停止按钮已更换");
             checkedEditor(nodes);
@@ -421,6 +448,7 @@ export function sessionDriver({ cua, toolVersion }) {
         }),
         typeText: safe(async (target, text, options = {}) => {
           const index = options?.index;
+          if (single) requireState(options && Object.keys(options).every(k => k === "index"), "不允许其他输入选项");
           requireTurn();
           requirePrimary();
           const prior = previous;
@@ -442,13 +470,21 @@ export function sessionDriver({ cua, toolVersion }) {
             }
             throw error;
           }
+          if (single) await fixture.verifyUnchangedNote(sourceText(nodes));
           pending = text;
           return dispatched("type", await app.typeText(text));
         }),
         pressKey: safe(async (target, chord) => {
           requirePrimary();
           if (chord === "cmd+shift+a") {
-            checkedEditor((await observe(target)).nodes);
+            const { nodes } = await observe(target);
+            checkedEditor(nodes);
+            if (single) {
+              requireState(opened && !revealed, "单次提问只允许打开一次面板");
+              requireClosed(nodes);
+              await fixture.verifyUnchangedNote(sourceText(nodes));
+              revealed = true;
+            }
             requireState(pending === null, "文本待发送，不切换面板");
             return dispatched(chord, await app.pressKey("a", ["command", "shift"]));
           }
@@ -458,6 +494,7 @@ export function sessionDriver({ cua, toolVersion }) {
             const node = composer(nodes, true);
             requireState(pending !== null, "没有待发送的注入文本");
             composerPlaceholder(nodes, node, pending);
+            if (single) await fixture.verifyUnchangedNote(sourceText(nodes));
             sent += 1;
             pending = null;
             return dispatched(chord, await app.pressKey("enter", []));
@@ -467,7 +504,8 @@ export function sessionDriver({ cua, toolVersion }) {
         async close() {
           try {
             if (!failure) requireState(pending === null && !choosing && !movingTo, "输入或切库尚未收口，保留现场");
-            await close(verifyEmpty);
+            if (single && !failure) requireState(sent === 1, "单次提问未完成，保留现场");
+            await close(verifyEmpty, sourceText);
           } catch (e) {
             stop(e);
           }

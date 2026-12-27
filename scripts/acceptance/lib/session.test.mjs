@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, writeFile, readFile, readdir } from "node:fs/promises";
+import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
@@ -8,7 +8,7 @@ import { Evidence } from "./evidence.mjs";
 import { runScenario } from "./execute.mjs";
 import { InfraError, repoRoot } from "./util.mjs";
 import { AGENT_MODE_ENV, DRIVER_ENV } from "./cu.mjs";
-import { sessionGuards, sessionIds, sessionPlan, sessionRequested } from "./session-plan.mjs";
+import { sessionGuards, sessionIds, sessionPanelPolicy, sessionPlan, sessionRequested } from "./session-plan.mjs";
 
 async function temp(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), "session-check-"));
@@ -113,6 +113,98 @@ test("会话输入不进入前台补救路径；失败和无效读数不会误�
   await assert.rejects(run([{ name: "必须精确点击", do: "clickEditor", real: true }]), InfraError);
   assert.equal(await readStatus(), "INVALID");
   assert.deepEqual(calls, ["focused", "cmd+s"]);
+});
+
+test("只读笔记：只增一个候选，固定场景、回复和合成笔记；不得申请暂停安装版", async t => {
+  const { sessionScenario, inspectSessionAcceptance, runSessionAcceptance } = await import("../session.mjs");
+  const id = "71-harness-tool-loop-read";
+  assert.deepEqual([...sessionIds].sort(), ["07c-external-reload", "09b-keys-config",
+    "252-harness-activity-presence", "253-harness-vault-activity", id]);
+  await assert.rejects(sessionScenario("104-harness-stop-immediacy"), /未支持/);
+  const { scenario, plan } = await sessionScenario(id);
+  assert.equal(scenario.steps.length, 4);
+  assert.equal(scenario.steps.flatMap(s => s.expect ?? []).length, 10);
+  assert.equal(plan.singleSend, true);
+  const copy = await realpath(await temp(t));
+  const file = path.join(copy, "scenarios", `${id}.md`);
+  await mkdir(path.dirname(file));
+  await mkdir(path.join(copy, "fixtures"));
+  await writeFile(file, await readFile(scenario.file));
+  const inputs = Object.keys(plan.inputs);
+  assert.deepEqual(inputs.sort(), ["harness-mock-read.json", "harness-note.md"]);
+  for (const name of inputs) {
+    await writeFile(path.join(copy, "fixtures", name), await readFile(path.join(repoRoot(), "scripts/acceptance/fixtures", name)));
+  }
+  assert.equal(sessionPlan(id, file).singleSend, true);
+  const alias = path.join(copy, "scenarios", "same-link.md");
+  await symlink(file, alias);
+  assert.throws(() => sessionPlan(id, alias), /内容已变/);
+  await link(file, path.join(copy, "same-hardlink.md"));
+  assert.throws(() => sessionPlan(id, file), /内容已变/);
+  await rm(path.join(copy, "same-hardlink.md"));
+  for (const name of inputs) {
+    const saved = path.join(copy, "fixtures", name);
+    const bytes = await readFile(saved, "utf8");
+    await writeFile(saved, bytes.replace("vault_read", "vault_patch") + " ");
+    assert.throws(() => sessionPlan(id, file), /夹具/);
+    await writeFile(saved, bytes);
+  }
+  await writeFile(file, (await readFile(file, "utf8")).replace("enabled: false", "enabled: true"));
+  assert.throws(() => sessionPlan(id, file), /内容已变/);
+  const env = [AGENT_MODE_ENV, DRIVER_ENV].map(k => [k, process.env[k]]);
+  t.after(() => {
+    for (const [k, v] of env) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  });
+  process.env[AGENT_MODE_ENV] = "1";
+  delete process.env[DRIVER_ENV];
+  const evidenceRoot = path.join(copy, ".local/acceptance");
+  await mkdir(evidenceRoot, { recursive: true });
+  let access = 0;
+  const driver = new Proxy({}, { get() { access++; throw new Error("不应接触宿主"); } });
+  for (const run of [inspectSessionAcceptance, runSessionAcceptance]) {
+    await assert.rejects(run({ id, driver, evidenceRoot, pauseInstalled: true }), /不得暂停/);
+  }
+  assert.equal(access, 0);
+  assert.deepEqual(await readdir(evidenceRoot), []);
+});
+
+test("只读笔记：受审文字与执行权限分开，替换解析对象或清单不能扩权", async () => {
+  const { sessionScenario } = await import("../session.mjs");
+  const { scenario } = await sessionScenario("71-harness-tool-loop-read");
+  const requests = scenario.steps.filter(s => s.do === "typeInNode");
+  const policy = await sessionPanelPolicy(scenario);
+  assert.deepEqual(policy.messages, [requests[0].text]);
+  assert.equal(policy.singleSend, true);
+  assert.equal(policy.canStop, false);
+  assert.equal(policy.switchAfter, undefined);
+  assert.throws(() => policy.messages.push("extra"), TypeError);
+  assert.throws(() => sessionIds.push("104-harness-stop-immediacy"), TypeError);
+  await assert.rejects(sessionPanelPolicy({}), InfraError);
+  const { responses } = JSON.parse(await readFile(scenario.config.harness.fixture, "utf8"));
+  const calls = responses.flatMap(r => r.tool_calls ?? []);
+  assert.equal(responses.length, 2);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, "vault_read");
+  assert.deepEqual(JSON.parse(calls[0].arguments), { path: scenario.open });
+  requests[0].text += " ";
+  await assert.rejects(sessionPanelPolicy(scenario), InfraError);
+  assert.notEqual(policy.messages[0], requests[0].text);
+});
+
+test("只读笔记：窗口读取后隔离失效，不再进入文件断言", async t => {
+  const root = await temp(t);
+  const evidence = new Evidence(root);
+  let checks = 0;
+  const verifySession = async () => {
+    if (++checks === 2) throw new InfraError("隔离已失效");
+  };
+  const cu = { state: async () => ({ text: "ok", image: null }) };
+  const step = { name: "核对留存", expect: [{ ax: { has: "ok" } }, { file: { path: "env:log", exists: true } }] };
+  await assert.rejects(runScenario({ cu, evidence, repoRoot: root, pid: 12, sessionInput: {}, verifySession },
+    { id: "mock", item: 0, title: "check", file: path.join(root, "sample"), steps: [step] }), /隔离已失效/);
+  assert.equal(checks, 2);
+  assert.equal(evidence.records.filter(r => r.kind === "assert" && r.ok).length, 1);
+  assert.equal((await readFile(path.join(root, "mock/status.txt"), "utf8")).trim(), "INVALID");
 });
 
 test("会话活动候选：原始 22 步、34 条判据与固定的离线输入绑定", async (t) => {

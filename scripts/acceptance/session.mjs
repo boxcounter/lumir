@@ -77,8 +77,9 @@ async function observeSave(fixture, scenario, evidence) {
   };
 }
 
-async function validateOptions({ driver, evidenceRoot, pauseInstalled }) {
+async function validateOptions({ driver, evidenceRoot, pauseInstalled, plan }) {
   if (typeof pauseInstalled !== "boolean") throw new InfraError("pauseInstalled 必须显式传布尔值");
+  if (plan.singleSend && pauseInstalled) throw new InfraError("只读笔记场景不得暂停安装版");
   if (!driver?.driver?.endsWith("-session") || !driver.toolVersion?.trim() ||
       typeof driver.ready !== "function" || typeof driver.connect !== "function") {
     throw new InfraError("需要由会话注入独立的驱动身份、实测版本及操作接口");
@@ -98,7 +99,7 @@ async function checkDesktop(driver, pauseInstalled) {
 // 这里的就绪不包含应用级授权，更不代表场景已经运行。正式执行在锁内重新验证。
 export async function inspectSessionAcceptance({ driver, id, appPath, bundleId, evidenceRoot, pauseInstalled = false }) {
   const { plan } = await sessionScenario(id);
-  await validateOptions({ driver, evidenceRoot, pauseInstalled });
+  await validateOptions({ driver, evidenceRoot, pauseInstalled, plan });
   const checks = [];
   const check = async (stage, probe) => {
     try { await probe(); checks.push({ stage, ok: true }); }
@@ -131,7 +132,7 @@ async function checkAppPath(appPath) {
 export async function runSessionAcceptance({ driver, id, appPath, bundleId, evidenceRoot, pauseInstalled = false }) {
   if (!sessionRequested()) throw new InfraError("需要显式选择 LUMIR_CU_AGENT=1，且不能同时指定外部驱动");
   const { scenario, plan } = await sessionScenario(id);
-  await validateOptions({ driver, evidenceRoot, pauseInstalled });
+  await validateOptions({ driver, evidenceRoot, pauseInstalled, plan });
   const sessionRoot = await mkdtemp(path.join(evidenceRoot, "session-"));
   const results = path.join(sessionRoot, "results");
   await mkdir(results);
@@ -168,6 +169,7 @@ export async function runSessionAcceptance({ driver, id, appPath, bundleId, evid
       } finally {
         await cu.close();
       }
+      if (plan.singleSend) await guards.verifySession();
     }));
   } catch (e) {
     if (!evidence.scenarioDir) await evidence.startScenario(id, { id, title: scenario.title });

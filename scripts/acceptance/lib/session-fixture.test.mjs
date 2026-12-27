@@ -702,3 +702,121 @@ test("双库：在隔离目录生效后绑定原始种子，切换目标与注�
   assert.deepEqual(SESSION_ENV_KEYS.map(k => process.env[k]), before);
   assert.deepEqual(events.slice(-2), ["token-restore", "unlock"]);
 });
+
+test("只读笔记：实际配置和副本、会话留存各自绑定本次合成库", async (t) => {
+  const { sessionScenario } = await import("../session.mjs");
+  const { sessionGuards } = await import("./session-plan.mjs");
+  const { assertSafeTargets, copyFixture, writeConfig } = await import("./app.mjs");
+  const { lstat, readFile, readdir, mkdir, realpath } = await import("node:fs/promises");
+  const tmp = await realpath(mkdtempSync(path.join(tmpdir(), "session-read-")));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const root = path.join(tmp, ".local/acceptance/run");
+  const parent = path.join(tmp, "private");
+  await mkdir(root, { recursive: true });
+  await mkdir(parent);
+  const { scenario } = await sessionScenario("71-harness-tool-loop-read");
+  const before = SESSION_ENV_KEYS.map(k => process.env[k]);
+  const { deps, events } = stubDeps(tmp, { overrides: {
+    lstat, readFile, switchEnv, restoreEnv, assertSafeTargets, writeConfig, copyFixture,
+    verifyStillOwned: async () => true, mkdtempVault: () => parent, mkdirp: d => mkdir(d, { recursive: true }),
+  } });
+  await withSessionFixtureImpl({ appPath: "/mock/Test.app", bundleId: SESSION_ID, sessionRoot: root, scenario }, async fixture => {
+    const { vault, env } = fixture;
+    const note = path.join(vault, "harness-note.md");
+    const cfg = path.join(env, "lumir", "config.json");
+    const baseline = readFileSync(note, "utf8");
+    assert.equal(baseline, await readFile(path.join(fixturesDir(), scenario.open), "utf8"));
+    assert.deepEqual(await readdir(vault), [scenario.open]);
+    const config = JSON.parse(readFileSync(cfg, "utf8"));
+    assert.equal(config.harness.provider, "mock");
+    assert.equal(config.harness.providers.mock.preset, "mock");
+    assert.equal(config.harness.providers.mock.fixture, scenario.config.harness.fixture);
+    assert.equal(config.harness.web_access.enabled, false);
+    await fixture.verify();
+    const raw = readFileSync(cfg, "utf8");
+    for (const extra of [{ extra: true }, { harness: { ...config.harness, web_access: { enabled: true } } },
+      { harness: { ...config.harness, provider: "other" } }]) {
+      writeFileSync(cfg, JSON.stringify({ ...config, ...extra }));
+      await assert.rejects(() => fixture.verify(), /配置/);
+    }
+    writeFileSync(cfg, raw);
+    await fixture.verify();
+    const sessions = path.join(env, "lumir", "harness", "sessions", "one");
+    mkdirSync(sessions, { recursive: true });
+    const log = path.join(sessions, "a.jsonl");
+    const other = path.join(sessions, "b.jsonl");
+    const header = { kind: "session_open", session_id: "a", provider: "mock", opened_from: "new", vault_root: vault };
+    const good = JSON.stringify({ payload: header });
+    writeFileSync(log, good);
+    writeFileSync(other, good);
+    await assert.rejects(() => fixture.verify(), /会话留存/);
+    rmSync(other);
+    rmSync(log);
+    symlinkSync(note, log);
+    await assert.rejects(() => fixture.verify(), /会话留存/);
+    rmSync(log);
+    writeFileSync(log, good);
+    await assert.rejects(() => fixture.verifyUnchangedNote(baseline), /提问前/);
+    const { verifySession } = sessionGuards(fixture, scenario);
+    for (const extra of [{ vault_root: tmp }, { session_id: "b" }, { opened_from: "restore" }, { provider: "other" }]) {
+      writeFileSync(log, JSON.stringify({ payload: { ...header, ...extra } }));
+      await assert.rejects(() => fixture.verify({ beforeFile: true }), /来源/);
+    }
+    writeFileSync(log, good);
+    await verifySession({ beforeFile: true });
+    await fixture.verifyUnchangedNote(baseline, { sent: true });
+    writeFileSync(log, good + " ");
+    await assert.rejects(verifySession, /判定后/);
+    writeFileSync(log, good);
+    await fixture.verify();
+    await assert.rejects(verifySession, /判定后/, "恢复文件也不能清掉同一会话的失败");
+    renameSync(log, path.join(tmp, "first"));
+    writeFileSync(log, good);
+    await assert.rejects(() => fixture.verify(), /替换/);
+    renameSync(path.join(tmp, "first"), log);
+    await fixture.verify();
+    writeFileSync(note, `${baseline} `);
+    await assert.rejects(() => fixture.verify(), /笔记/);
+    const swap = `${note}.swap`;
+    writeFileSync(swap, baseline);
+    renameSync(swap, note);
+    await assert.rejects(() => fixture.verify(), /笔记/);
+    rmSync(note);
+    symlinkSync(cfg, note);
+    await assert.rejects(() => fixture.verify(), /笔记/);
+  }, deps);
+  assert.deepEqual(SESSION_ENV_KEYS.map(k => process.env[k]), before);
+  assert.deepEqual(events.slice(-2), ["token-restore", "unlock"]);
+});
+
+test("只读笔记：篡改文本/步骤/seed/open/harness/配置在拿锁前拒绝", async () => {
+  const { sessionScenario } = await import("../session.mjs");
+  const { scenario } = await sessionScenario("71-harness-tool-loop-read");
+  const cases = [
+    ["原场景文本被篡改", s => { s.marker = "HNL-BETA"; }],
+    ["额外步骤", s => { s.steps.push({ name: "多余", do: "keys", keys: ["cmd+q"] }); }],
+    ["带 seed", s => { s.seed = { registry: [] }; }],
+    ["open 漂移", s => { s.open = "plain.md"; }],
+    ["harness 漂移", s => { s.config.harness.fixture += "x"; }],
+    ["配置被换成联网", s => { s.config.harness.web_access.enabled = true; }],
+    ["多一个未受审的顶层配置", s => { s.config.keys = { "Cmd-s": null }; }],
+  ];
+  for (const [label, mutate] of cases) {
+    const tmp = mkdtempSync(path.join(tmpdir(), "session-read-bad-"));
+    try {
+      const sessionRoot = path.join(tmp, "acceptance", "session-abc12345");
+      mkdirSync(sessionRoot, { recursive: true });
+      const { events, deps } = stubDeps(tmp);
+      const bad = structuredClone(scenario);
+      mutate(bad);
+      await assert.rejects(
+        () => withSessionFixtureImpl({ appPath: "/x/Lumir.app", bundleId: SESSION_ID, scenario: bad, sessionRoot }, async () => {}, deps),
+        /未受审|只读|不符|非法/,
+        label,
+      );
+      assert.deepEqual(events, [], `${label}：拒绝不得拿锁/接管/写配置`);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+});
