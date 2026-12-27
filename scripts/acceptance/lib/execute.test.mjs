@@ -1060,8 +1060,15 @@ test("file.has / file.jsonl 与 file.jsonlOutput 的分工：手写未转义片�
 });
 
 // 用原场景的末步骤判据判合成留存。输入取自模拟服务脚本和笔记，不从被测判据反推。
-async function exerciseRoundtrip(id, afterAbort) {
-  const root = tmpRoot(`read-roundtrip-${id}`);
+async function exerciseRoundtrip(t, id, afterAbort) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "lumir-read-roundtrip-"));
+  const saved = ["LUMIR_ACCEPTANCE_VAULT", "LUMIR_ACCEPTANCE_RESULTS"].map(k => [k, process.env[k]]);
+  t.after(() => {
+    for (const [k, value] of saved) {
+      if (value === undefined) delete process.env[k]; else process.env[k] = value;
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
   useTmpEnv(root);
   const scenario = await loadScenario(path.join(repoRoot(), "scripts/acceptance/scenarios", `${id}.md`));
   const { responses } = JSON.parse(fs.readFileSync(scenario.config.harness.fixture, "utf8"));
@@ -1089,6 +1096,8 @@ async function exerciseRoundtrip(id, afterAbort) {
   fs.mkdirSync(dir, { recursive: true });
   const expect = scenario.steps.at(-1).expect.filter(e => e.file);
   assert.ok(expect.length > 0);
+  const missing = await drive(root, { steps: [{ name: "尚无会话文件", expect }] });
+  assert.equal(missing.status, "FAIL");
   async function check(label, expected, change = () => {}) {
     const log = structuredClone(original);
     const msgs = log.at(-2).request.messages;
@@ -1101,6 +1110,9 @@ async function exerciseRoundtrip(id, afterAbort) {
   await check("正常往返", "PASS");
   await check("错编号", "FAIL", (_r, _m, output) => { output.call_id = "other"; });
   await check("回送缺失", "FAIL", (_r, msgs) => msgs.pop());
+  await check("没有配对调用", "FAIL", (_r, msgs) => msgs.shift());
+  await check("无读取声明", "FAIL", log => { delete log.at(-3).tool_calls; });
+  await check("前一个请求也有相同结果", "FAIL", (log, msgs) => log[1].request.messages.push(...msgs));
   await check("次序倒置", "FAIL", (_r, msgs) => msgs.reverse());
   await check("重复回送", "FAIL", (_r, msgs, output) => msgs.push(output));
   await check("内嵌的正确值不能掩盖失败", "FAIL", (_r, _m, output) => {
@@ -1131,25 +1143,50 @@ async function exerciseRoundtrip(id, afterAbort) {
   });
 }
 
-test("读文件往返：单次调用的实际回送与回答", () => exerciseRoundtrip("71-harness-tool-loop-read", false));
-test("读文件往返：中断之后的下一问必须另有正确回送", () => exerciseRoundtrip("104-harness-stop-immediacy", true));
+test("读文件往返：单次调用的实际回送与回答", t => exerciseRoundtrip(t, "71-harness-tool-loop-read", false));
+test("读文件往返：中断之后的下一问必须另有正确回送", t => exerciseRoundtrip(t, "104-harness-stop-immediacy", true));
 
-test("读文件往返：续问后仍保留首片，已取消的内容不能迟到", async () => {
-  const root = tmpRoot("read-follow-up");
-  useTmpEnv(root);
+// 复用原场景各观察点的判据；每个反例只改一项模拟窗口读数，不模拟系统输入或等待时长。
+async function checkReadView(step, lines, expected) {
+  const expect = step.expect.filter(e => e.ax);
+  assert.ok(expect.length > 0);
+  const cu = { state: async () => ({ text: lines.join("\n"), image: null }) };
+  const result = await drive(os.tmpdir(), { steps: [{ name: step.name, expect }] }, { cu });
+  assert.equal(result.records.length, expect.length);
+  assert.equal(result.status, expected, `${step.name}：${JSON.stringify(result.records)}`);
+}
+
+test("读文件往返：工具行及其路径只出现一次", async () => {
+  const sc = await loadScenario(path.join(repoRoot(), "scripts/acceptance/scenarios/71-harness-tool-loop-read.md"));
+  const { responses } = JSON.parse(fs.readFileSync(sc.config.harness.fixture, "utf8"));
+  const tool = '- [1] AXStaticText = "vault_read"';
+  const button = `- [2] AXButton (${sc.open})`;
+  const step = sc.steps.at(-1);
+  const answer = responses.at(-1).text;
+  await checkReadView(step, [tool, button, answer], "PASS");
+  await checkReadView(step, [tool, button, answer, '- [3] AXStaticText = "vault_read"'], "FAIL");
+  await checkReadView(step, [tool, "- [2] AXButton (other.md)", answer], "FAIL");
+});
+
+test("读文件往返：停止前、收口时和续问后都能识别迟到片段", async () => {
   const sc = await loadScenario(path.join(repoRoot(), "scripts/acceptance/scenarios/104-harness-stop-immediacy.md"));
   const { responses } = JSON.parse(fs.readFileSync(sc.config.harness.fixture, "utf8"));
   const [first, middle, last] = responses[0].chunks;
-  const expect = sc.steps.at(-1).expect.filter(e => e.ax);
-  const run = async (kept, late = "") => {
-    const text = [kept, "已停止", '- [1] AXStaticText = "vault_read"', `- [2] AXButton (${sc.open})`,
-      responses.at(-1).text, late].join("\n");
-    const { status } = await drive(root, { steps: [{ name: "续问终态", expect }] }, { cu: { state: async () => ({ text }) } });
-    return status;
-  };
-  assert.equal(await run(first), "PASS");
-  assert.equal(await run(""), "FAIL");
-  for (const late of [middle, last]) assert.equal(await run(first, late), "FAIL");
+  const stop = sc.steps.findIndex(s => s.do === "click" && s.target?.name === "^停止$");
+  assert.ok(stop > 0);
+  const continued = [first, "已停止", '- [1] AXStaticText = "vault_read"', `- [2] AXButton (${sc.open})`, responses.at(-1).text];
+  const end = sc.steps.at(-1);
+  for (const [step, view] of [
+    [sc.steps[stop - 1], [first, "正在生成回复…"]],
+    [sc.steps[stop + 1], [first, "已停止"]],
+    [end, continued],
+  ]) {
+    await checkReadView(step, view, "PASS");
+    for (const late of [middle, last]) await checkReadView(step, [...view, late], "FAIL");
+  }
+  await checkReadView(end, continued.slice(1), "FAIL");
+  await checkReadView(end, [...continued, "已停止"], "FAIL");
+  await checkReadView(end, continued.filter(s => !s.includes("AXButton")), "FAIL");
 });
 
 test("读文件往返：单次读取必须明确调用、轮次、应答和受限原件", () => {
@@ -1160,6 +1197,7 @@ test("读文件往返：单次读取必须明确调用、轮次、应答和受�
   });
   assert.deepEqual(problems(spec), []);
   for (const bad of [
+    { ...spec, not: spec.has },
     ...[null, {}, { ...valid, callId: "" }, { ...valid, afterAbort: "false" }, { ...valid, answer: "" },
       { ...valid, ordre: 2 }].map(singleRead => ({ ...spec, singleRead })),
     { ...spec, tool: "other" }, { ...spec, has: { ...spec.has, path: "../x.md" } },
