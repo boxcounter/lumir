@@ -41,6 +41,56 @@ function vaultDestination(nodes, active, destination) {
   return target;
 }
 
+function descendants(nodes, group) {
+  const children = [];
+  for (let i = nodes.indexOf(group) + 1; i < nodes.length && nodes[i].level > group.level; i++) {
+    children.push(nodes[i]);
+  }
+  return children;
+}
+
+// 名称即使有草稿也在。只有无正文、无附件时，同组才另有一个 CSS 占位文本。
+// 用能力侧原始节点，不用会裁去首尾空白的 renderSnapshot。
+const COMPOSER_HINT = "问点什么…（Enter 发送，⇧Enter 换行）";
+function composerPlaceholder(nodes, field, expected = "") {
+  const textOf = n => [n.title, n.description, n.value].filter(t => t != null && t !== "");
+  const onlyText = (n, text) => textOf(n).includes(text) && textOf(n).every(t => t === text);
+  const group = unique(nodes, n => n.role === "AXGroup" && onlyText(n, COMPOSER_HINT), "输入区分组");
+  const passive = n => !n.disabled && !n.url && !n.selectedText &&
+    n.actions.every(a => a === "AXShowMenu" || a === "AXScrollToVisible");
+  requireState(passive(group), "输入区分组含额外动作或内容");
+  const children = descendants(nodes, group);
+  requireState(children.includes(field) && nodes.filter(n => n.index === field.index).length === 1,
+    "输入区不属于目标分组或索引重复");
+  requireState(field.valueForm === "quoted" && field.valueWritable === "true" &&
+    (field.title ?? field.description) === COMPOSER_HINT,
+    "输入区名称、写入能力或值不可核实");
+  const empty = expected === "";
+  if (empty) {
+    requireState(field.value === "" || field.value === "\n", "composer 非空或不可读，拒绝输入");
+    requireState(field.selectionWritable === "true" && field.selection === "0,0" && !field.selectedText,
+      "无法确认输入区空选区");
+  } else {
+    requireState(field.value === expected, "Enter 前 composer 实际内容与注入文本不符");
+  }
+  let placeholder = false;
+  const fieldAt = children.indexOf(field);
+  let inField = false;
+  for (const [i, n] of children.entries()) {
+    if (n.level <= field.level) inField = n === field;
+    if (n === field) continue;
+    requireState(passive(n), "输入区含不可用节点或交互控件");
+    if (n.role === "AXGroup" && !textOf(n).length) continue;
+    // 非空时文字也可能作为输入框的子节点暴露；附件、其他控件和额外文字均不允许。
+    if (!empty && inField && n.role === "AXStaticText" && onlyText(n, expected)) continue;
+    requireState(empty && !placeholder && n.role === "AXStaticText" && n.level === group.level + 1 &&
+      i < fieldAt && n.value === COMPOSER_HINT && onlyText(n, COMPOSER_HINT),
+      "输入区含卡片、异常占位或其他内容");
+    placeholder = true;
+  }
+  return placeholder;
+}
+
 // 同一会话的不同场景不能在拒绝、撤销或超时后再次弹出授权请求。宿主本身仍是权限真源。
 const blockedHosts = new WeakSet();
 
@@ -83,6 +133,7 @@ export function sessionDriver({ cua, toolVersion }) {
     const { appPath, bundleId, vault, verify } = fixture;
     const vaultName = path.basename(vault);
     const pair = scenario.id === "253-harness-vault-activity";
+    const activity = pair || scenario.id === ACTIVITY_SCENARIO_ID;
     const alternate = pair && path.basename(fixture.secondVault ?? "");
     if (pair) requireState(vaultName === "lumir-m102-acceptance" && fixture.secondVault === `${vault}-b`,
       "双库不属于本次合成环境");
@@ -112,10 +163,15 @@ export function sessionDriver({ cua, toolVersion }) {
     record({ operation: "launch", pid, bundleId, appPath, vaultName });
     let win, info, seq = 0, stopped = false;
     let failure;
+    let beforeInputStop;
     let previous;
 
     async function check(pidArg) {
       if (failure) throw failure; // 清理前的复核不能吞掉锁屏、拒绝授权等原始原因。
+      return verifyTarget(pidArg);
+    }
+
+    async function verifyTarget(pidArg, singleWindow = false) {
       requireState(!stopped && pidArg === pid, "会话已停用或目标进程不符");
       await checkCapabilities();
       await verify();
@@ -127,6 +183,8 @@ export function sessionDriver({ cua, toolVersion }) {
         "验收主窗口不可见、不唯一或已更换");
       info = main[0];
       if (windows.length > 1) {
+        // 异常收尾不接受额外窗口，也不能在菜单快照与 invoke 之间读取另一份树。
+        requireState(!singleWindow, "收尾期间出现额外窗口");
         // 系统窗口共享控件：截图后出现，窗口本身可能不提供 AX 树。
         // 只认主窗左上角这一个固定控件；应用树也必须正向证实仅有一个标准主窗和本轮资料库。
         const aux = windows.find(w => w !== info);
@@ -139,12 +197,20 @@ export function sessionDriver({ cua, toolVersion }) {
           "无法确认共享控件下的唯一主窗");
       }
       win ??= await app.getWindow(info.windowId);
+      return windows.length === 1;
     }
 
     function validateTree(tree) {
       const { nodes, notices } = parseDshTree(tree);
       requireState(!notices.some((n) => /truncated/i.test(n)), "可访问性树不完整");
       requireState(!nodes.some((n) => ["AXSheet", "AXDialog"].includes(n.role)), "出现额外对话框");
+      if (activity) {
+        requireState(!notices.some(n => /incomplete|could not be read/i.test(n)), "活动窗口读取不完整");
+        requireState(!tree.includes("（未保存）"), "合成笔记存在未保存修改，保留现场");
+        const root = nodes.filter(n => n.role === "AXWindow");
+        requireState(root.length === 1 && root[0].title === "Lumir" && root[0].subrole === "AXStandardWindow",
+          "无法确认唯一活动主窗");
+      }
       if (pair) {
         const header = unique(nodes, n => n.role === "AXPopUpButton" && n.title?.startsWith("vault："), "合成资料库");
         requireState(header.title === vaultLabel(activeVault) || (movingTo && header.title === vaultLabel(movingTo)),
@@ -156,7 +222,7 @@ export function sessionDriver({ cua, toolVersion }) {
     }
 
     async function observe(target, { mode = "ax", windowId } = {}) {
-      await check(target);
+      const singleWindow = await check(target);
       requireState(!windowId || windowId === info.windowId, "请求了不同窗口");
       const tree = await win.getAccessibilityTree({ details: true });
       const nodes = validateTree(tree);
@@ -171,7 +237,7 @@ export function sessionDriver({ cua, toolVersion }) {
       const { text } = renderSnapshot({ appName: info.appName, pid, window: info, tree,
         shot: img ? { w: img.width, h: img.height } : null, snapshotId: String(++seq), screenshotId: String(seq) });
       previous = nodes;
-      return { text, image, nodes };
+      return { text, image, nodes, singleWindow };
     }
 
     // 启动后 WebKit 可能尚未发布内容，不对不明窗口尝试输入。
@@ -201,25 +267,48 @@ export function sessionDriver({ cua, toolVersion }) {
       requireState(node.actions.includes("AXPress"), "目标没有默认按下动作");
       return dispatched(operation, await win.invoke(String(node.index)));
     }
+    function stop(e) {
+      if (e === failure) throw failure;
+      const code = e.message?.match(/APP_ACCESS[A-Z_]*|ACCESS_REVOKED|PERMISSION_DENIED|SESSION_LOCKED/)?.[0];
+      if (code) blockedHosts.add(cua);
+      const reason = code ?? e.message;
+      const error = e instanceof InfraError ? e : new InfraError(`会话操作中止：${reason}`, { cause: e });
+      record({ operation: failure ? "cleanup-stop" : "stop", pid, reason: error.message });
+      failure ??= error; // 即便收尾也失败，仍把首次中止交给原执行器。
+      throw failure;
+    }
     function safe(action) {
       return async (...args) => {
         if (failure) throw failure;
         try {
           return await action(...args);
         } catch (e) {
-          if (/APP_ACCESS|ACCESS_REVOKED|PERMISSION_DENIED|SESSION_LOCKED/.test(e.message)) blockedHosts.add(cua);
-          failure = e instanceof InfraError ? e : new InfraError(`会话操作中止：${e.message}`, { cause: e });
-          record({ operation: "stop", pid, reason: failure.message });
-          throw failure;
+          stop(e);
         }
       };
     }
-    async function close() {
-      await check(pid);
+    async function close(verifyEmpty) {
+      // 仅首次输入前缺失占位这一项可尝试重新取证。错误锁不清除，失败也不重试。
+      const recovery = beforeInputStop;
+      beforeInputStop = null;
+      if (failure) {
+        if (recovery?.error !== failure) throw failure;
+        await verifyTarget(pid, true);
+        await fixture.verifyUnchangedNote(recovery.editor);
+      } else {
+        await check(pid);
+      }
       const tree = await app.getAccessibilityTree({ details: true, includeMenus: true });
       const nodes = validateTree(tree);
       requireState(!tree.includes("（未保存）"), "验收实例仍有未保存修改，不自动关闭或丢弃");
       const quit = unique(nodes, (n) => n.role === "AXMenuItem" && n.title === "Quit Lumir" && n.actions.includes("AXPress"), "正常退出");
+      if (activity) verifyEmpty(nodes, recovery);
+      if (recovery) {
+        requireState(nodes.filter(n => n.index === quit.index).length === 1, "退出菜单索引重复");
+        await fixture.verifyUnchangedNote(recovery.editor);
+        await verifyTarget(pid, true);
+        record({ operation: "cleanup-only", pid });
+      }
       dispatched("quit", await app.invoke(String(quit.index)));
       stopped = true;
       for (let i = 0; i < 25; i++) {
@@ -233,7 +322,7 @@ export function sessionDriver({ cua, toolVersion }) {
       throw new InfraError("未证实正常退出，不强制终止");
     }
 
-    if (pair || scenario.id === ACTIVITY_SCENARIO_ID) {
+    if (activity) {
       // 不能把「不是编辑器」当作对话输入区：同时复核原合成文档与唯一问答控件。
       const checkedEditor = (nodes) => unique(nodes,
         n => n.role === "AXTextArea" && n.value?.includes(scenario.marker), "合成笔记正文");
@@ -269,6 +358,35 @@ export function sessionDriver({ cua, toolVersion }) {
       function requirePrimary() {
         requireState(!choosing && !movingTo && activeVault === vaultName, "仅可在已确认的主库输入");
       }
+      function requireIdle(nodes) {
+        requirePrimary();
+        requireState(!nodes.some(n => n.role === "AXProgressIndicator" ||
+          (n.role === "AXButton" && (n.title ?? n.description) === "停止")), "面板仍在运行");
+        unique(nodes, n => n.role === "AXButton" && n.title === "发送", "空闲面板");
+      }
+      // WebKit 会把最后一个空行渲染成额外的换行。只为核对合成笔记，
+      // 用状态栏的实际文档行数交叉验证；绝不对待发送文本做同样处理。
+      function sourceText(nodes) {
+        const footer = unique(nodes, n => n.role === "AXGroup" && n.subrole === "AXSectionFooter", "状态栏");
+        const items = descendants(nodes, footer).filter(n => n.level === footer.level + 1 && n.role === "AXStaticText");
+        unique(items, n => n.value === scenario.open, "状态栏笔记");
+        const meta = unique(items, n => /^[1-9][0-9]* 行$/.test(n.value), "状态栏行数");
+        const lines = Number.parseInt(meta.value, 10);
+        const raw = checkedEditor(nodes).value;
+        const count = raw.split("\n").length;
+        if (count === lines + 1 && raw.endsWith("\n")) return raw.slice(0, -1);
+        requireState(count === lines, "合成笔记与状态栏行数不符");
+        return raw;
+      }
+      function verifyEmpty(nodes, initial) {
+        requireIdle(nodes);
+        const field = composer(nodes, Boolean(initial));
+        requireState(composerPlaceholder(nodes, field), "未确认输入区独立占位");
+        if (initial) {
+          requireState(field.value === initial.value && checkedEditor(nodes).value === initial.rawEditor &&
+            sourceText(nodes) === initial.editor, "未确认输入区和正文仍为初始状态");
+        }
+      }
       return {
         pid, driverLabel: driver, state: safe(observe),
         click: safe(async (target, { index } = {}) => {
@@ -285,9 +403,10 @@ export function sessionDriver({ cua, toolVersion }) {
             return press(file, "open");
           }
           if (node.role === "AXTextArea") {
+            requireIdle(nodes);
             const c = composer(nodes);
             requireState(c.index === index, "composer 目标已更换");
-            requireState(c.value === "" && /问点什么/.test(c.title ?? c.description ?? ""), "未知或非空的 composer");
+            requireState(composerPlaceholder(nodes, c), "未确认输入区独立占位");
             return press(c, "focus");
           }
           if (!pair && node.role === "AXButton" && node.title === "停止") {
@@ -304,11 +423,25 @@ export function sessionDriver({ cua, toolVersion }) {
           const index = options?.index;
           requireTurn();
           requirePrimary();
-          const { nodes } = await observe(target);
+          const prior = previous;
+          const { nodes, singleWindow } = await observe(target);
+          requireIdle(nodes);
           const node = composer(nodes, true);
-          requireState(node.value === "" && /问点什么/.test(node.title ?? node.description ?? ""), "composer 非空或不可读，拒绝输入");
           requireState(index === undefined || node.index === index, "composer 目标已更换");
           requireState(sent < messages.length && text === messages[sent] && pending === null, "输入不符合本轮受审顺序");
+          const placeholder = composerPlaceholder(nodes, node);
+          // 只记分类，不保存输入框内容。此时的原始值才是本次键入决定的依据。
+          record({ operation: "composer-check", pid, raw: node.value === "" ? "empty" : "lf", placeholder });
+          if (!placeholder) {
+            const error = new InfraError("未确认输入区独立占位");
+            // 单次缺占位不代表空。仅允许之前和收尾时都证实同一空态的首轮中止。
+            if (singleWindow && sent === 0 && crossings === 0 && typeof fixture.verifyUnchangedNote === "function") {
+              const initial = { error, value: node.value, rawEditor: checkedEditor(nodes).value, editor: sourceText(nodes) };
+              verifyEmpty(prior, initial);
+              beforeInputStop = initial;
+            }
+            throw error;
+          }
           pending = text;
           return dispatched("type", await app.typeText(text));
         }),
@@ -321,16 +454,24 @@ export function sessionDriver({ cua, toolVersion }) {
           }
           if (chord === "enter") {
             const { nodes } = await observe(target);
+            requireIdle(nodes);
             const node = composer(nodes, true);
             requireState(pending !== null, "没有待发送的注入文本");
-            requireState(node.value === pending, "Enter 前 composer 实际内容与注入文本不符");
+            composerPlaceholder(nodes, node, pending);
             sent += 1;
             pending = null;
             return dispatched(chord, await app.pressKey("enter", []));
           }
           requireState(false, "该场景不支持此快捷键");
         }),
-        close,
+        async close() {
+          try {
+            if (!failure) requireState(pending === null && !choosing && !movingTo, "输入或切库尚未收口，保留现场");
+            await close(verifyEmpty);
+          } catch (e) {
+            stop(e);
+          }
+        },
       };
     }
 

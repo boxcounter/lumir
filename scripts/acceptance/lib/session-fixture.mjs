@@ -441,6 +441,22 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     const pair = fixturePlan.pair ? await bindVaultPair(scenario, vault, secondVault, env, deps) : null;
     await deps.writeConfig({ mode: "md", language: "zh", ...fixturePlan.config });
     for (const f of fixturePlan.files) await deps.copyFixture(f);
+    // 只为不会编辑笔记的两项活动场景保留文件身份。纳秒级变更时间也须相同，
+    // 不能只看文件内容相同；用 lstat，不跟随新出现的链接读取其内容。
+    const noteStamp = async () => {
+      const stat = await deps.lstat(path.join(vault, "harness-note.md"), { bigint: true });
+      if (!stat.isFile() || stat.nlink !== 1n) throw new InfraError("合成笔记身份不符");
+      return [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs];
+    };
+    const initialNote = fixturePlan.config.harness ? await noteStamp() : null;
+    const verifyUnchangedNote = async (editor) => {
+      await verify();
+      // 仅比对仓内已审的原始合成正文，不从可能被替换的现场读取笔记内容。
+      if (editor !== await deps.readFile(path.join(fixturesDir(), scenario.open), "utf8")) {
+        throw new InfraError("正文不是初始合成笔记，保留现场");
+      }
+      if (!isDeepStrictEqual(initialNote, await noteStamp())) throw new InfraError("合成笔记已变，保留现场");
+    };
     const verify = async () => {
       if (pair) await pair.verifyPair();
       return deps.verifyStillOwned({
@@ -456,6 +472,7 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
       });
     };
     return await body({ appPath, bundleId, vault, env, results, verify,
+      ...(initialNote && { verifyUnchangedNote }),
       ...(pair && { secondVault, boundScenario: pair.bound }) });
   } finally {
     // 嵌套 try/finally：每一步失败都不阻断后续——env 还原失败仍还 token，token 还原失败仍释放锁。

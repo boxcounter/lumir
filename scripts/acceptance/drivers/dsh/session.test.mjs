@@ -210,12 +210,31 @@ test("两项原场景经会话驱动运行：丢失保存反馈时相同派发�
   }
 });
 
+// 以原检测入口覆盖空态与异常收尾，不驱动真实桌面。
+// 受审的两条中文活动场景：名称始终在，独立占位只在无正文且无卡片时出现。
+const hint = "问点什么…（Enter 发送，⇧Enter 换行）";
+function composerTree(state) {
+  if (!state.panelOpen) return "";
+  const value = state.composer || state.emptyValue || "";
+  const raw = state.composerReadable ? `= ${JSON.stringify(value)}` : "value=unavailable";
+  const placeholder = `  - [18] AXStaticText = "${hint}"`;
+  return [
+    `- [17] AXGroup "${hint}"`,
+    ...(!state.composer && !state.noHint ? [placeholder] : []),
+    "  - [26] AXGroup",
+    "  - [23] AXGroup",
+    `    - [7] AXTextArea ${state.composerFocused ? "focused " : ""}expanded=false selected=false valueWritable=true selectionWritable=true "${hint}" ${raw} selection=[0,0] actions=["AXPress","AXShowMenu","AXScrollToVisible","AXShowWritingTools"]`,
+    "      - [24] AXGroup",
+    ...(state.card ? ['        - [25] AXButton "移除摘录" actions=["AXPress"]'] : []),
+  ].join("\n");
+}
+
 // 252-harness-activity-presence：面板展开时树里同时有编辑器与 composer 两个 AXTextArea。
 // 下面的替身用 state 控制 composer 的在场 / 聚焦 / 值 / 可读性与停止钮个数，只驱动会话适配器的
 // 定向动作，不起真实 app、不碰真实 CUA。
 function activityHarness() {
   const state = {
-    active: false, pid: 83, vault: "Vault", locked: false, moved: false,
+    active: false, pid: 83, vault: "Vault", locked: false, moved: false, reads: 0,
     replaced: false, focusWorks: true, calls: [], foreign: null, denied: false,
     editor: "HNL-ALPHA 正文。",   // 编辑器内容始终含 marker
     composer: "",                 // composer 当前值
@@ -235,10 +254,8 @@ function activityHarness() {
       return shot;
     },
     async getAccessibilityTree() {
-      const composerValue = state.composerReadable ? `= "${state.composer}"` : 'value="unavailable"';
-      const composerLine = state.panelOpen
-        ? `- [7] AXTextArea "问点什么…" ${state.composerFocused ? "focused " : ""}${composerValue} actions=["AXPress"]`
-        : "";
+      state.reads++;
+      const composerLine = composerTree(state);
       const stops = state.running
         ? Array.from({ length: state.stopCount }, (_, i) => `- [${8 + i}] AXButton "停止" actions=["AXPress"]`).join("\n")
         : "";
@@ -247,8 +264,14 @@ function activityHarness() {
         `- [6] AXScrollArea bounds=[0,0,300,200]`,
         `- [1] AXPopUpButton "vault：${state.vault}（点击查看全部 vault）" actions=["AXPress"]`,
         `- [2] AXButton "harness-note.md" actions=["AXPress"]`,
-        `- [3] AXTextArea ${state.editorFocused ? "focused " : ""}= "${state.editor}" actions=["AXPress"]`,
-        composerLine,
+        '- [30] AXGroup subrole=AXSectionFooter',
+        '  - [31] AXStaticText = "harness-note.md"',
+        `  - [32] AXStaticText = "${state.lineCount ?? 1} 行"`,
+        `- [3] AXTextArea ${state.editorFocused ? "focused " : ""}= ${JSON.stringify(state.editor)} actions=["AXPress"]`,
+        state.transform ? state.transform(composerLine) : composerLine,
+        state.dialog ? "- [27] AXDialog" : "",
+        state.extra ?? "",
+        state.dirty ? '- [29] AXStaticText = "（未保存）"' : "",
         state.otherComposer ? '- [13] AXTextArea "问点什么…" = "" actions=["AXPress"]' : "",
         stops,
         state.panelOpen ? '- [14] AXSplitter "分隔条"' : `- [14] AXCheckBox "Harness 面板" help="${state.badge ?? ""}"`,
@@ -269,6 +292,8 @@ function activityHarness() {
   const app = {
     getWindows: async () => [
       { title: "Lumir", windowId: state.replaced ? "new" : "main", isOnScreen: true, bounds: { x: 0, y: 0, width: 300, height: 200 } },
+      ...(state.sharing ? [{ title: "Window", windowId: "aux", isOnScreen: true,
+        bounds: { x: 6, y: 6, width: 66, height: 20 } }] : []),
     ],
     getWindow: async (id) => { assert.equal(id, "main"); return win; },
     async typeText(text) { state.calls.push(text); state.composer += text; return reply(); },
@@ -278,12 +303,16 @@ function activityHarness() {
       if (key === "enter") { state.onSend?.(state.composer); state.composer = ""; }
       return reply();
     },
-    getAccessibilityTree: async () =>
-      (await win.getAccessibilityTree()) + '\n- [5] AXMenuItem "Quit Lumir" actions=["AXPress"]',
+    getAccessibilityTree: async () => {
+      const body = await win.getAccessibilityTree();
+      state.onMenuRead?.();
+      return body + '\n- [5] AXMenuItem "Quit Lumir" actions=["AXPress"]';
+    },
     async invoke(id) { assert.equal(id, "5"); state.active = false; state.calls.push("quit"); return reply(); },
   };
   const cua = {
-    getCapabilities: async () => ({ ...caps, sessionLocked: state.locked }),
+    getCapabilities: async () => ({ ...caps, sessionLocked: state.locked,
+      permissions: { ...caps.permissions, accessibility: !state.revoked } }),
     listApps: async () => [
       ...(state.active ? [{ identity: fixture.appPath, id: fixture.bundleId, pid: state.pid }] : []),
       ...(state.foreign ? [state.foreign] : []),
@@ -295,8 +324,246 @@ function activityHarness() {
     },
   };
   const host = sessionDriver({ cua, toolVersion: "1" });
-  return { state, start: (s = activityScenario, f = fixture) => host.connect(f, s, () => {}) };
+  state.events = [];
+  return { state, start: (s = activityScenario, f = fixture) => host.connect({ ...f,
+    verifyUnchangedNote: async editor => {
+      if (state.modified || editor !== "HNL-ALPHA 正文。") throw new InfraError("合成笔记已变");
+    },
+  }, s, event => state.events.push(event)) };
 }
+
+test("活动空态：两库均要求同组的独立占位和可读值，单个原生换行可用，发前仍逐字验证", async () => {
+  for (const pair of [false, true]) {
+    const scenario = pair ? (await sessionScenario("253-harness-vault-activity")).scenario : activityScenario;
+    const text = pair ? "vlt" : "act";
+    const make = async () => {
+      const h = pair ? pairHarness() : activityHarness();
+      Object.assign(h.state, { panelOpen: true, emptyValue: "\n" });
+      return { state: h.state, cu: await h.start(scenario) };
+    };
+    const good = await make();
+    await good.cu.click(83, { index: 7 });
+    await good.cu.typeText(83, text);
+    await good.cu.pressKey(83, "enter");
+    assert.deepEqual(good.state.calls, ["7", text, ["enter"]]);
+    assert.deepEqual(good.state.events.find(e => e.operation === "composer-check"),
+      { operation: "composer-check", pid: 83, raw: "lf", placeholder: true });
+    for (const bad of [
+      { noHint: true }, { noHint: true, emptyValue: "" }, { composer: "\n" },
+      { composer: " " }, { composer: "\n\n" }, { composerReadable: false },
+      { card: true, noHint: true, emptyValue: "" }, { card: true },
+      { dirty: true }, { extra: "[Child list incomplete.]" }, { extra: "[One child could not be read.]" },
+      { extra: "Window discovery incomplete. Some children could not be read." },
+      { transform: s => s.replace("[18] AXStaticText =", "[18] AXStaticText") },
+      { transform: s => s.replace("[17] AXGroup", "[17] AXGroup disabled") },
+      { transform: s => s.replace("[17] AXGroup", '[17] AXGroup actions=["AXPress"]') },
+      { transform: s => s.replace("selection=[0,0]", "selection=[1,0]") },
+      { transform: s => s.replace("valueWritable=true", "valueWritable=false") },
+      { transform: s => s.replace("selectionWritable=true", "selectionWritable=unknown") },
+      { transform: s => s.replace("[26] AXGroup", '[26] AXGroup "" = "draft"') },
+      { transform: s => s.replace("[18] AXStaticText", '[18] AXStaticText "draft"') },
+      { transform: s => s.replace("[26] AXGroup", '[26] AXGroup actions=["AXPress"]') },
+      { transform: s => s.replace("[18] AXStaticText", "[7] AXStaticText") },
+      { transform: s => s.replace("[18] AXStaticText", "[18] AXButton") },
+      { transform: s => s.replace("  - [18]", "- [18]") },
+      { transform: s => s.replace("  - [18]", "    - [18]") },
+      { transform: s => s.replace("  - [18]", `  - [28] AXStaticText = "${hint}"\n  - [18]`) },
+      { transform: s => s.replace("[17] AXGroup", "[17] AXButton") },
+      { transform: s => s.replace("[23] AXGroup", "[23] AXGroup disabled") },
+      { transform: s => s.replace("[7] AXTextArea", "[7] AXTextArea disabled") },
+    ]) {
+      const { state, cu } = await make();
+      Object.assign(state, bad);
+      await assert.rejects(cu.typeText(83, text), InfraError, String(bad.transform ?? JSON.stringify(bad)));
+      assert.deepEqual(state.calls, []);
+    }
+    const lost = await make();
+    lost.state.noHint = true;
+    await assert.rejects(lost.cu.click(83, { index: 7 }), InfraError);
+    assert.deepEqual(lost.state.calls, []);
+    for (const extra of [{ composer: text + "\n" }, { card: true }, { running: true }]) {
+      const { state, cu } = await make();
+      await cu.typeText(83, text);
+      Object.assign(state, extra);
+      await assert.rejects(cu.pressKey(83, "enter"), InfraError);
+      assert.deepEqual(state.calls, [text]);
+    }
+  }
+});
+
+test("活动收尾：首次输入缺占位时不写；只在重新确认无修改后允许一次正常退出，原失败不可清除", async () => {
+  for (const pair of [false, true]) {
+    const h = pair ? pairHarness() : activityHarness();
+    Object.assign(h.state, { panelOpen: true, emptyValue: pair ? "" : "\n" });
+    if (!pair) h.state.editor += "\n"; // 原生正文比合成笔记多一个换行，状态栏仍是原行数。
+    const scenario = pair ? (await sessionScenario("253-harness-vault-activity")).scenario : activityScenario;
+    const cu = await h.start(scenario);
+    h.state.noHint = true;
+    let failure;
+    await assert.rejects(cu.typeText(83, pair ? "vlt" : "act"), error => {
+      failure = error; return error instanceof InfraError && /占位/.test(error.message);
+    });
+    assert.deepEqual(h.state.calls, []);
+    h.state.noHint = false;
+    await cu.close();
+    assert.equal(h.state.active, false);
+    assert.deepEqual(h.state.calls, ["quit"]);
+    assert.deepEqual(h.state.events.slice(-5).map(e => e.operation),
+      ["composer-check", "stop", "cleanup-only", "quit", "exited"]);
+    await assert.rejects(cu.state(83), e => e === failure);
+    await assert.rejects(cu.close());
+    assert.deepEqual(h.state.calls, ["quit"]);
+  }
+});
+
+test("活动收尾：中止当时已有疑点，随后消失也不能授权退出", async () => {
+  for (const patch of [{ dirty: true }, { running: true }, { sharing: true },
+    { composer: "\n" }, { extra: "- [28] AXProgressIndicator" },
+    { extra: '- [28] AXWindow subrole=AXStandardWindow "Lumir"' },
+    { extra: '- [28] AXButton "发送"' }, { extra: "[One child could not be read.]" }]) {
+    const { start, state } = activityHarness();
+    const cu = await start();
+    Object.assign(state, patch, { noHint: true });
+    await assert.rejects(cu.typeText(83, "act"), InfraError);
+    const reads = state.reads;
+    Object.assign(state, { dirty: false, running: false, sharing: false, noHint: false, extra: "" });
+    await assert.rejects(cu.close(), InfraError, JSON.stringify(patch));
+    assert.equal(state.reads, reads);
+    assert.deepEqual(state.calls, []);
+  }
+});
+
+test("活动收尾：异常后身份、窗口、草稿、焦点、磁盘或权限不明均保留现场，不二次尝试", async () => {
+  for (const patch of [{ noHint: true }, { card: true }, { dirty: true }, { composer: "草稿" },
+    { lineCount: 2 }, { emptyValue: "\n" },
+    { running: true }, { composerReadable: false }, { sharing: true }, { extra: "- [5] AXGroup" },
+    { extra: "[Child list incomplete.]" }, { extra: '- [28] AXWindow subrole=AXStandardWindow "Lumir"' },
+    { onMenuRead: () => ({ locked: true }) }, { onMenuRead: () => ({ pid: 84 }) },
+    { onMenuRead: () => ({ modified: true }) }, { onMenuRead: () => ({ sharing: true }) },
+    { locked: true }, { revoked: true }, { dialog: true }, { replaced: true }, { pid: 84 },
+    { composerFocused: false }, { otherComposer: true }, { editor: "外部内容" }, { vault: "其他库" },
+    { editor: "HNL-ALPHA 另一份内容" }, { onMenuRead: () => ({ revoked: true }) },
+    { modified: true }, { foreign: { id: "com.lumir.app" } }]) {
+    const { start, state } = activityHarness();
+    const cu = await start();
+    state.noHint = true;
+    await assert.rejects(cu.typeText(83, "act"), /占位/);
+    const previous = { ...state, noHint: false };
+    Object.assign(state, previous, patch);
+    if (patch.onMenuRead) state.onMenuRead = () => Object.assign(state, patch.onMenuRead());
+    await assert.rejects(cu.close(), InfraError);
+    const reads = state.reads;
+    Object.assign(state, previous, { reads, dialog: false, dirty: false, revoked: false, modified: false,
+      otherComposer: false, card: false, sharing: false, extra: "", onMenuRead: undefined });
+    await assert.rejects(cu.close(), InfraError);
+    assert.equal(state.reads, reads);
+    assert.deepEqual(state.calls, []);
+  }
+});
+
+test("活动收尾：一旦输入、发现意外抢焦或焦点不明，不再为退出查询宿主", async () => {
+  for (const kind of ["post", "foreground", "focus", "nonempty", "second", "permission"]) {
+    const { start, state } = activityHarness();
+    const cu = await start();
+    if (kind === "post" || kind === "second") {
+      await cu.typeText(83, "act");
+      if (kind === "post") {
+        state.composer = "";
+        await assert.rejects(cu.pressKey(83, "enter"), InfraError);
+      } else {
+        await cu.pressKey(83, "enter");
+        state.noHint = true;
+        await assert.rejects(cu.typeText(83, "fail"), InfraError);
+      }
+    } else {
+      if (kind === "foreground") state.moved = true;
+      if (kind === "focus") state.composerFocused = false;
+      if (kind === "nonempty") state.composer = "draft";
+      if (kind === "permission") state.revoked = true;
+      await assert.rejects(cu.typeText(83, "act"), InfraError);
+    }
+    const count = state.reads;
+    Object.assign(state, { moved: false, composerFocused: true, composer: "", noHint: false, revoked: false });
+    await assert.rejects(cu.close(), InfraError);
+    assert.equal(state.reads, count);
+    assert.ok(!state.calls.includes("quit"));
+  }
+});
+
+test("活动收尾：从未确认过空态，或原场景结束后仍有草稿、卡片、在途状态，不退出", async () => {
+  for (const patch of [{ noHint: true }, { composer: "合并回来的草稿" }, { card: true },
+    { composer: "\n" }, { running: true }, { composerReadable: false }]) {
+    const { start, state } = activityHarness();
+    const cu = await start();
+    Object.assign(state, patch);
+    await assert.rejects(cu.close(), InfraError);
+    const reads = state.reads;
+    Object.assign(state, { noHint: false, composer: "", card: false, running: false, composerReadable: true });
+    await assert.rejects(cu.close(), InfraError);
+    assert.equal(state.reads, reads);
+    assert.deepEqual(state.calls, []);
+  }
+  const { start, state } = activityHarness();
+  Object.assign(state, { noHint: true, emptyValue: "\n" });
+  const cu = await start();
+  await assert.rejects(cu.typeText(83, "act"), InfraError);
+  state.noHint = false;
+  await assert.rejects(cu.close(), InfraError);
+  assert.deepEqual(state.calls, []);
+});
+
+test("活动收尾：复核时撤销访问则两项原因均留存，原异常不变，同宿主不再申请", async () => {
+  const { start, state } = activityHarness();
+  const cu = await start();
+  state.noHint = true;
+  await assert.rejects(cu.typeText(83, "act"), /占位/);
+  state.noHint = false;
+  state.onMenuRead = () => { throw new Error("ACCESS_REVOKED"); };
+  await assert.rejects(cu.close(), /占位/);
+  assert.deepEqual(state.events.slice(-2).map(e => e.operation), ["stop", "cleanup-stop"]);
+  assert.match(state.events.at(-1).reason, /ACCESS_REVOKED/);
+  state.active = false;
+  await assert.rejects(start(), /明确许可/);
+  assert.deepEqual(state.calls, []);
+});
+
+test("活动收尾：原场景首次输入缺占位，退出后仍为无效，原实例不续跑", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  const dir = await mkdtemp(path.join(tmpdir(), "session-no-hint-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const image = path.join(dir, "stub.webp");
+  await writeFile(image, "RIFF0000WEBP-test-double");
+  const { scenario: real, plan } = await sessionScenario(activityScenario.id);
+  const { start, state } = activityHarness();
+  state.shot = image;
+  state.panelOpen = false;
+  state.onToggle = () => { state.panelOpen = true; };
+  state.emptyValue = "\n";
+  const cu = await start(real);
+  const type = cu.typeText;
+  cu.typeText = (...args) => { state.noHint = true; return type(...args); };
+  const evidence = new Evidence(path.join(dir, "results"));
+  await assert.rejects(runScenario({ cu, pid: state.pid, evidence, repoRoot: repoRoot(), sessionInput: plan,
+    verifySession: async () => {}, readFrontmostPid() { assert.fail("不得抢占前台"); } }, real), /占位/);
+  assert.equal(evidence.statusOverride, "INVALID");
+  cu.typeText = type;
+  state.noHint = false;
+  await cu.close();
+  assert.deepEqual(state.calls, ["2", ["command", "shift", "a"], "quit"]);
+  assert.equal(state.active, false);
+  assert.equal((await evidence.finish()).status, "INVALID");
+  assert.ok(evidence.failures.some(r => r.detail.includes("占位")));
+  await assert.rejects(cu.typeText(83, "act"), /占位/);
+  // 同一宿主、独立的合成库与新进程；不重复使用刚才的驱动句柄或输入。
+  Object.assign(state, { pid: 85, vault: "Next", calls: [], panelOpen: true });
+  const next = await start(real, { ...fixture, vault: "/mock/Next" });
+  await next.typeText(85, "act");
+  await next.pressKey(85, "enter");
+  await next.close();
+  assert.deepEqual(state.calls, ["act", ["enter"], "quit"]);
+  assert.equal(evidence.statusOverride, "INVALID");
+});
 
 test("活动：打开文件、toggle、composer 注入、Enter 发送与停止钮的完整定向序列", async () => {
   const { state, start } = activityHarness();
@@ -315,6 +582,7 @@ test("活动：打开文件、toggle、composer 注入、Enter 发送与停止�
   await cu.typeText(83, "stop");
   await cu.pressKey(83, "enter");
   state.running = true;                        // 在途：停止钮在场
+  state.onStop = () => { state.running = false; };
   await cu.click(83, { index: 8 });            // 停止
   await cu.close();
   assert.deepEqual(state.calls, [
@@ -432,7 +700,7 @@ test("活动：原 22 步走会话适配器，遗漏末片不能被相同的派�
   const { scenario: real, plan } = await sessionScenario(activityScenario.id);
   for (const missingTail of [false, true]) {
     const { state, start } = activityHarness();
-    Object.assign(state, { shot: image, panelOpen: false, message: "", badge: "" });
+    Object.assign(state, { shot: image, panelOpen: false, message: "", badge: "", emptyValue: "\n" });
     state.onToggle = () => {
       state.panelOpen = !state.panelOpen;
       if (state.panelOpen) state.badge = "";
@@ -569,6 +837,7 @@ test("双库：原 44 步，跨节点和同一行重复分别触发对应的原�
   for (const duplicate of [null, "second-node", "same-line"]) {
     const { state, start } = pairHarness();
     state.shot = shot;
+    state.emptyValue = "\n";
     const toggle = state.onToggle;
     state.onToggle = () => {
       toggle();

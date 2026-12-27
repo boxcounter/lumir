@@ -365,8 +365,9 @@ function stubDeps(tmp, { overrides = {} } = {}) {
         return { __saved: true };
       },
       restoreEnv: (s) => events.push("env-restore"),
-      lstat: async () => inode,
-      readFile: async () => `${env}\n`,
+      lstat: async p => p.endsWith("/harness-note.md")
+        ? { isFile: () => true, nlink: 1n, dev: 1n, ino: 3n, size: 12n, ctimeNs: 1n, mtimeNs: 1n } : inode,
+      readFile: async p => p.endsWith("/harness-note.md") ? "HNL-ALPHA 合成内容" : `${env}\n`,
       readBundleId: () => SESSION_ID,
       verifyStillOwned,
       ...overrides,
@@ -512,6 +513,8 @@ test("withSessionFixtureImpl：252 经 writeConfig 的 mock 路径写原 reply f
       async (args) => {
         bodyArgs = args;
         verifyResult = await args.verify();
+        await args.verifyUnchangedNote("HNL-ALPHA 合成内容");
+        await assert.rejects(() => args.verifyUnchangedNote("HNL-ALPHA 已修改"), /不是初始/);
         events.push("body");
         return "252-done";
       },
@@ -686,6 +689,12 @@ test("双库：在隔离目录生效后绑定原始种子，切换目标与注�
     await assert.rejects(verifySession, /偏离/);
     process.env.LUMIR_ACCEPTANCE_VAULT2 = secondVault;
     await verifySession();
+    const baseline = readFileSync(note, "utf8");
+    await fixture.verifyUnchangedNote(baseline);
+    await assert.rejects(() => fixture.verifyUnchangedNote(baseline + " "), /不是初始/);
+    renameSync(note, `${note}.old`);
+    writeFileSync(note, readFileSync(`${note}.old`));
+    await assert.rejects(() => fixture.verifyUnchangedNote(baseline), /合成笔记已变/);
     renameSync(secondVault, `${secondVault}-original`);
     mkdirSync(secondVault);
     await assert.rejects(verifySession, /第二|替换/);
