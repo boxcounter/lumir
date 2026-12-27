@@ -1051,6 +1051,13 @@ JSON**（`turn.rs` 把结果 `serde_json::to_string` 后放进该字段）——
 `file` 行。**载荷本身也是字符串化的 JSON**（`Redirect::message()` 把结构化载荷拼进 `message`
 文本里）时用 `jsonlOutput` 的 `message#json` 键做窄域二次解析（边界见 `file` 行同条）。
 
+`file.jsonlOutput.singleRead` 仅用于固定短笔记的一次完整 `vault_read`。它附在
+`tool: vault_read` 和 `has: { ok: true, path: harness-note.md, truncated: false }` 旁，指定
+`{ callId, afterAbort, answer }`。按顺序检查请求、工具响应、带配对结果的下一请求、最终回答；
+`afterAbort: true` 前面还应有一次已中断的问答，不能借用那一轮的结果。按仓内合成原件核对路径、
+范围、行号和全部正文，不读运行库倒推期望。该检查证明留存中的请求，不证明外部模型收到请求。
+不指定 `singleRead` 时仍沿用普通工具结果的历史去重和字段匹配，不对多工具场景套用单次限制。
+
 `sessionNaming`（change add-session-auto-naming 的 5.2b，2026-10-18 配置面重塑后的形态）是**顶层**
 键：`{ enabled, provider, model }` 整表直落配置文件的 `[harness].session_naming`，三键都可省
 （缺省 = 自动命名开、命名 provider 跟随会话、模型跟随该 provider 的生效模型）。旧的三处顶层键

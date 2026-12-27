@@ -1851,8 +1851,12 @@ export function checkScenario(scenario) {
               `${at} expect[${j}] file.jsonlOutput 需要恰取一种判据：has（要求存在）或 not（要求不存在），实际 ${JSON.stringify(Object.keys(specOut))}`,
             );
           for (const k of Object.keys(specOut)) {
-            if (!["tool", "has", "not"].includes(k))
-              push(`${at} expect[${j}] file.jsonlOutput 未知键 ${k}（拼错即静默不判，允许：tool / has / not）`);
+            if (!["tool", "has", "not", "singleRead"].includes(k))
+              push(`${at} expect[${j}] file.jsonlOutput 未知键 ${k}（允许：tool / has / not / singleRead）`);
+          }
+          if (specOut.singleRead !== undefined) {
+            const problem = singleReadProblem(specOut);
+            if (problem) push(`${at} expect[${j}] file.jsonlOutput ${problem}`);
           }
           if (specOut.tool !== undefined && (typeof specOut.tool !== "string" || specOut.tool === ""))
             push(`${at} expect[${j}] file.jsonlOutput.tool 需要非空字符串（工具名，如 vault_list / cli_run）`);
@@ -2500,7 +2504,7 @@ function collectJsonObjects(value, out) {
  * 语义相反——工具结果文件里出现坏行 / 缺 `output` / 类型错误，就是现场坏了，静默跳过会让正向
  * 假红、负向恒绿（REVIEW.md「读不到当成空」条）。
  */
-export function collectToolOutputs(content) {
+export function collectToolOutputs(content, timeline = null) {
   const problems = [];
   const toolByCall = new Map();
   const raw = [];
@@ -2519,6 +2523,10 @@ export function collectToolOutputs(content) {
       continue;
     }
     const payload = record.payload;
+    if (timeline) {
+      if (!isPlainTable(payload) || typeof payload.kind !== "string") problems.push(`${where}缺少事件类型`);
+      else timeline.push(payload);
+    }
     if (!isPlainTable(payload) || payload.kind !== "llm_request") continue;
     const messages = payload.request?.messages;
     if (!Array.isArray(messages)) {
@@ -2569,6 +2577,76 @@ export function collectToolOutputs(content) {
     outputs.push({ where: rec.where, at: rec.at, callId: rec.callId, tool: toolByCall.get(rec.callId) ?? null, value });
   }
   return { outputs, problems };
+}
+
+// 仅限原件是短 Markdown、一次完整读取的脚本。普通 jsonlOutput 仍按工具和结果去重，
+// 不能拿那个集合判断本次回送的顺序（被停止的响应和下一问甚至可以用同一个编号）。
+function singleReadProblem(spec) {
+  const opt = spec.singleRead;
+  if (!isPlainTable(opt) || Object.keys(opt).some(k => !["callId", "afterAbort", "answer"].includes(k)) ||
+      typeof opt.callId !== "string" || !opt.callId.trim() || typeof opt.afterAbort !== "boolean" ||
+      typeof opt.answer !== "string" || !opt.answer.trim()) {
+    return "singleRead 需要非空 callId、布尔 afterAbort 与非空 answer";
+  }
+  if (spec.tool !== "vault_read" || spec.not !== undefined || !isPlainTable(spec.has) ||
+      spec.has.ok !== true || spec.has.truncated !== false || typeof spec.has.path !== "string" ||
+      !/^[a-zA-Z0-9_-]+[.]md$/.test(spec.has.path)) {
+    return "singleRead 只核对 vault_read 的 has: { ok: true, truncated: false, path: 夹具名.md }";
+  }
+  return null;
+}
+
+async function checkSingleRead(spec, timeline, outputs) {
+  const reject = reason => ({ ok: false, reason: `（${reason}）` });
+  const problem = singleReadProblem(spec);
+  if (problem) return reject(problem);
+  const { callId, afterAbort, answer } = spec.singleRead;
+  // 只按请求/响应和中断边界核对，跳过无关的日志旁注。此形状不适用于一般多轮会话。
+  const kinds = ["session_open", "llm_request", "llm_response", "turn_aborted"];
+  const turns = timeline.filter(p => kinds.includes(p.kind));
+  const expected = ["session_open", ...(afterAbort ? ["llm_request", "llm_response", "turn_aborted"] : []),
+    "llm_request", "llm_response", "llm_request", "llm_response"];
+  if (!jsonValueEquals(turns.map(p => p.kind), expected)) return reject("读取与中断、请求或回答的先后次序不符");
+  const [response, request, reply] = turns.slice(-3);
+  if (reply.text !== answer || (reply.tool_calls !== undefined && !jsonValueEquals(reply.tool_calls, []))) {
+    return reject("读取后不是预期的最终回答");
+  }
+  const toolItems = p => p.request.messages.filter(m => ["function_call", "function_call_output"].includes(m.type));
+  if (turns.some(p => p.kind === "llm_request" && p !== request && toolItems(p).length)) {
+    return reject("工具项出现在读取前或被取消的轮次");
+  }
+  const items = toolItems(request);
+  const [call, output] = items;
+  if (!Array.isArray(response.tool_calls) || response.tool_calls.length !== 1 || items.length !== 2 ||
+      call.type !== "function_call" || output.type !== "function_call_output" || output.call_id !== callId ||
+      outputs.length !== 1 || outputs[0].callId !== callId) return reject("读取调用与回送未按序唯一配对");
+  const declared = response.tool_calls[0];
+  const correctCall = c => {
+    if (c?.name !== spec.tool || typeof c.arguments !== "string") return false;
+    try {
+      return jsonValueEquals(JSON.parse(c.arguments), { path: spec.has.path });
+    } catch {
+      return false;
+    }
+  };
+  if (declared?.id !== callId || call.call_id !== callId || !correctCall(declared) || !correctCall(call)) {
+    return reject("模型请求的读取与回送中的工具、编号或参数不符");
+  }
+  // 期望来自仓内原件，绝不能读可能已经被改写的运行库，或从实际工具结果生成期望。
+  let source;
+  try {
+    source = await readFile(resolveFixtureEntry(spec.has.path).source, "utf8");
+  } catch {
+    return reject("无法确认读取夹具原件");
+  }
+  const lines = source.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  const width = String(lines.length).length;
+  const content = lines.map((line, i) => String(i + 1).padStart(width) + "→" + line).join("\n");
+  const value = outputs[0].value;
+  if (!objectFieldsMatch(value, spec.has) || value.from_line !== 1 || value.to_line !== lines.length ||
+      value.total_lines !== lines.length || value.content !== content) return reject("读取失败或回送的路径、范围、全文与原件不符");
+  return { ok: true, detail: `${spec.tool}(${callId}) 在本轮最终回答前回送完整的 ${lines.length} 行` };
 }
 
 /** `message#json` 期望值的静态检查（M784）：任意层级的 `message#json` 都必须是**非空对象**（要匹配
@@ -4060,12 +4138,14 @@ export async function runScenario(ctx, scenario) {
             const specOut = spec.jsonlOutput;
             if (content === undefined && contentErr === undefined) await readContent();
             if (contentErr) return { ok: false, reason: contentErr };
-            const { outputs, problems } = collectToolOutputs(content);
+            const timeline = specOut.singleRead === undefined ? null : [];
+            const { outputs, problems } = collectToolOutputs(content, timeline);
             if (problems.length > 0) {
               const shown = problems.slice(0, 3).join("；");
               const more = problems.length > 3 ? `；另有 ${problems.length - 3} 处` : "";
               return { ok: false, reason: `（工具结果解析失败：${shown}${more}）` };
             }
+            if (timeline) return checkSingleRead(specOut, timeline, outputs);
             const toolCount = (list) => [...new Set(list.map((o) => o.tool ?? "(未配对)"))].sort().join(", ") || "无";
             if (specOut.tool !== undefined) {
               const t = specOut.tool;

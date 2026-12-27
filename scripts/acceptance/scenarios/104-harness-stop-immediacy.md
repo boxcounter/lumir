@@ -45,8 +45,8 @@ steps:
     expect:
       - label: 第一片已上屏（停止动作的落点前提）
         ax: { has: "FAST-A 第一片。" }
-      - label: 末片尚未到达（确认真在片间隔里，不是在流结束后）
-        ax: { not: "FAST-C 第三片。" }
+      - label: 停止前只有首片（确认落在第一个片间隔）
+        ax: { not: '/FAST-B 第二片。|FAST-C 第三片。/' }
       - label: 阶段行已推进到「正在生成回复…」（在途 + 增量的联合判据，同 97 口径）
         ax: { has: "正在生成回复…" }
 
@@ -66,8 +66,8 @@ steps:
         ax: { has: "已停止" }
       - label: 已产出第一片保留（中断不是回滚）
         ax: { has: "FAST-A 第一片。" }
-      - label: 未产出的末片没有上屏（停止真的收流）
-        ax: { not: "FAST-C 第三片。" }
+      - label: 停止收口时未产出的两片都不在场
+        ax: { not: '/FAST-B 第二片。|FAST-C 第三片。/' }
       - label: 被取消轮的工具调用没有执行（中断收在工具循环之前；本响应带 vault_read——
           若停止被忽略，本地工具秒级落行，本断言必红）
         ax: { not: "vault_read" }
@@ -107,7 +107,9 @@ steps:
       - shot: 02-继续提问后
       - label: 第二轮回答到达（会话真实继续：第 2 问从会话游标接着弹——先跑响应 2 的纯工具轮
           （vault_read 执行），再弹到 NEXT——见正文「mock 会话游标」）
-        ax: { has: "NEXT-第二轮回答。" }
+        ax: { has: &answer "NEXT-第二轮回答。" }
+      - label: 新回答到达后，已取消的两片不能迟到
+        ax: { not: '/FAST-B 第二片。|FAST-C 第三片。/' }
       - label: 新一轮的工具循环真实执行（vault_read 行在场）——被取消轮没执行的那个调用，
           由这一轮补上：JSONL 只在新一轮落一条 function_call_output（被取消轮未执行工具）
         # change harness-path-link 起路径渲染为独立 AXButton chip：名徽章与路径不再相邻于同一
@@ -116,14 +118,17 @@ steps:
       - label: 有序性：被取消轮的「已停止」在新一轮工具行之前（被取消轮封闭在前、
           新一轮内容在后，不插队不复活）
         ax:
-          has: '/已停止[\s\S]*vault_read"\n[^\n]*AXButton \(harness-note\.md\)[\s\S]*NEXT-第二轮回答。/'
+          has: '/FAST-A 第一片。[\s\S]*已停止[\s\S]*vault_read"\n[^\n]*AXButton \(harness-note\.md\)[\s\S]*NEXT-第二轮回答。/'
       - label: 「已停止」标记恰好一个（被取消轮的那一个；新一轮正常完成不标）
         ax: { count: { pattern: "已停止", exact: 1 } }
-      - label: JSONL 记下新一轮的工具调用结果（function_call_output）——配合停止步的
-          「无工具行」断言：被取消轮没有执行工具，故全程只有新一轮落这一条
-        file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"call_id":"call_1".*HNL-ALPHA.*"type":"function_call_output".*$/' }
-      - label: JSONL 记下第二轮的正文（会话真实继续了）
-        file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_response".*NEXT-第二轮回答。.*$/' }
+      - label: 被取消轮未回送；新一轮的完整读取与应答属于同一往返
+        # 同一份留存按字段核对最终 llm_response.text，避免用文本字段顺序决定通过与否。
+        file:
+          path: "env:harness/sessions/*/*.jsonl"
+          jsonlOutput:
+            tool: vault_read
+            has: { ok: true, path: harness-note.md, truncated: false }
+            singleRead: { callId: call_1, afterAbort: true, answer: *answer }
 ---
 
 # 104-harness-stop-immediacy —— 停止即时性与轮次封闭（M374 缺陷②④）
@@ -139,7 +144,7 @@ Alex 2026-10-07 原话：「点击停止后，要等几秒到十秒才真正地�
   片间隔一次睡满才问停止标志（8 秒 ≫ 3 秒上界，必红，区分度自证）；新实现
   `chunk_gap` 25ms 小步轮询，亚秒级收口。真 provider 侧的同族修复（SSE 读循环小步轮询）
   由 `cargo test sse_abort_during_silence_returns_promptly` 钉（3 秒停滞窗口、1 秒上界）。
-- **轮次封闭**：「停止 → 继续提问」后断言 FAST-C（被取消轮的未产出内容）始终缺席 +
+- **轮次封闭**：「停止 → 继续提问」后断言 FAST-B / FAST-C（被取消轮的未产出内容）始终缺席 +
   有序性（FAST-A 在 NEXT 前）+ 「已停止」恰好一次。前端 turnOpen 闸门（sent 开、
   终态关，关闭期内容事件丢弃）与 Rust 侧检查点（压缩后收口，防 done 把已取消轮当作
   正常完成）共同守住「已取消的轮次不再带进消息流」。
@@ -148,8 +153,8 @@ Alex 2026-10-07 原话：「点击停止后，要等几秒到十秒才真正地�
 
 - **时长上界**：waitFor 的 timeoutMs 是上界——条件在 3 秒内成立即 PASS；旧实现 8 秒后
   才成立，必超时判红。waitFor 日志里的「用时 Nms」是收口时延的直接证据。
-- **not FAST-C 的两次落点**：第一次在收口后（停止真的收流），第二次在第二轮回答到达后
-  （继续提问不复活）。判据落在真值上：FAST-A / FAST-C / NEXT 三串两两不互为子串。
+- **被取消内容的三个落点**：点停止前确认只到第一片；停止后、第二问回答到达后都检查 FAST-B / FAST-C 没有出现。
+  续问终态还核对首片在停止标记前，不能因后续回答到达而消失。
 - **count 已停止 = 1**：轮次封闭的对偶判据——第二轮正常完成不得带「已停止」。
 
 ## 已知边界（如实登记）

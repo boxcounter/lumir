@@ -471,8 +471,59 @@ fn tool_loop_roundtrip_with_fixture_file() {
     assert_eq!(file.records[2]["tool_calls"][0]["name"], "vault_read");
     let second_request = &file.records[3]["request"];
     assert_eq!(second_request["system"], file.session_open["system"]);
-    let wire = serde_json::to_string(&second_request["messages"]).unwrap();
-    assert!(wire.contains("demo content"), "{wire}");
+    // 直接核对 client 收到的两次请求：旧判据只在整份 messages 序列化串里找 "demo content"，
+    // 别处调用或只含首个标记的片段也会命中；这里按工具项结构核对。
+    let inputs = client.received_inputs();
+    assert_eq!(inputs.len(), 2, "两次 complete 各记一份 input");
+    fn tool_items(items: &[serde_json::Value]) -> Vec<&serde_json::Value> {
+        items
+            .iter()
+            .filter(|item| {
+                item["type"] == "function_call" || item["type"] == "function_call_output"
+            })
+            .collect::<Vec<_>>()
+    }
+    // 首请求无工具；工具项只在第二轮成对出现（function_call 在前、function_call_output 在后）。
+    assert!(tool_items(&inputs[0]).is_empty(), "首请求不带工具");
+    let round2_tools = tool_items(&inputs[1]);
+    assert_eq!(round2_tools.len(), 2, "第二轮恰好一对调用/回送");
+    assert_eq!(round2_tools[0]["type"], "function_call");
+    assert_eq!(round2_tools[1]["type"], "function_call_output");
+    let call = round2_tools[0];
+    let output = round2_tools[1];
+    let call_id = call["call_id"].as_str().expect("function_call 带 call_id");
+    assert!(!call_id.is_empty(), "call_id 非空");
+    assert_eq!(call["call_id"], output["call_id"], "回送与调用同号");
+    assert_eq!(
+        call_id,
+        file.records[2]["tool_calls"][0]["id"].as_str().unwrap(),
+        "id 与响应 tool_calls[0].id 一致"
+    );
+    assert_eq!(call["name"], "vault_read");
+    // 参数按完整对象匹配：额外字段（如 limit）不得放过。
+    let call_args: serde_json::Value =
+        serde_json::from_str(call["arguments"].as_str().unwrap()).unwrap();
+    assert_eq!(call_args, serde_json::json!({"path": "notes/demo.md"}));
+    let declared = file.records[2]["tool_calls"].as_array().unwrap();
+    assert_eq!(declared.len(), 1);
+    let logged_args: serde_json::Value =
+        serde_json::from_str(declared[0]["arguments"].as_str().unwrap()).unwrap();
+    assert_eq!(logged_args, call_args);
+    // 结果信封：ok / 指定文件 / 完整带行号正文 / 范围 / 未截断。
+    let result: serde_json::Value =
+        serde_json::from_str(output["output"].as_str().unwrap()).unwrap();
+    assert_eq!(result["ok"], true);
+    assert_eq!(result["path"], "notes/demo.md");
+    assert_eq!(result["content"], "1\u{2192}demo content");
+    assert_eq!(result["from_line"], 1);
+    assert_eq!(result["to_line"], 1);
+    assert_eq!(result["total_lines"], 1);
+    assert_eq!(result["truncated"], false);
+    // 与留存（真实日志）的工具项逐项一致、仅一次：只比工具项、不比整份消息——
+    // 交互来源标记（lumir_user_origin）按设计只进留存、wire 前剥离。
+    let wire_tools = tool_items(second_request["messages"].as_array().unwrap());
+    assert_eq!(wire_tools.len(), 2, "留存里工具项恰一对");
+    assert_eq!(round2_tools, wire_tools, "工具项逐项等于留存");
     // usage 并入 llm_response（独立的 usage 事件类已废弃）。
     assert_eq!(file.records[2]["usage"]["output_tokens"], 20);
     // M443：usage 块恒带 cache_write_tokens（provider / fixture 不带该字段时记 0，不留缺键——

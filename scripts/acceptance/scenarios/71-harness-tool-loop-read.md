@@ -43,15 +43,20 @@ steps:
       - label: 参数摘要的 JSON 原文不上屏（人话化取代摘要原文；区分度锚——旧形态必带这段 JSON）
         ax: { not: '{"path":"harness-note.md"}' }
       - label: 最终回答渲染
-        ax: { has: "HNL 读完了：阿尔法行在，贝塔行在，伽马行在。" }
+        ax: { has: &answer "HNL 读完了：阿尔法行在，贝塔行在，伽马行在。" }
       - label: 读类工具默认 allow——全程没有批准闸（负向断言的正观测 = 上面两条）
         ax: { not: "要修改这个文件吗？" }
       - label: 读类工具默认 allow——命令类闸问句也不在场（D340）
         ax: { not: "要运行这条命令吗？" }
-      - label: JSONL 记下这次工具调用（wire 口径：llm_response 的 tool_calls）
-        file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_response".*"id":"call_1","name":"vault_read".*$/' }
-      - label: 工具结果（文件内容）回送了模型（function_call_output 项）
-        file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"call_id":"call_1".*HNL-ALPHA.*"type":"function_call_output".*$/' }
+      - label: 面板只显示一次读取工具行
+        ax: { count: { pattern: '/AXStaticText = "vault_read"/', exact: 1 } }
+      - label: 本次读取按同一调用编号和路径完整回送，之后才有最终回答
+        file:
+          path: "env:harness/sessions/*/*.jsonl"
+          jsonlOutput:
+            tool: vault_read
+            has: { ok: true, path: harness-note.md, truncated: false }
+            singleRead: { callId: call_1, afterAbort: false, answer: *answer }
       - shot: 01-工具循环完成
 ---
 
