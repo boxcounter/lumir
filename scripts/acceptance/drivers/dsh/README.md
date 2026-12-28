@@ -36,12 +36,12 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 ```js
 const { inspectSessionAcceptance, runSessionAcceptance } = await import("./scripts/acceptance/session.mjs");
 const { sessionDriver } = await import("./scripts/acceptance/drivers/dsh/session.mjs");
-const driver = sessionDriver({ cua, toolVersion });
+const driver = sessionDriver({ cua, toolVersion, ToolCallError }); // 宿主当前作用域的实际异常类型，不自行构造
 const input = { driver, appPath, bundleId, evidenceRoot, id: "07c-external-reload" };
 inspect(await inspectSessionAcceptance(input)); // 只读，不启动应用，不等于已获应用授权
-// 只有宿主允许且没有既往拒绝、超时或锁屏，才在会话中显式设置 LUMIR_CU_AGENT=1 并实跑。
-// 不指定 LUMIR_CU_BIN。下行是实际验收，不是预检查。
-// inspect(await runSessionAcceptance(input));
+// 只有宿主及现场允许且本次没有拒绝、超时或锁屏时，才设置 LUMIR_CU_AGENT=1 并实跑。
+// 不指定 LUMIR_CU_BIN。下行是正式执行，保留返回对象；不尝试用旧日志恢复授权。
+// const result = await runSessionAcceptance(input);
 ```
 
 按本次受审场景选择 `id`，见[会话候选及逐项权限](../../README.md#会话内执行受审场景与现场资格)。只观察文档的场景仅暴露状态读取、一次文件入口默认动作及核实后的正常退出，不提供编辑、聚焦或按键能力。启动后直接恢复标签的候选连打开动作也不暴露，只核对窗口、资料库、合成标签与正常退出。
@@ -54,8 +54,21 @@ inspect(await inspectSessionAcceptance(input)); // 只读，不启动应用，�
 
 不另造不同身份副本来证明权限。
 同一会话继续使用身份、签名和构建输入仍相符的专用测试包；每个场景的合成库和配置仍须新建。
-`getCapabilities` 成功只说明系统能力；`getApp` 仍可能请求许可。出现 `APP_ACCESS_TIMED_OUT`、拒绝或权限撤销时，
-同一应用的后续操作全部停止，不重新实例化桥或切换驱动；先做不依赖该应用的工作。得到用户明确许可后才可在新会话中重新请求。
+常规开发中，已授权使用的专用测试版不再逐次请用户同意。每次取得应用对象并不等于每次弹卡：`getCapabilities` 只反映系统能力，`getApp` 仍由宿主核验该应用的有效许可，未获许可时以宿主实际决定为准。使用申请与使用电脑的时间冲突分开处理。
+
+应用选择未成功，一律先停止。不在失败处理、循环、定时任务或另一个场景里自行重新申请，不重新实例化桥、换标识或换驱动。先做独立工作。拒绝、撤销、原因不明、旧记录、外层执行超时或只有一段错误文字，均不能进入重申。
+
+仅限以下情形：原会话、原驱动保留了本次未回应的内存回执，且用户在超时之后，针对这次请求明确表示要重新申请。编排方核实这条新用户指令；程序不能读取对话，普通开发委托和旧授权不等同于这条指令。**不用换会话，也不另加一张项目确认卡。** 此时只用原受审应用和原场景，从正式入口重新检查并申请一次；不得在原失败调用中续跑。
+
+```js
+// 仅在上述人工指令到达后另行执行。result 是上次 runSessionAcceptance(input) 实际返回并保留的对象。
+const ticket = result.events.find(e => e.operation === "app-access")?.unanswered;
+// 仅当 ticket 存在且仍属本次请求。旧文件反序列化的对象、跨适配器传递和伪造字段均无效。
+const next = await driver.afterUserRequest(ticket, input, () => runSessionAcceptance(input));
+```
+
+回执只关联原请求，不批准访问。新一轮重新核验身份、隔离、互斥与桌面状态，使用新证据目录，不续用旧窗口或重放旧输入。宿主是否弹出授权提示由已有许可决定；再次超时也不自动继续。当前只识别经核对版本的原生工具异常类型、绑定名和精确未回应消息的组合；其他版本或身份不确定时停手核查。
+
 当前宿主不提供可核实的启动时刻，也不能据此假定有操作用户原窗口的许可；本适配器不提供 `installed`，
 不能靠传布尔值、命令行暂停或环境变量补足这些条件。若已有用户应用，报告真实缺口而不是要求手动退出。
 应用身份、进程和用户可见主窗必须唯一。仅对目标窗口读取与截图，按应用定向键入，

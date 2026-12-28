@@ -76,6 +76,173 @@ test("授权超时后不重复申请，另一场重建适配器也不能绕过",
   assert.deepEqual(state.calls, ["access"]);
 });
 
+// 只模拟本机运行时投递给程序的异常类，不调用真实工具。
+class HostFailure extends Error {
+  constructor(message, toolName = "cua") {
+    super(message);
+    Object.defineProperties(this, { name: { value: "ToolCallError" }, toolName: { value: toolName } });
+  }
+}
+const expired = "APP_ACCESS_TIMED_OUT: Approval request for \"Lumir\" timed out without a user response, so access was not granted. Do not retry Computer Use for this application on your own; use an alternative non-Computer-Use approach if appropriate, or inform the user and wait before trying again.";
+const testApp = { ...fixture, appPath: "/mock/Lumir.app" };
+const target = { appPath: testApp.appPath, bundleId: testApp.bundleId, id: scenario.id };
+function approvalSample() {
+  const { cua, state } = harness();
+  const events = [];
+  const original = cua.getApp;
+  const list = cua.listApps;
+  cua.listApps = async () => (await list()).map(a => a.identity === fixture.appPath ? { ...a, identity: testApp.appPath } : a);
+  let lookups = 0;
+  cua.getApp = async name => {
+    lookups++;
+    assert.equal(name, target.appPath);
+    if (state.issue) throw state.issue;
+    return original(fixture.appPath);
+  };
+  const options = { cua, toolVersion: "0.4.0-rc.1", ToolCallError: HostFailure };
+  const driver = sessionDriver(options);
+  const run = (d = driver) => d.connect(testApp, scenario, e => events.push({ ...e }));
+  return { state, options, driver, events, run, count: () => lookups };
+}
+
+test("访问超时：原入口不自动重试，只有原驱动收到原回执才可走一次新申请", async () => {
+  const { driver, run, events, state, count, options } = approvalSample();
+  state.issue = new HostFailure(expired);
+  await assert.rejects(run(), /APP_ACCESS_TIMED_OUT/);
+  const ticket = events[0].unanswered;
+  assert.ok(ticket);
+  await assert.rejects(run(), /明确许可/);
+  await assert.rejects(run(sessionDriver(options)), /明确许可/);
+  assert.equal(count(), 1);
+  assert.equal(state.active, false);
+  delete state.issue;
+  assert.equal(typeof driver.afterUserRequest, "function");
+  await assert.rejects(driver.afterUserRequest({ ...ticket }, target, run), /未回应/);
+  await assert.rejects(sessionDriver(options).afterUserRequest(ticket, target, run), /未回应/);
+  assert.equal(count(), 1);
+  const cu = await driver.afterUserRequest(ticket, target, () => run());
+  assert.equal(count(), 2);
+  assert.equal(events.filter(e => e.operation === "app-access-retry").length, 1);
+  assert.equal(state.calls.length, 0);
+  await cu.close();
+  await assert.rejects(driver.afterUserRequest(ticket, target, () => run()), /未回应/);
+  assert.equal(count(), 2);
+  const subsequent = await run();
+  await subsequent.close();
+  assert.equal(count(), 3);
+});
+
+test("访问超时：没有可信来源、拒绝、撤销或混合信息一律不能取得重申入口", async () => {
+  for (const issue of [
+    Error(expired), Object.assign(Error(expired), { name: "ToolCallError", toolName: "cua" }),
+    new HostFailure(expired, "other"), new HostFailure(expired.replace("Lumir", "Other")),
+    new HostFailure("APP_ACCESS_DENIED: denied"), new HostFailure("APP_ACCESS_REVOKED: revoked"),
+    new HostFailure("APP_ACCESS_TIMED_OUT: first; APP_ACCESS_DENIED: additional"),
+    new HostFailure(`Earlier: ${expired}`), new HostFailure(`${expired} APP_ACCESS_REVOKED`),
+    Object.assign(new HostFailure(expired), { code: "APP_ACCESS_DENIED" }),
+    Object.assign(new HostFailure(expired), { cause: new Error("conflicting") }),
+    new HostFailure("execution timed out"), new HostFailure("APP_APPROVAL_UNAVAILABLE"),
+  ]) {
+    const { driver, run, state, count, events } = approvalSample();
+    state.issue = issue;
+    await assert.rejects(run(), /未获应用访问许可/);
+    assert.equal(events[0].unanswered, undefined);
+    await assert.rejects(driver.afterUserRequest(undefined, target, run), /未回应/);
+    await assert.rejects(run(), /明确许可/);
+    assert.equal(count(), 1);
+  }
+});
+
+test("访问超时：宿主版本、异常类型或专用包不匹配时，不接受诊断代替回执", async () => {
+  for (const change of [{ toolVersion: "other" }, { ToolCallError: undefined },
+    { appPath: "/mock/Example.app" }, { bundleId: "com.lumir.app" }]) {
+    const { options, state, count, events } = approvalSample();
+    const { appPath, bundleId, ...host } = change;
+    const actual = { ...testApp, appPath: appPath ?? target.appPath, bundleId: bundleId ?? target.bundleId };
+    state.issue = new HostFailure(expired);
+    let selected = 0;
+    options.cua.getApp = async () => { selected++; throw state.issue; };
+    const d = sessionDriver({ ...options, ...host });
+    await assert.rejects(d.connect(actual, scenario, e => events.push(e)), /未获应用访问许可/);
+    assert.equal(events[0].unanswered, undefined);
+    await assert.rejects(d.afterUserRequest({}, target, assert.fail), /未回应/);
+    assert.equal(selected, 1);
+    assert.equal(count(), 0);
+  }
+});
+
+test("访问超时：原回执不接受副本、场景、适配器、普通入口或序列化重放", async () => {
+  const { driver, run, events, count, state } = approvalSample();
+  state.issue = new HostFailure(expired);
+  await assert.rejects(run(), /TIMED_OUT/);
+  const { unanswered } = events[0];
+  const other = approvalSample();
+  await assert.rejects(other.driver.afterUserRequest(unanswered, target, assert.fail), /未回应/);
+  for (const override of [{ id: "07c-external-reload" }, { appPath: "/another/Lumir.app" }, { bundleId: "com.lumir.app" }]) {
+    await assert.rejects(driver.afterUserRequest(unanswered, { ...target, ...override }, assert.fail), /未回应/);
+  }
+  await assert.rejects(driver.afterUserRequest(JSON.parse(JSON.stringify(unanswered)), target, assert.fail), /未回应/);
+  await assert.rejects(driver.afterUserRequest(unanswered, target, () =>
+    driver.connect({ ...testApp, appPath: "/another/Lumir.app" }, scenario, assert.fail)), /原目标/);
+  await assert.rejects(run(), /明确许可/);
+  assert.equal(count(), 1);
+});
+
+test("访问超时：新一次申请前重新核验环境，不复用旧窗口和动作", async () => {
+  for (const kind of ["locked", "occupied", "isolation"]) {
+    const { driver, run, events, count, state } = approvalSample();
+    state.issue = new HostFailure(expired);
+    await assert.rejects(run(), /TIMED_OUT/);
+    if (kind === "locked") state.locked = true;
+    if (kind === "occupied") state.foreign = { id: "com.lumir.app" };
+    const verify = async () => { if (kind === "isolation") throw new Error("隔离中断"); };
+    await assert.rejects(driver.afterUserRequest(events[0].unanswered, target, () =>
+      driver.connect({ ...testApp, verify }, scenario, assert.fail)), /锁定|其他 Lumir|隔离中断/);
+    await assert.rejects(run(), /明确许可/);
+    assert.equal(count(), 1);
+    assert.deepEqual(state.calls, []);
+  }
+});
+
+test("访问超时：再次超时必须停在新事件，明确拒绝和撤销没有再次机会", async () => {
+  for (const status of ["APP_ACCESS_TIMED_OUT", "APP_ACCESS_DENIED", "APP_ACCESS_REVOKED", "AMBIGUOUS"]) {
+    const { driver, run, events, count, state } = approvalSample();
+    state.issue = new HostFailure(expired);
+    await assert.rejects(run(), /TIMED_OUT/);
+    const original = events[0].unanswered;
+    if (status !== "APP_ACCESS_TIMED_OUT") state.issue = new HostFailure(status + ": test");
+    await assert.rejects(driver.afterUserRequest(original, target, () => run()), /未获应用访问许可/);
+    await assert.rejects(driver.afterUserRequest(original, target, assert.fail), /未回应/);
+    await assert.rejects(run(), /明确许可/);
+    assert.equal(Boolean(events.at(-1).unanswered), status === "APP_ACCESS_TIMED_OUT");
+    assert.notEqual(events.at(-1).unanswered, original);
+    assert.equal(count(), 2);
+    assert.deepEqual(state.calls, []);
+  }
+});
+
+test("访问超时：并发和延后回调均不能重复请求或消耗别的调用的机会", async () => {
+  const { driver, run, events, count, state } = approvalSample();
+  state.issue = new HostFailure(expired);
+  await assert.rejects(run(), /TIMED_OUT/);
+  const ticket = events[0].unanswered;
+  const begin = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  let deferred;
+  const waiting = driver.afterUserRequest(ticket, target, async () => {
+    begin.resolve();
+    await finish.promise;
+    await assert.rejects(driver.afterUserRequest(ticket, target, assert.fail), /未回应/);
+    deferred = new Promise(resolve => setImmediate(() => resolve(run().catch(e => e))));
+  });
+  await begin.promise;
+  await assert.rejects(run(), /明确许可/);
+  await assert.rejects(driver.afterUserRequest(ticket, target, assert.fail), /未回应/);
+  finish.resolve(); await waiting;
+  assert.ok(await deferred instanceof InfraError);
+  assert.equal(count(), 1);
+});
+
 test("会话：只用目标元素、定向按键、干净退出，不需要系统输入", async () => {
   const { state, start } = harness();
   const cu = await start();

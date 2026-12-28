@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { InfraError, sleep } from "../../lib/util.mjs";
 import { sessionActionPolicy } from "../../lib/session-plan.mjs";
 import { parseDshTree, renderSnapshot } from "./ax-render.mjs";
+import { sessionAccess } from "./session-access.mjs";
 
 function requireState(ok, message) {
   if (!ok) throw new InfraError(message);
@@ -92,14 +93,12 @@ function composerPlaceholder(nodes, field, expected = "") {
   return placeholder;
 }
 
-// 同一会话的不同场景不能在拒绝、撤销或超时后再次弹出授权请求。宿主本身仍是权限真源。
-const blockedHosts = new WeakSet();
-
 // 身份、窗口与控件都只在本次观察中有效。只有明确标注为聚焦的动作才可用 AXPress。
-export function sessionDriver({ cua, toolVersion }) {
+export function sessionDriver({ cua, toolVersion, ToolCallError }) {
   const driver = "dsh-session";
+  const access = sessionAccess({ cua, toolVersion, ToolCallError });
   async function checkCapabilities() {
-    requireState(!blockedHosts.has(cua), "本会话应用访问已中止，须获用户明确许可后才能再次申请；继续非桌面工作");
+    access.check();
     const caps = await cua.getCapabilities();
     requireState(caps.sessionLocked === false, "桌面锁定或状态未知，停止会话验收");
     requireState(caps.platform === "macos" && caps.permissions.accessibility && caps.permissions.screenRecording,
@@ -151,15 +150,7 @@ export function sessionDriver({ cua, toolVersion }) {
     await verify();
     const occupied = (await instances()).some((a) => a.id === bundleId || a.identity === appPath);
     requireState(!occupied, "目标验收副本已经在运行，不接管已有窗口");
-    let app;
-    try {
-      app = await cua.getApp(appPath);
-    } catch (error) {
-      blockedHosts.add(cua);
-      const code = String(error.message).match(/APP_ACCESS_[A-Z_]+/)?.[0] ?? "APP_ACCESS_UNCONFIRMED";
-      record({ operation: "app-access", status: code });
-      throw new InfraError(`${code}：验收副本未获应用访问许可；停止后续界面操作，不自动重试`, { cause: error });
-    }
+    const app = await access.select({ appPath, bundleId, id: scenario.id }, record);
     const launched = (await instances(expected)).filter(expected);
     requireState(launched.length === 1 && Number.isSafeInteger(launched[0].pid) && launched[0].pid > 0,
       "启动后无法锁定唯一的验收进程");
@@ -275,7 +266,7 @@ export function sessionDriver({ cua, toolVersion }) {
     function stop(e) {
       if (e === failure) throw failure;
       const code = e.message?.match(/APP_ACCESS[A-Z_]*|ACCESS_REVOKED|PERMISSION_DENIED|SESSION_LOCKED/)?.[0];
-      if (code) blockedHosts.add(cua);
+      if (code) access.stop();
       const reason = code ?? e.message;
       const error = e instanceof InfraError ? e : new InfraError(`会话操作中止：${reason}`, { cause: e });
       record({ operation: failure ? "cleanup-stop" : "stop", pid, reason: error.message });
@@ -602,5 +593,5 @@ export function sessionDriver({ cua, toolVersion }) {
     };
   }
   // 不提供 installed：该宿主不能承诺开始时刻或关闭用户原有窗口的权限。
-  return { driver, toolVersion, checkCapabilities, ready, connect };
+  return { driver, toolVersion, checkCapabilities, ready, connect, afterUserRequest: access.afterUserRequest };
 }
