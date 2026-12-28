@@ -231,7 +231,9 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
       const img = mode === "full" ? await win.getScreenshot() : null;
       const image = img ? (await readFile(img.path)).toString("base64") : null;
       const { text } = renderSnapshot({ appName: info.appName, pid, window: info, tree,
+        imageBounds: policy?.imageBounds,
         shot: img ? { w: img.width, h: img.height } : null, snapshotId: String(++seq), screenshotId: String(seq) });
+      if (failure) throw failure; // 取窗期间可能已有并发调用触发停手。
       previous = nodes;
       return { text, image, nodes, singleWindow };
     }
@@ -260,6 +262,7 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
       return { json: result };
     }
     async function press(node, operation) {
+      if (failure) throw failure;
       requireState(node.actions.includes("AXPress"), "目标没有默认按下动作");
       return dispatched(operation, await win.invoke(String(node.index)));
     }
@@ -273,13 +276,19 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
       failure ??= error; // 即便收尾也失败，仍把首次中止交给原执行器。
       throw failure;
     }
+    // 节点索引仅属于最近一次观察。两个并行调用不能共享这次快照或都通过单次动作检查。
+    let inFlight = false;
     function safe(action) {
       return async (...args) => {
         if (failure) throw failure;
+        if (inFlight) stop(new InfraError("会话操作尚未结束，不允许并发操作"));
+        inFlight = true;
         try {
           return await action(...args);
         } catch (e) {
           stop(e);
+        } finally {
+          inFlight = false;
         }
       };
     }
@@ -310,6 +319,7 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
         if (readOnly) await fixture.verifyUnchangedNote(sourceText(nodes), { sent: true, closing: true });
         await verifyTarget(pid, false, nodes);
       }
+      if (failure && !recovery) throw failure;
       dispatched("quit", await app.invoke(String(quit.index)));
       stopped = true;
       for (let i = 0; i < 25; i++) {
@@ -334,30 +344,78 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
     }
 
     if (observation) {
-      // 渲染后的编辑器文本不等于表格源码。原件全文由隔离守卫另核。
-      let opened = false;
+      // 只在原场景指定的步骤打开下一份已验证的文档。渲染结果不替代磁盘原件核对。
+      let opened = 0, revealed = false;
+      let outlineOpened = false, outlineDismissed = false;
+      const outlineHint = n => n.role === "AXStaticText" && n.value?.includes("Enter 跳转 · Esc ⌃G 关闭");
       function verifyOpen(nodes) {
+        const file = opened === 2 ? policy.sibling : policy.open;
+        const marker = opened === 2 ? policy.siblingMarker : policy.marker;
         const footer = unique(nodes, n => n.role === "AXGroup" && n.subrole === "AXSectionFooter", "状态栏");
-        unique(descendants(nodes, footer), n => n.role === "AXStaticText" && n.value === policy.open, "状态栏文档");
-        requireState(opened && editor(nodes).value?.includes(policy.marker), "观察文档未确认");
+        unique(descendants(nodes, footer), n => n.role === "AXStaticText" && n.value === file, "状态栏文档");
+        const areas = nodes.filter(n => n.role === "AXTextArea");
+        const body = unique(areas, n => n.value?.includes(marker), "观察文档正文");
+        requireState(opened && areas.length === (revealed ? 2 : 1), "观察文档未确认");
+        if (revealed) {
+          const input = areas.find(n => n !== body);
+          unique(nodes, n => n.role === "AXButton" && n.title === "发送", "健康面板");
+          requireState(composerPlaceholder(nodes, input), "面板没有空输入占位");
+        }
+        if (policy.revealOnly) requireState(!nodes.some(n => n.role === "AXProgressIndicator" ||
+          (n.role === "AXButton" && (n.title === "停止" || (!revealed && n.title === "发送")))), "健康面板状态不符");
+        return footer;
+      }
+      function outlineButton(list, index) {
+        const footer = verifyOpen(list);
+        const button = unique(list, n => n.role === "AXButton" && n.help === "点击展开大纲", "大纲入口");
+        requireState(!list.some(outlineHint) && descendants(list, footer).includes(button) && !button.disabled &&
+          button.index === index && list.filter(n => n.index === index).length === 1, "无法核实状态栏大纲入口");
+        return button;
       }
       return {
         pid, driverLabel: driver, state: safe(observe),
         click: safe(async (target, options) => {
           const index = options?.index;
-          requireState(!opened && Number.isSafeInteger(index) && index >= 0 && Object.keys(options).length === 1,
-            "只允许按索引打开一次观察文档");
+          requireState(Number.isSafeInteger(index) && index >= 0 && Object.keys(options).length === 1, "只允许索引目标");
+          if (opened && policy.outline) {
+            requireState(!outlineOpened, "不重复点击大纲");
+            outlineButton(previous, index);
+            const node = outlineButton((await observe(target)).nodes, index);
+            outlineOpened = true;
+            return press(node, "outline");
+          }
+          const file = !opened ? policy.open : opened === 1 && policy.sibling;
+          requireState(file, "只允许按索引各打开一次观察文档");
+          if (opened) await verify({ requireSample: true });
           const entry = list => {
-            const node = unique(list, n => n.role === "AXButton" && n.title === policy.open, "观察文件入口");
+            if (opened) verifyOpen(list);
+            const node = unique(list, n => n.role === "AXButton" && n.title === file, "观察文件入口");
             requireState(node.index === index && list.filter(n => n.index === index).length === 1, "观察文档目标已变");
             return node;
           };
           entry(previous);
           const node = entry((await observe(target)).nodes);
-          opened = true;
+          opened++;
           return press(node, "open");
         }),
-        close: safe(() => close(verifyOpen)),
+        ...((policy.revealOnly || policy.outline) && { pressKey: safe(async (target, chord) => {
+          if (policy.outline) {
+            requireState(outlineOpened && !outlineDismissed && chord === "ctrl+g", "只允许关闭一次已打开的大纲");
+            const { nodes } = await observe(target);
+            verifyOpen(nodes);
+            unique(nodes, outlineHint, "大纲提示");
+            outlineDismissed = true;
+            return dispatched(chord, await app.pressKey("g", ["control"]));
+          }
+          requireState(opened === 1 && !revealed && chord === "cmd+shift+a", "只允许展开一次健康面板");
+          verifyOpen((await observe(target)).nodes);
+          revealed = true;
+          return dispatched(chord, await app.pressKey("a", ["command", "shift"]));
+        }) }),
+        close: safe(() => close(nodes => {
+          verifyOpen(nodes);
+          if (policy.outline) requireState(!nodes.some(outlineHint), "大纲尚未收起");
+        })),
       };
     }
 
@@ -376,6 +434,7 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
       let sent = 0;
       let pending = null;
       let stoppedRound = false;
+      let disclosure = 0;
       // 等待留存只能发生在读取本轮操作目标之前，不能拿等待前的窗口、焦点或授权派发。
       async function beforeNextInput() {
         if (readOnly && sent > 0 && sent < messages.length && (sent !== stopAfter || stoppedRound)) {
@@ -474,6 +533,24 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
             }
             requireState(composerPlaceholder(nodes, c), "未确认输入区独立占位");
             return press(c, "focus");
+          }
+          if (panel.disclosures && node.role === "AXButton" && node.title?.startsWith("思考过程")) {
+            requireState(sent === 1 && !pending && disclosure < panel.disclosures.length, "折叠头不属于本轮");
+            const select = list => {
+              verifyEmpty(list);
+              const headers = list.filter(n => n.role === "AXButton" && n.title?.startsWith("思考过程"));
+              requireState(headers.length === 2 && headers.every(h => !h.disabled && /^思考过程 · \d+ 秒$/.test(h.title) &&
+                h.actions.includes("AXPress") && Number.isSafeInteger(h.index) && h.index >= 0 &&
+                list.filter(n => n.index === h.index).length === 1), "思考折叠头数量或身份不符");
+              const head = headers[panel.disclosures[disclosure]];
+              requireState(head.index === index, "折叠头不符合本次次序");
+              return head;
+            };
+            const seen = select(prior);
+            requireState(select(nodes) === node && seen.title === node.title, "思考折叠头已变化");
+            await fixture.verifyUnchangedNote(sourceText(nodes), { sent: true });
+            disclosure++;
+            return press(node, "disclosure");
           }
           if (stopAfter && node.role === "AXButton" && node.title === "停止") {
             const stop = unique(nodes, (n) => n.role === "AXButton" && n.title === "停止", "停止按钮");

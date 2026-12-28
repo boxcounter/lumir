@@ -7,9 +7,11 @@ import { AGENT_MODE_ENV, DRIVER_ENV } from "./cu.mjs";
 import { InfraError, envHome, repoRoot, resultsRoot, secondVaultDir, vaultDir } from "./util.mjs";
 
 // 权限来自固定清单，不通过动作名称或来自调用方的场景对象推断。
-function readPlan(fingerprint, readMock, mockHash, { stopAfter, sends = 1, namingOff = false } = {}) {
+function readPlan(fingerprint, readMock, mockHash, {
+  stopAfter, sends = 1, namingOff = false, namingFallback = false, disclosures,
+} = {}) {
   return { fingerprint, focusOnly: false, activity: true, readOnly: true, readMock,
-    sends, stopAfter, namingOff,
+    sends, stopAfter, namingOff, namingFallback, disclosures,
     inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", [readMock]: mockHash }) };
 }
 
@@ -24,6 +26,8 @@ const reviewed = new Map([
   ["71-harness-tool-loop-read", readPlan("324905873761393e", "harness-mock-read.json", "460617a8f849f92b")],
   ["103-harness-tool-order", readPlan("536dea7a54856bca", "harness-mock-tool-order.json", "29c1f30539f8d43b")],
   ["105-harness-wire-retention", readPlan("411e9c5d8afe1f15", "harness-mock-thinking-tool-order.json", "210c3aace86d1319")],
+  ["104-harness-thinking-tool-order", readPlan("f4ae4b58be92ecdf", "harness-mock-thinking-tool-order.json",
+    "210c3aace86d1319", { disclosures: Object.freeze([0, 1, 0, 1]) })],
   ["1306-harness-round-single-block-dec17", readPlan("14c56b01c7a63f60", "harness-mock-tool-order.json", "29c1f30539f8d43b")],
   ["104-harness-stop-immediacy", readPlan("1f672e14d48be4b8", "harness-mock-stop-fast.json", "d8ab3241a53d565b", { stopAfter: 1, sends: 2 })],
   ["875-harness-markdown-bold", readPlan("f122bf5bfef5da9e", "harness-mock-markdown-bold.json", "9ab8b25461a7aa5c")],
@@ -34,11 +38,26 @@ const reviewed = new Map([
   ["97-harness-stream-visible", readPlan("0150b33bda248a3c", "harness-mock-stream.json", "6b4f34149746e901", { stopAfter: 1 })],
   ["1304-harness-message-action-row-dec16", readPlan("9a6e274b750bb8ac", "harness-mock-stream.json", "6b4f34149746e901", { stopAfter: 3, sends: 3 })],
   ["166-harness-auto-title-off", readPlan("def076d67842ee29", "harness-mock-title-initial.json", "930f5e538b8e12a6", { namingOff: true })],
+  ["167-harness-auto-title-provider-fallback", readPlan("b70affdb8951364d", "harness-mock-title-fallback.json",
+    "af28a82d64fe3c9c", { namingFallback: true })],
   ["993-harness-plan-progress-dec16", readPlan("032c19d9032417bc", "harness-mock-update-plan.json", "1540b42878472f99")],
   ["18-vault-session-restore", { fingerprint: "0dec49c95d4502e7", focusOnly: false, readOnly: true, observeOnly: true,
     restorePanes: 1, inputs: Object.freeze({ "tabs-a.md": "8746f2c7e54c1991", "tabs-b.md": "8c0cc9e55180d2e2" }) }],
   ["80-pane-session-restore", { fingerprint: "12c8cd230293eab9", focusOnly: false, readOnly: true, observeOnly: true,
     restorePanes: 2, inputs: Object.freeze({ "tabs-a.md": "8746f2c7e54c1991", "tabs-b.md": "8c0cc9e55180d2e2" }) }],
+  ["13b-toc-ctrl-g-dec11", { fingerprint: "f8c57e449d1fe042", focusOnly: false, readOnly: true, observeOnly: true,
+    outline: true, inputs: Object.freeze({ "toc-outline.md": "173f8c19d08f9c91" }) }],
+  ["20-image-fallback", { fingerprint: "293399552016fa5e", focusOnly: false, readOnly: true, observeOnly: true,
+    imageBounds: true, inputs: Object.freeze({
+      "image-fallback.md": "d0015597d2ef9376", "image-fallback-normal.svg": "ea49adf706b5db78",
+      "image-fallback-percent.svg": "caf6abeb7edaa963", "image-fallback-empty.png": "e3b0c44298fc1c14",
+      "image-fallback-script.svg": "f022f3d78a83e123",
+    }) }],
+  ["render-markdown", { fingerprint: "98f3da10a72aa65a", focusOnly: false, readOnly: true, observeOnly: true,
+    sibling: "render-toml-yaml.md", inputs: Object.freeze({ "render-markdown.md": "da0b44c0e9cce8c0" }) }],
+  ["709-persistence-health-healthy", { fingerprint: "01809517fda362d3", focusOnly: false, readOnly: true,
+    observeOnly: true, activity: true, revealOnly: true,
+    inputs: Object.freeze({ "plain.md": "02c030c35103d09e", "harness-note.md": "4b350f1e40e46bbc" }) }],
   ["34-restyle-theme-skeleton", { fingerprint: "196fa163239c364c", focusOnly: false, readOnly: true, observeOnly: true,
     theme: "eink", inputs: Object.freeze({ "keys.md": "c44452396e046516" }) }],
   ["render-table-degrade", { fingerprint: "9e40b291b254667c", focusOnly: false, readOnly: true, observeOnly: true,
@@ -91,8 +110,14 @@ export async function sessionActionPolicy(scenario) {
   const original = await loadScenario(file);
   sessionPlan(id, file);
   if (!isDeepStrictEqual(original, scenario)) throw new InfraError("操作与已审场景不符");
-  if (allowed.observeOnly) return Object.freeze({ observeOnly: true, open: original.open, marker: original.marker,
-    theme: allowed.theme, restorePanes: allowed.restorePanes });
+  if (allowed.observeOnly) {
+    const follow = allowed.sibling && original.steps.find(s => s.do === "open" && s.file === allowed.sibling);
+    if (allowed.sibling && !follow?.marker) throw new InfraError("缺少受审的第二文档");
+    return Object.freeze({ observeOnly: true, open: original.open, marker: original.marker,
+      theme: allowed.theme, restorePanes: allowed.restorePanes, revealOnly: allowed.revealOnly,
+      files: Object.freeze(Object.keys(allowed.inputs)), outline: allowed.outline, imageBounds: allowed.imageBounds,
+      sibling: allowed.sibling, siblingMarker: follow?.marker });
+  }
   const messages = original.steps.filter(s => s.do === "typeInNode").map(s => s.text);
   if (allowed.readOnly && (messages.length !== allowed.sends || messages.some(m => !m))) {
     throw new InfraError("只读提问数不符合受审顺序");
@@ -101,7 +126,7 @@ export async function sessionActionPolicy(scenario) {
     messages: Object.freeze(messages),
     readMock: allowed.readMock,
     sends: allowed.sends,
-    namingOff: allowed.namingOff,
+    namingOff: allowed.namingOff, namingFallback: allowed.namingFallback, disclosures: allowed.disclosures,
     stopAfter: allowed.stopAfter,
     switchAfter: allowed.switchAfter,
   });
@@ -126,6 +151,17 @@ export function sessionGuards(fixture, scenario) {
       throw failure ?? e;
     }
   }
-  return { verifySession, readFrontmostPid: denied, tryForeground: denied, injectPointer: denied,
+  // 只有带原件约束的隔离环境才提供独占创建；拒绝后与文件复核失败一样停止。
+  const create = fixture.createSample && (async (step, file) => {
+    await verifySession();
+    try {
+      return await fixture.createSample(step, file);
+    } catch (e) {
+      failure ??= e instanceof InfraError ? e : new InfraError("无法独占创建本轮合成样本", { cause: e });
+      throw failure;
+    }
+  });
+  return { verifySession, ...(create && { createSessionSample: create }),
+    readFrontmostPid: denied, tryForeground: denied, injectPointer: denied,
     injectDrag: denied, injectModifierCGEvent: denied };
 }

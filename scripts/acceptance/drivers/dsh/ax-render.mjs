@@ -330,9 +330,10 @@ const COORDS_SCREENSHOT_PIXELS =
  * @param {{w:number,h:number}|null} input.shot  截图尺寸（mode=full 才有）
  * @param {string} input.snapshotId
  * @param {string} input.screenshotId
+ * @param {boolean} [input.imageBounds] 仅观察图片的会话可保留宿主提供的真实尺寸，不补造可点击动作。
  * @returns {{ text: string, nodes: Map<number, object>, notices: string[] }}
  */
-export function renderSnapshot({ appName, pid, window: win, tree, shot, snapshotId, screenshotId }) {
+export function renderSnapshot({ appName, pid, window: win, tree, shot, snapshotId, screenshotId, imageBounds = false }) {
   const { nodes, notices } = parseDshTree(tree);
   const windowBounds = {
     x: Math.round(win.bounds.x),
@@ -354,9 +355,10 @@ export function renderSnapshot({ appName, pid, window: win, tree, shot, snapshot
     const index = synthetic ? nextSynthetic++ : node.index;
     const actions = node.actions.filter((a) => !DROPPED_ACTIONS.has(a));
     // bbox 口径（实测上游 dump）：有可见动作的节点给 bbox；AXScrollArea / AXTable / AXList /
-    // AXWindow 即使没有动作也给；AXMenuBar / AXMenu 只给动作不给 bbox；其余一律不给。
+    // AXWindow 即使没有动作也给；AXMenuBar / AXMenu 只给动作不给 bbox；只观察图片时另保留原有图像尺寸。
     const wantBbox =
-      (actions.length > 0 && !ACTIONS_WITHOUT_BBOX.has(node.role)) || BBOX_WITHOUT_ACTIONS.has(node.role);
+      (actions.length > 0 && !ACTIONS_WITHOUT_BBOX.has(node.role)) || BBOX_WITHOUT_ACTIONS.has(node.role) ||
+      (imageBounds && node.role === "AXImage");
     const bbox =
       wantBbox && node.bounds
         ? mode === "full"

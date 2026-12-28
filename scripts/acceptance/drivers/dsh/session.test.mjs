@@ -436,6 +436,7 @@ function activityHarness() {
         '- [30] AXGroup subrole=AXSectionFooter',
         `  - [31] AXStaticText = "${state.file ?? "harness-note.md"}"`,
         `  - [32] AXStaticText = "${state.lineCount ?? 1} 行"`,
+        state.footer ?? "",
         `- [3] AXTextArea ${state.editorFocused ? "focused " : ""}= ${JSON.stringify(state.editor)} actions=["AXPress"]`,
         state.transform ? state.transform(composerLine) : composerLine,
         state.dialog ? "- [27] AXDialog" : "",
@@ -469,6 +470,7 @@ function activityHarness() {
     async pressKey(key, mods) {
       state.calls.push([...(mods ?? []), key]);
       if (key === "a") state.onToggle?.();
+      if (key === "g") state.onDismiss?.();
       if (key === "enter") { await state.onSend?.(state.composer); state.composer = ""; }
       return reply();
     },
@@ -1168,7 +1170,8 @@ async function withReadSample(t, id, body) {
       const guards = sessionGuards(f, active);
       const dir = path.join(f.env, "lumir");
       const cfg = JSON.parse(await readFile(path.join(dir, "config.json"), "utf8"));
-      if (plan.observeOnly) assert.equal(cfg.harness, undefined);
+      if (plan.revealOnly) assert.deepEqual(cfg.harness, { web_access: { enabled: false } });
+      else if (plan.observeOnly) assert.equal(cfg.harness, undefined);
       else {
         assert.equal(cfg.harness.web_access.enabled, false);
         assert.equal(cfg.harness.providers.mock.fixture, scenario.config.harness.fixture);
@@ -1185,6 +1188,7 @@ async function withReadSample(t, id, body) {
         return report;
       };
       return body({ ...f, verify: guards.verifySession, scenario: active, plan, log, shot, run, evidence,
+        createSessionSample: guards.createSessionSample,
         afterLogRead: callback => { afterRead = callback; } });
     }, {
       acquireLock: () => events.push("lock"), releaseLock: () => { events.push("unlock"); return true; },
@@ -1334,6 +1338,277 @@ test("只观察表格：保留三步九项及反向判错，只有打开与退�
       if (fault === "replay") await assert.rejects(cu.click(cu.pid, { index: 2 }), /一次观察/);
       await assert.rejects(cu.close(), InfraError);
       assert.deepEqual(state.calls, ["2"]);
+    });
+  }
+});
+
+function expectOriginalVerdict(report, failedLabel) {
+  const failed = report.records.filter(r => r.kind === "assert" && !r.ok);
+  assert.equal(report.status, failedLabel ? "FAIL" : "PASS", JSON.stringify(failed));
+  if (failedLabel) assert.ok(failed.some(r => failedLabel.test(r.label)), JSON.stringify(failed));
+}
+
+test("图像回退：保留无动作图像的真实几何，不用有文字或占位替代", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const fault of ["none", "zero", "missing", "changed"]) {
+    await withReadSample(t, "20-image-fallback", async f => {
+      const { state, start } = activityHarness();
+      const empty = "图片无法显示：![empty bitmap](image-fallback-empty.png)";
+      const missing = "图片读取失败：![missing svg](image-fallback-missing.svg)";
+      Object.assign(state, { file: f.scenario.open, shot: f.shot, panelOpen: false,
+        editor: `图片引用场景\n${empty}\n${missing}`,
+        rows: () => [
+          '- [41] AXImage "![normal svg](image-fallback-normal.svg)" bounds=[30,40,240,80]',
+          `- [42] AXImage "![percent svg](image-fallback-percent.svg)" ${fault === "missing" ? "" :
+            `bounds=[30,90,${fault === "zero" ? 0 : 720},240]`}`,
+          '- [43] AXImage "![script svg](image-fallback-script.svg)" bounds=[30,160,240,80]',
+          `- [44] AXStaticText = "${empty}"`,
+        ],
+      });
+      const cu = await start(f.scenario, f);
+      assert.equal(cu.pressKey, undefined);
+      assert.equal(cu.typeText, undefined);
+      assert.equal((await readFile(path.join(f.vault, "image-fallback-empty.png"))).length, 0);
+      if (fault === "changed") {
+        await writeFile(path.join(f.vault, "image-fallback-missing.svg"), "other");
+        await assert.rejects(cu.click(cu.pid, { index: 2 }), /额外文件/);
+        assert.deepEqual(state.calls, []);
+        return;
+      }
+      expectOriginalVerdict(await f.run(cu), fault === "none" ? null : /固有宽度不定/);
+      assert.deepEqual(state.calls, ["2", "quit"]);
+    });
+  }
+});
+
+test("文档大纲：只对已核实的入口与提示送一次关闭，保留显示和消失判据", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const fault of ["none", "stale", "duplicate", "before", "wrong", "other", "repeat"]) {
+    await withReadSample(t, "13b-toc-ctrl-g-dec11", async f => {
+      const { state, start } = activityHarness();
+      const entry = '  - [43] AXButton "第一部分" help="点击展开大纲" actions=["AXPress"]';
+      Object.assign(state, { file: f.scenario.open, shot: f.shot, panelOpen: false,
+        editor: "第一部分说明段落。", footer: fault === "duplicate" ? `${entry}\n${entry}` : entry });
+      state.onSelect = id => {
+        if (id === "43") state.extra = `- [45] AXStaticText = "↑↓ ⌃N⌃P 选择 · Enter ${fault === "other" ? "打开" : "跳转"} · Esc ⌃G 关闭"`;
+      };
+      state.onDismiss = () => { state.extra = fault === "stale" ? '- [46] AXStaticText = "Esc ⌃G 关闭"' : ""; };
+      const cu = await start(f.scenario, f);
+      if (fault === "none" || fault === "stale") {
+        expectOriginalVerdict(await f.run(cu), fault === "stale" ? /浮层已收起/ : null);
+        assert.deepEqual(state.calls, ["2", "43", ["control", "g"], "quit"]);
+        return;
+      }
+      await cu.click(cu.pid, { index: 2 });
+      if (fault === "before") await assert.rejects(cu.pressKey(cu.pid, "ctrl+g"), InfraError);
+      else if (fault === "duplicate") await assert.rejects(cu.click(cu.pid, { index: 43 }), InfraError);
+      else {
+        await cu.click(cu.pid, { index: 43 });
+        if (fault === "repeat") await cu.pressKey(cu.pid, "ctrl+g");
+        await assert.rejects(cu.pressKey(cu.pid, fault === "wrong" ? "enter" : "ctrl+g"), InfraError);
+      }
+      await assert.rejects(cu.close(), InfraError);
+      assert.equal(state.calls.filter(Array.isArray).length, fault === "repeat" ? 1 : 0);
+    });
+  }
+});
+
+test("未注册命名引用：只允许本轮 mock，文件中的标题和界面标题分别判定", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const fault of ["none", "missing", "provider", "late"]) {
+    await withReadSample(t, "167-harness-auto-title-provider-fallback", async f => {
+      const { state, start } = activityHarness();
+      const { responses, titles } = JSON.parse(await readFile(f.scenario.config.harness.fixture, "utf8"));
+      const { title } = JSON.parse(titles[0].text);
+      const cfgPath = path.join(f.env, "lumir/config.json");
+      const cfg = JSON.parse(await readFile(cfgPath, "utf8"));
+      assert.deepEqual(cfg.harness.session_naming, { provider: "openai" });
+      assert.deepEqual(Object.keys(cfg.harness.providers), ["mock"]);
+      const editor = await readFile(path.join(f.vault, f.scenario.open), "utf8");
+      Object.assign(state, { editor, shot: f.shot, lineCount: editor.split("\n").length, panelOpen: false });
+      state.onToggle = () => { state.panelOpen = true; };
+      state.onSend = async () => {
+        state.message = responses[0].text;
+        state.extra = `- [42] AXPopUpButton "${title}"`;
+        const rows = [{ kind: "session_open", session_id: "synthetic", provider: "mock", opened_from: "new", vault_root: f.vault },
+          { kind: "llm_request" }, { kind: "llm_response", text: state.message }];
+        if (fault !== "missing") rows.push({ kind: "session_title", decision: "initial", title });
+        await writeFile(f.log, transcript(rows), { flag: "wx" });
+        if (fault === "late") f.afterLogRead(() => writeFile(f.log, transcript([rows.at(-1)]), { flag: "a" }));
+      };
+      const cu = await start(f.scenario, f);
+      if (fault === "provider") {
+        cfg.harness.providers.openai = { preset: "mock" };
+        await writeFile(cfgPath, JSON.stringify(cfg));
+        await assert.rejects(cu.click(cu.pid, { index: 2 }), /配置已变/);
+        assert.deepEqual(state.calls, []);
+      } else if (fault === "late") {
+        await assert.rejects(f.run(cu), /留存已变/);
+      } else {
+        expectOriginalVerdict(await f.run(cu), fault === "missing" ? /记录带本次生成的标题值/ : null);
+      }
+    });
+  }
+});
+
+test("限两块折叠：两次展开与收起均服从原控件顺序，反向排列仍被原判据抓住", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const fault of ["none", "order", "changed", "third", "disabled", "replay", "reverse", "duplicate", "busy"]) {
+    await withReadSample(t, "104-harness-thinking-tool-order", async f => {
+      const { state, start } = activityHarness();
+      const { responses: [first, last] } = JSON.parse(await readFile(f.scenario.config.harness.fixture, "utf8"));
+      const editor = await readFile(path.join(f.vault, f.scenario.open), "utf8");
+      const expanded = [false, false];
+      const header = (id, disabled = false) => `- [${id}] AXButton ${disabled ? "disabled " : ""}"思考过程 · 1 秒" actions=["AXPress"]`;
+      Object.assign(state, { editor, shot: f.shot, lineCount: editor.split("\n").length, panelOpen: false });
+      state.onToggle = () => { state.panelOpen = true; };
+      state.onSelect = id => {
+        const pos = ["50", "51"].indexOf(id);
+        if (pos >= 0) expanded[pos] = !expanded[pos];
+      };
+      state.onSend = async () => {
+        await writeFile(f.log, transcript(syntheticRows(f.vault, first, last, editor)), { flag: "wx" });
+        const text = (id, s) => `- [${id}] AXStaticText = "${s}"`;
+        const tool = [text(46, "vault_read"), '- [47] AXButton "harness-note.md" actions=["AXPress"]'];
+        state.rows = () => [
+          header(state.changed ? 56 : 50, fault === "disabled"),
+          ...(expanded[0] ? [text(43, first.reasoning_chunks[0])] : []), text(44, first.text),
+          ...(fault === "order" ? [] : tool), header(fault === "duplicate" ? 50 : 51),
+          ...(expanded[1] ? [text(45, last.reasoning_chunks[0])] : []),
+          ...(fault === "order" ? tool : []), text(48, last.text), ...(fault === "third" ? [header(52)] : []),
+        ];
+      };
+      const cu = await start(f.scenario, f);
+      if (fault === "none" || fault === "order") {
+        expectOriginalVerdict(await f.run(cu), fault === "order" ? /有序性判据/ : null);
+        assert.deepEqual(state.calls.slice(-5), ["50", "51", "50", "51", "quit"]);
+        return;
+      }
+      await cu.click(cu.pid, { index: 2 });
+      await cu.pressKey(cu.pid, "cmd+shift+a");
+      await cu.typeText(cu.pid, "ttoq");
+      await cu.pressKey(cu.pid, "enter");
+      if (fault === "replay") {
+        for (const index of [50, 51, 50, 51]) { await cu.state(cu.pid); await cu.click(cu.pid, { index }); }
+      }
+      await cu.state(cu.pid);
+      if (fault === "changed") state.changed = true;
+      if (fault === "busy") state.running = true;
+      const before = state.calls.length;
+      await assert.rejects(cu.click(cu.pid, { index: fault === "reverse" ? 51 : 50 }), InfraError);
+      await assert.rejects(cu.close(), InfraError);
+      assert.equal(state.calls.length, before);
+    });
+  }
+});
+
+test("核心渲染：只在原步骤创建独占样本，原件和第二份文档逐一核对", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const fault of ["none", "color-source", "exists", "replaced", "extra", "changed-step", "order", "repeated"]) {
+    await withReadSample(t, "render-markdown", async f => {
+      const { state, start } = activityHarness();
+      const step = f.scenario.steps.find(s => s.do === "vaultWrite");
+      const dest = path.join(f.vault, step.file);
+      const first = path.join(f.vault, f.scenario.open);
+      const raw = await readFile(first, "utf8");
+      Object.assign(state, { file: f.scenario.open, shot: f.shot, panelOpen: false,
+        editor: "渲染场景\nfn main() -> i32 { return 42; }\nplain text stays plain\n甲项\n嵌套一",
+        extra: '- [42] AXStaticText = "分隔线"',
+        rows: () => state.second ? [`- [44] AXButton "${step.file}" actions=["AXPress"]`] : [],
+      });
+      state.onSelect = id => {
+        if (id === "44") {
+          state.file = step.file;
+          state.editor = fault === "color-source" ? step.content.replace("key: north", "key: changed") : step.content;
+          state.second = false;
+        }
+      };
+      const cu = await start(f.scenario, f);
+      for (const key of ["typeText", "focusEditor", "pressKey"]) assert.equal(cu[key], undefined);
+      await assert.rejects(readFile(dest), { code: "ENOENT" });
+      if (fault === "none" || fault === "color-source") {
+        const { existsSync } = await import("node:fs");
+        state.frame = () => { state.second = state.file === f.scenario.open && existsSync(dest); };
+        const report = await f.run(cu);
+        expectOriginalVerdict(report, fault === "none" ? null : /yaml 围栏的键/);
+        assert.deepEqual(state.calls, ["2", "44", "quit"]);
+        assert.equal(await readFile(dest, "utf8"), step.content);
+      } else {
+        await cu.click(cu.pid, { index: 2 });
+        if (fault === "order") {
+          state.second = true;
+          await cu.state(cu.pid);
+          await assert.rejects(cu.click(cu.pid, { index: 44 }), /尚未创建/);
+        } else if (fault === "exists") {
+          await writeFile(dest, "已有内容", { flag: "wx" });
+          await assert.rejects(f.createSessionSample(step, dest), InfraError);
+          assert.equal(await readFile(dest, "utf8"), "已有内容");
+        } else if (fault === "changed-step") {
+          await assert.rejects(f.createSessionSample({ ...step, content: "其他内容" }, dest), InfraError);
+          await assert.rejects(readFile(dest), { code: "ENOENT" });
+        } else {
+          await f.createSessionSample(step, dest);
+          if (fault === "repeated") await assert.rejects(f.createSessionSample(step, dest), InfraError);
+          if (fault === "extra") await writeFile(path.join(f.vault, "extra.md"), "other");
+          if (fault === "replaced") {
+            const replacement = path.join(f.results, "replacement");
+            await writeFile(replacement, step.content);
+            const { rename } = await import("node:fs/promises");
+            await rename(replacement, dest);
+          }
+        }
+        await assert.rejects(cu.close(), InfraError);
+        assert.deepEqual(state.calls, ["2"]);
+      }
+      assert.equal(await readFile(first, "utf8"), raw);
+    });
+  }
+});
+
+test("留存健康：只展开一次，健康状态误报和输入越界分别判错", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const fault of ["none", "warning", "draft", "busy", "repeat", "wrong", "card", "changed", "concurrent"]) {
+    await withReadSample(t, "709-persistence-health-healthy", async f => {
+      const { state, start } = activityHarness();
+      Object.assign(state, { file: f.scenario.open, shot: f.shot, panelOpen: false, editor: "纯文本基线" });
+      state.onToggle = () => {
+        state.panelOpen = true;
+        if (fault === "warning") state.message = "对话记录写入失败";
+      };
+      const cu = await start(f.scenario, f);
+      assert.equal(cu.typeText, undefined);
+      assert.equal(cu.focusEditor, undefined);
+      assert.equal(f.createSessionSample, undefined);
+      if (fault === "none" || fault === "warning") {
+        const report = await f.run(cu);
+        expectOriginalVerdict(report, fault === "warning" ? /留存健康状态行/ : null);
+        assert.deepEqual(state.calls, ["2", ["command", "shift", "a"], "quit"]);
+        return;
+      }
+      await cu.click(cu.pid, { index: 2 });
+      if (fault === "concurrent") {
+        const reveal = () => cu.pressKey(cu.pid, "cmd+shift+a");
+        const results = await Promise.allSettled([reveal(), reveal()]);
+        assert.ok(results.some(r => r.status === "rejected" && r.reason instanceof InfraError));
+        assert.ok(state.calls.filter(Array.isArray).length <= 1);
+        await assert.rejects(cu.close(), InfraError);
+        return;
+      }
+      if (fault === "wrong") await assert.rejects(cu.pressKey(cu.pid, "enter"), InfraError);
+      else await cu.pressKey(cu.pid, "cmd+shift+a");
+      if (fault === "repeat") await assert.rejects(cu.pressKey(cu.pid, "cmd+shift+a"), InfraError);
+      if (fault === "draft") state.composer = "未发草稿";
+      if (fault === "busy") state.running = true;
+      if (fault === "card") state.card = true;
+      if (fault === "changed") await writeFile(path.join(f.vault, "harness-note.md"), "changed");
+      await assert.rejects(cu.close(), InfraError);
+      assert.deepEqual(state.calls, fault === "wrong" ? ["2"] : ["2", ["command", "shift", "a"]]);
     });
   }
 });

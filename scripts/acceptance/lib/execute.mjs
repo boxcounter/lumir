@@ -7289,6 +7289,11 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
     case "vaultWrite": {
       // finding-727：相对路径限本 vault、绝对路径限套件自有根、`..` 与符号链接逃逸一律拒。
       const file = resolveVaultActionPath(step.file, { vault: step.vault, label: "do=vaultWrite" });
+      if (ctx.sessionInput?.readOnly) {
+        // 隔离场景不能进入普通写入路径；只准受审步骤在本轮创建尚不存在的合成文档。
+        if (!ctx.createSessionSample) throw new InfraError("本场景没有创建样本的权限");
+        return ctx.createSessionSample(step, file);
+      }
       await mkdirp(path.dirname(file)); // 嵌套路径（M221 场景 36 起）：目录行的 chevron 对齐需要真目录
       await writeFile(file, step.content ?? "");
       return file;

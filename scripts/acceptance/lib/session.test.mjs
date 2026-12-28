@@ -119,14 +119,15 @@ test("只读笔记：精确候选清单，固定场景、回复和合成笔记�
   const { sessionScenario, inspectSessionAcceptance, runSessionAcceptance } = await import("../session.mjs");
   const id = "71-harness-tool-loop-read";
   assert.deepEqual([...sessionIds].sort(), ["07c-external-reload", "09b-keys-config",
-    "103-harness-tool-order", "104-harness-stop-immediacy", "105-harness-wire-retention",
-    "1304-harness-message-action-row-dec16", "1306-harness-round-single-block-dec17", "166-harness-auto-title-off",
-    "18-vault-session-restore", "252-harness-activity-presence", "253-harness-vault-activity",
-    "34-restyle-theme-skeleton", id, "80-pane-session-restore",
+    "103-harness-tool-order", "104-harness-stop-immediacy", "104-harness-thinking-tool-order", "105-harness-wire-retention",
+    "1304-harness-message-action-row-dec16", "1306-harness-round-single-block-dec17", "13b-toc-ctrl-g-dec11",
+    "166-harness-auto-title-off", "167-harness-auto-title-provider-fallback", "18-vault-session-restore",
+    "20-image-fallback", "252-harness-activity-presence", "253-harness-vault-activity",
+    "34-restyle-theme-skeleton", "709-persistence-health-healthy", id, "80-pane-session-restore",
     "875-harness-markdown-bold", "879-harness-stream-boundary-newline", "88-harness-turn-abort",
     "914-harness-anthropic-reasoning-roundtrip", "94-harness-thinking-absent", "97-harness-stream-visible",
-    "993-harness-plan-progress-dec16", "render-table-degrade"]);
-  await assert.rejects(sessionScenario("104-harness-thinking-tool-order"), /未支持/);
+    "993-harness-plan-progress-dec16", "render-markdown", "render-table-degrade"]);
+  await assert.rejects(sessionScenario("93-harness-thinking-blocks"), /未支持/);
   const { scenario, plan } = await sessionScenario(id);
   assert.equal(scenario.steps.length, 4);
   assert.equal(scenario.steps.flatMap(s => s.expect ?? []).length, 10);
@@ -199,6 +200,9 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
     ["914-harness-anthropic-reasoning-roundtrip", 8, 9],
     ["34-restyle-theme-skeleton", 6, 18], ["166-harness-auto-title-off", 5, 6],
     ["18-vault-session-restore", 1, 7], ["80-pane-session-restore", 2, 9],
+    ["render-markdown", 5, 14], ["709-persistence-health-healthy", 2, 9],
+    ["13b-toc-ctrl-g-dec11", 3, 5], ["20-image-fallback", 6, 19],
+    ["104-harness-thinking-tool-order", 10, 12, 1], ["167-harness-auto-title-provider-fallback", 4, 6],
     ["993-harness-plan-progress-dec16", 4, 5], ["1304-harness-message-action-row-dec16", 14, 18],
   ]) {
     const { scenario: s, plan } = await sessionScenario(id);
@@ -207,11 +211,29 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
     assert.equal(s.steps.length, steps);
     assert.equal(s.steps.flatMap(step => step.expect ?? []).length, checks);
     assert.equal(policy.switchAfter, undefined);
+    assert.equal(Boolean(policy.outline), id === "13b-toc-ctrl-g-dec11");
+    assert.equal(Boolean(policy.imageBounds), id === "20-image-fallback");
+    assert.equal(Boolean(policy.namingFallback), id === "167-harness-auto-title-provider-fallback");
+    assert.deepEqual(policy.disclosures, id === "104-harness-thinking-tool-order" ? [0, 1, 0, 1] : undefined);
     if (id === "18-vault-session-restore" || id === "80-pane-session-restore") {
       assert.equal(policy.observeOnly, true);
       assert.equal(policy.restorePanes, id === "18-vault-session-restore" ? 1 : 2);
       assert.equal(policy.open, undefined);
       assert.ok(s.steps.every(step => ["waitFor", "sleep"].includes(step.do)));
+    } else if (policy.imageBounds || policy.outline) {
+      assert.equal(policy.observeOnly, true);
+      assert.deepEqual(policy.files, s.fixtures);
+      assert.equal(policy.files.length, policy.outline ? 1 : 5);
+      assert.equal(policy.messages, undefined);
+      assert.equal(policy.sibling, undefined);
+    } else if (id === "render-markdown" || id === "709-persistence-health-healthy") {
+      assert.equal(policy.observeOnly, true);
+      assert.equal(policy.messages, undefined);
+      const panel = id === "709-persistence-health-healthy";
+      assert.equal(!!policy.revealOnly, panel);
+      assert.equal(!!plan.activity, panel);
+      assert.equal(policy.sibling, panel ? undefined : "render-toml-yaml.md");
+      assert.deepEqual(s.steps.map(step => step.do).filter(Boolean), panel ? ["keys"] : ["vaultWrite", "open"]);
     } else if (id === "render-table-degrade" || id === "34-restyle-theme-skeleton") {
       assert.equal(policy.observeOnly, true);
       assert.equal(policy.messages, undefined);
@@ -271,7 +293,7 @@ test("只读笔记：受审文字与执行权限分开，替换解析对象或�
   assert.equal(policy.stopAfter, undefined);
   assert.equal(policy.switchAfter, undefined);
   assert.throws(() => policy.messages.push("extra"), TypeError);
-  assert.throws(() => sessionIds.push("104-harness-thinking-tool-order"), TypeError);
+  assert.throws(() => sessionIds.push("93-harness-thinking-blocks"), TypeError);
   await assert.rejects(sessionActionPolicy({}), InfraError);
   const { responses } = JSON.parse(await readFile(scenario.config.harness.fixture, "utf8"));
   const calls = responses.flatMap(r => r.tool_calls ?? []);

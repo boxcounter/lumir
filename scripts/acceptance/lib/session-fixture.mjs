@@ -16,6 +16,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import {
   link as linkP,
+  open as openP,
   lstat as lstatP,
   realpath,
   readdir,
@@ -72,16 +73,20 @@ async function sessionFixturePlan(scenario) {
     }
     if (policy.observeOnly) {
       const config = policy.theme ? { theme: policy.theme } : undefined;
-      if (!isDeepStrictEqual(scenario.config, config) || scenario.seed || !isDeepStrictEqual(scenario.fixtures, [policy.open])) {
+      const files = policy.files;
+      if (!isDeepStrictEqual(scenario.config, config) || scenario.seed || !isDeepStrictEqual(scenario.fixtures, files)) {
         throw new InfraError("观察场景不允许额外配置或文档");
       }
-      return { config: config ?? {}, files: [policy.open], readOnly: true, observeOnly: true,
-        namedVault: Boolean(policy.theme) };
+      const offline = { harness: { web_access: { enabled: false } } };
+      return { config: policy.revealOnly ? offline : config ?? {}, files, readOnly: true, observeOnly: true,
+        sibling: policy.sibling, revealOnly: policy.revealOnly, namedVault: Boolean(policy.theme) };
     }
     const harness = { provider: "mock", fixture: path.join(fixturesDir(), policy.readMock) };
     const offline = { ...harness, web_access: { enabled: false } };
     // 只补齐原定义未声明的 Web 关闭项，绝不覆盖已声明的设置以取得准入。
-    const extra = policy.namingOff ? { sessionNaming: { enabled: false } } : {};
+    // 未注册的命名引用不是第二个 provider。配置中始终只存在当前的本地 mock。
+    const extra = policy.namingOff ? { sessionNaming: { enabled: false } } :
+      policy.namingFallback ? { sessionNaming: { provider: "openai" } } : {};
     const config = { ...extra, harness: offline };
     if ((!isDeepStrictEqual(scenario.config, { ...extra, harness }) && !isDeepStrictEqual(scenario.config, config)) ||
         scenario.open !== "harness-note.md" || scenario.marker !== "HNL-ALPHA" || scenario.seed || scenario.fixtures) {
@@ -617,11 +622,29 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     const reviewedRead = original && structuredClone(active);
     // 不会编辑笔记的面板场景保留文件身份。纳秒级变更时间也须相同，
     // 不能只看文件内容相同；用 lstat，不跟随新出现的链接读取其内容。
-    const noteStamp = async (name = scenario.open) => {
-      const stat = await deps.lstat(path.join(vault, name), { bigint: true });
+    const stamp = stat => {
       if (!stat.isFile() || stat.nlink !== 1n) throw new InfraError("合成笔记身份不符");
       return [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs];
     };
+    const noteStamp = async (name = scenario.open) => stamp(await deps.lstat(path.join(vault, name), { bigint: true }));
+    // 原场景运行到创建步骤才允许产生样本；不允许用现场已有的同名文件代替。
+    const sample = fixturePlan.sibling && original.steps.find(s => s.do === "vaultWrite" && s.file === fixturePlan.sibling);
+    let sampleStamp;
+    const createSample = fixturePlan.sibling && (async (step, file) => {
+      if (sampleStamp || !sample || step !== active.steps.find(s => s.do === "vaultWrite") ||
+          !isDeepStrictEqual(step, sample) || file !== path.join(vault, fixturePlan.sibling)) {
+        throw new InfraError("不是本轮唯一受审的创建步骤");
+      }
+      const handle = await openP(file, "wx", 0o600);
+      try {
+        await handle.writeFile(sample.content, "utf8");
+        sampleStamp = stamp(await handle.stat({ bigint: true }));
+      } finally {
+        await handle.close();
+      }
+      await verify({ requireSample: true });
+      return file;
+    });
     const initialNotes = fixturePlan.config.harness || reviewedRead
       ? await Promise.all(fixturePlan.files.map(name => noteStamp(name))) : null;
     let logIdentity = null;
@@ -632,14 +655,20 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     let verifiedPrefix;
     let completedTurns = 0;
     let checkedLog;
-    async function verifyReadOnly({ beforeFile = false, beforeTurn = 0, completed = beforeTurn > 0, closing = false } = {}) {
+    async function verifyReadOnly({ requireSample = false, beforeFile = false, beforeTurn = 0, completed = beforeTurn > 0, closing = false } = {}) {
       const { id, file } = reviewedRead;
       if (!isDeepStrictEqual(scenario, original) || !isDeepStrictEqual(active, reviewedRead)) {
         throw new InfraError("只读场景在运行时已变");
       }
       const { inputs } = sessionPlan(id, file);
-      if (await realpath(vault) !== vault || !isDeepStrictEqual((await readdir(vault)).sort(), [...fixturePlan.files].sort())) {
+      const files = sampleStamp ? [...fixturePlan.files, fixturePlan.sibling] : fixturePlan.files;
+      if (await realpath(vault) !== vault || !isDeepStrictEqual((await readdir(vault)).sort(), [...files].sort())) {
         throw new InfraError("合成笔记已变或含额外文件，保留现场");
+      }
+      if ((requireSample || (completed && fixturePlan.sibling)) && !sampleStamp) throw new InfraError("尚未创建受审样本");
+      if (sampleStamp && (!isDeepStrictEqual(sampleStamp, await noteStamp(fixturePlan.sibling)) ||
+          await deps.readFile(path.join(vault, fixturePlan.sibling), "utf8") !== sample.content)) {
+        throw new InfraError("围栏样本身份或内容已变，保留现场");
       }
       for (const [i, name] of fixturePlan.files.entries()) {
         if (!isDeepStrictEqual(initialNotes[i], await noteStamp(name)) ||
@@ -653,10 +682,11 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
       try { actual = JSON.parse(text); } catch { throw new InfraError("只读场景的隔离配置不可读"); }
       const expected = { version: 1, last_vault: vault, editor: { mode: "md" }, ui: { language: "zh" } };
       if (fixturePlan.config.theme) expected.ui.theme = fixturePlan.config.theme;
+      if (fixturePlan.revealOnly) expected.harness = { web_access: { enabled: false } };
       if (!fixturePlan.observeOnly) {
         const mock = { preset: "mock", fixture: fixturePlan.config.harness.fixture };
         expected.harness = { provider: "mock", providers: { mock }, web_access: { enabled: false } };
-        if (fixturePlan.config.sessionNaming) expected.harness.session_naming = { enabled: false };
+        if (fixturePlan.config.sessionNaming) expected.harness.session_naming = fixturePlan.config.sessionNaming;
       }
       if (!isDeepStrictEqual(actual, expected)) throw new InfraError("只读场景的资料库或离线配置已变");
       if (fixturePlan.observeOnly) return;
@@ -748,6 +778,7 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     };
     if (reviewedRead) await verify();
     return await body({ appPath, bundleId, vault, env, results, verify,
+      ...(createSample && { createSample }),
       ...(initialNotes && !fixturePlan.observeOnly && { verifyUnchangedNote }),
       ...(registry && { boundScenario: registry.bound }), ...(fixturePlan.pair && { secondVault }) });
   } finally {
