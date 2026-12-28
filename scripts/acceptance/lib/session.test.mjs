@@ -120,15 +120,16 @@ test("只读笔记：精确候选清单，固定场景、回复和合成笔记�
   const id = "71-harness-tool-loop-read";
   assert.deepEqual([...sessionIds].sort(), ["07c-external-reload", "09b-keys-config",
     "103-harness-tool-order", "104-harness-stop-immediacy", "105-harness-wire-retention",
-    "1306-harness-round-single-block-dec17", "252-harness-activity-presence", "253-harness-vault-activity",
+    "1304-harness-message-action-row-dec16", "1306-harness-round-single-block-dec17", "166-harness-auto-title-off",
+    "252-harness-activity-presence", "253-harness-vault-activity", "34-restyle-theme-skeleton",
     id, "875-harness-markdown-bold", "879-harness-stream-boundary-newline", "88-harness-turn-abort",
     "914-harness-anthropic-reasoning-roundtrip", "94-harness-thinking-absent", "97-harness-stream-visible",
-    "render-table-degrade"]);
+    "993-harness-plan-progress-dec16", "render-table-degrade"]);
   await assert.rejects(sessionScenario("104-harness-thinking-tool-order"), /未支持/);
   const { scenario, plan } = await sessionScenario(id);
   assert.equal(scenario.steps.length, 4);
   assert.equal(scenario.steps.flatMap(s => s.expect ?? []).length, 10);
-  assert.equal(plan.singleSend, true);
+  assert.equal(plan.sends, 1);
   const copy = await realpath(await temp(t));
   const file = path.join(copy, "scenarios", `${id}.md`);
   await mkdir(path.dirname(file));
@@ -139,7 +140,7 @@ test("只读笔记：精确候选清单，固定场景、回复和合成笔记�
   for (const name of inputs) {
     await writeFile(path.join(copy, "fixtures", name), await readFile(path.join(repoRoot(), "scripts/acceptance/fixtures", name)));
   }
-  assert.equal(sessionPlan(id, file).singleSend, true);
+  assert.equal(sessionPlan(id, file).sends, 1);
   const alias = path.join(copy, "scenarios", "same-link.md");
   await symlink(file, alias);
   assert.throws(() => sessionPlan(id, alias), /内容已变/);
@@ -195,6 +196,8 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
     ["875-harness-markdown-bold", 6, 19], ["879-harness-stream-boundary-newline", 7, 16],
     ["88-harness-turn-abort", 7, 15], ["97-harness-stream-visible", 7, 16],
     ["914-harness-anthropic-reasoning-roundtrip", 8, 9],
+    ["34-restyle-theme-skeleton", 6, 18], ["166-harness-auto-title-off", 5, 6],
+    ["993-harness-plan-progress-dec16", 4, 5], ["1304-harness-message-action-row-dec16", 14, 18],
   ]) {
     const { scenario: s, plan } = await sessionScenario(id);
     const policy = await sessionActionPolicy(s);
@@ -202,23 +205,29 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
     assert.equal(s.steps.length, steps);
     assert.equal(s.steps.flatMap(step => step.expect ?? []).length, checks);
     assert.equal(policy.switchAfter, undefined);
-    if (id === "render-table-degrade") {
+    if (id === "render-table-degrade" || id === "34-restyle-theme-skeleton") {
       assert.equal(policy.observeOnly, true);
       assert.equal(policy.messages, undefined);
-      assert.equal(s.steps.some(step => step.do), false);
+      assert.ok(s.steps.every(step => !step.do || ["record", "settle"].includes(step.do)));
     } else {
       const followup = id === "104-harness-stop-immediacy" || id === "914-harness-anthropic-reasoning-roundtrip";
       const stop = ["104-harness-stop-immediacy", "88-harness-turn-abort", "97-harness-stream-visible"].includes(id);
-      assert.equal(policy.stopAfter, stop ? 1 : undefined);
-      assert.equal(policy.singleSend, !followup);
+      const triple = id === "1304-harness-message-action-row-dec16";
+      assert.equal(policy.stopAfter, triple ? 3 : stop ? 1 : undefined);
+      assert.equal(policy.sends, triple ? 3 : followup ? 2 : 1);
       assert.deepEqual(policy.messages, s.steps.filter(step => step.do === "typeInNode").map(step => step.text));
       assert.equal(policy.readMock, path.basename(s.config.harness.fixture));
       const { responses } = JSON.parse(await readFile(s.config.harness.fixture, "utf8"));
       const calls = responses.flatMap(r => r.tool_calls ?? []);
-      assert.equal(calls.length, reads);
-      for (const call of calls) {
-        assert.equal(call.name, "vault_read");
-        assert.deepEqual(JSON.parse(call.arguments), { path: s.open });
+      if (id === "993-harness-plan-progress-dec16") {
+        assert.deepEqual(calls.map(c => c.name), ["update_plan"]);
+        assert.equal(JSON.parse(calls[0].arguments).items.length, 2);
+      } else {
+        assert.equal(calls.length, reads);
+        for (const call of calls) {
+          assert.equal(call.name, "vault_read");
+          assert.deepEqual(JSON.parse(call.arguments), { path: s.open });
+        }
       }
     }
     await assert.rejects(sessionActionPolicy({ ...s, steps: s.steps.slice(1) }), /已审场景不符/);
@@ -251,7 +260,7 @@ test("只读笔记：受审文字与执行权限分开，替换解析对象或�
   const requests = scenario.steps.filter(s => s.do === "typeInNode");
   const policy = await sessionActionPolicy(scenario);
   assert.deepEqual(policy.messages, [requests[0].text]);
-  assert.equal(policy.singleSend, true);
+  assert.equal(policy.sends, 1);
   assert.equal(policy.stopAfter, undefined);
   assert.equal(policy.switchAfter, undefined);
   assert.throws(() => policy.messages.push("extra"), TypeError);

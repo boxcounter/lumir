@@ -62,20 +62,23 @@ async function sessionFixturePlan(scenario) {
     // 重读受审原件、比较全部字段。动作许可和夹具名不取自调用方。
     const policy = await sessionActionPolicy(scenario);
     if (policy.observeOnly) {
-      if (scenario.config || scenario.seed || !isDeepStrictEqual(scenario.fixtures, [policy.open])) {
+      const config = policy.theme ? { theme: policy.theme } : undefined;
+      if (!isDeepStrictEqual(scenario.config, config) || scenario.seed || !isDeepStrictEqual(scenario.fixtures, [policy.open])) {
         throw new InfraError("观察场景不允许额外配置或文档");
       }
-      return { config: {}, files: [policy.open], readOnly: true, observeOnly: true };
+      return { config: config ?? {}, files: [policy.open], readOnly: true, observeOnly: true,
+        namedVault: Boolean(policy.theme) };
     }
     const harness = { provider: "mock", fixture: path.join(fixturesDir(), policy.readMock) };
     const offline = { ...harness, web_access: { enabled: false } };
     // 只补齐原定义未声明的 Web 关闭项，绝不覆盖已声明的设置以取得准入。
-    if ((!isDeepStrictEqual(scenario.config, { harness }) && !isDeepStrictEqual(scenario.config, { harness: offline })) ||
+    const extra = policy.namingOff ? { sessionNaming: { enabled: false } } : {};
+    const config = { ...extra, harness: offline };
+    if ((!isDeepStrictEqual(scenario.config, { ...extra, harness }) && !isDeepStrictEqual(scenario.config, config)) ||
         scenario.open !== "harness-note.md" || scenario.marker !== "HNL-ALPHA" || scenario.seed || scenario.fixtures) {
       throw new InfraError("只读笔记的配置、模拟回复或合成文档未受审");
     }
-    return { config: { harness: offline }, files: [scenario.open], readOnly: true,
-      followup: !policy.singleSend, stopAfter: policy.stopAfter };
+    return { config, files: [scenario.open], readOnly: true, sends: policy.sends, stopAfter: policy.stopAfter };
   }
   switch (scenario?.id) {
     case "09b-keys-config":
@@ -132,6 +135,28 @@ function verifyReadOrigin(content, file, vault) {
       header.provider !== "mock" || `${header.session_id}.jsonl` !== path.basename(file)) {
     throw new InfraError("只读会话留存与本轮资料库、来源或文件不符");
   }
+}
+
+function lastRecordedKind(content) {
+  try {
+    if (content.endsWith("\n")) return JSON.parse(content.trimEnd().split("\n").at(-1)).payload.kind;
+  } catch { /* 不泄露损坏的留存 */ }
+  throw new InfraError("收尾时会话留存未写完整");
+}
+
+// 只接收原前缀之后紧接的一条完整、无工具的响应；尾部若另有命名，仍走原严格核对。
+function acceptLastResponse(before, after, expected) {
+  if (after?.startsWith(before)) {
+    const end = after.indexOf("\n", before.length);
+    try {
+      const row = JSON.parse(after.slice(before.length, end));
+      if (end >= 0 && row.payload.kind === "llm_response" && typeof expected === "string" && row.payload.text === expected &&
+          row.payload.tool_calls === undefined && Number.isSafeInteger(row.ts) && row.ts >= 0) {
+        return after.slice(0, end + 1);
+      }
+    } catch { /* 损坏或截断的尾行不能作为完成信号 */ }
+  }
+  throw new InfraError("纯界面收尾未取得本轮最终响应，留存可能已改写");
 }
 
 // 固定 mock 没有 titles。首轮完成后后台命名可晚于文件断言，只会追加这一条无标题附记。
@@ -533,12 +558,12 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
   try {
     tokenTakeover = await deps.takeoverToken(deps.tokenFile, env);
     const parent = deps.mkdtempVault();
-    const vault = fixturePlan.pair ? path.join(parent, "lumir-m102-acceptance") : parent;
+    // 主题原断言读取库名；只在本轮私有父目录下建同名子库，不接管公共路径。
+    const named = fixturePlan.pair || fixturePlan.namedVault;
+    const vault = named ? path.join(parent, "lumir-m102-acceptance") : parent;
     const secondVault = `${vault}-b`;
-    if (fixturePlan.pair) {
-      mkdirSync(vault, { mode: 0o700 });
-      mkdirSync(secondVault, { mode: 0o700 });
-    }
+    if (named) mkdirSync(vault, { mode: 0o700 });
+    if (fixturePlan.pair) mkdirSync(secondVault, { mode: 0o700 });
     const vaultInode = await deps.lstat(vault);
     savedEnv = deps.switchEnv({
       LUMIR_ACCEPTANCE_VAULT: vault,
@@ -563,9 +588,14 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     };
     const initialNote = fixturePlan.config.harness || reviewedRead ? await noteStamp() : null;
     let logIdentity = null;
+    // 没有文件判据的界面场景，最后一帧可先于响应写盘。只认已读到请求的这一轮，
+    // 不以宽泛的“仍在追加”豁免已冻结的文本或任何文件判据。
+    const visualOnly = reviewedRead && !reviewedRead.steps.some(step => step.expect?.some(expect => expect.file));
+    let awaitingResponse = false;
+    let verifiedPrefix;
+    let completedTurns = 0;
     let checkedLog;
-    let firstPrefix;
-    async function verifyReadOnly({ beforeFile = false, completed = false } = {}) {
+    async function verifyReadOnly({ beforeFile = false, completed = false, closing = false } = {}) {
       const { id, file, open } = reviewedRead;
       if (!isDeepStrictEqual(scenario, reviewedRead)) throw new InfraError("只读场景在运行时已变");
       const { inputs } = sessionPlan(id, file);
@@ -581,48 +611,64 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
       let actual;
       try { actual = JSON.parse(text); } catch { throw new InfraError("只读场景的隔离配置不可读"); }
       const expected = { version: 1, last_vault: vault, editor: { mode: "md" }, ui: { language: "zh" } };
+      if (fixturePlan.config.theme) expected.ui.theme = fixturePlan.config.theme;
       if (!fixturePlan.observeOnly) {
         const mock = { preset: "mock", fixture: fixturePlan.config.harness.fixture };
         expected.harness = { provider: "mock", providers: { mock }, web_access: { enabled: false } };
+        if (fixturePlan.config.sessionNaming) expected.harness.session_naming = { enabled: false };
       }
       if (!isDeepStrictEqual(actual, expected)) throw new InfraError("只读场景的资料库或离线配置已变");
       if (fixturePlan.observeOnly) return;
       const current = await readSessionLogIdentity(env);
       if (logIdentity && !isDeepStrictEqual(current, logIdentity)) throw new InfraError("只读会话留存已被替换");
       logIdentity = current;
-      // 有文件判据时首次核对即冻结；纯界面场景在判定后冻结。
-      // 续问只能在第二次发送前开放一次追加，第一轮已经检查的原文仍然不可改写。
-      if (beforeFile || completed || firstPrefix || checkedLog !== undefined) {
+      // 有文件判据时首次核对即冻结。续问只在核准的下一次发送前开放追加，前缀仍不可变。
+      if (beforeFile || completed || closing || verifiedPrefix || checkedLog !== undefined) {
         const content = current && await deps.readFile(current.file, "utf8");
-        if (firstPrefix && !content?.startsWith(firstPrefix)) throw new InfraError("续问时首轮留存已变");
-        if (checkedLog !== undefined && checkedLog !== content && !onlyFirstMockTitleAppended(checkedLog, content)) {
+        if (verifiedPrefix && !content?.startsWith(verifiedPrefix)) throw new InfraError("续问时前序留存已变");
+        if (awaitingResponse && content !== checkedLog) {
+          const mock = JSON.parse(await deps.readFile(fixturePlan.config.harness.fixture, "utf8"));
+          checkedLog = acceptLastResponse(checkedLog, content, mock.responses.at(-1)?.text);
+          awaitingResponse = false;
+        }
+        if (closing && awaitingResponse) throw new InfraError("空闲收尾时缺少已发请求的最终响应");
+        if (checkedLog !== undefined && checkedLog !== content &&
+            (fixturePlan.config.sessionNaming || !onlyFirstMockTitleAppended(checkedLog, content))) {
           throw new InfraError("判定后的会话留存已变");
         }
         if (beforeFile || completed) {
           if (current) verifyReadOrigin(content, current.file, vault);
           else if (completed && checkedLog === undefined) throw new InfraError("未确认本轮会话留存");
         }
+        if (visualOnly && completed && checkedLog === undefined && content) {
+          awaitingResponse = !fixturePlan.stopAfter && lastRecordedKind(content) === "llm_request";
+        }
         if (beforeFile || completed || checkedLog !== undefined) checkedLog = content;
       }
     }
-    const verifyUnchangedNote = async (editor, { sent = false, next = false, sending = false } = {}) => {
-      await verify();
+    const verifyUnchangedNote = async (editor, { sent = false, next = 0, sending = false, closing = false } = {}) => {
+      // 没有逐轮文件断言的场景，在续问前同样冻结并验证前一轮。
+      await verify({ completed: next > 0, closing });
       if (!sent && logIdentity) throw new InfraError("提问前已有会话留存，保留现场");
       if (next) {
-        if (!fixturePlan.followup || !sent || firstPrefix || !checkedLog?.endsWith("\n")) {
-          throw new InfraError("续问未确认唯一的首轮留存");
+        if (!sent || next !== completedTurns + 1 || next >= fixturePlan.sends || !checkedLog?.endsWith("\n")) {
+          throw new InfraError("续问未确认前一轮留存");
         }
-        const expected = ["session_open", "llm_request", "llm_response"];
-        if (fixturePlan.stopAfter === 1) expected.push("turn_aborted");
+        const expected = ["session_open"];
+        for (let turn = 1; turn <= next; turn++) {
+          expected.push("llm_request", "llm_response");
+          if (turn === fixturePlan.stopAfter) expected.push("turn_aborted");
+        }
         let kinds;
         try {
           kinds = checkedLog.trimEnd().split("\n").map(line => JSON.parse(line).payload?.kind)
             .filter(kind => ["session_open", "llm_request", "llm_response", "turn_aborted"].includes(kind));
-        } catch { throw new InfraError("续问前首轮留存不可读"); }
-        if (!isDeepStrictEqual(kinds, expected)) throw new InfraError("续问前首轮完成或中断状态不符");
+        } catch { throw new InfraError("续问前的留存不可读"); }
+        if (!isDeepStrictEqual(kinds, expected)) throw new InfraError("续问前序完成或中断状态不符");
         if (sending) {
-          firstPrefix = checkedLog;
+          verifiedPrefix = checkedLog;
           checkedLog = undefined;
+          completedTurns++;
         }
       }
       // 仅比对仓内已审的原始合成正文，不从可能被替换的现场读取笔记内容。

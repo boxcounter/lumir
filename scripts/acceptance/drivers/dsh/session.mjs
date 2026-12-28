@@ -316,7 +316,7 @@ export function sessionDriver({ cua, toolVersion }) {
         await verifyTarget(pid, true);
         record({ operation: "cleanup-only", pid });
       } else if (readOnly || observation) {
-        if (readOnly) await fixture.verifyUnchangedNote(sourceText(nodes), { sent: true });
+        if (readOnly) await fixture.verifyUnchangedNote(sourceText(nodes), { sent: true, closing: true });
         await verifyTarget(pid, false, nodes);
       }
       dispatched("quit", await app.invoke(String(quit.index)));
@@ -378,7 +378,7 @@ export function sessionDriver({ cua, toolVersion }) {
       function requireTurn() {
         if (pair) requireState(crossings === switchAfter.filter(n => n <= sent).length, "当前轮次还未完成预定的切换");
         if (readOnly) requireState(revealed && sent < messages.length && pending === null &&
-          (sent === 0 || (sent === 1 && (!stopAfter || stoppedRound))), "只读提问未就绪或已输入");
+          (sent !== stopAfter || stoppedRound), "只读提问未就绪或已输入");
       }
       function requireClosed(nodes) {
         requireState(!nodes.some(n => n.role === "AXProgressIndicator" ||
@@ -461,7 +461,7 @@ export function sessionDriver({ cua, toolVersion }) {
             if (readOnly) {
               requireTurn();
               requireState(!focusAttempted && !c.focused && composer(prior).index === index, "不重复聚焦或改投输入区");
-              await fixture.verifyUnchangedNote(sourceText(nodes), { sent: sent > 0, next: sent > 0 });
+              await fixture.verifyUnchangedNote(sourceText(nodes), { sent: sent > 0, next: sent });
               focusAttempted = true;
             }
             requireState(composerPlaceholder(nodes, c), "未确认输入区独立占位");
@@ -506,7 +506,7 @@ export function sessionDriver({ cua, toolVersion }) {
             }
             throw error;
           }
-          if (readOnly) await fixture.verifyUnchangedNote(sourceText(nodes), { sent: sent > 0, next: sent > 0 });
+          if (readOnly) await fixture.verifyUnchangedNote(sourceText(nodes), { sent: sent > 0, next: sent });
           pending = text;
           return dispatched("type", await app.typeText(text));
         }),
@@ -530,8 +530,9 @@ export function sessionDriver({ cua, toolVersion }) {
             const node = composer(nodes, true);
             requireState(pending !== null, "没有待发送的注入文本");
             composerPlaceholder(nodes, node, pending);
-            if (readOnly) await fixture.verifyUnchangedNote(sourceText(nodes), { sent: sent > 0, next: sent > 0, sending: true });
+            if (readOnly) await fixture.verifyUnchangedNote(sourceText(nodes), { sent: sent > 0, next: sent, sending: true });
             sent += 1;
+            focusAttempted = false; // 下一轮仅在已核对前序留存、且输入区确实失焦时才可再聚焦一次。
             pending = null;
             return dispatched(chord, await app.pressKey("enter", []));
           }

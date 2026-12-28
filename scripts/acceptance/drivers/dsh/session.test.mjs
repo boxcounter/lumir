@@ -256,6 +256,7 @@ function activityHarness() {
     },
     async getAccessibilityTree() {
       state.reads++;
+      state.frame?.();
       const composerLine = composerTree(state);
       const stops = state.running
         ? Array.from({ length: state.stopCount }, (_, i) => `- [${8 + i}] AXButton "停止" actions=["AXPress"]`).join("\n")
@@ -306,10 +307,14 @@ function activityHarness() {
     },
     getAccessibilityTree: async () => {
       const body = await win.getAccessibilityTree();
-      state.onMenuRead?.();
+      await state.onMenuRead?.();
       return body + '\n- [5] AXMenuItem "Quit Lumir" actions=["AXPress"]';
     },
-    async invoke(id) { assert.equal(id, "5"); state.active = false; state.calls.push("quit"); return reply(); },
+    async invoke(id) {
+      assert.equal(id, "5"); state.active = false; state.calls.push("quit");
+      await state.afterQuit?.();
+      return reply();
+    },
   };
   const cua = {
     getCapabilities: async () => ({ ...caps, sessionLocked: state.locked,
@@ -1051,7 +1056,7 @@ function transcript(rows) {
   return rows.map(payload => JSON.stringify({ payload, ts: 1 }) + "\n").join("");
 }
 
-async function runReadSample(t, id, defect) {
+async function runReadSample(t, id, defect, refocus = false) {
   return withReadSample(t, id, async f => {
     const { scenario, log, shot, vault, run } = f;
     const { responses } = JSON.parse(await readFile(scenario.config.harness.fixture, "utf8"));
@@ -1059,7 +1064,7 @@ async function runReadSample(t, id, defect) {
     const editor = await readFile(path.join(vault, scenario.open), "utf8");
     const rows = syntheticRows(vault, first, final, editor);
     const { state, start } = activityHarness();
-    Object.assign(state, { editor, shot, lineCount: editor.split("\n").length, panelOpen: false });
+    Object.assign(state, { editor, shot, lineCount: editor.split("\n").length, panelOpen: false, composerFocused: !refocus });
     state.onToggle = () => { state.panelOpen = true; };
     const prompts = scenario.steps.filter(s => s.do === "typeInNode").map(s => s.text);
     let sent = 0;
@@ -1086,14 +1091,16 @@ async function runReadSample(t, id, defect) {
       await writeFile(log, transcript(sent === 2 ? rows.slice(1) : rows), { flag: sent === 2 ? "a" : "wx" });
     };
     state.onStop = async () => {
+      state.composerFocused = !refocus;
       state.running = false;
       state.extra = '- [44] AXStaticText = "已停止"';
       await writeFile(log, transcript([rows[0], rows[1], { kind: "llm_response", text: state.message },
         { kind: "turn_aborted" }]), { flag: "wx" });
     };
     const result = await run(await start(scenario, f));
-    assert.deepEqual(state.calls, ["2", ["command", "shift", "a"], prompts[0], ["enter"],
-      ...(prompts.length === 2 ? ["8", prompts[1], ["enter"]] : []), "quit"]);
+    const focus = refocus ? ["7"] : [];
+    assert.deepEqual(state.calls, ["2", ["command", "shift", "a"], ...focus, prompts[0], ["enter"],
+      ...(prompts.length === 2 ? ["8", ...focus, prompts[1], ["enter"]] : []), "quit"]);
     return result;
   });
 }
@@ -1187,14 +1194,14 @@ test("停止续问：不得跳过停止、错轮、重放、改写原日志或�
             await f.verify({ beforeFile: true });
           }
           if (fault === "without-record" || fault === "wrong-event") {
-            await assert.rejects(cu.typeText(pid, b), /首轮/);
+            await assert.rejects(cu.typeText(pid, b), /前序|未确认本轮会话留存/);
             assert.equal(state.calls.includes(b), false);
           } else {
             await cu.typeText(pid, b);
             await cu.pressKey(pid, "enter");
             if (fault === "rewrite") {
               await writeFile(log, prefix.replace("llm_request", "changed"));
-              await assert.rejects(cu.state(pid), /首轮留存/);
+              await assert.rejects(cu.state(pid), /前序留存/);
             } else await assert.rejects(cu.typeText(pid, b), /未就绪/);
           }
         }
@@ -1286,5 +1293,186 @@ test("纯模拟回复：六份原场景的正例和单点错误分别通过和�
     const negative = await runTextSample(t, id, true);
     assert.equal(negative.status, "FAIL", id);
     assert.match(negative.records.find(r => r.kind === "assert" && !r.ok).label, label, id);
+  }
+});
+
+test("续问：两轮均失焦时每轮只允许一次必要的定向聚焦", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  const result = await runReadSample(t, "104-harness-stop-immediacy", undefined, true);
+  assert.equal(result.status, "PASS");
+});
+
+// 观察只暴露原文件入口；主题需使用私有目录内固定库名，两个相邻同级节点不能合并。
+test("主题观察：保留私有库名、完整配置、状态栏与磁盘判据", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const bad of [false, true]) await withReadSample(t, "34-restyle-theme-skeleton", async f => {
+    const { state, start } = activityHarness();
+    const editor = await readFile(path.join(f.vault, f.scenario.open), "utf8");
+    const cfg = JSON.parse(await readFile(path.join(f.env, "lumir/config.json"), "utf8"));
+    assert.deepEqual(cfg.ui, { language: "zh", theme: "eink" });
+    assert.equal(path.basename(f.vault), "lumir-m102-acceptance");
+    assert.equal(path.basename(path.dirname(f.vault)), "Vault");
+    Object.assign(state, { file: f.scenario.open, editor, vault: path.basename(f.vault),
+      lineCount: editor.split("\n").length, shot: f.shot, panelOpen: false,
+      extra: bad ? '- [40] AXStaticText = "未打开 vault"' : "" });
+    const result = await f.run(await start(f.scenario, f));
+    assert.equal(result.status, bad ? "FAIL" : "PASS", JSON.stringify(result.records.filter(r => r.kind === "assert" && !r.ok)));
+    if (bad) assert.match(result.records.find(r => r.kind === "assert" && !r.ok).label, /独有文案/);
+    assert.deepEqual(state.calls, ["2", "quit"]);
+  });
+});
+
+test("固定计划和禁用自动命名：不接入其他工具或命名来源", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const id of ["166-harness-auto-title-off", "993-harness-plan-progress-dec16"]) {
+    for (const bad of [false, true]) await withReadSample(t, id, async f => {
+      const { state, start } = activityHarness();
+      const { responses, titles } = JSON.parse(await readFile(f.scenario.config.harness.fixture, "utf8"));
+      const cfg = JSON.parse(await readFile(path.join(f.env, "lumir/config.json"), "utf8"));
+      const editor = await readFile(path.join(f.vault, f.scenario.open), "utf8");
+      Object.assign(state, { editor, lineCount: editor.split("\n").length, shot: f.shot, panelOpen: false });
+      state.onToggle = () => { state.panelOpen = true; };
+      state.onSend = async text => {
+        const rows = [{ kind: "session_open", session_id: "synthetic", provider: "mock", opened_from: "new", vault_root: f.vault },
+          { kind: "llm_request" }, { kind: "llm_response", text: responses[0].text, tool_calls: responses[0].tool_calls }];
+        state.message = responses.at(-1).text;
+        if (titles) {
+          assert.deepEqual(cfg.harness.session_naming, { enabled: false });
+          state.extra = `- [42] AXPopUpButton "${text}"`;
+          if (bad) rows.push({ kind: "session_title", title: titles[0].text });
+        } else {
+          state.extra = `- [42] AXStaticText = "${responses[0].text}${bad ? " 0/2" : ""}"`;
+          rows.push({ kind: "llm_request" }, { kind: "llm_response", text: state.message });
+        }
+        await writeFile(f.log, transcript(rows), { flag: "wx" });
+      };
+      const result = await f.run(await start(f.scenario, f));
+      assert.equal(result.status, bad ? "FAIL" : "PASS", JSON.stringify(result.records.filter(r => r.kind === "assert" && !r.ok)));
+      if (bad) assert.match(result.records.find(r => r.kind === "assert" && !r.ok).label, titles ? /session_title/ : /进展条/);
+    });
+  }
+});
+
+test("三轮操作行：逐轮核对留存与终态，只在第三轮停止且不操作消息按钮", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const bad of [false, true]) await withReadSample(t, "1304-harness-message-action-row-dec16", async f => {
+    const { state, start } = activityHarness();
+    const { responses: [response] } = JSON.parse(await readFile(f.scenario.config.harness.fixture, "utf8"));
+    const editor = await readFile(path.join(f.vault, f.scenario.open), "utf8");
+    const prompts = f.scenario.steps.filter(s => s.do === "typeInNode").map(s => s.text);
+    Object.assign(state, { editor, lineCount: editor.split("\n").length, shot: f.shot, panelOpen: false });
+    state.onToggle = () => { state.panelOpen = true; };
+    const rows = [{ kind: "session_open", session_id: "synthetic", provider: "mock", opened_from: "new", vault_root: f.vault }];
+    let sent = 0;
+    state.onSend = async text => {
+      assert.equal(text, prompts[sent++]);
+      rows.push({ kind: "llm_request" }, { kind: "llm_response", text: sent < 3 ? response.text : response.chunks[0] });
+      await writeFile(f.log, transcript(rows));
+    };
+    const step = () => f.evidence.records.filter(r => r.kind === "step").length;
+    let stopped = false;
+    state.onStop = async () => {
+      assert.equal(sent, 3);
+      stopped = true;
+      await writeFile(f.log, transcript([{ kind: "turn_aborted" }]), { flag: "a" });
+    };
+    state.frame = () => {
+      if (!sent) return;
+      state.running = !stopped && (sent === 3 || step() === (sent === 1 ? 4 : 8));
+      state.message = stopped ? "已停止" : state.running ? response.chunks[0] : response.text;
+      state.extra = state.running ? '- [41] AXStaticText = "正在生成回复…"' : '- [41] AXStaticText = "12-28 11:15"';
+    };
+    state.rows = () => {
+      if (!sent) return [];
+      const count = sent * 2 - Number(state.running) + Number(bad && stopped);
+      return ['- [44] AXButton "撤回这一轮"', ...Array.from({ length: count }, (_, i) => `- [${50 + i}] AXButton "复制消息"`)];
+    };
+    const report = await f.run(await start(f.scenario, f));
+    assert.equal(report.status, bad ? "FAIL" : "PASS", JSON.stringify(report.records.filter(r => !r.ok && r.kind === "assert")));
+    if (bad) assert.match(report.records.find(r => r.kind === "assert" && !r.ok).label, /被停止/);
+    assert.deepEqual(state.calls, ["2", ["command", "shift", "a"], ...prompts.flatMap(p => [p, ["enter"]]), "8", "quit"]);
+  });
+});
+
+test("纯界面判据：完成写盘晚于最后一帧时只在空闲收尾前冻结，之后不得改写", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const tag of ["response", "late-title", "after-freeze", "missing", "wrong-text", "tool", "extra", "rewrite"]) {
+    await withReadSample(t, "94-harness-thinking-absent", async f => {
+      const { state, start } = activityHarness();
+      const { responses: [response] } = JSON.parse(await readFile(f.scenario.config.harness.fixture, "utf8"));
+      const editor = await readFile(path.join(f.vault, f.scenario.open), "utf8");
+      Object.assign(state, { editor, lineCount: editor.split("\n").length, shot: f.shot, panelOpen: false });
+      state.onToggle = () => { state.panelOpen = true; };
+      state.onSend = async () => {
+        state.message = response.text;
+        await writeFile(f.log, transcript([{ kind: "session_open", session_id: "synthetic", vault_root: f.vault,
+          opened_from: "new", provider: "mock" }, { kind: "llm_request" }]));
+      };
+      state.onMenuRead = async () => {
+        if (tag === "missing") return;
+        const reply = { kind: "llm_response", text: tag === "wrong-text" ? "other" : response.text };
+        if (tag === "tool") reply.tool_calls = [];
+        const rows = tag === "extra" ? [reply, { kind: "llm_request" }] : [reply];
+        await writeFile(f.log, transcript(rows), { flag: tag === "rewrite" ? "w" : "a" });
+      };
+      state.afterQuit = () => !["late-title", "after-freeze"].includes(tag) ? undefined : writeFile(f.log, transcript([tag === "late-title"
+        ? { kind: "session_title", reason: "first-turn", decision: "error", code: "harness_title_invalid" }
+        : { kind: "llm_request" }]), { flag: "a" });
+      const run = f.run(await start(f.scenario, f));
+      if (["missing", "wrong-text", "tool", "extra", "rewrite"].includes(tag)) {
+        await assert.rejects(run, /最终响应|判定后的会话留存已变/);
+        assert.ok(!state.calls.includes("quit"));
+        return;
+      }
+      if (tag === "after-freeze") await assert.rejects(run, /判定后的会话留存已变/);
+      else assert.equal((await run).status, "PASS");
+      assert.equal(state.calls.at(-1), "quit");
+    });
+  }
+});
+
+test("三轮操作行：每一轮须独立完成，前序不能覆写，停止只允许在第三轮", async t => {
+  for (const mode of ["rewrite", "missing", "early-stop", "repeat-focus"]) {
+    await withReadSample(t, "1304-harness-message-action-row-dec16", async f => {
+      const { state, start } = activityHarness();
+      const editor = await readFile(path.join(f.vault, f.scenario.open), "utf8");
+      Object.assign(state, { editor, lineCount: editor.split("\n").length, panelOpen: false });
+      state.onToggle = () => { state.panelOpen = true; };
+      const cu = await start(f.scenario, f);
+      const pid = cu.pid;
+      const [a, b, c] = f.scenario.steps.filter(step => step.do === "typeInNode").map(step => step.text);
+      await cu.click(pid, { index: 2 });
+      await cu.pressKey(pid, "cmd+shift+a");
+      await cu.typeText(pid, a);
+      await cu.pressKey(pid, "enter");
+      const rows = [{ kind: "session_open", session_id: "synthetic", vault_root: f.vault, opened_from: "new", provider: "mock" },
+        { kind: "llm_request" }, { kind: "llm_response" }];
+      await writeFile(f.log, transcript(rows));
+      if (mode === "early-stop") {
+        state.running = true;
+        await cu.state(pid);
+        await assert.rejects(cu.click(pid, { index: 8 }), /不属于本轮/);
+      } else if (mode === "repeat-focus") {
+        state.composerFocused = false;
+        await cu.state(pid);
+        await cu.click(pid, { index: 7 });
+        state.composerFocused = false;
+        await assert.rejects(cu.click(pid, { index: 7 }), /不重复聚焦/);
+        assert.equal(state.calls.filter(s => s === "7").length, 1);
+      } else {
+        await cu.typeText(pid, b);
+        await cu.pressKey(pid, "enter");
+        if (mode === "rewrite") await writeFile(f.log, transcript([{ ...rows[0], modified: true }, ...rows.slice(1), ...rows.slice(1)]));
+        await assert.rejects(cu.typeText(pid, c), /前序/);
+        assert.ok(!state.calls.includes(c));
+      }
+      await assert.rejects(cu.close(), InfraError);
+      assert.ok(!state.calls.includes("quit") && !state.calls.includes("8"));
+    });
   }
 });
