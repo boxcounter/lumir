@@ -55,6 +55,12 @@ const reviewed = new Map([
     }) }],
   ["26-svg-scroll-stability", { fingerprint: "fa621999a87bd4a2", focusOnly: false, readOnly: true, observeOnly: true,
     paging: true, inputs: Object.freeze({ "svg-scroll.md": "2e5787b184b2ac6b", "svg-scroll-tall.svg": "4b5fc88c024b1120" }) }],
+  ["86-harness-pane-toggle", { fingerprint: "908452ad3a4e15a3", focusOnly: false, readOnly: true, observeOnly: true,
+    activity: true, emptyPane: "toggle", inputs: Object.freeze({
+      "tabs-a.md": "8746f2c7e54c1991", "harness-mock-basic.json": "bb7f03b66f562110",
+    }) }],
+  ["91-harness-pane-restore", { fingerprint: "edca4572e589ec6a", focusOnly: false, readOnly: true, observeOnly: true,
+    emptyPane: "return", inputs: Object.freeze({ "tabs-a.md": "8746f2c7e54c1991" }) }],
   ["95-harness-thinking-effort", { fingerprint: "b7a14341312c6de8", focusOnly: false, readOnly: true, observeOnly: true,
     effortFixture: "harness-mock-thinking.json", inputs: Object.freeze({
       "harness-note.md": "4b350f1e40e46bbc", "harness-mock-thinking.json": "6fe956e473eb7632",
@@ -126,6 +132,18 @@ export async function sessionActionPolicy(scenario) {
   const original = await loadScenario(file);
   sessionPlan(id, file);
   if (!isDeepStrictEqual(original, scenario)) throw new InfraError("操作与已审场景不符");
+  if (allowed.emptyPane) {
+    const toggle = allowed.emptyPane === "toggle";
+    const keys = original.steps.flatMap(s => s.do === "key" ? [s.key] : s.do === "keys" ? s.keys : []);
+    const expected = toggle ? ["cmd+shift+a", "cmd+shift+a", "cmd+shift+a", "alt+w"] : ["cmd+o", "cmd+o"];
+    if (!isDeepStrictEqual(keys, expected) || !isDeepStrictEqual(original.fixtures, ["tabs-a.md"]) ||
+        original.steps.some(s => s.channel != null || s.verify != null || s.real) ||
+        (toggle ? original.open !== "tabs-a.md" : original.open !== undefined)) {
+      throw new InfraError("空面板文档或定向按键不符");
+    }
+    return Object.freeze({ observeOnly: true, emptyPane: allowed.emptyPane, keys: Object.freeze(keys),
+      open: original.fixtures[0], marker: toggle ? original.marker : "标签场景 A" });
+  }
   if (allowed.observeOnly) {
     // 文件操作按原件出现次序取标题标记。许可仅来自上面的固定路线，不能由步骤自行添加。
     const route = original.open ? [{ file: original.open, marker: original.marker }] : [];

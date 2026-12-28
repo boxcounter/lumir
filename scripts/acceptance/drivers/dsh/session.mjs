@@ -134,9 +134,9 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
     const observation = policy?.observeOnly;
     const panel = observation ? null : policy;
     const activity = panel !== null;
-    const pair = Boolean(panel?.switchAfter);
+    const pair = Boolean(panel?.switchAfter) || policy?.emptyPane === "return";
     const readOnly = Boolean(panel?.readMock);
-    if (observation || readOnly) requireState(!fixture.secondVault, "只读验收不接受第二个资料库");
+    if ((observation && !pair) || readOnly) requireState(!fixture.secondVault, "只读验收不接受第二个资料库");
     if (readOnly) requireState(typeof fixture.verifyUnchangedNote === "function", "只读提问必须复核原笔记");
     const alternate = pair && path.basename(fixture.secondVault ?? "");
     if (pair) requireState(vaultName === "lumir-m102-acceptance" && fixture.secondVault === `${vault}-b`,
@@ -342,6 +342,83 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
           "未确认恢复后的合成标签");
       }
       return { pid, driverLabel: driver, state: safe(observe), close: safe(() => close(verifyRestored)) };
+    }
+
+    if (policy?.emptyPane) {
+      // 仅限无提问的两个原件。开合只影响本次空面板，往返只选择已登记的合成库。
+      let opened = pair, phase = 0;
+      function checkView(nodes, menu = false) {
+        requireState(opened && !movingTo && !nodes.some(n => n.role === "AXProgressIndicator" ||
+          (n.role === "AXButton" && accessibleLabel(n) === "停止")), "空面板或资料库切换尚未就绪");
+        const lists = nodes.filter(n => n.role === "AXList" && accessibleLabel(n) === "vault");
+        requireState(lists.length === Number(menu), "资料库列表不符合本步状态");
+        const fields = nodes.filter(n => n.role === "AXTextArea");
+        const send = nodes.filter(n => n.role === "AXButton" && accessibleLabel(n) === "发送");
+        if (activeVault === alternate) {
+          requireState(pair && fields.length === 0 && send.length === 0 &&
+            !nodes.some(n => n.role === "AXSplitter"), "空副库出现文档或面板");
+          return;
+        }
+        const footer = unique(nodes, n => n.role === "AXGroup" && n.subrole === "AXSectionFooter", "主库状态栏");
+        unique(descendants(nodes, footer), n => n.role === "AXStaticText" && n.value === policy.open, "主库文件名");
+        const editor = unique(fields, n => n.value?.includes(policy.marker), "主库合成正文");
+        const visible = pair || phase % 2 === 1;
+        requireState(fields.length === 1 + Number(visible) && send.length === Number(visible), "面板开合状态不符");
+        if (!visible) return;
+        const input = fields.find(n => n !== editor);
+        requireState(composerPlaceholder(nodes, input), "未确认面板仍为空");
+        if (!pair && phase === 3) requireState(input.focused && nodes.filter(n => n.focused).length === 1,
+          "未确认要关闭的是空面板");
+      }
+      return {
+        pid, driverLabel: driver, state: safe(observe),
+        click: safe(async (target, options) => {
+          const index = options?.index;
+          requireState(Number.isSafeInteger(index) && index >= 0 && Object.keys(options).length === 1, "只允许索引目标");
+          const destination = activeVault === vaultName ? alternate : vaultName;
+          const resolve = list => {
+            if (!pair) {
+              requireState(!opened, "不重复打开文档");
+              return unique(list, n => n.role === "AXButton" && n.title === policy.open, "合成文件入口");
+            }
+            requireState(choosing && phase === crossings + 1 && crossings < 2, "没有待切换的受审目标");
+            checkView(list, true);
+            return vaultDestination(list, activeVault, destination);
+          };
+          const checkIndex = list => {
+            const node = resolve(list);
+            requireState(node.index === index && list.filter(n => n.index === index).length === 1, "面板操作目标已变");
+            return node;
+          };
+          checkIndex(previous);
+          const node = checkIndex((await observe(target)).nodes);
+          const result = await press(node, pair ? "switch-vault" : "open");
+          if (pair) {
+            movingTo = destination;
+            choosing = false;
+            if (destination === alternate) await verify({ enteredSecondary: true });
+          } else opened = true;
+          return result;
+        }),
+        pressKey: safe(async (target, chord) => {
+          requireState(phase < policy.keys.length && policy.keys[phase] === chord && !choosing && !movingTo &&
+            (!pair || phase === crossings), "空面板按键不符合审查顺序");
+          checkView((await observe(target)).nodes);
+          phase++;
+          if (pair) {
+            choosing = true;
+            return dispatched(chord, await app.pressKey("o", ["command"]));
+          }
+          return dispatched(chord, chord === "alt+w" ? await app.pressKey("w", ["option"]) :
+            await app.pressKey("a", ["command", "shift"]));
+        }),
+        close: safe(async () => {
+          requireState(!choosing && !movingTo && activeVault === vaultName && phase === policy.keys.length &&
+            (!pair || crossings === 2), "空面板尚未按序收口");
+          await verify({ closing: true });
+          await close(checkView);
+        }),
+      };
     }
 
     if (observation) {

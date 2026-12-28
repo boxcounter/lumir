@@ -72,6 +72,13 @@ async function sessionFixturePlan(scenario) {
       return { config: {}, files: [...scenario.fixtures], readOnly: true, observeOnly: true,
         restore: true, namedVault: true };
     }
+    if (policy.emptyPane) {
+      const pair = policy.emptyPane === "return";
+      const harness = pair ? {} : { provider: "mock", fixture: path.join(fixturesDir(), "harness-mock-basic.json") };
+      if (!isDeepStrictEqual(scenario.config, pair ? undefined : { harness })) throw new InfraError("空面板不允许额外配置");
+      return { config: { harness: { ...harness, web_access: { enabled: false } } }, files: [policy.open],
+        emptyPane: policy.emptyPane, readOnly: true, observeOnly: true, namedVault: true, pair };
+    }
     if (policy.effortFixture) {
       const harness = { provider: "mock", fixture: path.join(fixturesDir(), policy.effortFixture) };
       if (scenario.fixtures || !isDeepStrictEqual(scenario.config, { harness }) || scenario.open !== "harness-note.md" ||
@@ -258,15 +265,49 @@ async function bindMigration(scenario, vault, env, deps) {
   return { bound, verifyRegistry };
 }
 
+// 空面板的布局只能属于本次注册的两个合成库。首次打开才可生成布局，不能复用遗留文件。
+function emptyLayoutGuard(sessions, pair) {
+  let identity;
+  const seen = new Set();
+  return async function verifyLayout() {
+    const info = await lookupToken(sessions, lstatP);
+    if (!info && !pair && !identity) return;
+    if (!info?.isDirectory() || await realpath(sessions) !== sessions ||
+        (identity && (identity.dev !== info.dev || identity.ino !== info.ino))) {
+      throw new InfraError("空面板布局目录已变");
+    }
+    identity = info;
+    const names = (await readdir(sessions)).filter(n => n.endsWith(".json"));
+    if ((pair && !names.includes("acc-a.json")) || [...seen].some(n => !names.includes(n))) {
+      throw new InfraError("空面板布局文件丢失");
+    }
+    for (const name of names) {
+      const secondary = pair && name === "acc-b.json";
+      if (!secondary && name !== "acc-a.json") throw new InfraError("空面板出现其他资料库布局");
+      const file = path.join(sessions, name);
+      const st = await lstatP(file);
+      if (!st.isFile() || st.nlink !== 1 || await realpath(file) !== file) throw new InfraError("布局不是本轮独立文件");
+      const data = JSON.parse(await readFileP(file, "utf8"));
+      const panes = data.version === 2 ? data.panes : data.version === 1 ? [data] : null;
+      if (!Array.isArray(panes) || panes.length !== 1 || !isDeepStrictEqual(panes[0].pinned ?? [], []) ||
+          !isDeepStrictEqual(panes[0].tabs, secondary ? [] : ["tabs-a.md"]) ||
+          (panes[0].active ?? null) !== (secondary ? null : "tabs-a.md") || (secondary && data.harness_pane)) {
+        throw new InfraError("空面板出现其他文档或副库面板");
+      }
+      seen.add(name);
+    }
+  };
+}
+
 // 旧的预检对象在进程环境切换前解析，绝不能拿它的 $vault / $vault2 写注册表。
-async function bindSeed(scenario, vault, secondVault, env, deps, effortOnly = false) {
+async function bindSeed(scenario, vault, secondVault, env, deps, { effortOnly, emptyPane }) {
   const file = path.join(repoRoot(), "scripts/acceptance/scenarios", `${scenario.id}.md`);
   sessionPlan(scenario.id, file);
   const bound = await loadScenario(file);
   sessionPlan(scenario.id, file);
-  const restore = secondVault === undefined;
+  const restore = emptyPane ? emptyPane === "return" : secondVault === undefined;
   const rows = bound.seed?.registry;
-  const expectedVaults = restore ? [vault] : [vault, secondVault];
+  const expectedVaults = secondVault === undefined ? [vault] : [vault, secondVault];
   const expectedSeedKeys = restore ? ["registry", "sessions"] : ["registry"];
   if (bound.id !== scenario.id || !isDeepStrictEqual(bound.config, scenario.config) ||
       !isDeepStrictEqual(Object.keys(bound.seed ?? {}).sort(), expectedSeedKeys) ||
@@ -277,9 +318,11 @@ async function bindSeed(scenario, vault, secondVault, env, deps, effortOnly = fa
   // 只有重读且经指纹核实的原始会话才可预置。每次确认注册和回写仍在本轮目录内。
   if (restore && (!isDeepStrictEqual(bound.seed.sessions, scenario.seed.sessions) ||
       !isDeepStrictEqual(Object.keys(bound.seed.sessions), ["acc-a"]))) throw new InfraError("未受审的启动会话");
+  const sessions = path.join(env, "lumir", "vault-sessions");
+  if (emptyPane && await lookupToken(sessions, lstatP)) throw new InfraError("空面板不能接管已有布局");
   await deps.prepareSeed(bound.seed);
   const dir = path.join(env, "lumir", REGISTRY_DIR);
-  const sessions = path.join(env, "lumir", "vault-sessions");
+  const checkLayout = emptyPane && emptyLayoutGuard(sessions, Boolean(secondVault));
   const roots = await Promise.all([...expectedVaults, dir, ...(restore ? [sessions] : [])].map(async file => {
     const stat = await lstatP(file);
     if (!stat.isDirectory() || await realpath(file) !== file) throw new InfraError("预置目录不是独立规范目录");
@@ -300,6 +343,11 @@ async function bindSeed(scenario, vault, secondVault, env, deps, effortOnly = fa
       if (!stat.isFile() || stat.nlink !== 1) throw new InfraError("注册项非普通文件");
       const current = JSON.parse(await readFileP(file, "utf8"));
       if (current.id !== row.id || current.path !== row.path) throw new InfraError("资料库注册身份或路径不匹配");
+    }
+    if (checkLayout) {
+      if (secondVault && (await readdir(secondVault)).length) throw new InfraError("第二个合成库不再为空");
+      await checkLayout();
+      return;
     }
     if (restore) {
       const file = path.join(sessions, "acc-a.json");
@@ -694,8 +742,8 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     await deps.writeConfig({ mode: "md", language: "zh", ...fixturePlan.config });
     for (const f of fixturePlan.files) await deps.copyFixture(f);
     const registry = fixturePlan.migration ? await bindMigration(scenario, vault, env, deps) :
-      fixturePlan.pair || fixturePlan.restore
-        ? await bindSeed(scenario, vault, fixturePlan.pair ? secondVault : undefined, env, deps, fixturePlan.effortOnly) : null;
+      fixturePlan.pair || fixturePlan.restore || fixturePlan.emptyPane
+        ? await bindSeed(scenario, vault, fixturePlan.pair ? secondVault : undefined, env, deps, fixturePlan) : null;
     const active = registry?.bound ?? scenario;
     const reviewedRead = original && structuredClone(active);
     // 不会编辑笔记的面板场景保留文件身份。纳秒级变更时间也须相同，
@@ -733,7 +781,9 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     let verifiedPrefix;
     let completedTurns = 0;
     let checkedLog;
-    async function verifyReadOnly({ requireSample = false, beforeFile = false, beforeTurn = 0, completed = beforeTurn > 0, closing = false } = {}) {
+    let visit = "initial";
+    async function verifyReadOnly({ requireSample = false, beforeFile = false, beforeTurn = 0,
+      completed = beforeTurn > 0, closing = false, enteredSecondary = false } = {}) {
       const { id, file } = reviewedRead;
       if (!isDeepStrictEqual(scenario, original) || !isDeepStrictEqual(active, reviewedRead)) {
         throw new InfraError("只读场景在运行时已变");
@@ -759,15 +809,26 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
       let actual;
       try { actual = JSON.parse(text); } catch { throw new InfraError("只读场景的隔离配置不可读"); }
       const expected = { version: 1, last_vault: vault, editor: { mode: "md" }, ui: { language: "zh" } };
+      // 只有在按下已复核的 B 行之后才允许写回 B；退出复核后一直锁定 A，防止迟到回写。
+      if (fixturePlan.emptyPane === "return") {
+        if (enteredSecondary) {
+          if (visit !== "initial") throw new InfraError("不重复进入第二个合成库");
+          visit = "visiting";
+        }
+        if (closing || completed) visit = "returned";
+        if (visit === "visiting" && actual?.last_vault === secondVault) expected.last_vault = secondVault;
+      }
       if (fixturePlan.config.theme) expected.ui.theme = fixturePlan.config.theme;
-      if (fixturePlan.revealOnly) expected.harness = { web_access: { enabled: false } };
-      if (!fixturePlan.observeOnly || fixturePlan.effortOnly) {
+      if (fixturePlan.revealOnly || fixturePlan.emptyPane === "return") expected.harness = { web_access: { enabled: false } };
+      if (!fixturePlan.observeOnly || fixturePlan.effortOnly || fixturePlan.emptyPane === "toggle") {
         const mock = { preset: "mock", fixture: fixturePlan.config.harness.fixture };
         expected.harness = { provider: "mock", providers: { mock }, web_access: { enabled: false } };
         if (fixturePlan.config.sessionNaming) expected.harness.session_naming = fixturePlan.config.sessionNaming;
       }
       if (!isDeepStrictEqual(actual, expected)) throw new InfraError("只读场景的资料库或离线配置已变");
-      if (fixturePlan.effortOnly && await readSessionLogIdentity(env)) throw new InfraError("空面板出现未授权的对话留存");
+      if ((fixturePlan.effortOnly || fixturePlan.emptyPane) && await readSessionLogIdentity(env)) {
+        throw new InfraError("空面板出现未授权的对话留存");
+      }
       if (fixturePlan.observeOnly) return;
       const current = await readSessionLogIdentity(env);
       if (logIdentity && !isDeepStrictEqual(current, logIdentity)) throw new InfraError("只读会话留存已被替换");

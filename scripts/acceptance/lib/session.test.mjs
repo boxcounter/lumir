@@ -125,8 +125,8 @@ test("只读笔记：精确候选清单，固定场景、回复和合成笔记�
     "20-image-fallback", "23-image-first-open-width", "252-harness-activity-presence", "253-harness-vault-activity",
     "26-svg-scroll-stability",
     "34-restyle-theme-skeleton", "48-vault-registry-migration", "709-persistence-health-healthy", id, "80-pane-session-restore",
-    "875-harness-markdown-bold", "879-harness-stream-boundary-newline", "88-harness-turn-abort",
-    "914-harness-anthropic-reasoning-roundtrip", "94-harness-thinking-absent", "95-harness-thinking-effort", "97-harness-stream-visible",
+    "86-harness-pane-toggle", "875-harness-markdown-bold", "879-harness-stream-boundary-newline", "88-harness-turn-abort",
+    "91-harness-pane-restore", "914-harness-anthropic-reasoning-roundtrip", "94-harness-thinking-absent", "95-harness-thinking-effort", "97-harness-stream-visible",
     "993-harness-plan-progress-dec16", "render-markdown", "render-table-degrade"]);
   await assert.rejects(sessionScenario("93-harness-thinking-blocks"), /未支持/);
   const { scenario, plan } = await sessionScenario(id);
@@ -205,6 +205,7 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
     ["13b-toc-ctrl-g-dec11", 3, 5], ["20-image-fallback", 6, 19],
     ["01-mermaid-click", 2, 9], ["23-image-first-open-width", 3, 9], ["48-vault-registry-migration", 6, 17],
     ["26-svg-scroll-stability", 9, 17], ["95-harness-thinking-effort", 6, 14],
+    ["86-harness-pane-toggle", 6, 24], ["91-harness-pane-restore", 10, 19],
     ["104-harness-thinking-tool-order", 10, 12, 1], ["167-harness-auto-title-provider-fallback", 4, 6],
     ["993-harness-plan-progress-dec16", 4, 5], ["1304-harness-message-action-row-dec16", 14, 18],
   ]) {
@@ -220,6 +221,8 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
     assert.equal(Boolean(policy.migration), id === "48-vault-registry-migration");
     assert.equal(Boolean(policy.pages), id === "26-svg-scroll-stability");
     assert.equal(Boolean(policy.effortFixture), id === "95-harness-thinking-effort");
+    assert.equal(policy.emptyPane, id === "86-harness-pane-toggle" ? "toggle" :
+      id === "91-harness-pane-restore" ? "return" : undefined);
     assert.equal(Boolean(policy.namingFallback), id === "167-harness-auto-title-provider-fallback");
     assert.deepEqual(policy.disclosures, id === "104-harness-thinking-tool-order" ? [0, 1, 0, 1] : undefined);
     if (id === "18-vault-session-restore" || id === "80-pane-session-restore") {
@@ -227,6 +230,12 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
       assert.equal(policy.restorePanes, id === "18-vault-session-restore" ? 1 : 2);
       assert.equal(policy.open, undefined);
       assert.ok(s.steps.every(step => ["waitFor", "sleep"].includes(step.do)));
+    } else if (policy.emptyPane) {
+      assert.equal(policy.observeOnly, true);
+      assert.equal(policy.messages, undefined);
+      assert.deepEqual(policy.keys, policy.emptyPane === "return" ? ["cmd+o", "cmd+o"] :
+        ["cmd+shift+a", "cmd+shift+a", "cmd+shift+a", "alt+w"]);
+      assert.throws(() => policy.keys.push("enter"), TypeError);
     } else if (policy.pages || policy.effortFixture) {
       assert.equal(policy.observeOnly, true);
       assert.equal(policy.messages, undefined);

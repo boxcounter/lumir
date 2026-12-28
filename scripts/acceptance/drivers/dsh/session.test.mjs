@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -448,7 +449,7 @@ function activityHarness() {
         `  - [31] AXStaticText = "${state.file ?? "harness-note.md"}"`,
         `  - [32] AXStaticText = "${state.lineCount ?? 1} 行"`,
         state.footer ?? "",
-        `- [3] AXTextArea ${state.editorFocused ? "focused " : ""}= ${JSON.stringify(state.editor)} actions=["AXPress"]`,
+        state.noEditor ? "" : `- [3] AXTextArea ${state.editorFocused ? "focused " : ""}= ${JSON.stringify(state.editor)} actions=["AXPress"]`,
         state.transform ? state.transform(composerLine) : composerLine,
         state.dialog ? "- [27] AXDialog" : "",
         state.extra ?? "",
@@ -483,6 +484,8 @@ function activityHarness() {
       if (key === "a") state.onToggle?.();
       if (key === "g") state.onDismiss?.();
       if (key === "v") state.onPage?.();
+      if (key === "w") state.onClose?.();
+      if (key === "o") state.onOpenList?.();
       if (key === "enter") { await state.onSend?.(state.composer); state.composer = ""; }
       return reply();
     },
@@ -1182,8 +1185,8 @@ async function withReadSample(t, id, body) {
       const guards = sessionGuards(f, active);
       const dir = path.join(f.env, "lumir");
       const cfg = JSON.parse(await readFile(path.join(dir, "config.json"), "utf8"));
-      if (plan.revealOnly) assert.deepEqual(cfg.harness, { web_access: { enabled: false } });
-      else if (plan.observeOnly && !plan.effortFixture) assert.equal(cfg.harness, undefined);
+      if (plan.revealOnly || plan.emptyPane === "return") assert.deepEqual(cfg.harness, { web_access: { enabled: false } });
+      else if (plan.observeOnly && !plan.effortFixture && plan.emptyPane !== "toggle") assert.equal(cfg.harness, undefined);
       else {
         assert.equal(cfg.harness.web_access.enabled, false);
         assert.equal(cfg.harness.providers.mock.fixture, scenario.config.harness.fixture);
@@ -2297,4 +2300,166 @@ test("启动恢复：只读回本轮两个标签，保留激活、双栏及回�
       }
     });
   }
+});
+
+// 空面板开合（86）：三次 ⌘⇧A 与单次 ⌥W，用私有目录里的真实布局记录做正反例，
+// 并复核 ⌥W 前的 composer 唯一焦点。不接真实窗口、应用、系统输入或默认资料库。
+test("空面板开合：三次开合与单次关闭，核对布局记录和 composer 唯一焦点", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  async function open(f, ratio) {
+    const { state, start } = activityHarness();
+    const { scenario, plan, vault, env, shot } = f;
+    assert.equal(plan.emptyPane, "toggle");
+    assert.equal(plan.observeOnly, true);
+    assert.equal(plan.readOnly, true);
+    const editor = await readFile(path.join(vault, scenario.open), "utf8");
+    const session = path.join(env, "lumir", "vault-sessions", "acc-a.json");
+    await mkdir(path.dirname(session), { recursive: true });
+    Object.assign(state, {
+      editor, vault: path.basename(vault), file: scenario.open, shot,
+      panelOpen: false, composer: "", lineCount: editor.split("\n").length,
+    });
+    const setPanel = visible => {
+      state.panelOpen = visible;
+      writeFileSync(session, JSON.stringify({
+        version: 2, harness_pane: visible, pane_split_ratio: ratio,
+        panes: [{ tabs: [scenario.open], active: scenario.open, pinned: [] }],
+      }, null, 2) + "\n");
+    };
+    state.onToggle = () => setPanel(!state.panelOpen);
+    state.onClose = () => setPanel(false);
+    state.rows = () => [
+      '- [38] AXButton "关闭 tabs-a.md" actions=["AXPress"]',
+      ...(state.panelOpen ? ['- [39] AXButton "新会话" actions=["AXPress"]'] : []),
+    ];
+    const cu = await start(scenario, f);
+    for (const key of ["typeText", "focusEditor"]) assert.equal(cu[key], undefined);
+    return { state, cu };
+  }
+  for (const bad of [false, true]) await withReadSample(t, "86-harness-pane-toggle", async f => {
+    const { state, cu } = await open(f, bad ? 0.6 : 0.5);
+    const result = await f.run(cu);
+    expectOriginalVerdict(result, bad ? /默认宽度比/ : null);
+    assert.equal(result.records.filter(r => r.kind === "assert").length, 24);
+    assert.deepEqual(state.calls, ["2", ...Array(3).fill(["command", "shift", "a"]), ["option", "w"], "quit"]);
+  });
+  for (const fault of ["initial", "focus", "dirty", "extra"]) await withReadSample(t, "86-harness-pane-toggle", async f => {
+    const { state, cu } = await open(f, 0.5);
+    if (fault === "initial") {
+      await assert.rejects(cu.pressKey(cu.pid, "cmd+shift+a"), InfraError);
+      assert.deepEqual(state.calls, []);
+      return;
+    }
+    await cu.click(cu.pid, { index: 2 });
+    for (let i = 0; i < 3; i++) await cu.pressKey(cu.pid, "cmd+shift+a");
+    if (fault === "focus") state.editorFocused = true;
+    if (fault === "dirty") state.composer = "不应代为关闭的草稿";
+    if (fault === "extra") await writeFile(path.join(f.env, "lumir/vault-sessions/foreign.json"), "{}");
+    await assert.rejects(cu.pressKey(cu.pid, "alt+w"), InfraError);
+    await assert.rejects(cu.close(), InfraError);
+    assert.deepEqual(state.calls, ["2", ...Array(3).fill(["command", "shift", "a"])]);
+  });
+});
+
+// 空面板跨库（91）：⌘O 往返切换，复用原始 vaultDestination 的两行形状；B 无编辑器/面板，
+// 反例是切回 A 缺空态标记。不接真实窗口、应用、系统输入或默认资料库。
+test("空面板跨库：⌘O 往返切换，核对列表两行形状与切回空态标记", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  async function open(f, bad) {
+    const { state, start } = activityHarness();
+    const { scenario, plan, vault, shot } = f;
+    assert.equal(plan.emptyPane, "return");
+    assert.equal(plan.observeOnly, true);
+    assert.equal(plan.readOnly, true);
+    const first = path.basename(vault);
+    const second = path.basename(f.secondVault);
+    const file = scenario.fixtures[0];
+    const editor = await readFile(path.join(vault, file), "utf8");
+    Object.assign(state, {
+      vault: first, file, editor, shot, panelOpen: true, composer: "",
+      lineCount: editor.split("\n").length, switching: false, crossings: 0,
+    });
+    state.onOpenList = () => { state.switching = true; };
+    state.onSelect = id => {
+      if (id === "20") { state.vault = first; state.panelOpen = true; state.noEditor = false; state.editor = editor; state.file = file; }
+      else if (id === "21") { state.vault = second; state.panelOpen = false; state.noEditor = true; state.editor = ""; state.file = ""; }
+      if (id === "20" || id === "21") { state.crossings++; state.switching = false; }
+    };
+    state.rows = () => {
+      const rows = [];
+      if (state.vault === first) rows.push('- [38] AXButton "关闭 tabs-a.md" actions=["AXPress"]');
+      if (state.panelOpen && state.vault === first && (!bad || state.crossings === 0)) rows.push('- [40] AXStaticText = "展开或收起"');
+      if (state.switching) {
+        const inA = state.vault === first;
+        const a = '  - [20] AXStaticText "' + first + ' ' + (inA ? '当前 1 个标签 · 现在打开' : '1 个标签 · 刚刚') + '" actions=["AXPress"]';
+        const b = '  - [21] AXStaticText "' + second + ' ' + (inA ? '' : '当前 ') + '还没有打开过文件" actions=["AXPress"]';
+        rows.push('- [41] AXStaticText = "选择一个目录作为新 vault"');
+        rows.push('- [19] AXList "vault" actions=["AXPress"]');
+        rows.push.apply(rows, inA ? [a, b] : [b, a]);
+        rows.push('  - [22] AXButton "从列表移除 ' + (inA ? second : first) + '" actions=["AXPress"]');
+      }
+      return rows;
+    };
+    const cu = await start(scenario, f);
+    for (const key of ["typeText", "focusEditor"]) assert.equal(cu[key], undefined);
+    return { state, cu };
+  }
+  for (const bad of [false, true]) await withReadSample(t, "91-harness-pane-restore", async f => {
+    const { state, cu } = await open(f, bad);
+    const result = await f.run(cu);
+    expectOriginalVerdict(result, bad ? /空会话|展开或收起/ : null);
+    assert.equal(result.records.filter(r => r.kind === "assert").length, 19);
+    assert.deepEqual(state.calls, [["command", "o"], "21", ["command", "o"], "20", "quit"]);
+  });
+  for (const fault of ["before", "third", "extra", "unread", "stale", "late", "wrong-layout"]) {
+    await withReadSample(t, "91-harness-pane-restore", async f => {
+      const { state, cu } = await open(f, false);
+      const cfg = path.join(f.env, "lumir/config.json");
+      const initial = JSON.parse(await readFile(cfg, "utf8"));
+      const setVault = root => writeFile(cfg, JSON.stringify({ ...initial, last_vault: root }));
+      if (fault === "before") {
+        await setVault(f.secondVault);
+        await assert.rejects(cu.pressKey(cu.pid, "cmd+o"), InfraError);
+        assert.deepEqual(state.calls, []);
+        return;
+      }
+      await cu.pressKey(cu.pid, "cmd+o");
+      await cu.state(cu.pid);
+      await cu.click(cu.pid, { index: 21 });
+      await setVault(fault === "third" ? path.dirname(f.vault) : f.secondVault);
+      if (fault === "extra") await writeFile(path.join(f.secondVault, "unknown.md"), "unexpected");
+      if (fault === "wrong-layout") {
+        await writeFile(path.join(f.env, "lumir/vault-sessions/acc-b.json"), JSON.stringify({
+          version: 2, panes: [{ tabs: ["other.md"], active: "other.md" }],
+        }));
+      }
+      if (["third", "extra", "wrong-layout"].includes(fault)) await assert.rejects(cu.state(cu.pid), InfraError);
+      else if (fault === "unread") await assert.rejects(cu.pressKey(cu.pid, "cmd+o"), InfraError);
+      else {
+        await cu.state(cu.pid);
+        await cu.pressKey(cu.pid, "cmd+o");
+        await cu.state(cu.pid);
+        await cu.click(cu.pid, { index: 20 });
+        await cu.state(cu.pid);
+        if (fault === "late") {
+          await setVault(f.vault);
+          state.onMenuRead = () => setVault(f.secondVault);
+        }
+      }
+      const before = state.calls.slice();
+      await assert.rejects(cu.close(), InfraError);
+      assert.deepEqual(state.calls, before);
+    });
+  }
+  await withReadSample(t, "91-harness-pane-restore", async f => {
+    const { state, cu } = await open(f, false);
+    await cu.pressKey(cu.pid, "cmd+o");
+    await cu.state(cu.pid);
+    await assert.rejects(cu.click(cu.pid, { index: 22 }), InfraError);
+    assert.deepEqual(state.calls, [["command", "o"]]);
+    await assert.rejects(cu.close(), InfraError);
+    assert.deepEqual(state.calls, [["command", "o"]]);
+  });
 });
