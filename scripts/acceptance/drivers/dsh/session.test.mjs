@@ -1394,7 +1394,7 @@ test("图表源码：只按原围栏，不点同名控件或别的文档", async
 test("宽度往返：首开和返回分别核对，文件名、次序与入口均不可替换", async t => {
   const schedule = globalThis.setTimeout;
   t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
-  for (const fault of ["none", "first", "return", "same", "swap", "again"]) {
+  for (const fault of ["none", "first", "return", "missing", "zero", "same", "swap", "again"]) {
     await withReadSample(t, "23-image-first-open-width", async f => {
       const { state, start } = activityHarness();
       const other = "image-width-probe-other.md";
@@ -1406,7 +1406,8 @@ test("宽度往返：首开和返回分别核对，文件名、次序与入口�
       state.rows = () => {
         const mismatch = (opens === 1 && fault === "first") || (opens === 3 && fault === "return");
         return [`- [${state.swap ? 46 : 45}] AXButton "${state.file === first ? other : first}" actions=["AXPress"]`,
-          image(51, "percent", "percent svg again", mismatch ? 379 : 720, 77),
+          fault === "missing" && opens === 1 ? '- [51] AXImage "![percent svg again](image-width-probe-percent.svg)"' :
+            image(51, "percent", "percent svg again", fault === "zero" && opens === 1 ? 0 : mismatch ? 379 : 720, 77),
           image(52, "wide", "wide svg", 720, 54), image(53, "narrow", "narrow svg", 400, 60)];
       };
       state.onSelect = id => {
@@ -1415,9 +1416,9 @@ test("宽度往返：首开和返回分别核对，文件名、次序与入口�
         state.editor = state.file === first ? "图片宽度场景" : "另一篇";
       };
       const cu = await start(f.scenario, f);
-      if (["none", "first", "return"].includes(fault)) {
+      if (["none", "first", "return", "missing", "zero"].includes(fault)) {
         const report = await f.run(cu);
-        expectOriginalVerdict(report, fault === "none" ? null : fault === "first" ? /首开即按栏宽/ : /切回后仍按栏宽/);
+        expectOriginalVerdict(report, fault === "none" ? null : fault === "return" ? /切回后仍按栏宽/ : /首开即按栏宽/);
         assert.deepEqual(state.calls, ["2", "45", "45", "quit"]);
         return;
       }
@@ -1434,11 +1435,32 @@ test("宽度往返：首开和返回分别核对，文件名、次序与入口�
   }
 });
 
+// Node 的权限模式不允许在限目录写入时创建符号链接。将其独立成例，常规门禁仍必跑。
+test("迁移日志：目录或文件是链接时，停止本次操作且不读取目标", async t => {
+  const { symlink } = await import("node:fs/promises");
+  for (const directory of [true, false]) {
+    await withReadSample(t, "48-vault-registry-migration", async f => {
+      const { state, start } = activityHarness();
+      state.vault = path.basename(f.vault);
+      const cu = await start(f.scenario, f);
+      const logs = path.join(f.env, "lumir/logs");
+      if (directory) await symlink(f.results, logs);
+      else {
+        await mkdir(logs);
+        await symlink(f.shot, path.join(logs, "sample.jsonl"));
+      }
+      await assert.rejects(cu.state(cu.pid), /迁移(目录|记录)非独立/);
+      await assert.rejects(cu.close(), InfraError);
+      assert.deepEqual(state.calls, []);
+    });
+  }
+});
+
 test("注册迁移：新旧目录只许原地搬动，原十五项和收尾两项缺一不可", async t => {
   const schedule = globalThis.setTimeout;
   t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
-  const { rename, symlink } = await import("node:fs/promises");
-  for (const fault of ["none", "outcome", "unmoved", "copied", "revert", "wrong", "duplicate", "link", "select"]) {
+  const { rename } = await import("node:fs/promises");
+  for (const fault of ["none", "outcome", "unmoved", "copied", "revert", "wrong", "duplicate", "expanded", "select"]) {
     await withReadSample(t, "48-vault-registry-migration", async f => {
       const { scenario, env, vault } = f;
       const root = path.join(env, "lumir");
@@ -1469,12 +1491,9 @@ test("注册迁移：新旧目录只许原地搬动，原十五项和收尾两�
         if (fault === "duplicate") await writeFile(path.join(current, "extra.json"), JSON.stringify(row));
         if (fault === "revert") { await f.verify(); await rename(current, old); }
         const logs = path.join(root, "logs");
-        if (fault === "link") await symlink(f.results, logs);
-        else {
-          await mkdir(logs);
-          const event = { event: "vault_registry_migrated", outcome: fault === "outcome" ? "failed" : "migrated" };
-          await writeFile(path.join(logs, "test.jsonl"), JSON.stringify(event) + "\n");
-        }
+        await mkdir(logs);
+        const event = { event: "vault_registry_migrated", outcome: fault === "outcome" ? "failed" : "migrated" };
+        await writeFile(path.join(logs, "test.jsonl"), JSON.stringify(event) + "\n");
       }
       if (fault === "none" || fault === "outcome") {
         const report = await f.run(cu);
@@ -1484,13 +1503,18 @@ test("注册迁移：新旧目录只许原地搬动，原十五项和收尾两�
         assert.ok(checks.slice(-2).every(r => r.ok && r.label.startsWith("收尾：")));
         assert.deepEqual(state.calls, ["2", "1", "quit"]);
       } else {
-        if (fault === "select") {
+        if (fault === "select" || fault === "expanded") {
           await cu.click(cu.pid, { index: 2 });
-          await cu.click(cu.pid, { index: 1 });
+          if (fault === "select") await cu.click(cu.pid, { index: 1 });
+          else {
+            state.extra = '- [47] AXList description="vault"';
+            await cu.state(cu.pid);
+          }
         }
-        await assert.rejects(cu.click(cu.pid, { index: fault === "select" ? 49 : 2 }), InfraError);
+        const index = fault === "select" ? 49 : fault === "expanded" ? 1 : 2;
+        await assert.rejects(cu.click(cu.pid, { index }), InfraError);
         await assert.rejects(cu.close(), InfraError);
-        assert.deepEqual(state.calls, fault === "select" ? ["2", "1"] : []);
+        assert.deepEqual(state.calls, fault === "select" ? ["2", "1"] : fault === "expanded" ? ["2"] : []);
       }
     });
   }

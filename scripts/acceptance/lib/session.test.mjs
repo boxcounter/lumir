@@ -315,6 +315,31 @@ test("只读笔记：受审文字与执行权限分开，替换解析对象或�
   assert.notEqual(policy.messages[0], requests[0].text);
 });
 
+test("迁移收尾判据：分别缺新注册项或残留旧目录时必须独立判红", async t => {
+  // 单独验证原件两条文件断言，不伪造通过正式入口的迁移或桌面操作。
+  const { sessionScenario } = await import("../session.mjs");
+  const { scenario } = await sessionScenario("48-vault-registry-migration");
+  const previous = process.env.LUMIR_ACCEPTANCE_RESULTS;
+  t.after(() => {
+    if (previous === undefined) delete process.env.LUMIR_ACCEPTANCE_RESULTS;
+    else process.env.LUMIR_ACCEPTANCE_RESULTS = previous;
+  });
+  for (const error of ["none", "missing", "legacy"]) {
+    const dir = await temp(t);
+    const config = path.join(dir, "env/lumir");
+    const results = path.join(dir, "results");
+    process.env.LUMIR_ACCEPTANCE_RESULTS = results;
+    await mkdir(path.join(config, "vault-registry"), { recursive: true });
+    if (error !== "missing") await writeFile(path.join(config, "vault-registry/legacy-vault.json"), "{}");
+    if (error === "legacy") await mkdir(path.join(config, "workspaces"));
+    const evidence = new Evidence(results);
+    const check = { id: "teardown-control", file: scenario.file, title: scenario.title, steps: [], teardown: scenario.teardown };
+    const report = await runScenario({ cu: {}, evidence, repoRoot: repoRoot() }, check);
+    assert.equal(report.status, error === "none" ? "PASS" : "FAIL");
+    assert.deepEqual(report.records.filter(r => r.kind === "assert").map(r => r.ok), [error !== "missing", error !== "legacy"]);
+  }
+});
+
 test("只读笔记：窗口读取后隔离失效，不再进入文件断言", async t => {
   const root = await temp(t);
   const evidence = new Evidence(root);

@@ -18,8 +18,9 @@ function unique(nodes, match, label) {
 
 // 原生切换器把库名、「当前」和摘要拼成同一行。只在标题为 vault 的列表里认这两个直接子项；
 // 不能在整个窗口搜库名（正文、帮助或旁边的移除按钮都能命中）。
+const accessibleLabel = n => n.title || n.description || n.value || "";
 function vaultDestination(nodes, active, destination) {
-  const label = n => n.title || n.description || n.value || "";
+  const label = accessibleLabel;
   const list = unique(nodes, n => n.role === "AXList" && label(n) === "vault", "资料库列表");
   const rows = [];
   for (let i = nodes.indexOf(list) + 1; i < nodes.length && nodes[i].level > list.level; i++) {
@@ -375,7 +376,7 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
           requireState(node.help === policy.diagram && !node.url && descendants(list, editor(list)).includes(node),
             "图表不属于本次正文或原始围栏不符");
         } else {
-          requireState(policy.migration && !list.some(n => n.role === "AXList" && n.title === "vault"),
+          requireState(policy.migration && !list.some(n => n.role === "AXList" && accessibleLabel(n) === "vault"),
             "不允许在已展开的列表中切库");
           node = unique(list, n => n.role === "AXPopUpButton" && n.title === vaultLabel(activeVault), "本库入口");
         }
