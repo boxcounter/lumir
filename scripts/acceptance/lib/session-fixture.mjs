@@ -74,7 +74,8 @@ async function sessionFixturePlan(scenario) {
         scenario.open !== "harness-note.md" || scenario.marker !== "HNL-ALPHA" || scenario.seed || scenario.fixtures) {
       throw new InfraError("只读笔记的配置、模拟回复或合成文档未受审");
     }
-    return { config: { harness: offline }, files: [scenario.open], readOnly: true, followup: policy.stopAfter === 1 };
+    return { config: { harness: offline }, files: [scenario.open], readOnly: true,
+      followup: !policy.singleSend, stopAfter: policy.stopAfter };
   }
   switch (scenario?.id) {
     case "09b-keys-config":
@@ -563,7 +564,7 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     const initialNote = fixturePlan.config.harness || reviewedRead ? await noteStamp() : null;
     let logIdentity = null;
     let checkedLog;
-    let abortedPrefix;
+    let firstPrefix;
     async function verifyReadOnly({ beforeFile = false, completed = false } = {}) {
       const { id, file, open } = reviewedRead;
       if (!isDeepStrictEqual(scenario, reviewedRead)) throw new InfraError("只读场景在运行时已变");
@@ -589,10 +590,11 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
       const current = await readSessionLogIdentity(env);
       if (logIdentity && !isDeepStrictEqual(current, logIdentity)) throw new InfraError("只读会话留存已被替换");
       logIdentity = current;
-      // 首次文件检查或无文件断言的面板收尾时冻结。续问只在第二次发送前切换一次冻结点。
-      if (beforeFile || completed || abortedPrefix || checkedLog !== undefined) {
+      // 有文件判据时首次核对即冻结；纯界面场景在判定后冻结。
+      // 续问只能在第二次发送前开放一次追加，第一轮已经检查的原文仍然不可改写。
+      if (beforeFile || completed || firstPrefix || checkedLog !== undefined) {
         const content = current && await deps.readFile(current.file, "utf8");
-        if (abortedPrefix && !content?.startsWith(abortedPrefix)) throw new InfraError("续问时已停止轮的留存已变");
+        if (firstPrefix && !content?.startsWith(firstPrefix)) throw new InfraError("续问时首轮留存已变");
         if (checkedLog !== undefined && checkedLog !== content && !onlyFirstMockTitleAppended(checkedLog, content)) {
           throw new InfraError("判定后的会话留存已变");
         }
@@ -603,20 +605,25 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
         if (beforeFile || completed || checkedLog !== undefined) checkedLog = content;
       }
     }
-    const verifyUnchangedNote = async (editor, { sent = false, followup = false } = {}) => {
+    const verifyUnchangedNote = async (editor, { sent = false, next = false, sending = false } = {}) => {
       await verify();
       if (!sent && logIdentity) throw new InfraError("提问前已有会话留存，保留现场");
-      if (followup) {
-        if (!fixturePlan.followup || !sent || abortedPrefix || !checkedLog?.endsWith("\n")) {
-          throw new InfraError("续问未确认唯一的中断留存");
+      if (next) {
+        if (!fixturePlan.followup || !sent || firstPrefix || !checkedLog?.endsWith("\n")) {
+          throw new InfraError("续问未确认唯一的首轮留存");
         }
-        const kinds = checkedLog.trimEnd().split("\n").map(line => JSON.parse(line).payload?.kind)
-          .filter(kind => ["session_open", "llm_request", "llm_response", "turn_aborted"].includes(kind));
-        if (!isDeepStrictEqual(kinds, ["session_open", "llm_request", "llm_response", "turn_aborted"])) {
-          throw new InfraError("续问前的中断轮次不符");
+        const expected = ["session_open", "llm_request", "llm_response"];
+        if (fixturePlan.stopAfter === 1) expected.push("turn_aborted");
+        let kinds;
+        try {
+          kinds = checkedLog.trimEnd().split("\n").map(line => JSON.parse(line).payload?.kind)
+            .filter(kind => ["session_open", "llm_request", "llm_response", "turn_aborted"].includes(kind));
+        } catch { throw new InfraError("续问前首轮留存不可读"); }
+        if (!isDeepStrictEqual(kinds, expected)) throw new InfraError("续问前首轮完成或中断状态不符");
+        if (sending) {
+          firstPrefix = checkedLog;
+          checkedLog = undefined;
         }
-        abortedPrefix = checkedLog;
-        checkedLog = undefined;
       }
       // 仅比对仓内已审的原始合成正文，不从可能被替换的现场读取笔记内容。
       if (editor !== await deps.readFile(path.join(fixturesDir(), scenario.open), "utf8")) {

@@ -121,7 +121,9 @@ test("只读笔记：精确候选清单，固定场景、回复和合成笔记�
   assert.deepEqual([...sessionIds].sort(), ["07c-external-reload", "09b-keys-config",
     "103-harness-tool-order", "104-harness-stop-immediacy", "105-harness-wire-retention",
     "1306-harness-round-single-block-dec17", "252-harness-activity-presence", "253-harness-vault-activity",
-    id, "render-table-degrade"]);
+    id, "875-harness-markdown-bold", "879-harness-stream-boundary-newline", "88-harness-turn-abort",
+    "914-harness-anthropic-reasoning-roundtrip", "94-harness-thinking-absent", "97-harness-stream-visible",
+    "render-table-degrade"]);
   await assert.rejects(sessionScenario("104-harness-thinking-tool-order"), /未支持/);
   const { scenario, plan } = await sessionScenario(id);
   assert.equal(scenario.steps.length, 4);
@@ -186,10 +188,13 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
   const evidenceRoot = path.join(root, ".local/acceptance");
   await mkdir(evidenceRoot, { recursive: true });
   const driver = new Proxy({}, { get() { assert.fail("不应查询桌面"); } });
-  for (const [id, steps, checks] of [
-    ["103-harness-tool-order", 4, 8], ["105-harness-wire-retention", 4, 24],
-    ["1306-harness-round-single-block-dec17", 4, 4], ["104-harness-stop-immediacy", 10, 22],
-    ["render-table-degrade", 3, 9],
+  for (const [id, steps, checks, reads = 0] of [
+    ["103-harness-tool-order", 4, 8, 1], ["105-harness-wire-retention", 4, 24, 1],
+    ["1306-harness-round-single-block-dec17", 4, 4, 1], ["104-harness-stop-immediacy", 10, 22, 2],
+    ["render-table-degrade", 3, 9], ["94-harness-thinking-absent", 5, 7],
+    ["875-harness-markdown-bold", 6, 19], ["879-harness-stream-boundary-newline", 7, 16],
+    ["88-harness-turn-abort", 7, 15], ["97-harness-stream-visible", 7, 16],
+    ["914-harness-anthropic-reasoning-roundtrip", 8, 9],
   ]) {
     const { scenario: s, plan } = await sessionScenario(id);
     const policy = await sessionActionPolicy(s);
@@ -202,14 +207,15 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
       assert.equal(policy.messages, undefined);
       assert.equal(s.steps.some(step => step.do), false);
     } else {
-      const followup = id === "104-harness-stop-immediacy";
-      assert.equal(policy.stopAfter, followup ? 1 : undefined);
+      const followup = id === "104-harness-stop-immediacy" || id === "914-harness-anthropic-reasoning-roundtrip";
+      const stop = ["104-harness-stop-immediacy", "88-harness-turn-abort", "97-harness-stream-visible"].includes(id);
+      assert.equal(policy.stopAfter, stop ? 1 : undefined);
       assert.equal(policy.singleSend, !followup);
       assert.deepEqual(policy.messages, s.steps.filter(step => step.do === "typeInNode").map(step => step.text));
       assert.equal(policy.readMock, path.basename(s.config.harness.fixture));
       const { responses } = JSON.parse(await readFile(s.config.harness.fixture, "utf8"));
       const calls = responses.flatMap(r => r.tool_calls ?? []);
-      assert.equal(calls.length, followup ? 2 : 1);
+      assert.equal(calls.length, reads);
       for (const call of calls) {
         assert.equal(call.name, "vault_read");
         assert.deepEqual(JSON.parse(call.arguments), { path: s.open });

@@ -1009,7 +1009,7 @@ async function withReadSample(t, id, body) {
         assert.equal(report.records.filter(r => r.kind === "assert").length, scenario.steps.flatMap(s => s.expect ?? []).length);
         return report;
       };
-      return body({ ...f, verify: guards.verifySession, scenario, plan, log, shot, run });
+      return body({ ...f, verify: guards.verifySession, scenario, plan, log, shot, run, evidence });
     }, {
       acquireLock: () => events.push("lock"), releaseLock: () => { events.push("unlock"); return true; },
       takeoverToken: () => ({ verify() {}, restore() { events.push("restore"); } }),
@@ -1186,14 +1186,15 @@ test("停止续问：不得跳过停止、错轮、重放、改写原日志或�
             await writeFile(log, prefix);
             await f.verify({ beforeFile: true });
           }
-          await cu.typeText(pid, b);
           if (fault === "without-record" || fault === "wrong-event") {
-            await assert.rejects(cu.pressKey(pid, "enter"), /中断/);
+            await assert.rejects(cu.typeText(pid, b), /首轮/);
+            assert.equal(state.calls.includes(b), false);
           } else {
+            await cu.typeText(pid, b);
             await cu.pressKey(pid, "enter");
             if (fault === "rewrite") {
               await writeFile(log, prefix.replace("llm_request", "changed"));
-              await assert.rejects(cu.state(pid), /已停止轮/);
+              await assert.rejects(cu.state(pid), /首轮留存/);
             } else await assert.rejects(cu.typeText(pid, b), /未就绪/);
           }
         }
@@ -1203,5 +1204,87 @@ test("停止续问：不得跳过停止、错轮、重放、改写原日志或�
       assert.equal(state.calls.filter(x => x === "8").length, fault === "skip" ? 0 : 1);
       assert.equal(state.calls.filter(x => x[0] === "enter").length, ["again", "rewrite"].includes(fault) ? 2 : 1);
     });
+  }
+});
+
+// 按已记录的原步骤供给合成观察帧；不改场景的等待条件，也不把替身当实际流式计时。
+async function runTextSample(t, id, fault) {
+  return withReadSample(t, id, async f => {
+    const { scenario, log, vault, shot, plan, evidence } = f;
+    const { responses } = JSON.parse(await readFile(scenario.config.harness.fixture, "utf8"));
+    const [first] = responses;
+    const { state, start } = activityHarness();
+    const editor = await readFile(path.join(vault, scenario.open), "utf8");
+    Object.assign(state, { editor, shot, lineCount: editor.split("\n").length, panelOpen: false });
+    state.onToggle = () => { state.panelOpen = true; };
+    const prompts = scenario.steps.filter(s => s.do === "typeInNode").map(s => s.text);
+    const header = { kind: "session_open", session_id: "synthetic", provider: "mock", opened_from: "new", vault_root: vault };
+    const request = { kind: "llm_request" };
+    const response = { kind: "llm_response", text: first.text };
+    let sent = 0;
+    state.onSend = async text => {
+      assert.equal(text, prompts[sent++]);
+      if (sent === 2) {
+        const blocks = first.reasoning.anthropic.blocks.map(({ at, type, signature, thinking, data }) =>
+          ({ at, data, signature, thinking, type }));
+        if (fault) delete blocks[0].signature;
+        state.message = responses[1].text;
+        await writeFile(log, transcript([{ ...request, anthropic: { blocks } },
+          { kind: "llm_response", text: state.message }]), { flag: "a" });
+        return;
+      }
+      if (plan.stopAfter) {
+        state.running = true;
+        state.extra = first.delay_ms ? '- [40] AXStaticText = "等待响应…"' : '- [40] AXStaticText = "正在生成回复…"';
+        state.message = first.delay_ms ? "" : first.chunks[0];
+        return;
+      }
+      if (first.reasoning) {
+        response.reasoning = first.reasoning;
+        response.usage = { cache_write_tokens: first.usage.cache_write_tokens, cached_tokens: first.usage.cached_tokens };
+      }
+      await writeFile(log, transcript([header, request, response]), { flag: "wx" });
+      if (!first.chunks) {
+        state.message = first.text;
+        if (fault) state.extra = '- [40] AXStaticText = "思考过程 · 多余块"';
+      } else if (first.reasoning) state.message = first.text;
+      else state.rows = () => {
+        const frame = evidence.records.filter(r => r.kind === "step").length - 3;
+        let shown = first.chunks.slice(0, frame).join("");
+        if (!fault || frame !== 2) shown = shown.replaceAll("**", "");
+        else if (id === "879-harness-stream-boundary-newline") shown = shown.replace("首字符", "字符");
+        return [`- [40] AXStaticText = ${JSON.stringify(shown)}`];
+      };
+    };
+    state.onStop = async () => {
+      state.running = false;
+      state.message = first.delay_ms ? first.text : first.chunks[0];
+      state.extra = '- [40] AXStaticText = "已停止"';
+      await writeFile(log, transcript([header, request, { ...response, text: state.message },
+        { kind: fault ? "unexpected" : "turn_aborted" }]), { flag: "wx" });
+    };
+    const report = await f.run(await start(scenario, f));
+    assert.deepEqual(state.calls, ["2", ["command", "shift", "a"], ...prompts.flatMap(p => [p, ["enter"]]),
+      ...(plan.stopAfter ? ["8"] : []), "quit"]);
+    return report;
+  });
+}
+
+test("纯模拟回复：六份原场景的正例和单点错误分别通过和判红", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const [id, label] of [
+    ["94-harness-thinking-absent", /折叠行/],
+    ["875-harness-markdown-bold", /粗体|星号|星标|标记/],
+    ["879-harness-stream-boundary-newline", /首字|首字符/],
+    ["88-harness-turn-abort", /中断|turn_aborted/],
+    ["97-harness-stream-visible", /中断|turn_aborted/],
+    ["914-harness-anthropic-reasoning-roundtrip", /signature/],
+  ]) {
+    const positive = await runTextSample(t, id, false);
+    assert.equal(positive.status, "PASS", id + JSON.stringify(positive.records.filter(r => r.kind === "assert" && !r.ok)));
+    const negative = await runTextSample(t, id, true);
+    assert.equal(negative.status, "FAIL", id);
+    assert.match(negative.records.find(r => r.kind === "assert" && !r.ok).label, label, id);
   }
 });

@@ -7,9 +7,9 @@ import { AGENT_MODE_ENV, DRIVER_ENV } from "./cu.mjs";
 import { InfraError, envHome, repoRoot, resultsRoot, secondVaultDir, vaultDir } from "./util.mjs";
 
 // 权限来自固定清单，不通过动作名称或来自调用方的场景对象推断。
-function readPlan(fingerprint, readMock, mockHash, stopAfter) {
+function readPlan(fingerprint, readMock, mockHash, { stopAfter, followup = false } = {}) {
   return { fingerprint, focusOnly: false, activity: true, readOnly: true, readMock,
-    singleSend: stopAfter === undefined, stopAfter,
+    singleSend: !followup, stopAfter,
     inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", [readMock]: mockHash }) };
 }
 
@@ -25,7 +25,13 @@ const reviewed = new Map([
   ["103-harness-tool-order", readPlan("536dea7a54856bca", "harness-mock-tool-order.json", "29c1f30539f8d43b")],
   ["105-harness-wire-retention", readPlan("411e9c5d8afe1f15", "harness-mock-thinking-tool-order.json", "210c3aace86d1319")],
   ["1306-harness-round-single-block-dec17", readPlan("14c56b01c7a63f60", "harness-mock-tool-order.json", "29c1f30539f8d43b")],
-  ["104-harness-stop-immediacy", readPlan("1f672e14d48be4b8", "harness-mock-stop-fast.json", "d8ab3241a53d565b", 1)],
+  ["104-harness-stop-immediacy", readPlan("1f672e14d48be4b8", "harness-mock-stop-fast.json", "d8ab3241a53d565b", { stopAfter: 1, followup: true })],
+  ["875-harness-markdown-bold", readPlan("f122bf5bfef5da9e", "harness-mock-markdown-bold.json", "9ab8b25461a7aa5c")],
+  ["879-harness-stream-boundary-newline", readPlan("07437e87551d1b45", "harness-mock-newline-chunks.json", "089336aa179cb0c5")],
+  ["88-harness-turn-abort", readPlan("928e9ddd681a24b3", "harness-mock-abort.json", "3cd63040743cd26f", { stopAfter: 1 })],
+  ["914-harness-anthropic-reasoning-roundtrip", readPlan("a9cfe2a097814d45", "harness-mock-anthropic-thinking.json", "845fc4085efaa835", { followup: true })],
+  ["94-harness-thinking-absent", readPlan("c7cbd9cca836645a", "harness-mock-no-reasoning.json", "ed429a2caeb8a3fc")],
+  ["97-harness-stream-visible", readPlan("0150b33bda248a3c", "harness-mock-stream.json", "6b4f34149746e901", { stopAfter: 1 })],
   ["render-table-degrade", { fingerprint: "9e40b291b254667c", focusOnly: false, readOnly: true, observeOnly: true,
     inputs: Object.freeze({ "render-table-degrade.md": "c341a5a8433bc76a" }) }],
 ]);
