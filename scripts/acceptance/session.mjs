@@ -79,7 +79,7 @@ async function observeSave(fixture, scenario, evidence) {
 
 async function validateOptions({ driver, evidenceRoot, pauseInstalled, plan }) {
   if (typeof pauseInstalled !== "boolean") throw new InfraError("pauseInstalled 必须显式传布尔值");
-  if (plan.singleSend && pauseInstalled) throw new InfraError("只读笔记场景不得暂停安装版");
+  if (plan.readOnly && pauseInstalled) throw new InfraError("只读笔记场景不得暂停安装版");
   if (!driver?.driver?.endsWith("-session") || !driver.toolVersion?.trim() ||
       typeof driver.ready !== "function" || typeof driver.connect !== "function") {
     throw new InfraError("需要由会话注入独立的驱动身份、实测版本及操作接口");
@@ -166,11 +166,11 @@ export async function runSessionAcceptance({ driver, id, appPath, bundleId, evid
         const expected = boundScenario.steps.flatMap((s) => s.expect ?? []).length;
         const actual = evidence.records.filter((r) => r.kind === "assert").length;
         if (!evidence.failures.length && (!expected || actual !== expected)) throw new InfraError("断言执行数不符");
-        await guards.verifySession();
+        await guards.verifySession({ completed: plan.readOnly && evidence.failures.length === 0 });
       } finally {
         await cu.close();
       }
-      if (plan.singleSend) await guards.verifySession();
+      if (plan.readOnly) await guards.verifySession();
     }));
   } catch (e) {
     if (!evidence.scenarioDir) await evidence.startScenario(id, { id, title: scenario.title });

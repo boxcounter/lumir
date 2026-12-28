@@ -8,7 +8,7 @@ import { Evidence } from "./evidence.mjs";
 import { runScenario } from "./execute.mjs";
 import { InfraError, repoRoot } from "./util.mjs";
 import { AGENT_MODE_ENV, DRIVER_ENV } from "./cu.mjs";
-import { sessionGuards, sessionIds, sessionPanelPolicy, sessionPlan, sessionRequested } from "./session-plan.mjs";
+import { sessionGuards, sessionIds, sessionActionPolicy, sessionPlan, sessionRequested } from "./session-plan.mjs";
 
 async function temp(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), "session-check-"));
@@ -115,12 +115,14 @@ test("会话输入不进入前台补救路径；失败和无效读数不会误�
   assert.deepEqual(calls, ["focused", "cmd+s"]);
 });
 
-test("只读笔记：只增一个候选，固定场景、回复和合成笔记；不得申请暂停安装版", async t => {
+test("只读笔记：精确候选清单，固定场景、回复和合成笔记；不得申请暂停安装版", async t => {
   const { sessionScenario, inspectSessionAcceptance, runSessionAcceptance } = await import("../session.mjs");
   const id = "71-harness-tool-loop-read";
   assert.deepEqual([...sessionIds].sort(), ["07c-external-reload", "09b-keys-config",
-    "252-harness-activity-presence", "253-harness-vault-activity", id]);
-  await assert.rejects(sessionScenario("104-harness-stop-immediacy"), /未支持/);
+    "103-harness-tool-order", "104-harness-stop-immediacy", "105-harness-wire-retention",
+    "1306-harness-round-single-block-dec17", "252-harness-activity-presence", "253-harness-vault-activity",
+    id, "render-table-degrade"]);
+  await assert.rejects(sessionScenario("104-harness-thinking-tool-order"), /未支持/);
   const { scenario, plan } = await sessionScenario(id);
   assert.equal(scenario.steps.length, 4);
   assert.equal(scenario.steps.flatMap(s => s.expect ?? []).length, 10);
@@ -168,18 +170,87 @@ test("只读笔记：只增一个候选，固定场景、回复和合成笔记�
   assert.deepEqual(await readdir(evidenceRoot), []);
 });
 
+
+test("单库扩展：每项固定原件与合成输入，不继承其它场景的动作或暂停权限", async t => {
+  const { sessionScenario, inspectSessionAcceptance, runSessionAcceptance } = await import("../session.mjs");
+  const root = await realpath(await temp(t));
+  const before = process.env[AGENT_MODE_ENV];
+  const original = process.env[DRIVER_ENV];
+  t.after(() => {
+    for (const [k, v] of [[AGENT_MODE_ENV, before], [DRIVER_ENV, original]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+  process.env[AGENT_MODE_ENV] = "1";
+  delete process.env[DRIVER_ENV];
+  const evidenceRoot = path.join(root, ".local/acceptance");
+  await mkdir(evidenceRoot, { recursive: true });
+  const driver = new Proxy({}, { get() { assert.fail("不应查询桌面"); } });
+  for (const [id, steps, checks] of [
+    ["103-harness-tool-order", 4, 8], ["105-harness-wire-retention", 4, 24],
+    ["1306-harness-round-single-block-dec17", 4, 4], ["104-harness-stop-immediacy", 10, 22],
+    ["render-table-degrade", 3, 9],
+  ]) {
+    const { scenario: s, plan } = await sessionScenario(id);
+    const policy = await sessionActionPolicy(s);
+    assert.equal(plan.readOnly, true);
+    assert.equal(s.steps.length, steps);
+    assert.equal(s.steps.flatMap(step => step.expect ?? []).length, checks);
+    assert.equal(policy.switchAfter, undefined);
+    if (id === "render-table-degrade") {
+      assert.equal(policy.observeOnly, true);
+      assert.equal(policy.messages, undefined);
+      assert.equal(s.steps.some(step => step.do), false);
+    } else {
+      const followup = id === "104-harness-stop-immediacy";
+      assert.equal(policy.stopAfter, followup ? 1 : undefined);
+      assert.equal(policy.singleSend, !followup);
+      assert.deepEqual(policy.messages, s.steps.filter(step => step.do === "typeInNode").map(step => step.text));
+      assert.equal(policy.readMock, path.basename(s.config.harness.fixture));
+      const { responses } = JSON.parse(await readFile(s.config.harness.fixture, "utf8"));
+      const calls = responses.flatMap(r => r.tool_calls ?? []);
+      assert.equal(calls.length, followup ? 2 : 1);
+      for (const call of calls) {
+        assert.equal(call.name, "vault_read");
+        assert.deepEqual(JSON.parse(call.arguments), { path: s.open });
+      }
+    }
+    await assert.rejects(sessionActionPolicy({ ...s, steps: s.steps.slice(1) }), /已审场景不符/);
+    for (const run of [inspectSessionAcceptance, runSessionAcceptance]) {
+      await assert.rejects(run({ id, driver, evidenceRoot, pauseInstalled: true }), /不得暂停/);
+    }
+    const base = path.join(root, id);
+    const file = path.join(base, "scenarios", id + ".md");
+    await mkdir(path.dirname(file), { recursive: true });
+    await mkdir(path.join(base, "fixtures"));
+    await writeFile(file, await readFile(s.file));
+    for (const name of Object.keys(plan.inputs)) {
+      await writeFile(path.join(base, "fixtures", name), await readFile(path.resolve(path.dirname(s.file), "../fixtures", name)));
+    }
+    assert.deepEqual(sessionPlan(id, file), plan);
+    for (const name of Object.keys(plan.inputs)) {
+      const input = path.join(base, "fixtures", name);
+      const originalBytes = await readFile(input);
+      await writeFile(input, Buffer.concat([originalBytes, Buffer.from(" ")]));
+      assert.throws(() => sessionPlan(id, file), /夹具/);
+      await writeFile(input, originalBytes);
+    }
+  }
+  assert.deepEqual(await readdir(evidenceRoot), []);
+});
+
 test("只读笔记：受审文字与执行权限分开，替换解析对象或清单不能扩权", async () => {
   const { sessionScenario } = await import("../session.mjs");
   const { scenario } = await sessionScenario("71-harness-tool-loop-read");
   const requests = scenario.steps.filter(s => s.do === "typeInNode");
-  const policy = await sessionPanelPolicy(scenario);
+  const policy = await sessionActionPolicy(scenario);
   assert.deepEqual(policy.messages, [requests[0].text]);
   assert.equal(policy.singleSend, true);
-  assert.equal(policy.canStop, false);
+  assert.equal(policy.stopAfter, undefined);
   assert.equal(policy.switchAfter, undefined);
   assert.throws(() => policy.messages.push("extra"), TypeError);
-  assert.throws(() => sessionIds.push("104-harness-stop-immediacy"), TypeError);
-  await assert.rejects(sessionPanelPolicy({}), InfraError);
+  assert.throws(() => sessionIds.push("104-harness-thinking-tool-order"), TypeError);
+  await assert.rejects(sessionActionPolicy({}), InfraError);
   const { responses } = JSON.parse(await readFile(scenario.config.harness.fixture, "utf8"));
   const calls = responses.flatMap(r => r.tool_calls ?? []);
   assert.equal(responses.length, 2);
@@ -187,7 +258,7 @@ test("只读笔记：受审文字与执行权限分开，替换解析对象或�
   assert.equal(calls[0].name, "vault_read");
   assert.deepEqual(JSON.parse(calls[0].arguments), { path: scenario.open });
   requests[0].text += " ";
-  await assert.rejects(sessionPanelPolicy(scenario), InfraError);
+  await assert.rejects(sessionActionPolicy(scenario), InfraError);
   assert.notEqual(policy.messages[0], requests[0].text);
 });
 

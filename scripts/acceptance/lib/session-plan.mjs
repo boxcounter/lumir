@@ -6,18 +6,28 @@ import { scenarioFingerprint } from "./lanes.mjs";
 import { AGENT_MODE_ENV, DRIVER_ENV } from "./cu.mjs";
 import { InfraError, envHome, repoRoot, resultsRoot, secondVaultDir, vaultDir } from "./util.mjs";
 
-export const READ_NOTE_ID = "71-harness-tool-loop-read";
+// 权限来自固定清单，不通过动作名称或来自调用方的场景对象推断。
+function readPlan(fingerprint, readMock, mockHash, stopAfter) {
+  return { fingerprint, focusOnly: false, activity: true, readOnly: true, readMock,
+    singleSend: stopAfter === undefined, stopAfter,
+    inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", [readMock]: mockHash }) };
+}
 
 const reviewed = new Map([
   ["09b-keys-config", { fingerprint: "e6c67283784b1743", focusOnly: true }],
   ["07c-external-reload", { fingerprint: "ea88ff8c08edc77d", focusOnly: false }],
-  ["252-harness-activity-presence", { fingerprint: "0f6b21821bca596d", focusOnly: false, activity: true, canStop: true,
+  ["252-harness-activity-presence", { fingerprint: "0f6b21821bca596d", focusOnly: false, activity: true, stopAfter: 3,
     inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", "harness-mock-activity.json": "94a056e9a811da34" }) }],
   ["253-harness-vault-activity", { fingerprint: "1af76c8fdb6d241c", focusOnly: false, activity: true,
     switchAfter: Object.freeze([1, 1, 2, 2, 3, 3, 3, 3]),
     inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", "harness-mock-activity-vault.json": "99bdaaa19d98a380" }) }],
-  [READ_NOTE_ID, { fingerprint: "324905873761393e", focusOnly: false, activity: true, singleSend: true,
-    inputs: Object.freeze({ "harness-note.md": "4b350f1e40e46bbc", "harness-mock-read.json": "460617a8f849f92b" }) }],
+  ["71-harness-tool-loop-read", readPlan("324905873761393e", "harness-mock-read.json", "460617a8f849f92b")],
+  ["103-harness-tool-order", readPlan("536dea7a54856bca", "harness-mock-tool-order.json", "29c1f30539f8d43b")],
+  ["105-harness-wire-retention", readPlan("411e9c5d8afe1f15", "harness-mock-thinking-tool-order.json", "210c3aace86d1319")],
+  ["1306-harness-round-single-block-dec17", readPlan("14c56b01c7a63f60", "harness-mock-tool-order.json", "29c1f30539f8d43b")],
+  ["104-harness-stop-immediacy", readPlan("1f672e14d48be4b8", "harness-mock-stop-fast.json", "d8ab3241a53d565b", 1)],
+  ["render-table-degrade", { fingerprint: "9e40b291b254667c", focusOnly: false, readOnly: true, observeOnly: true,
+    inputs: Object.freeze({ "render-table-degrade.md": "c341a5a8433bc76a" }) }],
 ]);
 
 export const sessionIds = Object.freeze([...reviewed.keys()]);
@@ -40,8 +50,8 @@ export function sessionPlan(id, file) {
   if (!matchesReviewedFile(file, plan.fingerprint)) {
     throw new InfraError(`场景 ${id} 内容已变；请重新审查动作、判据和输入通道`);
   }
-  if (plan.activity) {
-    // 两个资源不在场景文件本身，必须与场景一起锁定，不能因 YAML 未变沿用新内容。
+  if (plan.inputs) {
+    // 资源不在场景文件本身，必须与场景一起锁定，不能因 YAML 未变沿用新内容。
     const fixtures = path.resolve(path.dirname(file), "../fixtures");
     for (const [name, pinned] of Object.entries(plan.inputs)) {
       const input = path.join(fixtures, name);
@@ -51,25 +61,31 @@ export function sessionPlan(id, file) {
   return { ...plan };
 }
 
+export function isReadOnlyScenario(id) { return reviewed.get(id)?.readOnly === true; }
+
 // 仅在即将建立会话时按仓内原件生成技术约束。输入文字来自经过审查的原文件，
 // 不从调用方传入的对象获取权限；切库和停止的权限也不能由场景自行增加。
-export async function sessionPanelPolicy(scenario) {
+export async function sessionActionPolicy(scenario) {
   const id = scenario?.id;
   const allowed = reviewed.get(id);
   if (!allowed) throw new InfraError("未受审的会话场景");
-  if (!allowed.activity) return null;
+  if (!allowed.activity && !allowed.observeOnly) return null;
   const file = path.join(repoRoot(), "scripts/acceptance/scenarios", `${id}.md`);
   sessionPlan(id, file);
   const { loadScenario } = await import("./execute.mjs?session");
   const original = await loadScenario(file);
   sessionPlan(id, file);
-  if (!isDeepStrictEqual(original, scenario)) throw new InfraError("面板操作与已审场景不符");
+  if (!isDeepStrictEqual(original, scenario)) throw new InfraError("操作与已审场景不符");
+  if (allowed.observeOnly) return Object.freeze({ observeOnly: true, open: original.open, marker: original.marker });
   const messages = original.steps.filter(s => s.do === "typeInNode").map(s => s.text);
-  if (allowed.singleSend && (messages.length !== 1 || !messages[0])) throw new InfraError("只允许一次受审提问");
+  if (allowed.readOnly && (messages.length !== (allowed.singleSend ? 1 : 2) || messages.some(m => !m))) {
+    throw new InfraError("只读提问数不符合受审顺序");
+  }
   return Object.freeze({
     messages: Object.freeze(messages),
+    readMock: allowed.readMock,
     singleSend: allowed.singleSend === true,
-    canStop: allowed.canStop === true,
+    stopAfter: allowed.stopAfter,
     switchAfter: allowed.switchAfter,
   });
 }
@@ -77,7 +93,7 @@ export async function sessionPanelPolicy(scenario) {
 export function sessionGuards(fixture, scenario) {
   function denied() { throw new InfraError("会话不使用外部前台和系统输入通道"); }
   // 文件判定直接从执行器调用，错误不一定经过驱动。不能在 finally 中因复核成功而恢复退出权限。
-  const single = scenario?.id === READ_NOTE_ID;
+  const readOnly = isReadOnlyScenario(scenario?.id);
   let failure;
   async function verifySession(options) {
     if (failure) throw failure;
@@ -89,7 +105,7 @@ export function sessionGuards(fixture, scenario) {
       await fixture.verify(options);
       if (scenario) sessionPlan(scenario.id, scenario.file);
     } catch (e) {
-      if (single) failure = e instanceof InfraError ? e : new InfraError("无法核对只读会话的隔离状态", { cause: e });
+      if (readOnly) failure = e instanceof InfraError ? e : new InfraError("无法核对只读会话的隔离状态", { cause: e });
       throw failure ?? e;
     }
   }
