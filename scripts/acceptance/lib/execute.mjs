@@ -51,6 +51,7 @@ import {
   openFile,
   parseChordSpec,
   pressKey,
+  pressKeys,
   readAx,
   readKeyWindowState,
   resizeWindowAX,
@@ -5679,7 +5680,12 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       const channelProblem = channelSpecProblem(step);
       if (channelProblem !== null) throw new StepError(`${channelProblem}——不静默退回驱动 press_key`);
       if (ctx.sessionInput) {
-        // 原场景只有这一个面板切换组合键。绝不进入前台补救、系统输入或自动重发。
+        // 翻页限受审原件的应用定向键；逐键重新核对焦点和次序，不进入前台补救或重发。
+        if (ctx.sessionInput.paging) {
+          if (step.channel != null || step.verify != null || step.gapMs !== 500 ||
+              !step.keys.every(k => k === "ctrl+v" || k === "alt+v")) throw new InfraError("会话不支持该翻页序列");
+          return pressKeys(cu, p, step.keys, { gapMs: step.gapMs });
+        }
         if (!ctx.sessionInput.activity || step.keys.length !== 1 || step.keys[0] !== "cmd+shift+a" ||
             step.channel !== undefined || step.verify !== undefined) throw new InfraError("会话不支持该按键序列");
         await pressKey(cu, p, step.keys[0]);
@@ -6805,7 +6811,8 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
     case "clickEditor": {
       // 仅限已审查为「建立焦点」的场景。精确命中不能用默认动作替代。
       if (ctx.sessionInput) {
-        if (step.real || !ctx.sessionInput.focusOnly) throw new InfraError("会话不支持坐标点击");
+        if (step.real || (!ctx.sessionInput.focusOnly && !ctx.sessionInput.paging) ||
+            (ctx.sessionInput.paging && (step.dx != null || step.dy != null))) throw new InfraError("会话不支持坐标点击");
         evidence.record({ kind: "note", text: "编辑器聚焦：控件默认动作并复核焦点，未测坐标命中" });
         return cu.focusEditor(p);
       }

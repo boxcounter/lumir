@@ -243,6 +243,8 @@ computer use 能力翻译成套件的 8 个工具（`list_apps` / `get_app_state
 | `48-vault-registry-migration` | 仅用本次私有库的唯一旧注册项。应用自行迁移；核对原目录身份、注册路径和日志后，只打开固定文档与当前库列表，不切换。两条收尾检查也计入总数。 |
 | `13b-toc-ctrl-g-dec11` | 限状态栏大纲入口的一次默认动作，须确认同文档和大纲提示后才允许一次定向关闭。 |
 | `709-persistence-health-healthy` | 只打开指定合成文档和展开一次空面板。无提问、发送、聚焦或编辑能力，仍须核实两份合成原件及退出时的空闲状态。 |
+| `26-svg-scroll-stability` | 只为原合成编辑区取得一次焦点；逐次确认文档及唯一焦点后才可按原顺序翻页，不定位坐标、不补发、不输入文字、不保存。 |
+| `95-harness-thinking-effort` | 固定空面板与单一模拟服务。只允许一次打开档位入口、选择 Max、新建空会话的序列；禁止发送、产生对话留存或改写配置。 |
 | `34-restyle-theme-skeleton` | 仅在独立合成子库使用原主题，观察骨架并检查配置、文档内容和修改时间。 |
 | `18-vault-session-restore`、`80-pane-session-restore` | 只按本次私有资料库的注册及两个合成文件恢复标签或分栏；不提供点击、编辑、按键或切库操作。 |
 | `71-harness-tool-loop-read`、`103-harness-tool-order`、`105-harness-wire-retention`、`1306-harness-round-single-block-dec17` | 一次提问，模拟工具只读本次唯一笔记。分别保留完整回送、显示次序、留存和单块判据，不互相替代。 |

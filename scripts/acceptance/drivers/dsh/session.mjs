@@ -346,7 +346,8 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
 
     if (observation) {
       // 只在原场景指定的步骤打开下一份已验证的文档。渲染结果不替代磁盘原件核对。
-      let opened = 0, revealed = false;
+      let opened = 0, revealed = Boolean(policy.effortFixture);
+      let effort = 0, page = 0, focusConfirmed = false;
       let secondaryUsed = false, outlineDismissed = false;
       const outlineHint = n => n.role === "AXStaticText" && n.value?.includes("Enter 跳转 · Esc ⌃G 关闭");
       function verifyOpen(nodes) {
@@ -354,16 +355,44 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
         const footer = unique(nodes, n => n.role === "AXGroup" && n.subrole === "AXSectionFooter", "状态栏");
         unique(descendants(nodes, footer), n => n.role === "AXStaticText" && n.value === file, "状态栏文档");
         const areas = nodes.filter(n => n.role === "AXTextArea");
-        const body = unique(areas, n => n.value?.includes(marker), "观察文档正文");
+        const body = unique(areas, n => n.value?.includes(marker) || (page > 0 &&
+          n.value?.split("\n").some(line => policy.paragraphs.includes(line))), "观察文档正文");
         requireState(opened && areas.length === (revealed ? 2 : 1), "观察文档未确认");
         if (revealed) {
           const input = areas.find(n => n !== body);
           unique(nodes, n => n.role === "AXButton" && n.title === "发送", "健康面板");
           requireState(composerPlaceholder(nodes, input), "面板没有空输入占位");
         }
-        if (policy.revealOnly) requireState(!nodes.some(n => n.role === "AXProgressIndicator" ||
-          (n.role === "AXButton" && (n.title === "停止" || (!revealed && n.title === "发送")))), "健康面板状态不符");
+        if (policy.revealOnly || policy.effortFixture) requireState(!nodes.some(n => n.role === "AXProgressIndicator" ||
+          (n.role === "AXButton" && (accessibleLabel(n) === "停止" || (!revealed && accessibleLabel(n) === "发送")))),
+          "空面板状态不符");
         return footer;
+      }
+      function pageEditor(list, needsFocus) {
+        verifyOpen(list);
+        const body = editor(list);
+        requireState(list.filter(n => n.index === body.index).length === 1 &&
+          !list.some(n => n.role === "AXProgressIndicator" || n.role === "AXMenu"), "翻页编辑区被遮挡或目标重复");
+        if (needsFocus) requireState(body.focused && list.filter(n => n.focused).length === 1, "翻页焦点不唯一");
+        return body;
+      }
+      function effortButton(list, index) {
+        verifyOpen(list);
+        requireState(effort < 3, "不重复操作模拟档位");
+        const chip = unique(list, n => n.role === "AXPopUpButton" && accessibleLabel(n).startsWith("模型："), "模拟模型入口");
+        const value = effort === 2 ? "Max" : "High";
+        requireState(accessibleLabel(chip) === `模型：mock · 思考程度：${value}（点击切换）`, "不是本轮模拟模型或档位");
+        let node = chip;
+        if (effort === 0) requireState(!list.some(n => n.role === "AXMenu"), "模型浮层已经打开");
+        if (effort === 1) {
+          const menu = unique(list, n => n.role === "AXMenu" && accessibleLabel(n) === "模型与思考程度", "模拟模型浮层");
+          node = unique(descendants(list, menu), n => ["AXMenuItem", "AXMenuItemRadio"].includes(n.role) &&
+            accessibleLabel(n) === "Max", "会话档位");
+        }
+        if (effort === 2) node = unique(list, n => n.role === "AXButton" && accessibleLabel(n) === "新会话", "空会话重置");
+        requireState(node.index === index && list.filter(n => n.index === index).length === 1 &&
+          node.actions.includes("AXPress"), "档位操作目标或次序不符");
+        return node;
       }
       function secondary(list, index) {
         const footer = verifyOpen(list);
@@ -389,6 +418,12 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
         click: safe(async (target, options) => {
           const index = options?.index;
           requireState(Number.isSafeInteger(index) && index >= 0 && Object.keys(options).length === 1, "只允许索引目标");
+          if (opened && policy.effortFixture) {
+            effortButton(previous, index);
+            const node = effortButton((await observe(target)).nodes, index);
+            effort++;
+            return press(node, "mock-effort");
+          }
           if (opened && (policy.outline || policy.diagram || policy.migration)) {
             requireState(!secondaryUsed, "不重复点击观察控件");
             secondary(previous, index);
@@ -410,6 +445,23 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
           const node = entry((await observe(target)).nodes);
           opened++;
           return press(node, "open");
+        }),
+        ...(policy.pages && {
+          focusEditor: safe(async target => {
+            requireState(opened === 1 && !focusConfirmed && !page, "不重复聚焦翻页文档");
+            const prior = pageEditor(previous, false);
+            const node = pageEditor((await observe(target)).nodes, false);
+            requireState(prior.index === node.index, "翻页编辑区已更换");
+            if (!node.focused) await press(node, "focus");
+            pageEditor((await observe(target)).nodes, true);
+            focusConfirmed = true;
+          }),
+          pressKey: safe(async (target, chord) => {
+            requireState(focusConfirmed && page < policy.pages.length && policy.pages[page] === chord, "翻页顺序不符");
+            pageEditor((await observe(target)).nodes, true);
+            page++;
+            return dispatched(chord, await app.pressKey("v", [chord === "ctrl+v" ? "control" : "option"]));
+          }),
         }),
         ...((policy.revealOnly || policy.outline) && { pressKey: safe(async (target, chord) => {
           if (policy.outline) {

@@ -72,6 +72,15 @@ async function sessionFixturePlan(scenario) {
       return { config: {}, files: [...scenario.fixtures], readOnly: true, observeOnly: true,
         restore: true, namedVault: true };
     }
+    if (policy.effortFixture) {
+      const harness = { provider: "mock", fixture: path.join(fixturesDir(), policy.effortFixture) };
+      if (scenario.fixtures || !isDeepStrictEqual(scenario.config, { harness }) || scenario.open !== "harness-note.md" ||
+          !isDeepStrictEqual(scenario.seed?.sessions?.["acc-a"], {
+            panes: [{ tabs: [scenario.open], active: scenario.open }], harnessPane: true,
+          })) throw new InfraError("空面板只允许受审的本地模拟配置与单个标签");
+      return { config: { harness: { ...harness, web_access: { enabled: false } } }, files: [scenario.open],
+        readOnly: true, observeOnly: true, effortOnly: true, restore: true, namedVault: true };
+    }
     if (policy.migration) {
       if (scenario.config || scenario.open || !isDeepStrictEqual(scenario.fixtures, policy.files)) {
         throw new InfraError("只允许单一旧注册项和固定文档");
@@ -250,7 +259,7 @@ async function bindMigration(scenario, vault, env, deps) {
 }
 
 // 旧的预检对象在进程环境切换前解析，绝不能拿它的 $vault / $vault2 写注册表。
-async function bindSeed(scenario, vault, secondVault, env, deps) {
+async function bindSeed(scenario, vault, secondVault, env, deps, effortOnly = false) {
   const file = path.join(repoRoot(), "scripts/acceptance/scenarios", `${scenario.id}.md`);
   sessionPlan(scenario.id, file);
   const bound = await loadScenario(file);
@@ -301,6 +310,12 @@ async function bindSeed(scenario, vault, secondVault, env, deps) {
       }
       const data = JSON.parse(await readFileP(file, "utf8"));
       const panes = data.version === 1 ? [data] : data.version === 2 ? data.panes : null;
+      if (effortOnly) {
+        if (data.version !== 2 || data.harness_pane !== true || panes?.length !== 1 ||
+            panes[0]?.active !== bound.open || !isDeepStrictEqual(panes[0]?.tabs, [bound.open]) ||
+            !isDeepStrictEqual(panes[0].pinned ?? [], [])) throw new InfraError("空面板恢复的文档或面板已变");
+        return;
+      }
       const allowed = name => bound.fixtures.includes(name);
       if (data.harness_pane || !Array.isArray(panes) || panes.some(p => !Array.isArray(p.tabs) ||
           !p.tabs.every(allowed) || (p.active != null && !allowed(p.active)) || !(p.pinned ?? []).every(allowed))) {
@@ -680,7 +695,7 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     for (const f of fixturePlan.files) await deps.copyFixture(f);
     const registry = fixturePlan.migration ? await bindMigration(scenario, vault, env, deps) :
       fixturePlan.pair || fixturePlan.restore
-        ? await bindSeed(scenario, vault, fixturePlan.pair ? secondVault : undefined, env, deps) : null;
+        ? await bindSeed(scenario, vault, fixturePlan.pair ? secondVault : undefined, env, deps, fixturePlan.effortOnly) : null;
     const active = registry?.bound ?? scenario;
     const reviewedRead = original && structuredClone(active);
     // 不会编辑笔记的面板场景保留文件身份。纳秒级变更时间也须相同，
@@ -746,12 +761,13 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
       const expected = { version: 1, last_vault: vault, editor: { mode: "md" }, ui: { language: "zh" } };
       if (fixturePlan.config.theme) expected.ui.theme = fixturePlan.config.theme;
       if (fixturePlan.revealOnly) expected.harness = { web_access: { enabled: false } };
-      if (!fixturePlan.observeOnly) {
+      if (!fixturePlan.observeOnly || fixturePlan.effortOnly) {
         const mock = { preset: "mock", fixture: fixturePlan.config.harness.fixture };
         expected.harness = { provider: "mock", providers: { mock }, web_access: { enabled: false } };
         if (fixturePlan.config.sessionNaming) expected.harness.session_naming = fixturePlan.config.sessionNaming;
       }
       if (!isDeepStrictEqual(actual, expected)) throw new InfraError("只读场景的资料库或离线配置已变");
+      if (fixturePlan.effortOnly && await readSessionLogIdentity(env)) throw new InfraError("空面板出现未授权的对话留存");
       if (fixturePlan.observeOnly) return;
       const current = await readSessionLogIdentity(env);
       if (logIdentity && !isDeepStrictEqual(current, logIdentity)) throw new InfraError("只读会话留存已被替换");

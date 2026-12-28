@@ -482,6 +482,7 @@ function activityHarness() {
       state.calls.push([...(mods ?? []), key]);
       if (key === "a") state.onToggle?.();
       if (key === "g") state.onDismiss?.();
+      if (key === "v") state.onPage?.();
       if (key === "enter") { await state.onSend?.(state.composer); state.composer = ""; }
       return reply();
     },
@@ -1182,7 +1183,7 @@ async function withReadSample(t, id, body) {
       const dir = path.join(f.env, "lumir");
       const cfg = JSON.parse(await readFile(path.join(dir, "config.json"), "utf8"));
       if (plan.revealOnly) assert.deepEqual(cfg.harness, { web_access: { enabled: false } });
-      else if (plan.observeOnly) assert.equal(cfg.harness, undefined);
+      else if (plan.observeOnly && !plan.effortFixture) assert.equal(cfg.harness, undefined);
       else {
         assert.equal(cfg.harness.web_access.enabled, false);
         assert.equal(cfg.harness.providers.mock.fixture, scenario.config.harness.fixture);
@@ -1358,6 +1359,97 @@ function expectOriginalVerdict(report, failedLabel) {
   assert.equal(report.status, failedLabel ? "FAIL" : "PASS", JSON.stringify(failed));
   if (failedLabel) assert.ok(failed.some(r => failedLabel.test(r.label)), JSON.stringify(failed));
 }
+
+test("空模拟面板：只选当前会话档位并重置，不得发问或更换提供方", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const fault of ["none", "not-reset", "order", "extra", "draft", "provider", "retention", "menu", "wrong-tab"]) {
+    await withReadSample(t, "95-harness-thinking-effort", async f => {
+      const { state, start } = activityHarness();
+      const note = await readFile(path.join(f.vault, f.scenario.open), "utf8");
+      Object.assign(state, { editor: note, vault: path.basename(f.vault), shot: f.shot, level: "High" });
+      const file = path.join(f.env, "lumir/config.json");
+      const initial = await readFile(file, "utf8");
+      assert.deepEqual(Object.keys(JSON.parse(initial).harness.providers), ["mock"]);
+      state.rows = () => [
+        `- [40] AXPopUpButton "模型：${state.provider ?? "mock"} · 思考程度：${state.level}（点击切换）" actions=["AXPress"]`,
+        '- [41] AXButton "新会话" actions=["AXPress"]',
+        '- [42] AXPopUpButton "新会话" actions=["AXPress"]',
+        ...(state.menu ? [
+          `- [43] AXMenu "${fault === "menu" ? "其他菜单" : "模型与思考程度"}"`,
+          '  - [44] AXMenuItem "Low" actions=["AXPress"]',
+          '  - [45] AXMenuItem "High" actions=["AXPress"]',
+          '  - [46] AXMenuItem "Max" actions=["AXPress"]',
+        ] : []),
+        ...(state.reset && fault !== "not-reset" ? ['- [47] AXStaticText = "展开或收起"'] : []),
+      ];
+      state.onSelect = id => {
+        if (id === "40") state.menu = true;
+        if (id === "46") state.level = "Max";
+        if (id === "41") { state.level = "High"; state.reset = true; state.menu = false; }
+      };
+      const cu = await start(f.scenario, f);
+      for (const key of ["focusEditor", "pressKey", "typeText"]) assert.equal(cu[key], undefined);
+      if (fault === "none" || fault === "not-reset") {
+        expectOriginalVerdict(await f.run(cu), fault === "none" ? null : /视图回到空会话态/);
+        assert.deepEqual(state.calls, ["2", "40", "46", "41", "quit"]);
+        assert.equal(await readFile(file, "utf8"), initial);
+        return;
+      }
+      const click = async index => { await cu.state(cu.pid); await cu.click(cu.pid, { index }); };
+      await click(2);
+      if (fault === "draft") state.composer = "未发送内容";
+      if (fault === "provider") state.provider = "not-mock";
+      if (fault === "retention") await writeFile(f.log, "{}\n");
+      if (fault === "wrong-tab") await writeFile(path.join(f.env, "lumir/vault-sessions/acc-a.json"), "{}");
+      if (fault === "menu" || fault === "extra") await click(40);
+      if (fault === "extra") { await click(46); await click(41); }
+      const before = state.calls.length;
+      await assert.rejects(click(fault === "order" ? 41 : fault === "menu" ? 46 : 40), InfraError);
+      await assert.rejects(cu.close(), InfraError);
+      assert.equal(state.calls.length, before);
+    });
+  }
+});
+
+test("长文翻页：只在同一文档与唯一焦点按原顺序逐键翻页，不补发", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const fault of ["none", "loading", "focus", "wrong", "again", "changed", "outside", "missing", "extra"]) {
+    await withReadSample(t, "26-svg-scroll-stability", async f => {
+      const { state, start } = activityHarness();
+      const paragraphs = (await readFile(path.join(f.vault, f.scenario.open), "utf8")).split("\n").filter(s => s.startsWith("段落 "));
+      let pages = 0;
+      Object.assign(state, { file: f.scenario.open, shot: f.shot, panelOpen: false, editor: `${f.scenario.marker}\n${paragraphs[0]}` });
+      state.onSelect = id => { if (id === "3") state.editorFocused = true; };
+      state.onPage = () => {
+        pages++;
+        state.editor = paragraphs[pages === 17 ? paragraphs.length - 1 : 77];
+        state.extra = [7, 22].includes(pages) ? '- [44] AXImage "![滚动大图](svg-scroll-tall.svg)"' : "";
+        if (fault === "loading" && pages === 22) state.editor += "\n加载中…";
+      };
+      const cu = await start(f.scenario, f);
+      assert.equal(cu.typeText, undefined);
+      if (["none", "loading"].includes(fault)) {
+        expectOriginalVerdict(await f.run(cu), fault === "none" ? null : /加载中状态已退场/);
+        assert.equal(pages, 22);
+        assert.deepEqual(state.calls, ["2", "3", ...Array(17).fill(["control", "v"]), ...Array(5).fill(["option", "v"]), "quit"]);
+        return;
+      }
+      await cu.click(cu.pid, { index: 2 });
+      if (fault !== "missing") await cu.focusEditor(cu.pid);
+      if (fault === "focus") state.editorFocused = false;
+      if (fault === "extra") state.extra = '- [46] AXButton focused "其他焦点"';
+      if (fault === "changed") state.file = "other.md";
+      if (fault === "outside") { await cu.pressKey(cu.pid, "ctrl+v"); state.editor = "其他文档"; }
+      const before = state.calls.length;
+      if (fault === "again") await assert.rejects(cu.focusEditor(cu.pid), InfraError);
+      else await assert.rejects(cu.pressKey(cu.pid, fault === "wrong" ? "alt+v" : "ctrl+v"), InfraError);
+      await assert.rejects(cu.close(), InfraError);
+      assert.equal(state.calls.length, before);
+    });
+  }
+});
 
 test("图表源码：只按原围栏，不点同名控件或别的文档", async t => {
   const schedule = globalThis.setTimeout;

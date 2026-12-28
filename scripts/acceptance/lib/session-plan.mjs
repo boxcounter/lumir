@@ -53,6 +53,12 @@ const reviewed = new Map([
       "image-width-probe-wide.svg": "bbe7106a4898bfea", "image-width-probe-narrow.svg": "b750a0860229d65b",
       "image-width-probe-percent.svg": "dc7b58b02b8c244c",
     }) }],
+  ["26-svg-scroll-stability", { fingerprint: "fa621999a87bd4a2", focusOnly: false, readOnly: true, observeOnly: true,
+    paging: true, inputs: Object.freeze({ "svg-scroll.md": "2e5787b184b2ac6b", "svg-scroll-tall.svg": "4b5fc88c024b1120" }) }],
+  ["95-harness-thinking-effort", { fingerprint: "b7a14341312c6de8", focusOnly: false, readOnly: true, observeOnly: true,
+    effortFixture: "harness-mock-thinking.json", inputs: Object.freeze({
+      "harness-note.md": "4b350f1e40e46bbc", "harness-mock-thinking.json": "6fe956e473eb7632",
+    }) }],
   ["48-vault-registry-migration", { fingerprint: "b7791cb8102075b4", focusOnly: false, readOnly: true, observeOnly: true,
     migration: true, inputs: Object.freeze({ "plain.md": "02c030c35103d09e" }) }],
   ["13b-toc-ctrl-g-dec11", { fingerprint: "f8c57e449d1fe042", focusOnly: false, readOnly: true, observeOnly: true,
@@ -137,7 +143,24 @@ export async function sessionActionPolicy(scenario) {
       diagram = text.match(/^```mermaid\n[\s\S]*?^```$/m)?.[0];
       if (!diagram) throw new InfraError("原件缺少受审图表");
     }
+    let pages, paragraphs;
+    if (allowed.paging) {
+      const focus = original.steps.filter(s => s.do === "clickEditor");
+      const groups = original.steps.filter(s => s.do === "keys");
+      if (focus.length !== 1 || focus[0].real || focus[0].dx != null || focus[0].dy != null ||
+          !isDeepStrictEqual(groups.map(s => s.keys), [Array(7).fill("ctrl+v"), Array(10).fill("ctrl+v"), Array(5).fill("alt+v")]) ||
+          groups.some(s => s.channel != null || s.verify != null || s.gapMs !== 500)) {
+        throw new InfraError("不是受审的定向翻页顺序");
+      }
+      pages = Object.freeze(groups.flatMap(s => s.keys));
+      // 首行滚出可读范围后，只接受仍可逐行匹配合成原件的视口。
+      const text = readFileSync(path.resolve(path.dirname(file), "../fixtures", original.open), "utf8");
+      sessionPlan(id, file);
+      paragraphs = Object.freeze(text.split("\n").filter(line => /^段落 [0-9]+：/.test(line)));
+      if (!paragraphs.length) throw new InfraError("无可核对的翻页原文");
+    }
     return Object.freeze({ observeOnly: true, open: original.open, marker: original.marker,
+      pages, paragraphs, effortFixture: allowed.effortFixture,
       theme: allowed.theme, restorePanes: allowed.restorePanes, revealOnly: allowed.revealOnly,
       files: Object.freeze(Object.keys(allowed.inputs)), outline: allowed.outline, imageBounds: allowed.imageBounds,
       route: Object.freeze(route.map(Object.freeze)), diagram, migration: allowed.migration, sibling: allowed.sibling });
