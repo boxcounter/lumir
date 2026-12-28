@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { sessionScenario } from "../../session.mjs";
-import { runScenario } from "../../lib/execute.mjs";
+import { expectedAssertionCount, runScenario } from "../../lib/execute.mjs";
 import { Evidence } from "../../lib/evidence.mjs";
 import { sessionDriver } from "./session.mjs";
 import { InfraError, repoRoot } from "../../lib/util.mjs";
@@ -1195,7 +1195,7 @@ async function withReadSample(t, id, body) {
         await guards.verifySession({ completed: report.status === "PASS" });
         await cu.close();
         await guards.verifySession();
-        assert.equal(report.records.filter(r => r.kind === "assert").length, scenario.steps.flatMap(s => s.expect ?? []).length);
+        assert.equal(report.records.filter(r => r.kind === "assert").length, expectedAssertionCount(active));
         return report;
       };
       return body({ ...f, verify: guards.verifySession, scenario: active, plan, log, shot, run, evidence,
@@ -1358,6 +1358,143 @@ function expectOriginalVerdict(report, failedLabel) {
   assert.equal(report.status, failedLabel ? "FAIL" : "PASS", JSON.stringify(failed));
   if (failedLabel) assert.ok(failed.some(r => failedLabel.test(r.label)), JSON.stringify(failed));
 }
+
+test("图表源码：只按原围栏，不点同名控件或别的文档", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const fault of ["none", "unchanged", "different", "duplicate", "outside", "unavailable", "repeat"]) {
+    await withReadSample(t, "01-mermaid-click", async f => {
+      const { state, start } = activityHarness();
+      const block = "```mermaid\ngraph TD\n  A[入口] --> B[出口]\n```";
+      const label = JSON.stringify(fault === "different" ? block.replace("出口", "其他") : block);
+      const group = `  - [45] AXGroup help=${label} ${fault === "unavailable" ? "" : 'actions=["AXPress"]'}`;
+      Object.assign(state, { file: f.scenario.open, editor: "Mermaid 场景\n图表解析失败\nA[[[坏语法",
+        panelOpen: false, shot: f.shot, extra: fault === "outside" ? group.trimStart() : group,
+        rows: () => fault === "duplicate" ? [group.replace("[45]", "[46]")] : [] });
+      state.onSelect = id => {
+        if (id === "45" && fault !== "unchanged") { state.extra = ""; state.editor += "\n" + block; }
+      };
+      const cu = await start(f.scenario, f);
+      assert.equal(cu.pressKey, undefined);
+      assert.equal(cu.typeText, undefined);
+      if (fault === "none" || fault === "unchanged") {
+        expectOriginalVerdict(await f.run(cu), fault === "unchanged" ? /图表源码在正文显露/ : null);
+        assert.deepEqual(state.calls, ["2", "45", "quit"]);
+      } else {
+        await cu.click(cu.pid, { index: 2 });
+        if (fault === "repeat") await cu.click(cu.pid, { index: 45 });
+        await assert.rejects(cu.click(cu.pid, { index: 45 }), InfraError);
+        await assert.rejects(cu.close(), InfraError);
+        assert.deepEqual(state.calls, fault === "repeat" ? ["2", "45"] : ["2"]);
+      }
+    });
+  }
+});
+
+test("宽度往返：首开和返回分别核对，文件名、次序与入口均不可替换", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const fault of ["none", "first", "return", "same", "swap", "again"]) {
+    await withReadSample(t, "23-image-first-open-width", async f => {
+      const { state, start } = activityHarness();
+      const other = "image-width-probe-other.md";
+      const first = f.scenario.open;
+      const image = (id, name, title, w, h) =>
+        `- [${id}] AXImage "![${title}](image-width-probe-${name}.svg)" bounds=[12,18,${w},${h}]`;
+      let opens = 0;
+      Object.assign(state, { file: first, editor: "图片宽度场景", shot: f.shot, panelOpen: false });
+      state.rows = () => {
+        const mismatch = (opens === 1 && fault === "first") || (opens === 3 && fault === "return");
+        return [`- [${state.swap ? 46 : 45}] AXButton "${state.file === first ? other : first}" actions=["AXPress"]`,
+          image(51, "percent", "percent svg again", mismatch ? 379 : 720, 77),
+          image(52, "wide", "wide svg", 720, 54), image(53, "narrow", "narrow svg", 400, 60)];
+      };
+      state.onSelect = id => {
+        opens++;
+        if (id === "45") state.file = state.file === first ? other : first;
+        state.editor = state.file === first ? "图片宽度场景" : "另一篇";
+      };
+      const cu = await start(f.scenario, f);
+      if (["none", "first", "return"].includes(fault)) {
+        const report = await f.run(cu);
+        expectOriginalVerdict(report, fault === "none" ? null : fault === "first" ? /首开即按栏宽/ : /切回后仍按栏宽/);
+        assert.deepEqual(state.calls, ["2", "45", "45", "quit"]);
+        return;
+      }
+      await cu.click(cu.pid, { index: 2 });
+      if (fault === "again") {
+        for (let i = 0; i < 2; i++) { await cu.state(cu.pid); await cu.click(cu.pid, { index: 45 }); }
+      }
+      await cu.state(cu.pid);
+      if (fault === "swap") state.swap = true;
+      await assert.rejects(cu.click(cu.pid, { index: fault === "same" ? 2 : 45 }), InfraError);
+      await assert.rejects(cu.close(), InfraError);
+      assert.equal(opens, fault === "again" ? 3 : 1);
+    });
+  }
+});
+
+test("注册迁移：新旧目录只许原地搬动，原十五项和收尾两项缺一不可", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  const { rename, symlink } = await import("node:fs/promises");
+  for (const fault of ["none", "outcome", "unmoved", "copied", "revert", "wrong", "duplicate", "link", "select"]) {
+    await withReadSample(t, "48-vault-registry-migration", async f => {
+      const { scenario, env, vault } = f;
+      const root = path.join(env, "lumir");
+      const old = path.join(root, "workspaces");
+      const current = path.join(root, "vault-registry");
+      const entry = "legacy-vault.json";
+      const initial = JSON.parse(await readFile(path.join(old, entry), "utf8"));
+      assert.deepEqual(initial, { id: "legacy-vault", path: vault });
+      assert.equal(scenario.seed.legacyRegistry[0].path, vault);
+      const { state, start } = activityHarness();
+      Object.assign(state, { editor: "第一行内容", file: "plain.md", vault: path.basename(vault), shot: f.shot, panelOpen: false });
+      state.onSelect = id => {
+        if (id === "1") state.extra = ['- [48] AXList "vault"',
+          `  - [49] AXStaticText = "${state.vault} 当前 1 个标签" actions=["AXPress"]`,
+          '  - [50] AXButton "选择一个目录作为新 vault" actions=["AXPress"]'].join("\n");
+      };
+      const cu = await start(scenario, f);
+      assert.equal(cu.pressKey, undefined);
+      assert.equal(cu.typeText, undefined);
+      if (fault !== "unmoved") {
+        if (fault === "copied") {
+          await rename(old, path.join(root, "previous"));
+          await mkdir(current);
+        } else await rename(old, current);
+        const row = { ...initial, last_opened_at: 123 };
+        if (fault === "wrong") row.path = path.dirname(vault);
+        await writeFile(path.join(current, entry), JSON.stringify(row));
+        if (fault === "duplicate") await writeFile(path.join(current, "extra.json"), JSON.stringify(row));
+        if (fault === "revert") { await f.verify(); await rename(current, old); }
+        const logs = path.join(root, "logs");
+        if (fault === "link") await symlink(f.results, logs);
+        else {
+          await mkdir(logs);
+          const event = { event: "vault_registry_migrated", outcome: fault === "outcome" ? "failed" : "migrated" };
+          await writeFile(path.join(logs, "test.jsonl"), JSON.stringify(event) + "\n");
+        }
+      }
+      if (fault === "none" || fault === "outcome") {
+        const report = await f.run(cu);
+        expectOriginalVerdict(report, fault === "none" ? null : /终局是 migrated/);
+        const checks = report.records.filter(r => r.kind === "assert");
+        assert.equal(checks.length, 17);
+        assert.ok(checks.slice(-2).every(r => r.ok && r.label.startsWith("收尾：")));
+        assert.deepEqual(state.calls, ["2", "1", "quit"]);
+      } else {
+        if (fault === "select") {
+          await cu.click(cu.pid, { index: 2 });
+          await cu.click(cu.pid, { index: 1 });
+        }
+        await assert.rejects(cu.click(cu.pid, { index: fault === "select" ? 49 : 2 }), InfraError);
+        await assert.rejects(cu.close(), InfraError);
+        assert.deepEqual(state.calls, fault === "select" ? ["2", "1"] : []);
+      }
+    });
+  }
+});
 
 test("图像回退：保留无动作图像的真实几何，不用有文字或占位替代", async t => {
   const schedule = globalThis.setTimeout;

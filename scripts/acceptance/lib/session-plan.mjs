@@ -1,7 +1,7 @@
 // 每一行是经动作与副作用审查的完整场景。改了文件后必须重审，不能继承上次的能力结论。
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { realpathSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { scenarioFingerprint } from "./lanes.mjs";
 import { AGENT_MODE_ENV, DRIVER_ENV } from "./cu.mjs";
 import { InfraError, envHome, repoRoot, resultsRoot, secondVaultDir, vaultDir } from "./util.mjs";
@@ -45,6 +45,16 @@ const reviewed = new Map([
     restorePanes: 1, inputs: Object.freeze({ "tabs-a.md": "8746f2c7e54c1991", "tabs-b.md": "8c0cc9e55180d2e2" }) }],
   ["80-pane-session-restore", { fingerprint: "12c8cd230293eab9", focusOnly: false, readOnly: true, observeOnly: true,
     restorePanes: 2, inputs: Object.freeze({ "tabs-a.md": "8746f2c7e54c1991", "tabs-b.md": "8c0cc9e55180d2e2" }) }],
+  ["01-mermaid-click", { fingerprint: "91e67f4f38db7598", focusOnly: false, readOnly: true, observeOnly: true,
+    diagram: true, inputs: Object.freeze({ "mermaid.md": "bb87fe3fa4c7202a" }) }],
+  ["23-image-first-open-width", { fingerprint: "561b35ba6d5e02c3", focusOnly: false, readOnly: true, observeOnly: true,
+    imageBounds: true, revisit: "image-width-probe-other.md", inputs: Object.freeze({
+      "image-width-probe.md": "d063794b0bc48f21", "image-width-probe-other.md": "c045fb1179373efc",
+      "image-width-probe-wide.svg": "bbe7106a4898bfea", "image-width-probe-narrow.svg": "b750a0860229d65b",
+      "image-width-probe-percent.svg": "dc7b58b02b8c244c",
+    }) }],
+  ["48-vault-registry-migration", { fingerprint: "b7791cb8102075b4", focusOnly: false, readOnly: true, observeOnly: true,
+    migration: true, inputs: Object.freeze({ "plain.md": "02c030c35103d09e" }) }],
   ["13b-toc-ctrl-g-dec11", { fingerprint: "f8c57e449d1fe042", focusOnly: false, readOnly: true, observeOnly: true,
     outline: true, inputs: Object.freeze({ "toc-outline.md": "173f8c19d08f9c91" }) }],
   ["20-image-fallback", { fingerprint: "293399552016fa5e", focusOnly: false, readOnly: true, observeOnly: true,
@@ -111,12 +121,26 @@ export async function sessionActionPolicy(scenario) {
   sessionPlan(id, file);
   if (!isDeepStrictEqual(original, scenario)) throw new InfraError("操作与已审场景不符");
   if (allowed.observeOnly) {
-    const follow = allowed.sibling && original.steps.find(s => s.do === "open" && s.file === allowed.sibling);
-    if (allowed.sibling && !follow?.marker) throw new InfraError("缺少受审的第二文档");
+    // 文件操作按原件出现次序取标题标记。许可仅来自上面的固定路线，不能由步骤自行添加。
+    const route = original.open ? [{ file: original.open, marker: original.marker }] : [];
+    for (const { do: action, file, marker } of original.steps) if (action === "open") route.push({ file, marker });
+    const expected = allowed.restorePanes ? [] : allowed.migration ? ["plain.md"] :
+      allowed.revisit ? [original.open, allowed.revisit, original.open] :
+      allowed.sibling ? [original.open, allowed.sibling] : [original.open];
+    if (!isDeepStrictEqual(route.map(s => s.file), expected) || route.some(s => !s.marker)) {
+      throw new InfraError("文档切换不符合受审次序");
+    }
+    let diagram;
+    if (allowed.diagram) {
+      const text = readFileSync(path.resolve(path.dirname(file), "../fixtures", original.open), "utf8");
+      sessionPlan(id, file);
+      diagram = text.match(/^```mermaid\n[\s\S]*?^```$/m)?.[0];
+      if (!diagram) throw new InfraError("原件缺少受审图表");
+    }
     return Object.freeze({ observeOnly: true, open: original.open, marker: original.marker,
       theme: allowed.theme, restorePanes: allowed.restorePanes, revealOnly: allowed.revealOnly,
       files: Object.freeze(Object.keys(allowed.inputs)), outline: allowed.outline, imageBounds: allowed.imageBounds,
-      sibling: allowed.sibling, siblingMarker: follow?.marker });
+      route: Object.freeze(route.map(Object.freeze)), diagram, migration: allowed.migration, sibling: allowed.sibling });
   }
   const messages = original.steps.filter(s => s.do === "typeInNode").map(s => s.text);
   if (allowed.readOnly && (messages.length !== allowed.sends || messages.some(m => !m))) {

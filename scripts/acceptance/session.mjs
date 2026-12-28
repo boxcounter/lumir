@@ -2,7 +2,7 @@
 import { mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Evidence, writeSummary } from "./lib/evidence.mjs";
-import { checkScenario, loadScenario, runScenario } from "./lib/execute.mjs?session";
+import { checkScenario, expectedAssertionCount, loadScenario, runScenario } from "./lib/execute.mjs?session";
 import { waitAppReady, waitUntil } from "./lib/drive.mjs";
 import { InfraError, repoRoot } from "./lib/util.mjs";
 import { sessionGuards, sessionIds, sessionPlan, sessionRequested } from "./lib/session-plan.mjs";
@@ -163,7 +163,7 @@ export async function runSessionAcceptance({ driver, id, appPath, bundleId, evid
             evidence.record({ kind: "assert", label: e.message, ok: false });
           }
         }
-        const expected = boundScenario.steps.flatMap((s) => s.expect ?? []).length;
+        const expected = expectedAssertionCount(boundScenario);
         const actual = evidence.records.filter((r) => r.kind === "assert").length;
         if (!evidence.failures.length && (!expected || actual !== expected)) throw new InfraError("断言执行数不符");
         await guards.verifySession({ completed: plan.readOnly && evidence.failures.length === 0 });

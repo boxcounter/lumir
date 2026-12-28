@@ -346,11 +346,10 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
     if (observation) {
       // 只在原场景指定的步骤打开下一份已验证的文档。渲染结果不替代磁盘原件核对。
       let opened = 0, revealed = false;
-      let outlineOpened = false, outlineDismissed = false;
+      let secondaryUsed = false, outlineDismissed = false;
       const outlineHint = n => n.role === "AXStaticText" && n.value?.includes("Enter 跳转 · Esc ⌃G 关闭");
       function verifyOpen(nodes) {
-        const file = opened === 2 ? policy.sibling : policy.open;
-        const marker = opened === 2 ? policy.siblingMarker : policy.marker;
+        const { file, marker } = policy.route[opened - 1] ?? {};
         const footer = unique(nodes, n => n.role === "AXGroup" && n.subrole === "AXSectionFooter", "状态栏");
         unique(descendants(nodes, footer), n => n.role === "AXStaticText" && n.value === file, "状态栏文档");
         const areas = nodes.filter(n => n.role === "AXTextArea");
@@ -365,28 +364,41 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
           (n.role === "AXButton" && (n.title === "停止" || (!revealed && n.title === "发送")))), "健康面板状态不符");
         return footer;
       }
-      function outlineButton(list, index) {
+      function secondary(list, index) {
         const footer = verifyOpen(list);
-        const button = unique(list, n => n.role === "AXButton" && n.help === "点击展开大纲", "大纲入口");
-        requireState(!list.some(outlineHint) && descendants(list, footer).includes(button) && !button.disabled &&
-          button.index === index && list.filter(n => n.index === index).length === 1, "无法核实状态栏大纲入口");
-        return button;
+        let node;
+        if (policy.outline) {
+          node = unique(list, n => n.role === "AXButton" && n.help === "点击展开大纲", "大纲入口");
+          requireState(!list.some(outlineHint) && descendants(list, footer).includes(node), "无法核实状态栏大纲入口");
+        } else if (policy.diagram) {
+          node = unique(list, n => n.role === "AXGroup" && n.help?.includes("```mermaid"), "图表入口");
+          requireState(node.help === policy.diagram && !node.url && descendants(list, editor(list)).includes(node),
+            "图表不属于本次正文或原始围栏不符");
+        } else {
+          requireState(policy.migration && !list.some(n => n.role === "AXList" && n.title === "vault"),
+            "不允许在已展开的列表中切库");
+          node = unique(list, n => n.role === "AXPopUpButton" && n.title === vaultLabel(activeVault), "本库入口");
+        }
+        requireState(node.index === index && list.filter(n => n.index === index).length === 1 &&
+          node.actions.includes("AXPress"), "观察节点不可用或已变化");
+        return node;
       }
       return {
         pid, driverLabel: driver, state: safe(observe),
         click: safe(async (target, options) => {
           const index = options?.index;
           requireState(Number.isSafeInteger(index) && index >= 0 && Object.keys(options).length === 1, "只允许索引目标");
-          if (opened && policy.outline) {
-            requireState(!outlineOpened, "不重复点击大纲");
-            outlineButton(previous, index);
-            const node = outlineButton((await observe(target)).nodes, index);
-            outlineOpened = true;
-            return press(node, "outline");
+          if (opened && (policy.outline || policy.diagram || policy.migration)) {
+            requireState(!secondaryUsed, "不重复点击观察控件");
+            secondary(previous, index);
+            const node = secondary((await observe(target)).nodes, index);
+            secondaryUsed = true;
+            return press(node, policy.outline ? "outline" : policy.diagram ? "diagram" : "vault-selector");
           }
-          const file = !opened ? policy.open : opened === 1 && policy.sibling;
+          const file = policy.route[opened]?.file;
           requireState(file, "只允许按索引各打开一次观察文档");
-          if (opened) await verify({ requireSample: true });
+          if (opened && policy.sibling) await verify({ requireSample: true });
+          if (policy.migration) await verify({ requireMigration: true });
           const entry = list => {
             if (opened) verifyOpen(list);
             const node = unique(list, n => n.role === "AXButton" && n.title === file, "观察文件入口");
@@ -400,7 +412,7 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
         }),
         ...((policy.revealOnly || policy.outline) && { pressKey: safe(async (target, chord) => {
           if (policy.outline) {
-            requireState(outlineOpened && !outlineDismissed && chord === "ctrl+g", "只允许关闭一次已打开的大纲");
+            requireState(secondaryUsed && !outlineDismissed && chord === "ctrl+g", "只允许关闭一次已打开的大纲");
             const { nodes } = await observe(target);
             verifyOpen(nodes);
             unique(nodes, outlineHint, "大纲提示");

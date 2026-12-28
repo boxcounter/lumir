@@ -432,6 +432,13 @@ const FILE_JUDGE_KEYS = [
   "cronNoticeSession",
 ];
 
+// runScenario 会在步骤之后执行 teardown；单个 file 定义也可能产生多条结果。
+export function expectedAssertionCount(scenario) {
+  const checks = [...scenario.steps.flatMap(step => step.expect ?? []), ...(scenario.teardown ?? [])];
+  return checks.reduce((count, check) => count + (check.file
+    ? Math.max(1, FILE_JUDGE_KEYS.filter(key => check.file[key] !== undefined).length) : 1), 0);
+}
+
 /** 只可能出自「以为在写正则」的转义序列（M556）：转义元字符，或 `\d` / `\w` / `\s` 这类字符组。
  *  `\n` / `\t` 与 `\\` 不在内——裸串里它们是**字面量**（匹配 JSONL / 代码里的 `\n`、转义的反斜杠
  *  本身），有正当写法；`\int` 这类也不是正则转义（场景 02 的 LaTeX 判据即此）。 */
@@ -4331,6 +4338,7 @@ export async function runScenario(ctx, scenario) {
       return pass(spec.label ?? label, `${path.basename(file)}（${buf.length} bytes）`);
     }
     if (expect.glob) {
+      if (ctx.sessionInput) await ctx.verifySession({ beforeFile: true });
       // 崩溃备份、另存副本这类「文件名由 app 决定」的产物只能用 glob 断言。
       // `recursive: false`（M433）：只数**该目录一层**里的命中——会话留存改按 vault 分目录后，
       // 「sessions/ 根下零 *.jsonl」这类判据必须与「所有 vault 目录里有 N 份」分开表达，

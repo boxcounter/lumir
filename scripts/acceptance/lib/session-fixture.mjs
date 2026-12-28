@@ -37,6 +37,7 @@ import {
   assertSafeTargets,
   copyFixture,
   fixturesDir,
+  LEGACY_REGISTRY_DIR,
   REGISTRY_DIR,
   readBundleId,
   writeConfig,
@@ -70,6 +71,12 @@ async function sessionFixturePlan(scenario) {
       }
       return { config: {}, files: [...scenario.fixtures], readOnly: true, observeOnly: true,
         restore: true, namedVault: true };
+    }
+    if (policy.migration) {
+      if (scenario.config || scenario.open || !isDeepStrictEqual(scenario.fixtures, policy.files)) {
+        throw new InfraError("只允许单一旧注册项和固定文档");
+      }
+      return { config: {}, files: policy.files, readOnly: true, observeOnly: true, migration: true, namedVault: true };
     }
     if (policy.observeOnly) {
       const config = policy.theme ? { theme: policy.theme } : undefined;
@@ -185,6 +192,61 @@ function onlyFirstMockTitleAppended(before, after) {
     if (!isDeepStrictEqual(row, { ts: row.ts, payload })) return false;
     return !before.slice(0, -1).split("\n").some(line => JSON.parse(line).payload?.kind === "session_title");
   } catch { return false; }
+}
+
+// 注册表旧名只存在于新建的私有环境。允许产品原子搬动原目录，不接受复制、替换或逆向搬回。
+async function bindMigration(scenario, vault, env, deps) {
+  const file = path.join(repoRoot(), "scripts/acceptance/scenarios", `${scenario.id}.md`);
+  sessionPlan(scenario.id, file);
+  const bound = await loadScenario(file);
+  sessionPlan(scenario.id, file);
+  const id = "legacy-vault";
+  if (bound.id !== scenario.id || !isDeepStrictEqual(bound.seed, { legacyRegistry: [{ id, path: vault }] })) {
+    throw new InfraError("旧注册项没有重新绑定本轮资料库");
+  }
+  const config = path.join(env, "lumir");
+  const old = path.join(config, LEGACY_REGISTRY_DIR);
+  const current = path.join(config, REGISTRY_DIR);
+  const logs = path.join(config, "logs");
+  const folder = async p => {
+    const stat = await lstatP(p).catch(e => { if (e.code !== "ENOENT") throw e; });
+    if (!stat) return null;
+    if (!stat.isDirectory() || await realpath(p) !== p) throw new InfraError("迁移目录非独立目录");
+    return [stat.dev, stat.ino];
+  };
+  const root = await folder(config);
+  if (!root || await folder(old) || await folder(current) || await folder(logs)) {
+    throw new InfraError("注册表迁移起点不是本轮空环境");
+  }
+  await deps.prepareSeed(bound.seed);
+  const original = await folder(old);
+  let moved = false;
+  async function verifyRegistry(options) {
+    if (!isDeepStrictEqual(root, await folder(config))) throw new InfraError("迁移环境已变");
+    const prior = await folder(old), next = await folder(current);
+    if (!original || !!prior === !!next || !isDeepStrictEqual(original, prior ?? next) ||
+        (!next && (moved || options?.requireMigration || options?.completed))) {
+      throw new InfraError("注册目录不是本轮原件、尚未完成搬移或发生回退");
+    }
+    moved ||= !!next;
+    const dir = moved ? current : old;
+    const entry = path.join(dir, `${id}.json`);
+    if (!isDeepStrictEqual((await readdir(dir)).filter(n => n.endsWith(".json")), [`${id}.json`])) {
+      throw new InfraError("迁移注册项数量或名称不符");
+    }
+    const stat = await lstatP(entry);
+    if (!stat.isFile() || stat.nlink !== 1 || await realpath(entry) !== entry) throw new InfraError("迁移注册项非独立文件");
+    const row = JSON.parse(await readFileP(entry, "utf8"));
+    if (row.id !== id || row.path !== vault) throw new InfraError("迁移注册项已偏离本轮资料库");
+    if (await folder(logs)) {
+      for (const name of (await readdir(logs)).filter(n => n.endsWith(".jsonl"))) {
+        const log = await lstatP(path.join(logs, name));
+        if (!log.isFile() || log.nlink !== 1) throw new InfraError("迁移记录非独立文件");
+      }
+    }
+  }
+  await verifyRegistry();
+  return { bound, verifyRegistry };
 }
 
 // 旧的预检对象在进程环境切换前解析，绝不能拿它的 $vault / $vault2 写注册表。
@@ -616,8 +678,9 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     await deps.mkdirp(results);
     await deps.writeConfig({ mode: "md", language: "zh", ...fixturePlan.config });
     for (const f of fixturePlan.files) await deps.copyFixture(f);
-    const registry = fixturePlan.pair || fixturePlan.restore
-      ? await bindSeed(scenario, vault, fixturePlan.pair ? secondVault : undefined, env, deps) : null;
+    const registry = fixturePlan.migration ? await bindMigration(scenario, vault, env, deps) :
+      fixturePlan.pair || fixturePlan.restore
+        ? await bindSeed(scenario, vault, fixturePlan.pair ? secondVault : undefined, env, deps) : null;
     const active = registry?.bound ?? scenario;
     const reviewedRead = original && structuredClone(active);
     // 不会编辑笔记的面板场景保留文件身份。纳秒级变更时间也须相同，
@@ -751,7 +814,7 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     };
     const verify = async options => {
       await tokenTakeover.verify();
-      if (registry) await registry.verifyRegistry();
+      if (registry) await registry.verifyRegistry(options);
       const owned = await deps.verifyStillOwned({
         tokenFile: deps.tokenFile,
         round: tokenTakeover.round,

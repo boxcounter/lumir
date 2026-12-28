@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
 import { Evidence } from "./evidence.mjs";
-import { runScenario } from "./execute.mjs";
+import { expectedAssertionCount, runScenario } from "./execute.mjs";
 import { InfraError, repoRoot } from "./util.mjs";
 import { AGENT_MODE_ENV, DRIVER_ENV } from "./cu.mjs";
 import { sessionGuards, sessionIds, sessionActionPolicy, sessionPlan, sessionRequested } from "./session-plan.mjs";
@@ -118,12 +118,12 @@ test("会话输入不进入前台补救路径；失败和无效读数不会误�
 test("只读笔记：精确候选清单，固定场景、回复和合成笔记；不得申请暂停安装版", async t => {
   const { sessionScenario, inspectSessionAcceptance, runSessionAcceptance } = await import("../session.mjs");
   const id = "71-harness-tool-loop-read";
-  assert.deepEqual([...sessionIds].sort(), ["07c-external-reload", "09b-keys-config",
+  assert.deepEqual([...sessionIds].sort(), ["01-mermaid-click", "07c-external-reload", "09b-keys-config",
     "103-harness-tool-order", "104-harness-stop-immediacy", "104-harness-thinking-tool-order", "105-harness-wire-retention",
     "1304-harness-message-action-row-dec16", "1306-harness-round-single-block-dec17", "13b-toc-ctrl-g-dec11",
     "166-harness-auto-title-off", "167-harness-auto-title-provider-fallback", "18-vault-session-restore",
-    "20-image-fallback", "252-harness-activity-presence", "253-harness-vault-activity",
-    "34-restyle-theme-skeleton", "709-persistence-health-healthy", id, "80-pane-session-restore",
+    "20-image-fallback", "23-image-first-open-width", "252-harness-activity-presence", "253-harness-vault-activity",
+    "34-restyle-theme-skeleton", "48-vault-registry-migration", "709-persistence-health-healthy", id, "80-pane-session-restore",
     "875-harness-markdown-bold", "879-harness-stream-boundary-newline", "88-harness-turn-abort",
     "914-harness-anthropic-reasoning-roundtrip", "94-harness-thinking-absent", "97-harness-stream-visible",
     "993-harness-plan-progress-dec16", "render-markdown", "render-table-degrade"]);
@@ -202,6 +202,7 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
     ["18-vault-session-restore", 1, 7], ["80-pane-session-restore", 2, 9],
     ["render-markdown", 5, 14], ["709-persistence-health-healthy", 2, 9],
     ["13b-toc-ctrl-g-dec11", 3, 5], ["20-image-fallback", 6, 19],
+    ["01-mermaid-click", 2, 9], ["23-image-first-open-width", 3, 9], ["48-vault-registry-migration", 6, 17],
     ["104-harness-thinking-tool-order", 10, 12, 1], ["167-harness-auto-title-provider-fallback", 4, 6],
     ["993-harness-plan-progress-dec16", 4, 5], ["1304-harness-message-action-row-dec16", 14, 18],
   ]) {
@@ -209,10 +210,12 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
     const policy = await sessionActionPolicy(s);
     assert.equal(plan.readOnly, true);
     assert.equal(s.steps.length, steps);
-    assert.equal(s.steps.flatMap(step => step.expect ?? []).length, checks);
+    assert.equal(expectedAssertionCount(s), checks);
     assert.equal(policy.switchAfter, undefined);
     assert.equal(Boolean(policy.outline), id === "13b-toc-ctrl-g-dec11");
-    assert.equal(Boolean(policy.imageBounds), id === "20-image-fallback");
+    assert.equal(Boolean(policy.imageBounds), ["20-image-fallback", "23-image-first-open-width"].includes(id));
+    assert.equal(Boolean(policy.diagram), id === "01-mermaid-click");
+    assert.equal(Boolean(policy.migration), id === "48-vault-registry-migration");
     assert.equal(Boolean(policy.namingFallback), id === "167-harness-auto-title-provider-fallback");
     assert.deepEqual(policy.disclosures, id === "104-harness-thinking-tool-order" ? [0, 1, 0, 1] : undefined);
     if (id === "18-vault-session-restore" || id === "80-pane-session-restore") {
@@ -220,10 +223,16 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
       assert.equal(policy.restorePanes, id === "18-vault-session-restore" ? 1 : 2);
       assert.equal(policy.open, undefined);
       assert.ok(s.steps.every(step => ["waitFor", "sleep"].includes(step.do)));
-    } else if (policy.imageBounds || policy.outline) {
+    } else if (policy.imageBounds || policy.outline || policy.diagram || policy.migration) {
       assert.equal(policy.observeOnly, true);
       assert.deepEqual(policy.files, s.fixtures);
-      assert.equal(policy.files.length, policy.outline ? 1 : 5);
+      assert.equal(policy.files.length, policy.imageBounds ? 5 : 1);
+      if (policy.migration) {
+        assert.equal(s.teardown.length, 2);
+        assert.equal(expectedAssertionCount({ ...s, teardown: [] }), 15);
+        assert.equal(expectedAssertionCount({ steps: [], teardown: [{ file: { exists: true, has: "text" } }] }), 2);
+      }
+      assert.equal(policy.route.length, id === "23-image-first-open-width" ? 3 : 1);
       assert.equal(policy.messages, undefined);
       assert.equal(policy.sibling, undefined);
     } else if (id === "render-markdown" || id === "709-persistence-health-healthy") {
