@@ -23,7 +23,7 @@ import {
   stepCapabilities,
 } from "./delivery.mjs";
 import { ACTIONS } from "./execute.mjs";
-import { foreignDrift, foreignPolicyFor, snapshotForeign } from "./foreign-lumir.mjs";
+import { assertNoConflictingInstances, foreignDrift, foreignPolicyFor, snapshotForeign } from "./foreign-lumir.mjs";
 import { assertTargetAllowed } from "./cu.mjs";
 import { InfraError } from "./util.mjs";
 import { injectChordCGEvent, injectWheel, tryForeground } from "./drive.mjs";
@@ -258,6 +258,28 @@ test("外来实例处置按跑道推导：含前台 ⇒ 拒跑；只含后台（
   assert.equal(foreignPolicyFor([{ lane: "foreground" }]), "refuse");
   assert.equal(foreignPolicyFor([{ lane: "background" }, { lane: "background" }]), "record");
   assert.equal(foreignPolicyFor([]), "record");
+});
+
+test("独占受阻：按实际实例提示，不把普通故障转交给用户或降低退出保护", () => {
+  const dev = { pid: 77, cmd: "/mock/target/debug/lumir", kind: "dev" };
+  const app = { pid: 88, cmd: "/mock/Test.app/Contents/MacOS/lumir", kind: "bundle" };
+  assert.doesNotThrow(() => assertNoConflictingInstances([]));
+  for (const found of [[dev], [app], [app, dev]]) {
+    assert.throws(() => assertNoConflictingInstances(found), error => {
+      const message = error.message;
+      assert.match(message, /拒绝启动/);
+      assert.match(message, /只读核查/);
+      assert.match(message, /保留现场.*不得选择丢弃/);
+      assert.match(message, /无关工作/);
+      assert.doesNotMatch(message, /停手问 Alex|请自己在下次跑批前先退出/);
+      assert.equal(message.includes("开发实例：pid 77"), found.includes(dev));
+      assert.equal(message.includes("非本任务实例禁止强退"), found.includes(dev));
+      assert.equal(message.includes("安装版实例：pid 88"), found.includes(app));
+      assert.equal(message.includes("--pause-installed"), found.includes(app));
+      if (found.includes(app)) assert.match(message, /保存全部成功.*不得要求 Alex 手动退出/);
+      return true;
+    });
+  }
 });
 
 test("外来实例快照只留 pid / 路径 / 类别；跑后消失或路径变了都报问题", () => {

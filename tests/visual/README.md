@@ -399,8 +399,8 @@ macOS 上真正拦住 Safe Storage 弹窗的是 `--use-mock-keychain`（Apple-on
    `scenes/expect-screenshot.ts`）——**不要直接调 `expect(...).toHaveScreenshot(...)`**：
    直接调用会绕过本地结构模式的像素开关；CI 不跑 Playwright 场景。唯一的例外是
    `expectStartupScreenshot`（启动态在场时截图，只有 `m645-startup-surface` 用它）；
-3. **先判断更新权限，再重截**（[基线更新分两种](../../AGENTS.md#纪律长期有效的裁决级约束)）。有在先的已裁决原型或可交互 demo 且实现与之一致，agent 可直接重截；未覆盖的视觉变化，先把截图交 Alex 过目。
-4. 获准后跑 `scripts/visual/run.sh --update scenes/<该 spec>`（自带构建与端口防线），逐张确认只有预期变化再提交。照原型落地时，报告附前后截图的可开路径。
+3. **先判断更新权限，再重截**（[基线更新分两种](../../AGENTS.md#纪律长期有效的裁决级约束)）。有已裁决原型或可交互 demo 且实现与之一致，或能证明仅技术调整、画面不变（例如 PNG 编码变化但尺寸和解码像素逐一相同），由 agent 自行核对。缺少对照、仅低于容差或出现原型外的视觉变化，不能按无差异处理；新视觉变化在更新前给 Alex 看截图。
+4. 符合条件后跑 `scripts/visual/run.sh --update scenes/<该 spec>`（自带构建与端口防线），逐张确认只有预期变化再提交。报告附前后证据；不为无变化的文件制造重截。
 5. 新增低于整页容差预算（1200×800 × 0.001 ≈ 960 像素）的 UI 元素时，「在场」守卫必须落在结构断言
    （存在性 / 文案 / 可见性），不能只看整页像素。空 pane 引导水印只有 835 像素，低于这笔预算（历史提交 `fa5751ab`）。
 
@@ -495,7 +495,7 @@ change `app-splash-screen` 把入口换成启动层（`src/boot.ts`）：先读�
 
 缺省比对（compare）模式（`scripts/visual/run.sh` 不带 `--update*`）显式钉 `--update-snapshots=none`：
 缺失基线只判失败、不写文件。Playwright 默认 `missing` 会把缺失基线的实际截图写成新基线（同时判该
-条失败），随后一次 `git add -A` 就可能把未经人肉裁决的基线带进提交——绕过本节的裁决点。缺省只判
+条失败），随后一次 `git add -A` 就可能把未经核对的基线带进提交——绕过本节的更新条件。缺省只判
 失败，不落新文件；刷新基线仍走 `--update` / `--update-all`（见下）。缺省模式同样**不接受**
 `--update-snapshots` / `-u` 覆盖：后置开关会盖掉前置的 `=none`（实测
 `--update-snapshots=none --update-snapshots=all` 在缺基线时写出新基线并报通过），显式传了即报错退出。
@@ -529,8 +529,7 @@ scripts/visual/run.sh --update-all scenes/m734-settings-panel.spec.ts
 - Playwright 的 all 语义按截图**字节**比较：像素相同但 PNG 编码不同的基线也可能出现在清单里
   （写回的仍是当前渲染）。清单是给人核对的，不是「变了 = 视觉回归」的自动判据。
 
-`--update-all` 只是给「核对后刷新」一条带防线的标准路径；**谁来核对按 AGENTS.md 硬规则「基线更新分两种」**：
-有已裁决原型在前的照章落地由 agent 核对，没有原型核对过的变化仍须 Alex 过目；不要因为命令能跑就机械执行。
+`--update-all` 只是给「核对后刷新」一条带防线的标准路径；由谁核对按[新增场景](#新增场景)第 3 步判断。不要因为命令能跑就机械执行。
 
 ### 只读零容差检查：`--stale-check <spec...>`
 

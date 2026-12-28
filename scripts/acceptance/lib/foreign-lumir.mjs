@@ -29,7 +29,11 @@ import { listLumirInstances } from "./app.mjs";
  * 清退要用同一判据，两处各写一份就会漂（REVIEW.md 「同一语义两处真源」条）。
  */
 export function assertNoForeignLumir() {
-  const found = listLumirInstances();
+  assertNoConflictingInstances(listLumirInstances());
+}
+
+// 实例检查和停手提示共享同一份观测；入口始终自行枚举，不接收调用方的实例清单。
+export function assertNoConflictingInstances(found) {
   const installed = found.filter((p) => p.kind === "bundle");
   const dev = found.filter((p) => p.kind === "dev");
   if (installed.length === 0 && dev.length === 0) return;
@@ -41,19 +45,18 @@ export function assertNoForeignLumir() {
       "  为什么挡：第二份 Lumir 实例会与套件实例共用同一份 AX / 前台归属（bundle flavour 的 bundle id",
       "  自 M622 起已独立，但前台 / AX 归属仍是全机共享的）——在场的第二个实例会静默改变「前台焦点归谁」",
       "  这个所有键盘 / 鼠标动作的前提，可能导致丢键和假 FAIL。按 scripts/acceptance/README.md",
-      "  「单机无人值守验收」先核对能否共存、是否确需独占，以及当前宿主能否安全暂停。",
-      "  清除前先判归属——三样证据：它在哪个 worktree（lsof -a -p <pid> -d cwd）、起于何时（ps 的 etime）、",
-      "  有没有人在用；拿不准就当归属不明，停手问 Alex（判据见 README「被挡住的非在途实例：可代为正常退出」）。",
-      "  · 安装版实例：重跑时加 `--pause-installed`（先完成保存全部屏障，再按 pid 正常 ⌘Q；见 README「安装版显式暂停」），",
-      "    不要请 Alex 手动退出；保存失败 / 身份不符 / 退出受阻时该通道自行停手并保留现场；",
-      "  · 自己的开发实例（本 worktree / 本任务起的，含 `--keep-app` 留下的）：⌘Q 正常退出并核实进程退出，",
-      "    退不掉再按自己的进程组 kill -- -<pgid>——kill 只用于自己起的进程组；",
-      "  · 确认不属于在途任务的 dev 实例：可代为 ⌘Q 正常退出（Alex 2026-10-24 裁决），禁止 SIGKILL；",
-      "    退出被未保存修改挡住 / 归属无法确认 / 正常退出失败，即停手问 Alex，不得选择丢弃更改。",
-      '  MUST NOT 用 pkill -f "target/debug/lumir" 这类模式匹配——它会连别人手头的实例一起打掉',
-      "  （README「已知边界」的清理条，M164 实证误伤过用户的实例）；MUST NOT 绕过本预检（改代码 / 环境变量）。",
-      "  退出后核实进程真的消失、再重跑。`--keep-app` 留下的实例同样会被这条挡住：",
-      "  留现场请自己在下次跑批前先退出它。",
+      "  先只读核查归属（所在 worktree、启动时刻、在途任务与使用情况）；归属不明不退出，不影响无关工作。",
+      ...(installed.length ? [
+        "  · 安装版：先检查共存与独占资格。仅在获准且其他条件齐备时由 agent 选择 --pause-installed，",
+        "    必须复核身份、保存全部成功、正常退出和进程消失。不得要求 Alex 手动退出。",
+      ] : []),
+      ...(dev.length ? [
+        "  · 开发实例：本任务留存的实例由本任务负责收尾；其他实例仅在确认非在途且无人使用时可代为正常退出。",
+        "    先按 pid 核实归属，正常退出后确认进程消失。非本任务实例禁止强退。",
+      ] : []),
+      "  归属不明、未保存修改、退出受阻时停止该实例操作并保留现场，不得选择丢弃更改或代替用户写盘。",
+      "  仅缺 Alex 才能提供的信息、决定或操作时才询问。不得用 pkill -f 或绕过预检；重跑前重新核验。",
+      "  详见 scripts/acceptance/README.md「单机无人值守验收」与「被挡住的非在途实例」。",
     ].join("\n"),
   );
 }

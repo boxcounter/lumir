@@ -21,16 +21,15 @@
 #   - `--update` 用 changed 语义，只重写按容差判定失败的快照；变化被容差吞掉时它 0 变化。
 #   - `--update-all` 用 all 语义，MUST 带至少一个位置过滤器，且每个过滤器都必须是
 #     `tests/visual` 下真实存在的 `*.spec.ts`（可带 `:行号`）——目录 / `scenes` / `.` / glob
-#     都会被 Playwright 当正则匹配出整库。结束后打印基线目录的 `git status --short`，供人工
-#     核对只变了预期的 PNG。它只是把「Alex 过目后刷新」变成一条带防线的标准路径，**不改变
-#     基线更新的人肉裁决点**。
+#     都会被 Playwright 当正则匹配出整库。结束后打印基线目录的 git status --short，逐张核对。
+#     更新前是否需用户过目以 tests/visual/README.md「新增场景」为准。
 #   - `--stale-check` 按阈值 0 只读比对（pixelmatch 仍忽略抗锯齿像素），不改任何基线；
 #     跑时钉 `--update-snapshots=none`，缺失基线也不会被写出。非零退出即表示存在过期、
 #     缺失或真回归基线。
 #
 # 缺省比对（compare）模式同样显式钉 `--update-snapshots=none`：Playwright 默认 `missing` 会把
 # 缺失基线的实际截图写成新基线文件（同时判该条失败），随后一次 `git add -A` 就可能把未经
-# 人肉裁决的基线带进提交——绕过「基线更新是人肉裁决点」。缺省只判失败、不写文件。
+# 核对的基线带进提交，绕过更新条件。缺省只判失败、不写文件。
 # 与 --stale-check 同理，缺省模式**不接受** `--update-snapshots` / `-u` 覆盖：后置开关会盖掉
 # 前置的 =none（实测 `--update-snapshots=none --update-snapshots=all` 在缺基线时写出新基线并
 # 报通过）。要刷新基线走 --update / --update-all。
@@ -345,7 +344,7 @@ case "$mode" in
     status=0
     pnpm --dir tests/visual exec playwright test --update-snapshots=all "$@" || status=$?
     # 更新后立刻亮出基线目录的变更面：all 语义会把容差内的过期基线也重写，
-    # 操作者必须逐张核对只有预期的那几张 PNG 动了（人肉裁决点不变）。
+    # 操作者必须逐张核对只有预期的那几张 PNG 动了。
     echo "[visual] 更新后基线目录变更（git status --short -- tests/visual/baselines）："
     baseline_changes="$(git status --short -- tests/visual/baselines 2>/dev/null || true)"
     if [[ -z "$baseline_changes" ]]; then
