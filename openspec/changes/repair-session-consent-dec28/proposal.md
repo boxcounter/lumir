@@ -21,3 +21,9 @@
 ## Impact
 
 内部验收工具与指引，不增加产品规格。离线交错与正反测试、门禁和独立复核不代替真实授权卡实测。
+
+## 本地实现记录
+
+受审实现 `49479ba6642ea73f295f3f2c5ea873f937203af5`：非作者独立复核 clean / merge。`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0，含 714 项验收自测；严格校验 44 项通过。
+证据在主仓 `.local/reports/session-consent-20261228.XMBoPy/`（`before.log`、`combined.log`、`quick.log`、`gate-infrastructure.log`、`synthetic-bridge-check.json`）。
+本轮只做离线验证。真实宿主报告的应用名与消息格式仍须在自然出现的未回应事件上确认；不主动制造超时、不重新选择过去已中止的应用、不从普通委托推导事后指令。原生未验、未归档、未合并或发布。
