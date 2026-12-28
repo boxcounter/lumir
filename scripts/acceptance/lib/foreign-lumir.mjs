@@ -1,4 +1,4 @@
-// 起跑自检：同机已有 Lumir 实例在场即拒跑（从 run.mjs 原样搬出，供 run.mjs 与能力探针共用；逻辑零改动）。
+// 前台起跑自检：同机已有 Lumir 实例即拒跑。运行入口与能力探针共用判断和处置提示。
 import { listLumirInstances } from "./app.mjs";
 
 /**
@@ -44,7 +44,7 @@ export function assertNoConflictingInstances(found) {
       ...dev.map((p) => `  开发实例：pid ${p.pid}（${p.cmd}）`),
       "  为什么挡：第二份 Lumir 实例会与套件实例共用同一份 AX / 前台归属（bundle flavour 的 bundle id",
       "  自 M622 起已独立，但前台 / AX 归属仍是全机共享的）——在场的第二个实例会静默改变「前台焦点归谁」",
-      "  这个所有键盘 / 鼠标动作的前提，可能导致丢键和假 FAIL。按 scripts/acceptance/README.md",
+      "  这个所有键盘 / 鼠标动作的前提，可能导致丢键和假 FAIL。",
       "  先只读核查归属（所在 worktree、启动时刻、在途任务与使用情况）；归属不明不退出，不影响无关工作。",
       ...(installed.length ? [
         "  · 安装版：先检查共存与独占资格。仅在获准且其他条件齐备时由 agent 选择 --pause-installed，",
@@ -52,7 +52,8 @@ export function assertNoConflictingInstances(found) {
       ] : []),
       ...(dev.length ? [
         "  · 开发实例：本任务留存的实例由本任务负责收尾；其他实例仅在确认非在途且无人使用时可代为正常退出。",
-        "    先按 pid 核实归属，正常退出后确认进程消失。非本任务实例禁止强退。",
+        "    只读核对 lsof -a -p <pid> -d cwd 与 ps -o pid,etime,command -p <pid>，再查任务归属及使用情况。",
+        "    代为正常退出后核实进程消失，登记 pid、二进制路径、启动时间和归属判据。非本任务实例禁止强退。",
       ] : []),
       "  归属不明、未保存修改、退出受阻时停止该实例操作并保留现场，不得选择丢弃更改或代替用户写盘。",
       "  仅缺 Alex 才能提供的信息、决定或操作时才询问。不得用 pkill -f 或绕过预检；重跑前重新核验。",

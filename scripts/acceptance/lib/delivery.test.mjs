@@ -276,6 +276,7 @@ test("独占受阻：按实际实例提示，不把普通故障转交给用户�
       assert.equal(message.includes("非本任务实例禁止强退"), found.includes(dev));
       assert.equal(message.includes("安装版实例：pid 88"), found.includes(app));
       assert.equal(message.includes("--pause-installed"), found.includes(app));
+      assert.equal(message.includes("启动时间和归属判据"), found.includes(dev));
       if (found.includes(app)) assert.match(message, /保存全部成功.*不得要求 Alex 手动退出/);
       return true;
     });

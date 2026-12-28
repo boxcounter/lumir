@@ -37,7 +37,7 @@ scripts/openspec-archive.mjs <id>（并入 living spec + 修链） ◄───�
 
 **五要件**（归档前缺一不可；每条都要有可 `ls`、可复跑的证据，才由编排方归档。这里只认**归档前**能取得的读数——`openspec archive` 自己的输出与归档后审计不在此列，见下文「归档后的强制完成步骤」）：
 
-1. **方案已批准**：记录 Alex 的明确裁决及适用范围，包括覆盖本项的批量裁决。实施期没有静默扩 scope。
+1. **方案已批准**：记录 Alex 的裁决原话及适用范围；引用批量裁决时指明原话出处和覆盖本项的依据。实施期没有静默扩 scope。
 2. **独立 reviewer 结论 clean / merge**：由非作者的 assigned reviewer 评审，结论 `clean`（无 P1 / P2 findings）且合并建议 `merge`，并绑定当前分支 tip——tip 之后有任何改动须重新评审。
 3. **tasks 完成或有放弃理由**：`tasks.md` 全部勾选；未勾项就地写明放弃理由（不删任务项、不留空勾）。
 4. **要求的门禁与真机证据通过**：该 change 声明的本地门禁（`scripts/gate.sh` 对应档）与真机验收场景 PASS；证据落 `.local/`（不落 worktree——合并后会被清理）；动过视觉的 change 另须本地像素层门禁绿。门禁红灯先修，不送 Alex。记录时按下文「状态分列」分别写 machine PASS 与 native PASS，不互相替代；引用证据按「证据可复核性」加限定语。
