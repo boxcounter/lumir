@@ -255,6 +255,17 @@ test("会话：只用目标元素、定向按键、干净退出，不需要系�
   assert.deepEqual(state.calls, ["2", "3", "SAMPLE", ["command", "s"], ["control", "s"], "quit"]);
 });
 
+test("重复收尾：面板和普通文档都不能并行退出两次", async () => {
+  for (const setup of [harness, activityHarness]) {
+    const { state, start } = setup();
+    const cu = await start();
+    const outcomes = await Promise.allSettled([cu.close(), cu.close()]);
+    assert.ok(state.calls.filter(x => x === "quit").length <= 1, JSON.stringify(state.calls));
+    assert.ok(outcomes.some(r => r.status === "rejected" && r.reason instanceof InfraError));
+    await assert.rejects(cu.close(), InfraError);
+  }
+});
+
 test("安装版或其他 Lumir 在场，开始前即拒绝，不读它的窗口、不启动副本", async () => {
   for (const app of [
     { id: "com.lumir.app", displayName: "Lumir", identity: "/mock/Lumir.app" },
@@ -1504,6 +1515,22 @@ test("限两块折叠：两次展开与收起均服从原控件顺序，反向�
       assert.equal(state.calls.length, before);
     });
   }
+});
+
+test("核心渲染拒绝：未提供专用创建能力时，不能退回通用写入", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  await withReadSample(t, "render-markdown", async f => {
+    const { state, start } = activityHarness();
+    Object.assign(state, { file: f.scenario.open, shot: f.shot, panelOpen: false,
+      editor: "渲染场景\nfn main() -> i32 { return 42; }\nplain text stays plain\n甲项\n嵌套一",
+      extra: '- [42] AXStaticText = "分隔线"' });
+    const cu = await start(f.scenario, f);
+    await assert.rejects(runScenario({ cu, pid: cu.pid, evidence: f.evidence, repoRoot: repoRoot(),
+      sessionInput: f.plan, verifySession: f.verify }, f.scenario), /没有创建样本的权限/);
+    await assert.rejects(readFile(path.join(f.vault, f.plan.sibling)), { code: "ENOENT" });
+    assert.deepEqual(state.calls, ["2"]);
+  });
 });
 
 test("核心渲染：只在原步骤创建独占样本，原件和第二份文档逐一核对", async t => {

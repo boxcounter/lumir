@@ -278,9 +278,9 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
     }
     // 节点索引仅属于最近一次观察。两个并行调用不能共享这次快照或都通过单次动作检查。
     let inFlight = false;
-    function safe(action) {
+    function safe(action, { cleanup = false } = {}) {
       return async (...args) => {
-        if (failure) throw failure;
+        if (failure && !(cleanup && beforeInputStop?.error === failure)) throw failure;
         if (inFlight) stop(new InfraError("会话操作尚未结束，不允许并发操作"));
         inFlight = true;
         try {
@@ -624,16 +624,12 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
           }
           requireState(false, "该场景不支持此快捷键");
         }),
-        async close() {
-          try {
-            if (!failure) requireState(pending === null && !choosing && !movingTo, "输入或切库尚未收口，保留现场");
-            if (readOnly && !failure) requireState(sent === messages.length && (!stopAfter || stoppedRound),
-              "只读提问未完成，保留现场");
-            await close(verifyEmpty, sourceText);
-          } catch (e) {
-            stop(e);
-          }
-        },
+        close: safe(async () => {
+          if (!failure) requireState(pending === null && !choosing && !movingTo, "输入或切库尚未收口，保留现场");
+          if (readOnly && !failure) requireState(sent === messages.length && (!stopAfter || stoppedRound),
+            "只读提问未完成，保留现场");
+          await close(verifyEmpty, sourceText);
+        }, { cleanup: true }),
       };
     }
 
@@ -666,7 +662,7 @@ export function sessionDriver({ cua, toolVersion, ToolCallError }) {
         requireState(focused(nodes).value.split(input).length === 2, "输入未按预期落地");
         return dispatched(chord, await app.pressKey("s", [chord === "cmd+s" ? "command" : "control"]));
       }),
-      close,
+      close: safe(() => close()),
     };
   }
   // 不提供 installed：该宿主不能承诺开始时刻或关闭用户原有窗口的权限。
