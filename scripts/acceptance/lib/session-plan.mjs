@@ -35,6 +35,10 @@ const reviewed = new Map([
   ["1304-harness-message-action-row-dec16", readPlan("9a6e274b750bb8ac", "harness-mock-stream.json", "6b4f34149746e901", { stopAfter: 3, sends: 3 })],
   ["166-harness-auto-title-off", readPlan("def076d67842ee29", "harness-mock-title-initial.json", "930f5e538b8e12a6", { namingOff: true })],
   ["993-harness-plan-progress-dec16", readPlan("032c19d9032417bc", "harness-mock-update-plan.json", "1540b42878472f99")],
+  ["18-vault-session-restore", { fingerprint: "0dec49c95d4502e7", focusOnly: false, readOnly: true, observeOnly: true,
+    restorePanes: 1, inputs: Object.freeze({ "tabs-a.md": "8746f2c7e54c1991", "tabs-b.md": "8c0cc9e55180d2e2" }) }],
+  ["80-pane-session-restore", { fingerprint: "12c8cd230293eab9", focusOnly: false, readOnly: true, observeOnly: true,
+    restorePanes: 2, inputs: Object.freeze({ "tabs-a.md": "8746f2c7e54c1991", "tabs-b.md": "8c0cc9e55180d2e2" }) }],
   ["34-restyle-theme-skeleton", { fingerprint: "196fa163239c364c", focusOnly: false, readOnly: true, observeOnly: true,
     theme: "eink", inputs: Object.freeze({ "keys.md": "c44452396e046516" }) }],
   ["render-table-degrade", { fingerprint: "9e40b291b254667c", focusOnly: false, readOnly: true, observeOnly: true,
@@ -87,7 +91,8 @@ export async function sessionActionPolicy(scenario) {
   const original = await loadScenario(file);
   sessionPlan(id, file);
   if (!isDeepStrictEqual(original, scenario)) throw new InfraError("操作与已审场景不符");
-  if (allowed.observeOnly) return Object.freeze({ observeOnly: true, open: original.open, marker: original.marker, theme: allowed.theme });
+  if (allowed.observeOnly) return Object.freeze({ observeOnly: true, open: original.open, marker: original.marker,
+    theme: allowed.theme, restorePanes: allowed.restorePanes });
   const messages = original.steps.filter(s => s.do === "typeInNode").map(s => s.text);
   if (allowed.readOnly && (messages.length !== allowed.sends || messages.some(m => !m))) {
     throw new InfraError("只读提问数不符合受审顺序");

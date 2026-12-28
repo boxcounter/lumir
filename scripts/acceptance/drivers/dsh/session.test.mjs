@@ -169,7 +169,7 @@ test("会话：脏文档不自动退出，更不能点放弃", async () => {
 });
 
 // 用本地替身检查真实场景 → 会话适配器 → 原断言。无原生权限，不生成正式运行记录。
-test("两项原场景经会话驱动运行：丢失保存反馈时相同派发回执也不能通过", async (t) => {
+test("两项原场景经会话驱动运行：丢失保存或重载反馈时相同派发回执也不能通过", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "session-predicate-"));
   const saved = { vault: process.env.LUMIR_ACCEPTANCE_VAULT, results: process.env.LUMIR_ACCEPTANCE_RESULTS };
   t.after(async () => {
@@ -187,7 +187,7 @@ test("两项原场景经会话驱动运行：丢失保存反馈时相同派发�
   await writeFile(path.join(root, "env/lumir/config.json"), "{}");
   const image = path.join(root, "sample.webp");
   await writeFile(image, "RIFF0000WEBP-test-double");
-  for (const [id, noToast] of [["09b-keys-config", false], ["07c-external-reload", false], ["09b-keys-config", true]]) {
+  for (const [id, noToast] of ["09b-keys-config", "07c-external-reload"].flatMap(k => [[k, false], [k, true]])) {
     const { scenario: real, plan } = await sessionScenario(id);
     const { state, start } = harness();
     state.shot = image;
@@ -196,7 +196,7 @@ test("两项原场景经会话驱动运行：丢失保存反馈时相同派发�
       if (plan.focusOnly) return !noToast && state.calls.some((c) => c[0] === "control") ? "已保存" : "";
       const text = await readFile(path.join(vault, real.open), "utf8");
       state.text = text.trim().replaceAll("\n", " ");
-      return text.includes("只存在于磁盘") ? "自动重载" : "";
+      return !noToast && text.includes("只存在于磁盘") ? "自动重载" : "";
     };
     await writeFile(path.join(vault, real.open), state.text);
     const cu = await start(real);
@@ -206,7 +206,7 @@ test("两项原场景经会话驱动运行：丢失保存反馈时相同派发�
     await cu.close();
     assert.equal(result.status, noToast ? "FAIL" : "PASS", JSON.stringify(result.records));
     assert.equal(result.records.filter(r => r.kind === "assert").length, 6);
-    if (noToast) assert.match(evidence.failures[0].label, /重绑后/);
+    if (noToast) assert.match(evidence.failures[0].label, plan.focusOnly ? /重绑后/ : /自动重载反馈/);
     assert.deepEqual(state.calls, plan.focusOnly ? ["2", "3", "KEYSCFG", ["command", "s"], ["control", "s"], "quit"] : ["2", "quit"]);
   }
 });
@@ -979,6 +979,7 @@ async function withReadSample(t, id, body) {
   const { switchEnv, restoreEnv, withSessionFixtureImpl } = await import("../../lib/session-fixture.mjs");
   const { sessionGuards } = await import("../../lib/session-plan.mjs");
   const { assertSafeTargets, copyFixture, writeConfig } = await import("../../lib/app.mjs");
+  const { prepareSeed } = await import("../../lib/app.mjs?session");
   const { lstat, realpath } = await import("node:fs/promises");
   const { scenario, plan } = await sessionScenario(id);
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "isolated-session-")));
@@ -992,10 +993,12 @@ async function withReadSample(t, id, body) {
   const events = [];
   const where = { ...fixture, sessionRoot, scenario };
   const before = process.env.LUMIR_ACCEPTANCE_RESULTS;
+  let afterRead;
   let result;
   try {
     result = await withSessionFixtureImpl(where, async f => {
-      const guards = sessionGuards(f, scenario);
+      const active = f.boundScenario ?? scenario;
+      const guards = sessionGuards(f, active);
       const dir = path.join(f.env, "lumir");
       const cfg = JSON.parse(await readFile(path.join(dir, "config.json"), "utf8"));
       if (plan.observeOnly) assert.equal(cfg.harness, undefined);
@@ -1007,20 +1010,28 @@ async function withReadSample(t, id, body) {
       await mkdir(path.dirname(log), { recursive: true });
       const evidence = new Evidence(f.results);
       const run = async cu => {
-        const report = await runScenario({ ...guards, cu, pid: cu.pid, evidence, repoRoot: repoRoot(), sessionInput: plan }, scenario);
+        const report = await runScenario({ ...guards, cu, pid: cu.pid, evidence, repoRoot: repoRoot(), sessionInput: plan }, active);
         await guards.verifySession({ completed: report.status === "PASS" });
         await cu.close();
         await guards.verifySession();
         assert.equal(report.records.filter(r => r.kind === "assert").length, scenario.steps.flatMap(s => s.expect ?? []).length);
         return report;
       };
-      return body({ ...f, verify: guards.verifySession, scenario, plan, log, shot, run, evidence });
+      return body({ ...f, verify: guards.verifySession, scenario: active, plan, log, shot, run, evidence,
+        afterLogRead: callback => { afterRead = callback; } });
     }, {
       acquireLock: () => events.push("lock"), releaseLock: () => { events.push("unlock"); return true; },
       takeoverToken: () => ({ verify() {}, restore() { events.push("restore"); } }),
       verifyStillOwned: async () => true, assertSessionBundle() {}, mkdtempVault: () => vault,
       mkdirp: d => mkdir(d, { recursive: true }),
-      switchEnv, restoreEnv, lstat, readFile, assertSafeTargets, copyFixture, writeConfig,
+      switchEnv, restoreEnv, lstat, assertSafeTargets, copyFixture, writeConfig, prepareSeed,
+      async readFile(file, ...args) {
+        const bytes = await readFile(file, ...args);
+        if (afterRead && file.endsWith(".jsonl")) {
+          const callback = afterRead; afterRead = undefined; await callback();
+        }
+        return bytes;
+      },
     });
   } finally {
     assert.deepEqual(events, ["lock", "restore", "unlock"]);
@@ -1473,6 +1484,95 @@ test("三轮操作行：每一轮须独立完成，前序不能覆写，停止�
       }
       await assert.rejects(cu.close(), InfraError);
       assert.ok(!state.calls.includes("quit") && !state.calls.includes("8"));
+    });
+  }
+});
+
+test("普通轮迟到：前两轮各允许一个匹配的收尾响应，缺失或额外请求不得进入下一轮", async t => {
+  for (const fault of ["none", "wrong", "missing", "extra"]) {
+    await withReadSample(t, "1304-harness-message-action-row-dec16", async f => {
+      const { state, start } = activityHarness();
+      const { responses: [reply] } = JSON.parse(await readFile(f.scenario.config.harness.fixture, "utf8"));
+      const editor = await readFile(path.join(f.vault, f.scenario.open), "utf8");
+      Object.assign(state, { editor, lineCount: editor.split("\n").length, panelOpen: false });
+      state.onToggle = () => { state.panelOpen = true; };
+      const prompts = f.scenario.steps.filter(s => s.do === "typeInNode").map(s => s.text);
+      const cu = await start(f.scenario, f);
+      await cu.click(cu.pid, { index: 2 });
+      await cu.pressKey(cu.pid, "cmd+shift+a");
+      await cu.typeText(cu.pid, prompts[0]);
+      await cu.pressKey(cu.pid, "enter");
+      const header = { kind: "session_open", session_id: "synthetic", vault_root: f.vault, opened_from: "new", provider: "mock" };
+      await writeFile(f.log, transcript([header]));
+      for (const prompt of prompts.slice(1)) {
+        await writeFile(f.log, transcript([{ kind: "llm_request" }]), { flag: "a" });
+        if (fault !== "missing") f.afterLogRead(async () => {
+          const rows = [{ kind: "llm_response", text: fault === "wrong" ? "other" : reply.text }];
+          if (fault === "extra") rows.push({ kind: "llm_request" });
+          await writeFile(f.log, transcript(rows), { flag: "a" });
+        });
+        if (fault !== "none") {
+          await assert.rejects(cu.typeText(cu.pid, prompt), InfraError);
+          assert.equal(state.calls.includes(prompt), false);
+          await assert.rejects(cu.close(), InfraError);
+          return;
+        }
+        await cu.typeText(cu.pid, prompt);
+        await cu.pressKey(cu.pid, "enter");
+      }
+      assert.equal(state.calls.filter(x => x[0] === "enter").length, 3);
+      state.running = true;
+      await cu.state(cu.pid);
+      state.onStop = () => { state.running = false; };
+      await cu.click(cu.pid, { index: 8 });
+      await cu.close();
+    });
+  }
+});
+
+test("启动恢复：只读回本轮两个标签，保留激活、双栏及回写判据，不能点击", async t => {
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => schedule(fn, Math.min(ms, 1), ...args));
+  for (const id of ["18-vault-session-restore", "80-pane-session-restore"]) {
+    for (const fault of ["none", "business", "foreign", "swapped", "extra"]) await withReadSample(t, id, async f => {
+      const { state, start } = activityHarness();
+      const { scenario, plan, env, vault } = f;
+      const split = plan.restorePanes === 2;
+      assert.equal(scenario.seed.registry[0].path, vault);
+      const root = path.join(env, "lumir");
+      const registry = path.join(root, "vault-registry/acc-a.json");
+      const session = path.join(root, "vault-sessions/acc-a.json");
+      assert.equal(JSON.parse(await readFile(registry, "utf8")).path, vault);
+      const initial = JSON.parse(await readFile(session, "utf8"));
+      assert.equal(initial.version, split ? 2 : 1);
+      if (split) assert.deepEqual(initial.panes, scenario.seed.sessions["acc-a"].panes);
+      else assert.equal(initial.active, "tabs-b.md");
+      const name = split ? "tabs-a.md" : "tabs-b.md";
+      const editor = await readFile(path.join(vault, name), "utf8");
+      Object.assign(state, { editor, vault: path.basename(vault), shot: f.shot, file: name, panelOpen: false });
+      const second = await readFile(path.join(vault, "tabs-b.md"), "utf8");
+      state.rows = () => ['- [38] AXButton "关闭 tabs-a.md"', '- [39] AXButton "关闭 tabs-b.md"',
+        ...(split ? ['- [40] AXSplitter "分隔条"', `- [41] AXTextArea = ${JSON.stringify(second)}`] : []),
+        ...(!split && fault === "business" ? ['- [42] AXStaticText = "知识链接"'] : [])];
+      const cu = await start(scenario, f);
+      for (const key of ["click", "typeText", "pressKey", "focusEditor"]) assert.equal(cu[key], undefined);
+      if (fault === "foreign") await writeFile(registry, JSON.stringify({ id: "acc-a", path: path.dirname(vault) }));
+      if (fault === "swapped") await writeFile(path.join(vault, "tabs-b.md"), editor + "!");
+      if (fault === "extra") await writeFile(session, JSON.stringify({ version: 1, tabs: ["unexpected.md"] }));
+      if (fault === "none" || fault === "business") {
+        if (fault === "business" && split) {
+          initial.panes[1].tabs.unshift(initial.panes[0].tabs.pop());
+          await writeFile(session, JSON.stringify(initial, null, 2));
+        }
+        const result = await f.run(cu);
+        assert.equal(result.status, fault === "none" ? "PASS" : "FAIL", JSON.stringify(result.records.filter(r => !r.ok)));
+        if (fault === "business") assert.match(result.records.find(r => r.kind === "assert" && !r.ok).label, /空 pane|引导/);
+        assert.deepEqual(state.calls, ["quit"]);
+      } else {
+        await assert.rejects(cu.state(cu.pid), /注册身份|合成笔记|未受审的标签/);
+        await assert.rejects(cu.close(), InfraError);
+        assert.deepEqual(state.calls, []);
+      }
     });
   }
 });

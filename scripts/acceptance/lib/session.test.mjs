@@ -121,8 +121,9 @@ test("只读笔记：精确候选清单，固定场景、回复和合成笔记�
   assert.deepEqual([...sessionIds].sort(), ["07c-external-reload", "09b-keys-config",
     "103-harness-tool-order", "104-harness-stop-immediacy", "105-harness-wire-retention",
     "1304-harness-message-action-row-dec16", "1306-harness-round-single-block-dec17", "166-harness-auto-title-off",
-    "252-harness-activity-presence", "253-harness-vault-activity", "34-restyle-theme-skeleton",
-    id, "875-harness-markdown-bold", "879-harness-stream-boundary-newline", "88-harness-turn-abort",
+    "18-vault-session-restore", "252-harness-activity-presence", "253-harness-vault-activity",
+    "34-restyle-theme-skeleton", id, "80-pane-session-restore",
+    "875-harness-markdown-bold", "879-harness-stream-boundary-newline", "88-harness-turn-abort",
     "914-harness-anthropic-reasoning-roundtrip", "94-harness-thinking-absent", "97-harness-stream-visible",
     "993-harness-plan-progress-dec16", "render-table-degrade"]);
   await assert.rejects(sessionScenario("104-harness-thinking-tool-order"), /未支持/);
@@ -197,6 +198,7 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
     ["88-harness-turn-abort", 7, 15], ["97-harness-stream-visible", 7, 16],
     ["914-harness-anthropic-reasoning-roundtrip", 8, 9],
     ["34-restyle-theme-skeleton", 6, 18], ["166-harness-auto-title-off", 5, 6],
+    ["18-vault-session-restore", 1, 7], ["80-pane-session-restore", 2, 9],
     ["993-harness-plan-progress-dec16", 4, 5], ["1304-harness-message-action-row-dec16", 14, 18],
   ]) {
     const { scenario: s, plan } = await sessionScenario(id);
@@ -205,7 +207,12 @@ test("单库扩展：每项固定原件与合成输入，不继承其它场景�
     assert.equal(s.steps.length, steps);
     assert.equal(s.steps.flatMap(step => step.expect ?? []).length, checks);
     assert.equal(policy.switchAfter, undefined);
-    if (id === "render-table-degrade" || id === "34-restyle-theme-skeleton") {
+    if (id === "18-vault-session-restore" || id === "80-pane-session-restore") {
+      assert.equal(policy.observeOnly, true);
+      assert.equal(policy.restorePanes, id === "18-vault-session-restore" ? 1 : 2);
+      assert.equal(policy.open, undefined);
+      assert.ok(s.steps.every(step => ["waitFor", "sleep"].includes(step.do)));
+    } else if (id === "render-table-degrade" || id === "34-restyle-theme-skeleton") {
       assert.equal(policy.observeOnly, true);
       assert.equal(policy.messages, undefined);
       assert.ok(s.steps.every(step => !step.do || ["record", "settle"].includes(step.do)));

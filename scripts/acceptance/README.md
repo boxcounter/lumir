@@ -235,6 +235,7 @@ computer use 能力翻译成套件的 8 个工具（`list_apps` / `get_app_state
 |---|---|
 | `render-table-degrade` | 只打开一次合成表格，核对显示、源文件与退出；不激活编辑器、不输入。 |
 | `34-restyle-theme-skeleton` | 仅在独立合成子库使用原主题，观察骨架并检查配置、文档内容和修改时间。 |
+| `18-vault-session-restore`、`80-pane-session-restore` | 只按本次私有资料库的注册及两个合成文件恢复标签或分栏；不提供点击、编辑、按键或切库操作。 |
 | `71-harness-tool-loop-read`、`103-harness-tool-order`、`105-harness-wire-retention`、`1306-harness-round-single-block-dec17` | 一次提问，模拟工具只读本次唯一笔记。分别保留完整回送、显示次序、留存和单块判据，不互相替代。 |
 | `104-harness-stop-immediacy` | 第一轮停止一次，在原中断记录得到确认后允许第二个问题；不得在第二轮停止。被取消轮不得回送，第二轮按原件核对完整回送。 |
 | `94-harness-thinking-absent`、`875-harness-markdown-bold`、`879-harness-stream-boundary-newline` | 仅一次提问，模拟回复无工具。保留中间帧、终态及原时间限制。 |

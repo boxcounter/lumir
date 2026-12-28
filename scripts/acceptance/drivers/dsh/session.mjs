@@ -332,6 +332,16 @@ export function sessionDriver({ cua, toolVersion }) {
       throw new InfraError("未证实正常退出，不强制终止");
     }
 
+    if (policy?.restorePanes) {
+      // 由应用自行恢复，连打开动作都不提供。只在原宿主确认合成文档后正常退出。
+      function verifyRestored(nodes) {
+        const editors = nodes.filter(n => n.role === "AXTextArea");
+        requireState(editors.length === policy.restorePanes && editors.every(n => /标签场景 [AB]/.test(n.value ?? "")),
+          "未确认恢复后的合成标签");
+      }
+      return { pid, driverLabel: driver, state: safe(observe), close: safe(() => close(verifyRestored)) };
+    }
+
     if (observation) {
       // 渲染后的编辑器文本不等于表格源码。原件全文由隔离守卫另核。
       let opened = false;
@@ -375,6 +385,12 @@ export function sessionDriver({ cua, toolVersion }) {
       let sent = 0;
       let pending = null;
       let stoppedRound = false;
+      // 等待留存只能发生在读取本轮操作目标之前，不能拿等待前的窗口、焦点或授权派发。
+      async function beforeNextInput() {
+        if (readOnly && sent > 0 && sent < messages.length && (sent !== stopAfter || stoppedRound)) {
+          await verify({ beforeTurn: sent });
+        }
+      }
       function requireTurn() {
         if (pair) requireState(crossings === switchAfter.filter(n => n <= sent).length, "当前轮次还未完成预定的切换");
         if (readOnly) requireState(revealed && sent < messages.length && pending === null &&
@@ -435,6 +451,7 @@ export function sessionDriver({ cua, toolVersion }) {
         pid, driverLabel: driver, state: safe(observe),
         click: safe(async (target, { index } = {}) => {
           const prior = previous;
+          if (prior?.some(n => n.index === index && n.role === "AXTextArea")) await beforeNextInput();
           const { nodes } = await observe(target);
           requireState(Number.isInteger(index) && index >= 0, "缺少索引目标");
           const node = nodes.find((n) => n.index === index);
@@ -487,6 +504,7 @@ export function sessionDriver({ cua, toolVersion }) {
           if (readOnly) requireState(options && Object.keys(options).every(k => k === "index"), "不允许其他输入选项");
           requireTurn();
           requirePrimary();
+          await beforeNextInput();
           const prior = previous;
           const { nodes, singleWindow } = await observe(target);
           requireIdle(nodes);

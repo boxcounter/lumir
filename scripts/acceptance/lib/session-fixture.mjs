@@ -36,12 +36,14 @@ import {
   assertSafeTargets,
   copyFixture,
   fixturesDir,
-  prepareSeed,
   REGISTRY_DIR,
   readBundleId,
   writeConfig,
 } from "./app.mjs";
 import { NO_STARTUP_FOCUS_ENV } from "./delivery.mjs";
+// prepareSeed 会记住会话起点，独立模块实例避免混入独立入口的重启账。
+import { prepareSeed } from "./app.mjs?session";
+import { waitUntil } from "./drive.mjs";
 import { loadScenario } from "./execute.mjs?session";
 import { isReadOnlyScenario, sessionActionPolicy, sessionPlan } from "./session-plan.mjs";
 import { scenarioFingerprint } from "./lanes.mjs";
@@ -61,6 +63,13 @@ async function sessionFixturePlan(scenario) {
   if (isReadOnlyScenario(scenario?.id)) {
     // 重读受审原件、比较全部字段。动作许可和夹具名不取自调用方。
     const policy = await sessionActionPolicy(scenario);
+    if (policy.restorePanes) {
+      if (scenario.config || scenario.open || !isDeepStrictEqual(scenario.fixtures, ["tabs-a.md", "tabs-b.md"])) {
+        throw new InfraError("只恢复受审的两份标签");
+      }
+      return { config: {}, files: [...scenario.fixtures], readOnly: true, observeOnly: true,
+        restore: true, namedVault: true };
+    }
     if (policy.observeOnly) {
       const config = policy.theme ? { theme: policy.theme } : undefined;
       if (!isDeepStrictEqual(scenario.config, config) || scenario.seed || !isDeepStrictEqual(scenario.fixtures, [policy.open])) {
@@ -174,42 +183,66 @@ function onlyFirstMockTitleAppended(before, after) {
 }
 
 // 旧的预检对象在进程环境切换前解析，绝不能拿它的 $vault / $vault2 写注册表。
-async function bindVaultPair(scenario, vault, secondVault, env, deps) {
+async function bindSeed(scenario, vault, secondVault, env, deps) {
   const file = path.join(repoRoot(), "scripts/acceptance/scenarios", `${scenario.id}.md`);
   sessionPlan(scenario.id, file);
   const bound = await loadScenario(file);
   sessionPlan(scenario.id, file);
+  const restore = secondVault === undefined;
   const rows = bound.seed?.registry;
+  const expectedVaults = restore ? [vault] : [vault, secondVault];
+  const expectedSeedKeys = restore ? ["registry", "sessions"] : ["registry"];
   if (bound.id !== scenario.id || !isDeepStrictEqual(bound.config, scenario.config) ||
-      Object.keys(bound.seed ?? {}).length !== 1 || rows?.length !== 2 ||
-      rows[0].id !== "acc-a" || rows[0].path !== vault || rows[1].id !== "acc-b" || rows[1].path !== secondVault) {
-    throw new InfraError("双库场景未绑定本次资料库，拒绝写入注册表");
+      !isDeepStrictEqual(Object.keys(bound.seed ?? {}).sort(), expectedSeedKeys) ||
+      rows?.length !== expectedVaults.length || expectedVaults.some((root, i) =>
+        rows[i]?.id !== (i ? "acc-b" : "acc-a") || rows[i]?.path !== root)) {
+    throw new InfraError("场景未绑定本次资料库，拒绝写入注册表");
   }
+  // 只有重读且经指纹核实的原始会话才可预置。每次确认注册和回写仍在本轮目录内。
+  if (restore && (!isDeepStrictEqual(bound.seed.sessions, scenario.seed.sessions) ||
+      !isDeepStrictEqual(Object.keys(bound.seed.sessions), ["acc-a"]))) throw new InfraError("未受审的启动会话");
   await deps.prepareSeed(bound.seed);
   const dir = path.join(env, "lumir", REGISTRY_DIR);
-  const roots = await Promise.all([vault, secondVault, dir].map(async file => {
+  const sessions = path.join(env, "lumir", "vault-sessions");
+  const roots = await Promise.all([...expectedVaults, dir, ...(restore ? [sessions] : [])].map(async file => {
     const stat = await lstatP(file);
-    if (!stat.isDirectory() || await realpath(file) !== file) throw new InfraError("双库目录不是独立规范目录");
+    if (!stat.isDirectory() || await realpath(file) !== file) throw new InfraError("预置目录不是独立规范目录");
     return { file, dev: stat.dev, ino: stat.ino };
   }));
-  async function verifyPair() {
+  async function verifyRegistry() {
     for (const { file, dev, ino } of roots) {
       const stat = await lstatP(file);
       if (!stat.isDirectory() || stat.dev !== dev || stat.ino !== ino || await realpath(file) !== file) {
-        throw new InfraError("双库目录已被替换");
+        throw new InfraError("预置目录已被替换");
       }
     }
     const entries = (await readdir(dir)).filter(name => name.endsWith(".json"));
-    if (entries.length !== rows.length) throw new InfraError("双库注册表出现未知或缺失条目");
+    if (entries.length !== rows.length) throw new InfraError("资料库注册表出现未知或缺失条目");
     for (const row of rows) {
       const file = path.join(dir, `${row.id}.json`);
-      if (!(await lstatP(file)).isFile()) throw new InfraError("注册项非普通文件");
+      const stat = await lstatP(file);
+      if (!stat.isFile() || stat.nlink !== 1) throw new InfraError("注册项非普通文件");
       const current = JSON.parse(await readFileP(file, "utf8"));
-      if (current.id !== row.id || current.path !== row.path) throw new InfraError("双库注册身份或路径不匹配");
+      if (current.id !== row.id || current.path !== row.path) throw new InfraError("资料库注册身份或路径不匹配");
+    }
+    if (restore) {
+      const file = path.join(sessions, "acc-a.json");
+      const stat = await lstatP(file);
+      if (!stat.isFile() || stat.nlink !== 1 || await realpath(file) !== file ||
+          !isDeepStrictEqual((await readdir(sessions)).filter(n => n.endsWith(".json")), ["acc-a.json"])) {
+        throw new InfraError("恢复会话不属于唯一预置库");
+      }
+      const data = JSON.parse(await readFileP(file, "utf8"));
+      const panes = data.version === 1 ? [data] : data.version === 2 ? data.panes : null;
+      const allowed = name => bound.fixtures.includes(name);
+      if (data.harness_pane || !Array.isArray(panes) || panes.some(p => !Array.isArray(p.tabs) ||
+          !p.tabs.every(allowed) || (p.active != null && !allowed(p.active)) || !(p.pinned ?? []).every(allowed))) {
+        throw new InfraError("恢复会话出现未受审的标签或面板");
+      }
     }
   }
-  await verifyPair();
-  return { bound, verifyPair };
+  await verifyRegistry();
+  return { bound, verifyRegistry };
 }
 
 /** 词法判「…/acceptance/env 或 …/acceptance/<run>/env」——config_dir（src-tauri/src/acceptance_isolation.rs）只接受这两种布局。 */
@@ -542,7 +575,7 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
   assertSessionBundleId(bundleId);
   // 非受审输入在拿锁、接管标记或更改环境前拒绝。
   const fixturePlan = await sessionFixturePlan(scenario);
-  const reviewedRead = fixturePlan.readOnly ? structuredClone(scenario) : null;
+  const original = fixturePlan.readOnly ? structuredClone(scenario) : null;
 
   const env = path.join(sessionRoot, "env");
   const results = path.join(sessionRoot, "results");
@@ -576,17 +609,21 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     await deps.mkdirp(env);
     await deps.mkdirp(path.join(env, "home"));
     await deps.mkdirp(results);
-    const pair = fixturePlan.pair ? await bindVaultPair(scenario, vault, secondVault, env, deps) : null;
     await deps.writeConfig({ mode: "md", language: "zh", ...fixturePlan.config });
     for (const f of fixturePlan.files) await deps.copyFixture(f);
+    const registry = fixturePlan.pair || fixturePlan.restore
+      ? await bindSeed(scenario, vault, fixturePlan.pair ? secondVault : undefined, env, deps) : null;
+    const active = registry?.bound ?? scenario;
+    const reviewedRead = original && structuredClone(active);
     // 不会编辑笔记的面板场景保留文件身份。纳秒级变更时间也须相同，
     // 不能只看文件内容相同；用 lstat，不跟随新出现的链接读取其内容。
-    const noteStamp = async () => {
-      const stat = await deps.lstat(path.join(vault, scenario.open), { bigint: true });
+    const noteStamp = async (name = scenario.open) => {
+      const stat = await deps.lstat(path.join(vault, name), { bigint: true });
       if (!stat.isFile() || stat.nlink !== 1n) throw new InfraError("合成笔记身份不符");
       return [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs];
     };
-    const initialNote = fixturePlan.config.harness || reviewedRead ? await noteStamp() : null;
+    const initialNotes = fixturePlan.config.harness || reviewedRead
+      ? await Promise.all(fixturePlan.files.map(name => noteStamp(name))) : null;
     let logIdentity = null;
     // 没有文件判据的界面场景，最后一帧可先于响应写盘。只认已读到请求的这一轮，
     // 不以宽泛的“仍在追加”豁免已冻结的文本或任何文件判据。
@@ -595,14 +632,18 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
     let verifiedPrefix;
     let completedTurns = 0;
     let checkedLog;
-    async function verifyReadOnly({ beforeFile = false, completed = false, closing = false } = {}) {
-      const { id, file, open } = reviewedRead;
-      if (!isDeepStrictEqual(scenario, reviewedRead)) throw new InfraError("只读场景在运行时已变");
+    async function verifyReadOnly({ beforeFile = false, beforeTurn = 0, completed = beforeTurn > 0, closing = false } = {}) {
+      const { id, file } = reviewedRead;
+      if (!isDeepStrictEqual(scenario, original) || !isDeepStrictEqual(active, reviewedRead)) {
+        throw new InfraError("只读场景在运行时已变");
+      }
       const { inputs } = sessionPlan(id, file);
-      const note = path.join(vault, open);
-      if (await realpath(vault) !== vault || !isDeepStrictEqual(await readdir(vault), [open]) ||
-          !isDeepStrictEqual(initialNote, await noteStamp()) || scenarioFingerprint(note) !== inputs[open]) {
+      if (await realpath(vault) !== vault || !isDeepStrictEqual((await readdir(vault)).sort(), [...fixturePlan.files].sort())) {
         throw new InfraError("合成笔记已变或含额外文件，保留现场");
+      }
+      for (const [i, name] of fixturePlan.files.entries()) {
+        if (!isDeepStrictEqual(initialNotes[i], await noteStamp(name)) ||
+            scenarioFingerprint(path.join(vault, name)) !== inputs[name]) throw new InfraError("合成笔记已变，保留现场");
       }
       const cfg = path.join(env, "lumir", "config.json");
       const stat = await deps.lstat(cfg);
@@ -641,7 +682,8 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
           else if (completed && checkedLog === undefined) throw new InfraError("未确认本轮会话留存");
         }
         if (visualOnly && completed && checkedLog === undefined && content) {
-          awaitingResponse = !fixturePlan.stopAfter && lastRecordedKind(content) === "llm_request";
+          const round = beforeTurn || fixturePlan.sends;
+          awaitingResponse = fixturePlan.stopAfter !== round && lastRecordedKind(content) === "llm_request";
         }
         if (beforeFile || completed || checkedLog !== undefined) checkedLog = content;
       }
@@ -675,11 +717,11 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
       if (editor !== await deps.readFile(path.join(fixturesDir(), scenario.open), "utf8")) {
         throw new InfraError("正文不是初始合成笔记，保留现场");
       }
-      if (!isDeepStrictEqual(initialNote, await noteStamp())) throw new InfraError("合成笔记已变，保留现场");
+      if (!isDeepStrictEqual(initialNotes[0], await noteStamp())) throw new InfraError("合成笔记已变，保留现场");
     };
     const verify = async options => {
       await tokenTakeover.verify();
-      if (pair) await pair.verifyPair();
+      if (registry) await registry.verifyRegistry();
       const owned = await deps.verifyStillOwned({
         tokenFile: deps.tokenFile,
         round: tokenTakeover.round,
@@ -694,13 +736,20 @@ export async function withSessionFixtureImpl({ appPath, bundleId, scenario, sess
       if (reviewedRead) {
         if (owned !== true) throw new InfraError("只读场景未证实本轮归属");
         await verifyReadOnly(options);
+        // 只等不可变前缀后的这一条正常响应；任何其他变化立即抛错。不重试桌面操作。
+        if (options?.beforeTurn && awaitingResponse) {
+          await waitUntil(async () => {
+            await verify();
+            return !awaitingResponse;
+          }, { timeoutMs: 400, everyMs: 25, label: "续问前的最终响应写入" });
+        }
       }
       return owned;
     };
     if (reviewedRead) await verify();
     return await body({ appPath, bundleId, vault, env, results, verify,
-      ...(initialNote && !fixturePlan.observeOnly && { verifyUnchangedNote }),
-      ...(pair && { secondVault, boundScenario: pair.bound }) });
+      ...(initialNotes && !fixturePlan.observeOnly && { verifyUnchangedNote }),
+      ...(registry && { boundScenario: registry.bound }), ...(fixturePlan.pair && { secondVault }) });
   } finally {
     // 嵌套 try/finally：每一步失败都不阻断后续——env 还原失败仍还 token，token 还原失败仍释放锁。
     try {
