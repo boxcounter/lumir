@@ -266,7 +266,7 @@
 | 726 | `726-harness-skill-hybrid-invocation` | Skill 混合调用：显式 refs 确定性注入 + 自动 skill_load 分控 + deny/非法 fail closed + 普通路径与草稿恢复 | core |
 | 727 | `727-harness-progress-tail` | 输出尾行：状态矩阵 / 工具先行 / 待批 / 停止 / 跨 vault 接管 / 空态与自动回合 detached | full |
 | 728 | `728-harness-lazy-restore-view` | 查看历史零写盘：标题与通知、同源重复点击、A→B→A、空源首次发送才发布 | full |
-| 729 | `729-harness-lazy-restore-current-busy` | 当前已发布文件直切：空闲与 busy 均成功，busy 切换另一历史被拒且零副作用 | full |
+| 729 | `729-harness-lazy-restore-current-busy` | 处理中切到另一历史会话照常成功：B 成为当前会话、A 后台跑完、无 harness_busy、零新增文件 | full |
 | 730 | `730-harness-lazy-restore-first-send` | 首次真实发送唯一发布：初始批次顺序、双击只受理一轮、源行再次发送形成第二分支 | full |
 | 731 | `731-harness-lazy-restore-publish-retry` | 首次发布失败不阻断对话：provider 后置失败入内存批次，权限恢复后显式重试同文件精确计数 | full |
 | 732 | `732-harness-lazy-restore-unpublished-guard` | 未发布批次守卫：发布仍失败拒绝切换与新会话；权限恢复后旧 pending 恰好发布一次再执行 | full |

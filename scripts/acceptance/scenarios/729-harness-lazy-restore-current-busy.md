@@ -2,7 +2,7 @@
 id: "729-harness-lazy-restore-current-busy"
 item: 729
 tier: full
-title: 当前已发布文件直切：空闲与 busy 均成功，busy 切换另一历史被拒且零副作用
+title: 处理中切到另一历史会话照常成功：B 成为当前会话、A 后台跑完、无 harness_busy、零新增文件
 open: harness-note.md
 marker: "HNL-ALPHA"
 config:
@@ -58,44 +58,79 @@ steps:
     waitFor:
       has: ["/AXMenuItem \\(查看乙/"]
     timeoutMs: 15000
-  - name: 点击另一历史 B（真正切换，应被拒）
-    do: clickInNode
-    target: { role: AXMenuItem, name: "查看乙" }
-  - name: 等 busy 错误
-    do: waitFor
-    waitFor:
-      has: ["对话正在处理中"]
-    timeoutMs: 10000
-    expect:
-      - label: 原 transcript 未丢
-        ax: { has: "BUSY-BASE" }
-      - label: busy 切换没有新增文件
-        glob: { dir: "env:harness/sessions", pattern: "\\.jsonl$", exact: 2 }
-  - name: busy 下再开浮层
-    do: click
-    target: { role: AXPopUpButton, name: "BUSY-ONE" }
-  - name: 等当前文件的历史行出现
-    do: waitFor
-    waitFor:
-      has: ["/AXMenuItem \\(BUSY-ONE/"]
-    timeoutMs: 15000
-  - name: 点击当前已发布文件（switched=false，应成功）
+  - name: 点击当前会话行 A（busy 下 switched=false 零副作用）
     do: clickInNode
     target: { role: AXMenuItem, name: "BUSY-ONE" }
-  - name: 当前项直切零副作用
-    do: settle
     expect:
-      - label: busy 错误仍只有前一步故意切 B 的一条，当前直切没有新增拒绝
-        ax: { count: { pattern: "对话正在处理中", exact: 1 } }
-      - label: 原 transcript 未重放或清空
-        ax: { has: "BUSY-BASE" }
-      - label: 不 fork、不新增文件
+      - label: 当前会话仍是 A（会话钮仍读「BUSY-ONE」）
+        ax: { has: "/AXPopUpButton \\(BUSY-ONE\\)/" }
+      - label: 点当前行零新增文件（仍只有 A、B 两份 JSONL）
         glob: { dir: "env:harness/sessions", pattern: "\\.jsonl$", exact: 2 }
-      - shot: 01-busy当前项直切
+      - label: A 的第二轮仍在途（停止钮在场，点击没有打断它）
+        ax: { has: "/AXButton \\(停止\\)/" }
+  - name: 再开历史浮层（点行即收浮层）
+    do: click
+    target: { role: AXPopUpButton, name: "BUSY-ONE" }
+  - name: 等 B 的历史行再次出现
+    do: waitFor
+    waitFor:
+      has: ["/AXMenuItem \\(查看乙/"]
+    timeoutMs: 15000
+  - name: 点击另一历史 B（处理中照常切换，不返回 harness_busy）
+    do: clickInNode
+    target: { role: AXMenuItem, name: "查看乙" }
+  - name: 等 B 成为当前会话
+    do: waitFor
+    waitFor:
+      has: ["/AXPopUpButton \\(查看乙\\)/", "乙回答"]
+    timeoutMs: 15000
+    expect:
+      - label: B 成为当前会话（会话钮读「查看乙」）
+        ax: { has: "/AXPopUpButton \\(查看乙\\)/" }
+      - label: B 的 transcript 已重建
+        ax: { has: "乙回答" }
+      - label: A 的旧 transcript 已替换（后台会话的事件不上屏）
+        ax: { not: "BUSY-BASE" }
+      - label: 切换没有 busy 错误行（跨会话不返回 harness_busy）
+        ax: { not: "对话正在处理中" }
+      - label: 切换零新增文件
+        glob: { dir: "env:harness/sessions", pattern: "\\.jsonl$", exact: 2 }
+      - shot: 01-busy切到B
+  - name: 等 A 在后台跑完（B 仍是当前会话）
+    do: waitForFile
+    waitForFile: { path: "env:harness/sessions/*/*.jsonl", has: "BUSY-SLOW" }
+    timeoutMs: 30000
+    expect:
+      - label: A 的第二轮在后台跑完并落盘（切走没有中断它）
+        file: { path: "env:harness/sessions/*/*.jsonl", has: "BUSY-SLOW" }
+      - label: 后台跑完期间 B 仍是当前会话
+        ax: { has: "/AXPopUpButton \\(查看乙\\)/" }
+      - label: 全程没有 busy 错误行
+        ax: { not: "对话正在处理中" }
+      - label: 仍零新增文件
+        glob: { dir: "env:harness/sessions", pattern: "\\.jsonl$", exact: 2 }
+      - shot: 02-A后台跑完
 ---
 
-# 729 —— 当前项 busy 直切
+# 729 —— 处理中点当前会话行与另一历史会话
 
-第二条 mock 响应延迟 30 秒（2026-12-29 真机修正：原先 12 秒，而「发送慢第二轮 → 等 busy → 开浮层 → 等历史行 → 点另一历史」
-这一串在真机上的 AX 读取约 0.7s 一次、累计已超过 12 秒，点下去时 busy 已经结束，切到 B 直接成功、
-「对话正在处理中」等不到）。busy 下点击另一历史必须报 `harness_busy`；点击当前文件则在 busy 判定之前按身份直切成功。
+第二条 mock 响应延迟 12 秒，撑开一个稳定的「处理中」窗口。busy 期间在会话浮层里先点**当前**会话行 A，
+再点另一份历史会话 B——spec「处理中切到另一历史会话照常成功」的两个 WHEN 都在本场景：
+
+- 点当前行 A：`switched=false` 且零副作用。可观测判据三条：会话钮仍读「BUSY-ONE」（当前会话仍是 A）、
+  会话目录仍只有 A、B 两份 JSONL（零新增）、停止钮仍在场（A 的第二轮没有被点击打断）。
+- 点另一历史 B：B **照常**成为当前会话，MUST NOT 返回 `harness_busy`；A 转为后台继续跑，第二轮的回答
+  在后台落盘（A 的会话文件里出现 `BUSY-SLOW`），全程零新增文件。
+
+历史口径（2026-12-09 之前）：busy 下切另一历史被拒，界面出现「对话正在处理中」。2026-12-16 的多会话
+spec 改成「切走不中断、跨会话不返回 `harness_busy`」（`openspec/specs/harness/spec.md` 的「处理中切到另一
+历史会话照常成功」与「同一 vault 内多会话并行」两条），本场景随之改写。
+
+## 已知边界
+
+- 点任何一行都会收起浮层（`src/harness-panel.ts` 的行点击处理先 `setSessPop(false)` 再 `resumeSession`），
+  所以点完当前行后要重开一次浮层、等 B 的行重新出现，再点 B。
+- busy 窗口只有 12 秒（fixture `harness-mock-lazy-busy.json` 的 `delay_ms`）。当前行那一步的「停止钮在场」
+  把「点当前行时 A 确实在处理中」钉成机器判据；B 的点击若落在窗口之外，B 那一段就不再是在 busy 下验的。
+- A 在后台跑完的判据读的是 A 的会话文件（`env:harness/sessions/*/*.jsonl` 取 mtime 最新一份，A 是本场
+  唯一被写入的文件）：切走期间 A 没有被中断 ⇒ 第二轮的 `llm_response` 照常落盘。

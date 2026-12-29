@@ -50,9 +50,9 @@ steps:
         ax: { has: "10% · 50%" }
       - shot: 01-控制行
 
-  - name: hover 读数（锚点 = 读数左邻的权限 chip；ctx 读数在 AX 里没有 bbox）
+  - name: hover 读数（锚点 = 读数右邻的「展开输入框」钮，左移 127px）
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
+    target: { anchor: { role: AXButton, name: "^展开输入框$" }, offsetX: -127 }
     expect:
       - label: 用量行在场 = 本步的「气泡翻开」正观测（M526 起 D463 tokens 形态 + M532 起 k/m 单位）
         ax: { has: "/上下文：已用\\s*12\\.7k\\s*\\/\\s*131k\\s*tokens（10%）/" }

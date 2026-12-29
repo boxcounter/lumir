@@ -6337,7 +6337,7 @@ test("do: simulateNotificationTap（动作级）：从台账取 request_id → �
 
 // ---------------------------------------------------------------------------
 // 场景 1333–1335（change add-cron-cross-vault-run-dec21 §6.3）新文件断言的反向必红实测（离线）。
-// 判定本体与真机同一条：file.jsonl → findJsonlRecord（字段序无关）、file.count → matcher + 行计数、
+// 判定本体与真机同一条：file.jsonl → findJsonlRecord（字段序无关）、file.count → matcher + 出现次数、
 // file.has → matcher 子串。逐条：正确合成输入判绿、必须让它 FAIL 的变异输入判红，两次读数进证据。
 // 全在 os.tmpdir() 下跑，不碰真机 / 验收 vault。
 // ---------------------------------------------------------------------------
@@ -6423,6 +6423,115 @@ test("反向必红 1335：cron_run_skipped(vault_unregistered)、零 started、�
     green: '{"tasks":{}}\n',
     red: '{"last_fired":"2026-12-21","tasks":{}}\n',
   });
+});
+
+// ---------------------------------------------------------------------------
+// `count` 的口径：整篇内容里的**出现次数**（1340 / 1341 / 1343 的被拒记录现场，2026-12-29 r2）。
+// 旧实现按行计数（`content.split("\n").filter((line) => m.test(line))`），跨行正则在任何单行上
+// 都不成立 ⇒ 恒 0，「等第 N 条被拒记录落记录」永远超时；同一份状态文件上的 `has` 变体（1338）成立。
+// 判据跑在**真实记录形态**上（serde pretty 的 cron-state.json），每条都配一个必须判红的反例。
+// ---------------------------------------------------------------------------
+
+/** 场景 1340 / 1341 / 1343 的 `waitForFile.count.pattern` 原文（测试逐字对齐场景文件）。 */
+const REJECTED_FAILURE_PATTERN =
+  '/"failure":\\s*\\{\\s*(?:"step":\\s*"start",\\s*"reason":\\s*"approval_required_for_script"|"reason":\\s*"approval_required_for_script",\\s*"step":\\s*"start")\\s*\\}/';
+
+/** cron-state.json 的真实形态：`runs` 按任务 id 分组，serde pretty（2 空格缩进）。 */
+function cronStateJson(runs) {
+  return `${JSON.stringify({ version: 2, tasks: { "acc-script": { last_fired: "2026-12-29 21:20" } }, runs: { "acc-script": runs } }, null, 2)}\n`;
+}
+
+const REJECTED_RUN = {
+  started_at: 1798550505725,
+  source: "manual",
+  status: "failed",
+  failure: { step: "start", reason: "approval_required_for_script" },
+};
+const COMPLETED_RUN = { started_at: 1798550505726, source: "manual", status: "completed", failure: null };
+
+test("反向必红 1340/1341/1343：被拒记录（跨行 failure 对象）按整篇内容数出现次数，缺记录 / 换原因码必须判红", async () => {
+  const root = tmpRoot("rr-1340-count");
+  useTmpEnv(root);
+  // 判据与场景文件同一份：三个场景的 waitForFile.count.pattern 逐字相等。
+  for (const file of ["1340-cron-script-hand-edit-net.md", "1341-cron-script-hand-edit-scope.md", "1343-cron-script-narrow-then-widen.md"]) {
+    const scenario = await loadScenario(path.join(repoRoot(), "scripts/acceptance/scenarios", file));
+    const waits = scenario.steps.filter((step) => step.do === "waitForFile" && step.waitForFile?.count !== undefined);
+    const rejectedWaits = waits.filter((step) => step.waitForFile.count.pattern === REJECTED_FAILURE_PATTERN);
+    assert.ok(rejectedWaits.length > 0, `${file} 应有以被拒记录为 count.pattern 的 waitForFile（判据与本测试同一份）`);
+    for (const step of rejectedWaits) {
+      assert.ok(Number.isInteger(step.waitForFile.count.exact) && step.waitForFile.count.exact >= 1, `${file} 的被拒记录 exact 应为正整数`);
+    }
+  }
+  // file.count：N 条被拒记录 ⇒ N 次；少一条必须判红。
+  await redGreen(root, "第 1 条被拒记录", { count: { pattern: REJECTED_FAILURE_PATTERN, exact: 1 } }, {
+    green: cronStateJson([REJECTED_RUN]),
+    red: cronStateJson([COMPLETED_RUN]),
+  });
+  await redGreen(root, "第 3 条被拒记录", { count: { pattern: REJECTED_FAILURE_PATTERN, exact: 3 } }, {
+    green: cronStateJson([REJECTED_RUN, REJECTED_RUN, REJECTED_RUN]),
+    red: cronStateJson([REJECTED_RUN, REJECTED_RUN]),
+  });
+  // 区分度：原因码换成 fingerprint_mismatch（1338 的被拒原因）必须判红。
+  await redGreen(root, "原因码不同", { count: { pattern: REJECTED_FAILURE_PATTERN, exact: 1 } }, {
+    green: cronStateJson([REJECTED_RUN]),
+    red: cronStateJson([{ ...REJECTED_RUN, failure: { step: "start", reason: "fingerprint_mismatch" } }]),
+  });
+  // 字段序 reason → step 也命中（模式里两种序都写了）。
+  const reversed = await drive(root, {
+    steps: [
+      { name: "写反序字段", do: "vaultWrite", file: "probe.jsonl", content: cronStateJson([{ ...REJECTED_RUN, failure: { reason: "approval_required_for_script", step: "start" } }]) },
+      { name: "反序字段", expect: [{ label: "反序字段", file: { path: "probe.jsonl", count: { pattern: REJECTED_FAILURE_PATTERN, exact: 1 } } }] },
+    ],
+  });
+  assert.equal(reversed.status, "PASS", `reason → step 的字段序也应命中，实际：${JSON.stringify(reversed.records)}`);
+
+  // waitForFile.count：同一条判据走等待路径；等不到的记录如实超时判红。
+  const hit = await drive(root, {
+    steps: [
+      { name: "写状态", do: "vaultWrite", file: "cron-state.json", content: cronStateJson([REJECTED_RUN, REJECTED_RUN]) },
+      { name: "等第 2 条被拒记录", do: "waitForFile", waitForFile: { path: "cron-state.json", count: { pattern: REJECTED_FAILURE_PATTERN, exact: 2 } }, timeoutMs: 2000 },
+    ],
+  });
+  assert.equal(hit.status, "PASS", `已落盘的两条被拒记录应立即成立，实际：${JSON.stringify(hit.records)}`);
+  const miss = await drive(root, {
+    steps: [
+      { name: "写只有成功记录的状态", do: "vaultWrite", file: "cron-state.json", content: cronStateJson([COMPLETED_RUN]) },
+      { name: "等不会来的被拒记录", do: "waitForFile", waitForFile: { path: "cron-state.json", count: { pattern: REJECTED_FAILURE_PATTERN, exact: 1 } }, timeoutMs: 300 },
+    ],
+  });
+  assert.equal(miss.status, "FAIL", "没有被拒记录时等待必须超时判红（不静默放过）");
+  const missFail = miss.records.find((r) => !r.ok && r.label.includes("等不会来的被拒记录"));
+  assert.ok(missFail, `应落一条动作 FAIL，实际：${JSON.stringify(miss.records)}`);
+  assert.match(missFail.detail ?? "", /超时/);
+});
+
+test("count 口径：单行判据与旧的按行计数同值（JSONL 一行一事件、行锚 ^…$ 仍按行），一行多次按出现次数算", async () => {
+  const root = tmpRoot("count-single-line");
+  useTmpEnv(root);
+  // JSONL 一行一事件：两条 started ⇒ 2（与按行计数同值）；换成 finished 必须判红。
+  await redGreen(root, "两条 started", { count: { pattern: '"event":"cron_run_started"', exact: 2 } }, {
+    green: cronLogLine({ event: "cron_run_started", task: "a" }) + cronLogLine({ event: "cron_run_started", task: "b" }),
+    red: cronLogLine({ event: "cron_run_started", task: "a" }) + cronLogLine({ event: "cron_run_finished", task: "a" }),
+  });
+  // README 的跨行保护写法（行锚）：两条 trigger ⇒ 2，result 行不算。
+  await redGreen(root, "两条 trigger（行锚）", { count: { pattern: '/^.*"event":"cron_notified".*"kind":"trigger".*$/', exact: 2 } }, {
+    green: cronLogLine({ event: "cron_notified", kind: "trigger", task: "a" }) + cronLogLine({ event: "cron_notified", kind: "result", task: "a" }) + cronLogLine({ event: "cron_notified", kind: "trigger", task: "b" }),
+    red: cronLogLine({ event: "cron_notified", kind: "trigger", task: "a" }) + cronLogLine({ event: "cron_notified", kind: "result", task: "a" }),
+  });
+  // exact: 0 仍是「全文一次都没出现」。
+  await redGreen(root, "零 started", { count: { pattern: '"event":"cron_run_started"', exact: 0 } }, {
+    green: cronLogLine({ event: "cron_run_finished", task: "a" }),
+    red: cronLogLine({ event: "cron_run_started", task: "a" }),
+  });
+  // 一行里出现两次 ⇒ 2（旧口径按行只算 1）：口径就是「出现次数」，不是「命中行数」。
+  const twice = await drive(root, {
+    steps: [
+      { name: "写一行两次", do: "vaultWrite", file: "twice.jsonl", content: '{"a":"X","b":"X"}\n' },
+      { name: "一行两次", expect: [{ label: "一行两次", file: { path: "twice.jsonl", count: { pattern: "X", exact: 2 } } }] },
+      { name: "一行两次按行数算就红", expect: [{ label: "一行两次按行数算就红", file: { path: "twice.jsonl", count: { pattern: "X", exact: 1 } } }] },
+    ],
+  });
+  assert.deepEqual(twice.records.map((r) => r.ok), [true, false], `一行两次应判 2 次、exact:1 应判红，实际：${JSON.stringify(twice.records)}`);
 });
 
 test("脚本结果通知沿用真投递，模拟点击必须打开任务列表且不能恢复会话", async () => {

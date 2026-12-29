@@ -55,7 +55,7 @@ steps:
   # 把「hover 读数 → 浮层翻出警示句」这条正观测从 chromium 镜像回真机（本场景此前的唯一盲区）。
   - name: hover 读数——警示句翻出（M370 的 hover 形态，真机正观测）
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
+    target: { anchor: { role: AXButton, name: "^展开输入框$" }, offsetX: -127 }
     expect:
       - label: 气泡翻出（第一行含义句 = 读数在场；M526 起 D463 tokens 形态 + M532 起 k/m 单位）
         ax: { has: "/上下文：已用\\s*118k\\s*\\/\\s*131k\\s*tokens（90%）/" }
@@ -93,8 +93,8 @@ XX% hover 时显示」）。入口三代沿革：常驻警示条（M346 前）�
 - **真机套件此前没有 hover 动词**（runner 的 step 集只有 click/keys 等）——hover 翻浮层的正观测
   原本归 chromium 视觉层（`tests/visual/scenes/m347-harness-composer.spec.ts` 用 playwright
   hover 断言浮层显隐）。**M443 补了 `do: hover`**（通道 = 已有验证的 `cgevent-click.swift`
-  mode 0 只投 `mouseMoved`；落点用 `target.anchor` 锚在读数左邻的权限 chip 上——ctx 读数在 AX 里
-  没有 bbox），本场景因此把那条正观测镜像了回来（末两步）。负向仍留着：常驻可见的警示文案在任何
+  mode 0 只投 `mouseMoved`；落点用 `target.anchor` 锚在读数右邻的「展开输入框」钮上、左移 127px；
+  早先锚在左邻的权限 chip 上，控件行多了视口 chip 后旧落点已不在读数上），本场景因此把那条正观测镜像了回来（末两步）。负向仍留着：常驻可见的警示文案在任何
   一代之后都不该出现（`not: "越过 85% 警示线"` + settle 复读）。
 - 「ⓘ 钮已移除」的回归守卫：`not: "上下文用量说明"`（D377 随钮退场、编号停用——串重现
   即说明旧入口回归）。未越线时的负观测归场景 76。

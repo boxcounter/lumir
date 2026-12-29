@@ -103,9 +103,9 @@ steps:
         ax: { has: "50% · 0%" }
       - shot: 02-首轮-控制行
 
-  - name: hover 读数（锚点 = 读数左邻的权限 chip：ctx 读数在 AX 里没有 bbox，见 README 的 hover 条）
+  - name: hover 读数（锚点 = 读数右邻的「展开输入框」钮，左移 127px 落在读数上）
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
+    target: { anchor: { role: AXButton, name: "^展开输入框$" }, offsetX: -127 }
     expect:
       - label: 气泡第一行 = 上下文已用/上限 tokens + 百分比（M526 起 D463 tokens 形态；M532 起 k/m 单位）
         ax: { has: "/上下文：已用\\s*65\\.5k\\s*\\/\\s*131k\\s*tokens（50%）/" }
@@ -155,7 +155,7 @@ steps:
 
   - name: hover 读数
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
+    target: { anchor: { role: AXButton, name: "^展开输入框$" }, offsetX: -127 }
     expect:
       - label: 命中率行 = 46%（与控制行同一个数，两条通道同源；M533 精简的 D465 只出百分比）
         ax: { has: "/缓存命中率\\s*（会话）\\s*：\\s*46%/" }
@@ -224,7 +224,7 @@ steps:
 
   - name: 恢复后 hover 读数
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
+    target: { anchor: { role: AXButton, name: "^展开输入框$" }, offsetX: -127 }
     expect:
       - label: 命中率行在恢复路径同样跟着快照回来（46% —— 与控制行同一个数；M533 精简的 D465 只出百分比）
         ax: { has: "/缓存命中率\\s*（会话）\\s*：\\s*46%/" }
@@ -263,10 +263,12 @@ change `harness-cache-metrics` 的第一条（裁决点 1 / 3 / 4 的 A 案）�
 - **负向断言都配正观测**：气泡里的「没有本回合行 / 没有成因句 / 没有写入行 / 已收起」几类负断言，
   各自在同一步先断含义行在场（`上下文：已用 65.5k / 131k tokens（50%）` /
   `缓存命中率（会话）：46%`），不用「读不到就当没有」（REVIEW.md 「读不到当成空」条）。
-- **hover 的落点**：ctx 读数在 AX 树里是**没有 bbox** 的 `AXStaticText`（WKWebView 对 inline-flex
-  里的裸 span 不给框），因此不能按节点定位；动作的 `target.anchor` 形态锚在它左邻的权限 chip
-  （有 bbox、位置随布局走）上，再向右偏移 24px 像素（控件行 gap 4px + 读数约 50px 宽，落点在
-  读数正中）。README「动作」表与「已知边界」的 hover 条有这条通道的来历与边界。
+- **hover 的落点**：`target.anchor` 锚在读数右邻的「展开输入框」钮上，`offsetX: -127`（像素，自锚点右缘起算）。
+  早先锚在左邻的权限 chip 上再右移 24px；控件行在权限 chip 与读数之间多了视口 chip（会话可见性
+  改动）之后，旧落点落在视口 chip 上、气泡不再翻出（2026-12-29 真机：七个气泡场景同时红，AX 与
+  像素读数都显示气泡没画）。读数节点自身在套件快照里仍没有 bbox（DSH 树里有 bounds，渲染层不给
+  static text 出框），所以改锚它**右邻**的「展开输入框」钮（有 bbox、位置固定），左移 127px 落在
+  读数中点。README「动作」表与「已知边界」的 hover 条有这条通道的来历与边界。
 - **气泡断言写成「换行容忍」的正则**（`\s*` 落在标点 / 分隔符处）：气泡宽 224px，长句必然折行，
   而 AX dump 里折行处会多出一个空白（对照现场：`展开或收起——发送时会携带上方显示的上下文，
   发送前可核对。 harness-note.md`）——写死逐字串会随折行位置随机假红。正则仍钉住「同一行

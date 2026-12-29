@@ -60,7 +60,7 @@ steps:
 
   - name: hover 读数——气泡翻出
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
+    target: { anchor: { role: AXButton, name: "^展开输入框$" }, offsetX: -127 }
     expect:
       - label: 第一行读数句在场（M526 / M532 的 tokens 形态）
         ax: { has: "/上下文：已用\\s*118k\\s*\\/\\s*131k\\s*tokens（90%）/" }
@@ -97,7 +97,8 @@ M698 实测（§3.2）：旧形态「定宽 224px + 只缩不放」下，越线�
 2.13 档首行 482px 折 3 行。本场景的长读数（118k/131k）在旧形态下折成 5 行、新形态 3 行。
 
 **覆盖边界（如实登记）**：气泡的**宽度与行数**在真机层不可直接量——WKWebView 的 AX 只给
-按钮 / 文本域 / 列表 / 分隔条这类节点 bbox，浮层组与 static text 都没有 bbox（本场景第一次
+按钮 / 文本域 / 列表 / 分隔条这类节点 bbox，浮层组与 static text 都没有 bbox（指气泡内的节点；
+控件行的 ctx 读数节点在 DSH 0.4.0-rc.1 下已有 bbox，hover 落点因此直接取它。本场景第一次
 运行的 AX dump 实证：`AXGroup` 与 `AXStaticText` 均无几何；首跑还踩到「pixel 复用 mode=ax
 快照、没有截图」的通道缺口，已按 geom 段的同一纪律修掉）。因此真机层守「hover 翻出、
 三段内容齐全、确实绘制、mouseleave 收起」四条；**宽度数字**由

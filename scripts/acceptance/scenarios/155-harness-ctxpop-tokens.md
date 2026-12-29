@@ -50,9 +50,9 @@ steps:
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_response".*"cached_tokens":100.*"input_tokens":1000.*$/' }
       - shot: 01-首轮-控制行
 
-  - name: hover 读数（锚点 = 读数左邻的权限 chip；ctx 读数在 AX 里没有 bbox，与场景 133 同锚）
+  - name: hover 读数（锚点同场景 133：读数右邻的「展开输入框」钮左移 127px）
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
+    target: { anchor: { role: AXButton, name: "^展开输入框$" }, offsetX: -127 }
     expect:
       - label: 气泡第一行 = 上下文已用/上限 tokens + 百分比（D463：1000 → 1k、131072 → 131k · 1%）
         ax: { has: "/上下文：已用\\s*1k\\s*\\/\\s*131k\\s*tokens（1%）/" }

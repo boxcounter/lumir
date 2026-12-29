@@ -2725,6 +2725,24 @@ function countOccurrences(value, pattern) {
   return p ? s.split(p).length - 1 : 0;
 }
 
+/** `file.count` / `waitForFile.count` 的唯一判定：`pattern` 在**整篇内容**里出现的次数。
+ *
+ *  口径与 `has` 同源（`countOccurrences` 与 `matcher` 同一套解析：裸串按子串、`/…/` 按正则且恒带
+ *  `m`，`^` / `$` 仍是行锚）。因此 JSONL 一行一事件时与「按行计数」同值；跨行正则（`\s` / `[^…]`
+ *  这类能吃掉换行的）只有整篇口径才数得到；一行里出现多次算多次；`exact: 0` 等价于「全文一次都没
+ *  出现」。
+ *
+ *  为什么不是按行计数：旧实现是 `content.split("\n").filter((line) => m.test(line)).length`——
+ *  跨行判据在任何单行上都不成立，计数恒为 0。2026-12-29 真机 r2：1340 / 1341 / 1343 的被拒记录
+ *  （pretty JSON 里的 `failure` 对象）因此在「等第 N 条被拒记录落记录」上超时（读数 count=0），
+ *  而同一份状态文件上的 `has` 变体（1338）成立。README 的 `count` 条按「计数」描述（一次误路由
+ *  让计数变 2），没有按行口径。
+ *
+ *  两处共用这一份——REVIEW.md「同一语义两处真源」条。 */
+function countContentMatches(content, pattern) {
+  return countOccurrences(content, pattern);
+}
+
 async function sha256(file) {
   return createHash("sha256").update(await readFile(file)).digest("hex").slice(0, 12);
 }
@@ -4107,18 +4125,19 @@ export async function runScenario(ctx, scenario) {
               : { ok: false, reason: `（mtime 未推进：${info.mtimeMs} vs ${base}）` };
           }
           case "count": {
-            // 行数计数（change add-cron-runtime-daemon §7.6）：日志是 JSONL 一行一事件，
-            // 「全程只有一条 cron_notified」这类判据只能按行数判，不能靠 has / not。
+            // 出现次数计数（见 `countContentMatches`）：pattern 在整篇内容里出现的次数。日志是
+            // JSONL 一行一事件时与旧的按行计数同值（「全程只有一条 cron_notified」这类判据靠它，
+            // 不能靠 has / not）；跨行判据（pretty JSON 的对象）也只有整篇口径数得到。
             const specCount = spec.count;
             if (content === undefined && contentErr === undefined) await readContent();
             if (contentErr) return { ok: false, reason: contentErr };
             const m = matcher(specCount.pattern);
-            const matches = content.split("\n").filter((line) => m.test(line)).length;
+            const matches = countContentMatches(content, specCount.pattern);
             return matches === specCount.exact
-              ? { ok: true, detail: `${m.show} 命中 ${matches} 行` }
+              ? { ok: true, detail: `${m.show} 命中 ${matches} 次` }
               : {
                   ok: false,
-                  reason: `（期望 ${m.show} 命中 ${specCount.exact} 行，实际 ${matches} 行）`,
+                  reason: `（期望 ${m.show} 命中 ${specCount.exact} 次，实际 ${matches} 次）`,
                 };
           }
           case "jsonl": {
@@ -5429,7 +5448,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       const count =
         spec.count === undefined
           ? null
-          : { m: matcher(spec.count.pattern), exact: spec.count.exact };
+          : { show: matcher(spec.count.pattern).show, pattern: spec.count.pattern, exact: spec.count.exact };
       const want = spec.jsonl ?? null;
       const timeoutMs = step.timeoutMs ?? 120_000;
       const deadline = Date.now() + timeoutMs;
@@ -5456,9 +5475,10 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
             detail.push(`changedSince ${base.sha256} -> ${info.sha256}=${ok}`);
           }
           if (ok && count !== null) {
-            const n = content.split("\n").filter((line) => count.m.test(line)).length;
+            // 与 `file.count` 同一份判定（`countContentMatches`）：整篇内容里的出现次数。
+            const n = countContentMatches(content, count.pattern);
             ok = n === count.exact;
-            detail.push(`count ${count.m.show}=${n}（期望 ${count.exact}）`);
+            detail.push(`count ${count.show}=${n}（期望 ${count.exact}）`);
           }
           if (ok && want !== null) {
             ok = findJsonlRecord(content, want) !== null;
