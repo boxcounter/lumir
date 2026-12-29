@@ -541,6 +541,10 @@ fn build_spec(
 }
 
 /// 把 stderr 里「Operation not permitted」行中的相对路径记号还原成 vault 下的绝对路径。
+/// 脚本 cwd 是 vault 根，shell 按原样报相对记号（实测形如
+/// `.lumir/scripts/a.sh: line 2: ../x: Operation not permitted`），而被拒路径判定只认绝对路径。
+/// 含 `..` 段的记号同样还原：`..` 交给 `canonicalize_lenient` 经已存在的祖先解析，落点是否在
+/// vault 内由 [`classify_denied`] 判。文件名里带 `..` 但没有 `..` 段的记号（`a..b.txt`）照旧不动。
 fn absolutize_stderr(stderr: &str, vault: &Path) -> String {
     stderr
         .lines()
@@ -558,7 +562,7 @@ fn absolutize_stderr(stderr: &str, vault: &Path) -> String {
                     });
                     if !token.starts_with('/')
                         && (token.contains('/') || token.contains('.'))
-                        && !token.contains("..")
+                        && (has_parent_dir(token) || !token.contains(".."))
                     {
                         vault.join(token).to_string_lossy().to_string()
                     } else {
@@ -570,6 +574,13 @@ fn absolutize_stderr(stderr: &str, vault: &Path) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// 记号里是否有真正的 `..` 段（`../x`、`logs/../notes/x`）；`a..b.txt` 这类普通段不算。
+fn has_parent_dir(token: &str) -> bool {
+    Path::new(token)
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
 }
 
 /// 从 cli_run 的 sandbox_hint 取被拒路径（格式见 tools::sandbox_write_denied_hint，测试钉住）。
@@ -1099,6 +1110,127 @@ mod tests {
         assert_eq!(out.denied_path, Some(DeniedPath::OutsideVault));
         assert!(!Path::new(&outside).exists());
         assert!(!format!("{out:?}").contains(&outside));
+    }
+
+    /// 含 `..` 段的相对目标落在 vault 之外（脚本 cwd 是 vault 根）：沙箱拒绝后归类
+    /// `write_out_of_scope`，被拒路径记 `OutsideVault`，结论里不落绝对路径。
+    #[test]
+    fn relative_parent_dir_target_outside_vault_is_write_out_of_scope() {
+        let fx = Fx::new("parent-dir-outside");
+        let name = format!("acc-outside-{}", std::process::id());
+        let outside = fx.base.join(&name);
+        fx.script(
+            "a.sh",
+            &format!(
+                "echo in-scope > logs/in-scope.txt\necho denied-probe > ../{name} || exit 3\n"
+            ),
+        );
+        let task = fx.task("a.sh", &["logs"], &[]);
+        fx.approve(&task);
+        let out = fx.run(&task);
+        assert_eq!(
+            code(&out),
+            Some(ScriptFailureCode::WriteOutOfScope),
+            "{out:?}"
+        );
+        assert!(out.started);
+        assert_eq!(out.exit_code, Some(3), "{out:?}");
+        assert_eq!(out.denied_path, Some(DeniedPath::OutsideVault), "{out:?}");
+        assert_eq!(
+            std::fs::read_to_string(fx.vault.join("logs/in-scope.txt")).unwrap(),
+            "in-scope\n"
+        );
+        assert!(!outside.exists(), "沙箱必须拦住 vault 之外的写入");
+        assert!(
+            !format!("{out:?}").contains(outside.to_str().unwrap()),
+            "绝对路径泄漏 {out:?}"
+        );
+    }
+
+    /// 含 `..` 段但落回 vault 内的相对目标：按解析后的 vault 相对路径归类，不记 `OutsideVault`。
+    #[test]
+    fn relative_parent_dir_target_inside_vault_reports_vault_relative_path() {
+        let fx = Fx::new("parent-dir-inside");
+        fx.script(
+            "a.sh",
+            "echo denied-probe > logs/../notes/leak.md || exit 3\n",
+        );
+        let task = fx.task("a.sh", &["logs"], &[]);
+        fx.approve(&task);
+        let out = fx.run(&task);
+        assert_eq!(
+            code(&out),
+            Some(ScriptFailureCode::WriteOutOfScope),
+            "{out:?}"
+        );
+        assert_eq!(
+            out.denied_path,
+            Some(DeniedPath::Relative("notes/leak.md".into())),
+            "{out:?}"
+        );
+        assert_eq!(out.exit_code, Some(3), "{out:?}");
+        assert!(!fx.vault.join("notes/leak.md").exists());
+    }
+
+    /// 反例：stderr 里没有被拒路径（普通失败行、或只有拒绝字样没有路径）时仍按退出码收口。
+    #[test]
+    fn nonzero_exit_without_denied_path_stays_exit_nonzero() {
+        let fx = Fx::new("no-denied-path");
+        fx.script(
+            "a.sh",
+            "echo ok > logs/o.txt\necho 'plain failure' >&2\nexit 5\n",
+        );
+        let task = fx.task("a.sh", &["logs"], &[]);
+        fx.approve(&task);
+        let out = fx.run(&task);
+        assert_eq!(code(&out), Some(ScriptFailureCode::ExitNonzero), "{out:?}");
+        assert_eq!(out.denied_path, None, "{out:?}");
+        assert_eq!(out.exit_code, Some(5), "{out:?}");
+        assert!(out.started);
+
+        fx.script(
+            "b.sh",
+            "echo ok > logs/o.txt\necho 'sh: Operation not permitted' >&2\nexit 6\n",
+        );
+        let task = fx.task("b.sh", &["logs"], &[]);
+        fx.approve(&task);
+        let out = fx.run(&task);
+        assert_eq!(code(&out), Some(ScriptFailureCode::ExitNonzero), "{out:?}");
+        assert_eq!(out.denied_path, None, "{out:?}");
+        assert_eq!(out.exit_code, Some(6), "{out:?}");
+        assert!(out.started);
+    }
+
+    /// 记号级口径：只还原「拒绝行里的相对路径记号」；绝对路径、文件名里带 `..` 但没有 `..` 段的
+    /// 记号、以及不含拒绝字样的行一律不动。
+    #[test]
+    fn absolutize_stderr_rewrites_only_relative_path_tokens_on_denied_lines() {
+        let vault = Path::new("/vault");
+        assert_eq!(
+            absolutize_stderr("sh: ../acc-outside.txt: Operation not permitted", vault),
+            // 被还原的记号按去引号后的形态回写（原有行为：去尾部冒号再以空格拼接）。
+            "sh: /vault/../acc-outside.txt Operation not permitted"
+        );
+        assert_eq!(
+            absolutize_stderr("sh: logs/../notes/a.txt: Operation not permitted", vault),
+            "sh: /vault/logs/../notes/a.txt Operation not permitted"
+        );
+        assert_eq!(
+            absolutize_stderr("sh: notes/a.txt: Operation not permitted", vault),
+            "sh: /vault/notes/a.txt Operation not permitted"
+        );
+        assert_eq!(
+            absolutize_stderr("sh: /tmp/x: Operation not permitted", vault),
+            "sh: /tmp/x: Operation not permitted"
+        );
+        assert_eq!(
+            absolutize_stderr("sh: notes/a..b.txt: Operation not permitted", vault),
+            "sh: notes/a..b.txt: Operation not permitted"
+        );
+        assert_eq!(
+            absolutize_stderr("sh: ../x: No such file or directory", vault),
+            "sh: ../x: No such file or directory"
+        );
     }
 
     #[test]
