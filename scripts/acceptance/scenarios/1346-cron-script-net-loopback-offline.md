@@ -57,7 +57,7 @@ steps:
       - label: "批准前脚本文件不存在（脚本只在用户采纳后由 Lumir 写入）"
         file: { path: ".lumir/scripts/acc-script.sh", exists: false }
       - label: "批准前配置里没有该任务"
-        file: { path: "env:config.json", not: "acc-script-netoff" }
+        file: { path: "env:config.json", not: "\"id\": \"acc-script-netoff\"" }
       - shot: "01-批准卡"
   - name: "点「查看并确认」打开模态授权预览（卡上没有采纳钮）"
     do: "click"

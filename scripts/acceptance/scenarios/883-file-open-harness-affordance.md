@@ -85,24 +85,23 @@ steps:
       - label: 标签全部关闭
         ax: { count: { pattern: "关闭 ", exact: 0 } }
 
-  # 合同 2：没有任何 TAB 时 harness toggle 贴标题栏右端（左栏宽 236px 处是旧缺陷的落点）。
-  # 真机套件读不到任意节点的 bbox（geom 只有可见性 / 最小宽高），因此判据取**可点性**：
-  # 点窗口右上角（1200 宽窗口的 x≈1180、标题栏中线 y=21）能打开 harness pane——旧缺陷下
-  # 该点落在标题栏空白（drag region），点击不产生任何结果。
+  # 合同 2：没有任何 TAB 时 harness toggle 在标题栏右端（左栏宽 236px 处是旧缺陷的落点）。
+  # 真机判据取**可点性**：点这颗 toggle 能打开 harness pane。
   #
-  # 为什么带 `modifiers: ["shift"]`：套件的 `click {x,y}` 无修饰键时走 KimiCU 的**截图像素**
-  # 坐标，而有修饰键时走 `windowLocalTarget` 的**窗口局部点**（与 doubleClick / hover 同一份
-  # 换算）。toggle 不区分修饰键（DOM click 照常触发），因此用 shift 只是选中窗口局部点通道，
-  # 不改任何产品语义。
-  - name: 拿前台（真实指针点击要求窗口在最前）
+  # 2026-12-29 真机修正：原先点窗口局部点 (1180,21)（`modifiers: ["shift"]` 走 `windowLocalTarget` → 屏幕
+  # 1331,91），自报落点与 toggle 的实际位置对不上、面板没有打开——坐标基准在 relay 驱动下不可靠。改成
+  # **按节点点**：`do: click` 的节点形态走 index / AXPress 通道（lib/execute.mjs:6087），不经坐标换算。
+  # 节点身份取自当次 AX dump：`- [7] AXCheckBox (Harness 面板) Value: 0 … actions=[AXPress] help="Harness 面板"`。
+  # 代价如实登记：这一层不再判「贴右端」的位置（见正文「为什么位置判据用可点性」一节的改写）。
+  - name: 拿前台（点击要求窗口在最前）
     do: focusWindow
     retries: 4
-  - name: 点窗口右上角（右端 toggle 的真实落点；窗口局部点通道）
+  - name: 点标题栏右端的 Harness toggle（节点点击，不依赖坐标基准）
     do: click
-    target: { x: 1180, y: 21, modifiers: ["shift"] }
+    target: { role: AXCheckBox, name: "Harness 面板" }
     expect:
       - shot: 从右端图标打开 harness pane
-      - label: harness pane 真的打开了（右端那颗图标可点）
+      - label: harness pane 真的打开了（这颗 toggle 可点）
         ax: { has: "问点什么" }
 
   # 合同 3：hover / 可访问名用 Harness 措辞。
@@ -138,17 +137,21 @@ change `improve-file-open-harness-affordance-nov26` 的三条合同在本场景�
    仍留在后台标签里，`editor.not` 会红）。
 2. **⌘-点击 = 新开标签并保留当前标签**：标签数 1 → 2；切回原标签时键入探针与
    `（未保存）` 都还在——证明 ⌘-点击没有改动当前标签的文档内容或 dirty 状态。
-3. **无标签时图标贴右端 / 文案**：关掉全部标签后点窗口右上角（x=1180、y=21）能打开 harness
-   pane。旧缺陷下 toggle 紧贴左栏宽（236px）右缘，该点落在标题栏空白处，点击不产生结果；
-   面板打开 / 收起后读屏名与 hover 提示取 D327 的 zh 档「Harness 面板」。
+3. **无标签时图标贴右端 / 文案**：关掉全部标签后点标题栏上那颗 Harness toggle 能打开 harness
+   pane；面板打开 / 收起后读屏名与 hover 提示取 D327 的 zh 档「Harness 面板」。
 
-## 为什么位置判据用「可点性」而不是几何
+## 真机层判的是「可点」，位置判据不在这一层（2026-12-29 改准）
 
-验收套件没有任意节点的 bbox 读数（`geom` 断言只支持 target + minWidth / minHeight /
-painted，见 `scripts/acceptance/README.md` 的断言表）。坐标点击是套件已有的真实指针通道，
-落点固定在窗口右上角：产品把图标放在右端时点击命中，放在左栏宽处时同一坐标不命中——两端
-的可观察结果不同，判据因此有区分度。像素级落位（右缘 = 视口右缘 − 12px）由视觉结构层
-`tests/visual/scenes/titlebar-identity.spec.ts` 的 boundingBox 断言守。
+验收套件没有任意节点的 bbox 断言（`geom` 只支持 target + minWidth / minHeight / painted，见
+`scripts/acceptance/README.md` 的断言表），所以真机层判的是**可点性**：按节点点这颗 toggle
+（AXPress），面板必须打开。
+
+**这一层不再判「贴右端」的位置**：原先靠「点窗口右上角固定坐标、命中与否」间接区分两端，
+2026-12-29 真机上该坐标通道（`modifiers` → `windowLocalTarget` → 屏幕点）在 relay 驱动下落点
+与 toggle 实际位置对不上（自报 1331,91，toggle 在截图 px @1930,10），判据读成产品 FAIL——
+改按节点点后这一层只对「toggle 在场且可点、读屏名 / help 逐字是 Harness 面板」有区分度。
+**「贴右端」的像素级落位（右缘 = 视口右缘 − 12px）只由视觉结构层**
+`tests/visual/scenes/titlebar-identity.spec.ts` 的 boundingBox 断言守，真机层不再重复声称覆盖它。
 
 ## 已知边界
 

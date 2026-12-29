@@ -61,8 +61,10 @@ steps:
     expect:
       - label: 批准卡问句在场
         ax: { has: "要执行这次 cron_task_create 调用吗？" }
-      - label: 注册日口径：今天已过点，注册后今天不再触发（D534，skip_today=true）
-        ax: { has: "今天已过点，注册后今天不再触发" }
+      # 小时级不以「今天」为粒度：every_hours 在场时批准卡读 D1476（src/harness-panel.ts:1937-1946 的 noteKey），
+      # 每日口径的 D534 只在没有 every_hours 时才出现（src/copy-data.ts:3721-3727）。
+      - label: 小时级口径：创建前错过的不会补跑，从下一个计划时间开始（D1476，every_hours 在场）
+        ax: { has: "创建前错过的不会补跑，从下一个计划时间开始" }
       - label: prompt 全文在卡上
         ax: { has: "CRON-HOURLY-SKIP-PROBE 小时级注册种子：已过时刻不该再响。" }
       - shot: 01-已过点批准卡
@@ -134,8 +136,8 @@ steps:
 
 ## 本场景在验什么
 
-在对话里注册一条 `at` = 今日已过、`every_hours = 1` 的任务：批准卡如实给出「今天已过点，注册后
-今天不再触发」，采纳后写种子——`last_fired` = **最晚一个 ≤ 现在的应触发时刻**（时刻形态
+在对话里注册一条 `at` = 今日已过、`every_hours = 1` 的任务：批准卡如实给出小时级口径的「创建前错过的
+不会补跑，从下一个计划时间开始」（D1476），采纳后写种子——`last_fired` = **最晚一个 ≤ 现在的应触发时刻**（时刻形态
 `YYYY-MM-DD HH:MM`），把现在及之前的所有应触发时刻视为已播种。此后多次切前台与 `restart` 都
 不得为已过时刻投递通知，下一个未来时刻起正常派发。
 

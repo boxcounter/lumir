@@ -56,7 +56,7 @@ steps:
       - label: "批准前脚本文件不存在（脚本只在用户采纳后由 Lumir 写入）"
         file: { path: ".lumir/scripts/acc-script.sh", exists: false }
       - label: "批准前配置里没有该任务"
-        file: { path: "env:config.json", not: "acc-script-oos" }
+        file: { path: "env:config.json", not: "\"id\": \"acc-script-oos\"" }
       - shot: "01-批准卡"
   - name: "点「查看并确认」打开模态授权预览（卡上没有采纳钮）"
     do: "click"
@@ -159,5 +159,10 @@ steps:
 
 ## 已知边界
 
+- **脚本里的越界写顺序（2026-12-29 真机修正）**：被拒路径取自 stderr 里**第一条** `Operation not permitted` 行
+  （`src-tauri/src/harness/tools.rs:3196-3249` 的 `sandbox_write_denied_hint`），而 `/tmp` 探针的绝对路径会盖过
+  vault 内的相对目标（那一跑报的是 `outside_vault`）。fixture 因此改成**先写 `notes/out-of-scope.txt`**、再跑 `/tmp`
+  泄漏探针，并把 `/tmp` 那一跳的 stderr 用 `{ …; } 2>/dev/null` 收掉（否则它的绝对路径仍会抢先）；两条泄漏探针照旧
+  在脚本退出前跑完——沙箱若没拦住任一处，`logs/leak.txt` 就会出现，「没有越界泄漏」这条断言仍能判红。
 - 失败行在「今天」时间线、不在「等你处理」；modeline 指示钮的红色数字未做像素 / 文本断言（文案未定稿）。
 - 此场景未经真机运行（本批只做静态校验与单测）。

@@ -7,7 +7,7 @@
         {
           "id": "call_acc-script-oos",
           "name": "cron_task_create",
-          "arguments": "{\"id\":\"acc-script-oos\",\"name\":\"验收脚本任务\",\"at\":\"$nextMinute\",\"delivery\":\"silent-run\",\"executor\":\"script\",\"script\":\"acc-script.sh\",\"script_body\":\"#!/bin/bash\\necho SCRIPT-MARK-OOS > logs/acc-in-scope.txt\\necho z > /tmp/acc-oos-tmp.txt 2>/dev/null; [ -e /tmp/acc-oos-tmp.txt ] && { echo LEAK > logs/leak.txt; rm -f /tmp/acc-oos-tmp.txt; }\\n[ -e notes/out-of-scope.txt ] && echo LEAK > logs/leak.txt\\necho denied-probe > notes/out-of-scope.txt || exit 3\\n\",\"write_dirs\":[\"logs\"],\"net_hosts\":[]}"
+          "arguments": "{\"id\":\"acc-script-oos\",\"name\":\"验收脚本任务\",\"at\":\"$nextMinute\",\"delivery\":\"silent-run\",\"executor\":\"script\",\"script\":\"acc-script.sh\",\"script_body\":\"#!/bin/bash\\necho SCRIPT-MARK-OOS > logs/acc-in-scope.txt\\necho denied-probe > notes/out-of-scope.txt\\nOOS_RC=$?\\n{ echo z > /tmp/acc-oos-tmp.txt; } 2>/dev/null\\n[ -e /tmp/acc-oos-tmp.txt ] && { echo LEAK > logs/leak.txt; rm -f /tmp/acc-oos-tmp.txt; }\\n[ -e notes/out-of-scope.txt ] && echo LEAK > logs/leak.txt\\n[ $OOS_RC -ne 0 ] && exit 3\\nexit 0\\n\",\"write_dirs\":[\"logs\"],\"net_hosts\":[]}"
         }
       ]
     },

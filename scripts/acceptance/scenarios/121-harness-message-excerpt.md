@@ -71,7 +71,7 @@ steps:
       - label: 卡片被整体移除（出处行从 composer 消失）
         ax: { not: "对话 · Agent" }
       - label: chip 回到「视口」形态（卡片没了 ⇒ 视口注入恢复）
-        ax: { has: "/harness-note\\.md · 视口 \\d+–\\d+ 行/" }
+        ax: { has: "/harness-note\\.md 第 \\d+–\\d+ 行/" }
 
   - name: 重新摘一次（确认移除不破坏手势），再写问题并发送
     do: drag

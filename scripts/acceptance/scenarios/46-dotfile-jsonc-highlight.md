@@ -2,7 +2,7 @@
 id: "46-dotfile-jsonc-highlight"
 item: 46
 tier: full
-title: dotfile 与 JSONC 高亮——.gitignore / .gitattributes / x.jsonc 逐字节回读与语言登记，.secret 对照组仍纯文本；三类可编辑（编辑 → 回读 → ⌘S 落盘）
+title: dotfile 与 JSONC 高亮——.gitignore / .gitattributes / x.jsonc 逐字节回读与着色现场，.secret 对照组仍纯文本；三类可编辑（编辑 → 回读 → ⌘S 落盘）
 fixtures: [.gitignore, .gitattributes, x.jsonc, .secret]
 steps:
   - name: 记下 .gitignore 的磁盘基线（**打开之前**——「打开不改写源文件」的判据必须早于打开）
@@ -34,15 +34,15 @@ steps:
       - label: fixture 在盘上且可读
         file: { path: .secret, exists: true }
 
-  - name: 打开 .gitignore：整篇回读 + 状态栏语言名 + 着色现场
+  - name: 打开 .gitignore：整篇回读 + modeline 行数 + 着色现场
     do: open
     file: .gitignore
     marker: "# 依赖目录"
     expect:
       - label: 文档文本与 fixture 整篇一致（多行整体命中，不是若干子串拼凑）
         editor: { has: "# 依赖目录\nnode_modules/\ndist/\n\n# 保留的例外\n!keep.txt\n\n*.log" }
-      - label: 状态栏语言名是注册表给出的 gitignore（不是 Plain text）
-        ax: { has: "/gitignore · \\d+ 行 · UTF-8/" }
+      - label: modeline 显示总行数（语言名与编码已在 slim-chrome-tips-modeline-dec19 退场；登记判据在 tests/unit/dotfile-jsonc.test.ts）
+        ax: { has: "/\\d+ 行/" }
       - label: 反向铺底：探针此刻不在文档里（后面可编辑冒烟的 has 才有区分度）
         editor: { not: "M233DOT" }
       - shot: 打开-gitignore
@@ -51,15 +51,15 @@ steps:
       - label: .gitignore 磁盘字节未变
         file: { path: .gitignore, unchangedSince: gi 基线 }
 
-  - name: 打开 .gitattributes：整篇回读 + 状态栏语言名 + 着色现场
+  - name: 打开 .gitattributes：整篇回读 + modeline 行数 + 着色现场
     do: open
     file: .gitattributes
     marker: "# 文本规范化"
     expect:
       - label: 文档文本与 fixture 整篇一致
         editor: { has: "# 文本规范化\n*.md text eol=lf\n*.png binary\n*.jpg -diff" }
-      - label: 状态栏语言名是注册表给出的 gitattributes
-        ax: { has: "/gitattributes · \\d+ 行 · UTF-8/" }
+      - label: modeline 显示总行数
+        ax: { has: "/\\d+ 行/" }
       - label: 反向铺底：探针此刻不在文档里
         editor: { not: "M233ATTR" }
       - shot: 打开-gitattributes
@@ -68,15 +68,15 @@ steps:
       - label: .gitattributes 磁盘字节未变
         file: { path: .gitattributes, unchangedSince: ga 基线 }
 
-  - name: 打开 x.jsonc：整篇回读 + 状态栏语言名 + 着色现场
+  - name: 打开 x.jsonc：整篇回读 + modeline 行数 + 着色现场
     do: open
     file: x.jsonc
     marker: "块注释跨两行"
     expect:
       - label: 文档文本与 fixture 整篇一致
         editor: { has: "[\n  // 行注释：jsonc 支持注释与尾逗号\n  1,\n  /* 块注释跨两行\n     仍在注释里 */\n  2,\n  true,\n]" }
-      - label: 状态栏语言名是注册表给出的 jsonc
-        ax: { has: "/jsonc · \\d+ 行 · UTF-8/" }
+      - label: modeline 显示总行数
+        ax: { has: "/\\d+ 行/" }
       - label: 反向铺底：探针此刻不在文档里
         editor: { not: "M233JSON" }
       - shot: 打开-jsonc
@@ -85,15 +85,15 @@ steps:
       - label: x.jsonc 磁盘字节未变
         file: { path: x.jsonc, unchangedSince: jc 基线 }
 
-  - name: .secret 对照组：未收录 dotfile 仍以纯文本呈现（状态栏语言名是 Plain text）
+  - name: .secret 对照组：未收录 dotfile 仍以纯文本呈现（着色现场截图留档）
     do: open
     file: .secret
     marker: "未收录的 dotfile"
     expect:
       - label: 文档文本与 fixture 一致（原文照显，不着色也不改写）
         editor: { has: "未收录的 dotfile：按纯文本显示，不着色。" }
-      - label: 状态栏语言名是 Plain text——「未收录 ⇒ 不选语言包」的结构性判据
-        ax: { has: "/Plain text · \\d+ 行 · UTF-8/" }
+      - label: modeline 显示总行数
+        ax: { has: "/\\d+ 行/" }
       - shot: 打开-secret-对照组
   - name: .secret 打开没有写盘
     expect:
@@ -210,14 +210,16 @@ teardown:
 
 ## 这个场景验什么
 
-Alex 请求的三类文件（`.gitignore` / `.gitattributes` / `.jsonc`）在真实 WKWebView 下的**打开与
-登记**链路，加上一条未收录 dotfile 的对照，以及 M231 合入后三类文件的可编辑性：
+Alex 请求的三类文件（`.gitignore` / `.gitattributes` / `.jsonc`）在真实 WKWebView 下的**打开**
+链路，加上一条未收录 dotfile 的对照，以及 M231 合入后三类文件的可编辑性：
 
 1. **文档逐字节回读**（ADR 0003 §3）：四个 fixture 逐一打开，断言编辑器文档文本与文件内容
    **整篇一致**（多行整体命中），且打开动作没有写盘（打开前后的 sha256 比）。
-2. **注册表登记真的接上了显示层**：状态栏语言名分别是 `gitignore` / `gitattributes` / `jsonc`——
-   `.secret` 对照组是 `Plain text`。这四条是同一形态的断言、只有取值不同，因此互为区分度：
-   若实现漏了文件名表（`.gitignore` 走扩展名 → 未收录 → 纯文本），第一条会红而第四条照绿。
+2. **modeline 显示总行数**：四个文件各断言一次 `/\\d+ 行/`。**语言名与编码已退场**——
+   change `slim-chrome-tips-modeline-dec19`（提交 `f201d056`）把 modeline 右段精简成只剩总行数，
+   语言登记在 AX 上不再有可观察面（code 文件与纯文本的 AX 结构逐字同形）。登记判据因此移交
+   `tests/unit/dotfile-jsonc.test.ts`（三类文件的 class 与 language 逐条断言，反向用例齐全）；
+   本场景不再声称真机验证语言登记。
 3. **着色现场**（截图留档）：`.gitignore` 的注释/取反/目录标记、`.gitattributes` 的属性名与
    `attr=value` 值、`x.jsonc` 的注释与数字，以及 `.secret` 的无着色对照。
 4. **可编辑冒烟**（§7.2 条件项，M231 已合入）：三类各做一次「键入 → 回读 → ⌘S → 落盘」，

@@ -141,8 +141,10 @@ steps:
     do: "click"
     target: { role: "AXButton", name: "看原因" }
     expect:
-      - label: "失败详情给出人话"
-        ax: { has: "脚本已改动，确认后才会再运行" }
+      # 面板按原因码取文案：fingerprint_mismatch → D1533「脚本内容在批准后变了，需要重新确认」
+      # （src/cron-view.ts:237 的映射 + src/copy-data.ts:3803-3806 的文案）。
+      - label: "失败详情给出人话（D1533）"
+        ax: { has: "脚本内容在批准后变了，需要重新确认" }
       - shot: "03-看原因"
   - name: "关闭面板"
     do: "key"
@@ -213,7 +215,13 @@ steps:
         file: { path: ".lumir/scripts/acc-script.sh", has: "edited-by-user" }
       - label: "配置里该任务的其他字段不变（at / name 仍在）"
         file: { path: "env:config.json", has: "\"name\": \"验收脚本任务\"" }
-  - name: "等当日下一次拉取触发恢复运行（未写过 last_fired，tick 重新评估）"
+  # 拉取触发必须真的发生一次：被拒后运行时记下 skipped_moment（src-tauri/src/script_dispatch.rs:362-365），
+  # 定时器不再重试，只有 Startup / Focus / VaultOpen 会重新评估（src-tauri/src/cron.rs:112-114、533）。
+  # 这里不用 focusWindow：此刻窗口已在前台，tryForeground 直接早退（scripts/acceptance/lib/drive.mjs:522），
+  # 不会产生新的焦点事件 ⇒ 没有 Focus 拉取；restart 的启动补触发是确定性的拉取（src-tauri/src/lib.rs:1706）。
+  - name: "重启一次（启动补触发 = 拉取触发，重新评估被跳过的时刻）"
+    do: restart
+  - name: "等拉取触发恢复运行（未写过 last_fired，重新评估）"
     do: "waitForFile"
     waitForFile: { path: "env:cron-state.json", has: "\"status\": \"completed\"" }
     timeoutMs: 120000
@@ -245,8 +253,8 @@ steps:
 
 1. 批准卡点「查看并确认」打开模态预览、在预览内采纳注册（授权记录写入确认时的正文指纹）；
 2. 采纳后、到点前，用 `vaultAppend` 改脚本（模拟用户在编辑器里改文件，**不碰授权记录**）；
-3. 到点：运行不发起，记录 `failed` / 步骤 `start` / 原因 `fingerprint_mismatch`；脚本没有执行；`last_fired` 不写；授权记录逐字节不变；面板失败行点「看原因」出现「脚本已改动，确认后才会再运行」；
-4. 模型调 `cron_task_confirm_script`（正文 = 用户改后的正文）→ 点「查看并确认」、在预览内真点击采纳 → 授权记录指纹更新 → 因 `last_fired` 没写，下一次 tick 重新评估并**自动恢复运行**（completed）。
+3. 到点：运行不发起，记录 `failed` / 步骤 `start` / 原因 `fingerprint_mismatch`；脚本没有执行；`last_fired` 不写；授权记录逐字节不变；面板失败行点「看原因」出现 D1533「脚本内容在批准后变了，需要重新确认」（`src/cron-view.ts:237` 的原因码映射）；
+4. 模型调 `cron_task_confirm_script`（正文 = 用户改后的正文）→ 点「查看并确认」、在预览内真点击采纳 → 授权记录指纹更新 → 因 `last_fired` 没写，下一次**拉取触发**（Startup / Focus / VaultOpen；定时器遇到 `skipped_moment` 不重试）重新评估并**自动恢复运行**（completed）。场景用一次 `restart`（启动补触发）制造这次拉取。
 
 ## 时序
 

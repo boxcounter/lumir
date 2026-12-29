@@ -1,7 +1,7 @@
 ---
 # change harness-composer-and-tips-dec17：Harness 空态现在也有「使用小贴士」标题（共用同一份列表）——harness 在场且空 transcript
 # 时，标题不再能区分「内容 pane 的 tips 在 / 不在」。本场景里「tips 已消失」的负向判据改读内容 pane 独有的条目
-# 「知识链接」（Harness 空态只有 Harness 面板 / Harness 会话两条）；正向 has「使用小贴士」仍成立。
+# 「查看快捷键」（Harness 空态只有 Harness 面板 / Harness 会话两条）；正向 has「使用小贴士」仍成立。
 # 885（change make-no-tab-empty-workspace-nov28）：无 TAB 统一为空工作区。
 #
 # Alex 2026-11-28 空态重设计：首启 / 普通 / 双 pane 共用四条 Lumir 特有 tips；无 Open / New
@@ -27,7 +27,7 @@ steps:
       - label: 文档已装载（正观测）
         editor: { has: "第 2 行：填充段落" }
       - label: 有文档时没有共享空态标题
-        ax: { not: "知识链接" }
+        ax: { not: "查看快捷键" }
       - shot: 01-有文档
 
   - name: 关掉最后一个标签，回到共享空工作区
@@ -36,10 +36,10 @@ steps:
     expect:
       - label: 共享 tips 标题在场
         ax: { has: "使用小贴士" }
-      - label: 四条中的大纲与知识链接在场
+      - label: 四条中的大纲与查看快捷键在场
         ax: { has: "大纲" }
-      - label: 知识链接在场
-        ax: { has: "知识链接" }
+      - label: 查看快捷键在场
+        ax: { has: "查看快捷键" }
       - label: 不再有打开笔记按钮
         ax: { not: "/AXButton[^\\n]*打开笔记…/" }
       - label: 不再有新建笔记按钮
@@ -97,7 +97,7 @@ steps:
       - label: 文档回到前台
         editor: { has: "第 2 行：填充段落" }
       - label: 空工作区标题离场
-        ax: { not: "知识链接" }
+        ax: { not: "查看快捷键" }
       - shot: 06-重开文档
 
   - name: 分栏得到空的右 pane（同一组共享 tips）

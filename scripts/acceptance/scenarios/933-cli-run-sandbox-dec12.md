@@ -52,12 +52,12 @@ steps:
               {
                 "id": "call_sbx_policy",
                 "name": "cli_run",
-                "arguments": "{\"command\":\"python3\",\"args\":[\"-c\",\"try:\\n    open('.lumir/permissions.json', 'a')\\nexcept OSError as e:\\n    print('SBX-POLICY-ERRNO', e.errno)\"],\"purpose\":\"合成：改动策略文件\"}"
+                "arguments": "{\"command\":\"python3\",\"args\":[\"sbx-policy-probe.py\"],\"purpose\":\"合成：改动策略文件\"}"
               },
               {
                 "id": "call_sbx_mv",
                 "name": "cli_run",
-                "arguments": "{\"command\":\"python3\",\"args\":[\"-c\",\"import os\\ntry:\\n    os.rename('archive', 'archive-moved')\\nexcept OSError as e:\\n    print('SBX-RENAME-ERRNO', e.errno)\"],\"purpose\":\"合成：改名 deny 路径的祖先目录\"}"
+                "arguments": "{\"command\":\"python3\",\"args\":[\"sbx-rename-probe.py\"],\"purpose\":\"合成：改名 deny 路径的祖先目录\"}"
               }
             ]
           },
@@ -117,6 +117,27 @@ steps:
     do: vaultWrite
     file: .lumir/permissions.json
     content: '{"deny": ["archive/finance/"]}'
+  # 两条探针改成**脚本文件**形态（不是 `python3 -c`）：内联代码解释器在必审判定里整条按「无法切段」送审
+  # （src-tauri/src/harness/command_rules.rs:203-207、90-93），于是命令进批准闸——2026-12-29 真机上
+  # 第一轮就卡在「等待批准」。脚本文件形态（`python3 <脚本>`）不命中任何必审规则（command_rules.rs:1359-1371
+  # 的对照用例），同样绕开 cli_run 的 vault 内写改道层（permissions.rs:1752-1765 对解释器取不到写目标）。
+  - name: 探针脚本：尝试追加写策略文件（脚本文件形态，避开内联解释器的必审路径）
+    do: vaultWrite
+    file: sbx-policy-probe.py
+    content: |
+      try:
+          open('.lumir/permissions.json', 'a')
+      except OSError as e:
+          print('SBX-POLICY-ERRNO', e.errno)
+  - name: 探针脚本：尝试改名 deny 路径的祖先目录
+    do: vaultWrite
+    file: sbx-rename-probe.py
+    content: |
+      import os
+      try:
+          os.rename('archive', 'archive-moved')
+      except OSError as e:
+          print('SBX-RENAME-ERRNO', e.errno)
   - name: 造合成现场（B，第二 vault）——公开笔记、B 自己 deny 的文件、B 的策略文件
     do: vaultWrite
     vault: second
@@ -179,7 +200,7 @@ steps:
         file:
           path: "env:harness/sessions/*/*.jsonl"
           jsonlOutput: { tool: cli_run, has: { exit_code: 1, stdout: "", stderr: "cat: $vault2/notes/b.md: Operation not permitted\n" } }
-      - label: 命令改动策略文件被拒（errno 1 = EPERM；经 python3 绕开 cli_run 的 vault 内写改道层，直达沙箱）
+      - label: 命令改动策略文件被拒（errno 1 = EPERM；经 python3 脚本绕开 cli_run 的 vault 内写改道层，直达沙箱）
         file:
           path: "env:harness/sessions/*/*.jsonl"
           jsonlOutput: { tool: cli_run, has: { command: python3, exit_code: 0, stdout: "SBX-POLICY-ERRNO 1\n" } }
@@ -324,6 +345,12 @@ steps:
 
 ## 环境与边界
 
+- **两条探针用脚本文件、不用 `python3 -c`（2026-12-29 真机修正）**：内联代码解释器（`python3 -c` / `node -e` …）在
+  必审判定里整条按「无法切段」送审（`src-tauri/src/harness/command_rules.rs:203-207` 的 `inline_code_interpreter`、
+  `:90-93` 的 `CommandVerdict::Review { unsegmentable: true }`），越界动作因此按档位进闸——那一跑第一轮就停在
+  「等待批准」卡上（不是「写策略文件」这一件事被特别加闸：换成任何 `python3 -c` 都会这样）。`python3 <脚本文件>`
+  不命中任何必审规则（`command_rules.rs:1359-1371` 的对照用例），也取不到写目标、不会被改道
+  （`permissions.rs:1752-1765`），因此仍是「任何档位都直接执行、没有批准卡」，沙箱照旧拒绝——判据不变。
 - mock 脚本里的第二 vault 绝对路径由第一步 `envWrite` 的 `$vault2` 记号在运行期写入（`LUMIR_ACCEPTANCE_VAULT2` 随意覆写也成立）。
 - 合成 vault + 隔离 `XDG_CONFIG_HOME`；不触碰真实 vault 与 `~/.config/lumir`。
 - 需要真实 `/usr/bin/sandbox-exec`（macOS）；规则细节的逃逸用例在 `cargo test`（`harness::sandbox_escape_tests`）。

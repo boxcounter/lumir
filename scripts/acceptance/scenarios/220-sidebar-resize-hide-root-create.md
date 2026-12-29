@@ -178,6 +178,17 @@ steps:
   - name: 回车提交
     do: key
     key: "return"
+  # 创建先落盘、随后才打开（src/main.ts:3309 先 await fsCreateFile，:3321 才 openFile）：Enter 之后立刻读盘
+  # 会抢在写入前判假红（2026-12-29 真机：两条磁盘断言红、随后的 AX 断言已看到新标签）。等同一个磁盘事实再判。
+  - name: 等新建文件落盘（创建是异步的，立即读盘会抢跑）
+    do: waitForFile
+    waitForFile: { path: root-new.md, exact: "" }
+    timeoutMs: 15000
+  - name: 等新文件标签出现（打开在创建之后）
+    do: waitFor
+    waitFor: { has: ["关闭 root-new.md"] }
+    timeoutMs: 15000
+  - name: 根下新建文件的终态（原断言与截图保留）
     expect:
       - label: 磁盘上出现根下的 root-new.md（路径 = vault 根 + 名字）
         file: { path: root-new.md, exists: true }

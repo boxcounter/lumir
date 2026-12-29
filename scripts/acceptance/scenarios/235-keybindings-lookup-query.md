@@ -48,10 +48,10 @@ steps:
     expect:
       - label: 查询串落地
         ax: { has: '/AXComboBox.*大纲/' }
-      # 分母 = src/keys.ts 的 COMMAND_IDS.length（2026-12-07 为 76）。新增命令后此处会判红，
+      # 分母 = src/keys.ts 的 COMMAND_IDS.length（2026-12-29 为 85）。新增命令后此处会判红，
       # 按当时的总数更新；计数标签本身用正则，只有这个分母写死（无法在一次快照里同时读到两者做等值断言）。
-      - label: 命中计数分母是当前作用域后的全量（76 = COMMAND_IDS.length）
-        ax: { has: '/命中 1 \/ 76\b/' }
+      - label: 命中计数分母是当前作用域后的全量（85 = COMMAND_IDS.length）
+        ax: { has: '/命中 1 \/ 85\b/' }
       - label: 目标命令恰一行：打开大纲
         ax: { has: "打开大纲" }
       - label: 它的键位区显示 ⇧⌘O

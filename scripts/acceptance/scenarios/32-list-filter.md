@@ -97,7 +97,7 @@ steps:
     expect:
       - shot: 无命中态（浮层保持打开 + 一行提示 + 底部提示仍常驻）
       - label: 浮层保持打开（无命中不关浮层）
-        ax: { has: "↑↓ ⌃N⌃P 选择 · Enter 跳转 · Esc 关闭" }
+        ax: { has: "↑↓ ⌃N⌃P 选择 · Enter 跳转 · Esc ⌃G 关闭" }
       - label: 列表区给出无匹配提示（文案 D117）
         ax: { has: "没有匹配的条目" }
       - label: MUST NOT 复用「文档没有标题」那条（两者是不同的情形）

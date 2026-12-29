@@ -117,14 +117,16 @@ steps:
           jsonlOutput:
             tool: vault_list
             not: { path: wsl-vault/node_modules/ignored.js }
-      # 读回的就是列表里看到的那份 sibling：path 与 content 逐字相等（content 不含尾换行——**vault_read
-      # 逐行切分后 join，文件尾换行不产生空行**，tools.rs 的 vault_read）。
-      - label: 列表 → 读取链路走通（读回的是列表里看到的那份 sibling）
+      # 读回的就是列表里看到的那份 sibling：path 与 content 逐字相等。content 是**带行号前缀**的视图——
+      # 「右对齐的 1-based 文件行号 + →」，宽度取本窗口最大行号的位数（src-tauri/src/harness/tools.rs:1848-1857
+      # 的 `format!("{:>width$}\u{2192}{}")`，:1883 把它作为 content 回给模型）；单行文件宽度为 1，
+      # 文件尾换行不产生空行，所以整篇就是 `1→WSL-DEEP nested`。
+      - label: 列表 → 读取链路走通（读回的是列表里看到的那份 sibling，行号前缀逐字在位）
         file:
           path: "env:harness/sessions/*/*.jsonl"
           jsonlOutput:
             tool: vault_read
-            has: { path: wsl-vault/notes/deep.md, content: WSL-DEEP nested }
+            has: { path: wsl-vault/notes/deep.md, content: "1→WSL-DEEP nested" }
       # pwd 的 stdout 原文是 `"/\n"`（JSON 文本里的两字符 `\n` 是**真换行**）——解析后是 "/" + 换行。
       # 两个形态都判：只要任一 cli_run 的 stdout 恰为根目录（有/无换行）就红；并额外要求 pwd 这次
       # 调用真的成功（exit_code=0），否则「stdout 不含 /」在命令根本没跑时也会恒绿。
