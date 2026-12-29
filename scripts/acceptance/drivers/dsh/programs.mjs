@@ -115,8 +115,10 @@ export function stateProgram({ pid, mode, windowId = null }) {
     "    if (candidates.length === 0) candidates = wins;",
     "    const reads = [];",
     "    for (const w of candidates) {",
-    "      const win = await app.getWindow(w.windowId);",
-    "      const tree = await readTree(win);",
+    // 枚举之后才关闭的临时窗口（菜单、浮层）不是主窗候选：只在读取它时跳过，主窗判定不变。
+    "      let win, tree;",
+    "      try { win = await app.getWindow(w.windowId); tree = await readTree(win); }",
+    '      catch (e) { if (String(e && e.message).includes("WINDOW_UNAVAILABLE")) continue; throw e; }',
     "      reads.push({ w, win, tree, root: rootOf(tree) });",
     "    }",
     '    const standards = reads.filter((r) => r.root.role === "AXWindow" && r.root.subrole === "AXStandardWindow");',
