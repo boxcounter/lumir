@@ -76,6 +76,9 @@ steps:
     waitFor:
       has: ["/AXMenuItem \\(查看乙/"]
     timeoutMs: 15000
+    expect:
+      - label: B 的点击仍落在 busy 窗口内（停止钮在场；窗口外切到 B 同样成功，判不出「处理中」这一半）
+        ax: { has: "/AXButton \\(停止\\)/" }
   - name: 点击另一历史 B（处理中照常切换，不返回 harness_busy）
     do: clickInNode
     target: { role: AXMenuItem, name: "查看乙" }

@@ -24,7 +24,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { RelayGuardError, SYSTEM_UI_TARGETS, createGuardedCua, createTargetGuard } from "./relay-guard.mjs";
+import { RelayGuardError, createGuardedCua, createTargetGuard } from "./relay-guard.mjs";
 
 /** 顶层放行的方法（getApp 由闸口核目标；其余是只读发现）。 */
 export const CUA_METHODS = Object.freeze(["getApp", "listApps", "findApps", "getState", "getCapabilities"]);
@@ -55,9 +55,13 @@ export const SYSTEM_UI_WINDOW_METHODS = Object.freeze([
 
 const KIND_LABEL = { app: "应用", win: "窗口", systemUiApp: "系统界面应用", systemUiWin: "系统界面窗口" };
 
-function isSystemUiSelector(selector) {
-  return typeof selector === "string" && Object.values(SYSTEM_UI_TARGETS).includes(selector);
-}
+/**
+ * 按路径选中的应用句柄（系统界面进程）——**模块级**：DSH 对同一进程的第二次 `getApp(路径)` 报 STALE_APP
+ * （「这条连接已持有该进程的句柄」），句柄丢了就再也取不回来，所以同一会话里多次起接收端必须共用这一份。
+ * 跑批之间请复用同一个模块实例（不要带查询参数重新导入）。按 pid 选的验收目标不进这里：
+ * 套件 `do: restart` 会换 pid，每次重新取。
+ */
+const pathHandles = new Map();
 
 /** 读 plist 里的一个字符串键（plutil 认二进制 plist）。读不到返回 null。 */
 export function readPlistString(plist, key, run = execFileSync) {
@@ -160,7 +164,7 @@ export async function startRelayHost({
     if (ctx.socket.writable) ctx.socket.write(JSON.stringify(payload) + "\n");
   };
 
-  function encode(value, { systemUi = false } = {}) {
+  function encode(value, { systemUi = false, selector = null } = {}) {
     if (value === undefined) return null;
     if (value === null || typeof value !== "object") return value;
     if (Array.isArray(value)) return value.map((item) => encode(item));
@@ -168,7 +172,7 @@ export async function startRelayHost({
       const isApp = isAppFacade(value);
       const kind = isApp ? (systemUi ? "systemUiApp" : "app") : systemUi ? "systemUiWin" : "win";
       const ref = `${isApp ? "app" : "win"}:${nextRef++}`;
-      refs.set(ref, { kind, obj: value });
+      refs.set(ref, { kind, obj: value, selector });
       const props = {};
       if (typeof value.appHandle === "string") props.appHandle = value.appHandle;
       if (typeof value.windowId === "string") props.windowId = value.windowId;
@@ -187,8 +191,18 @@ export async function startRelayHost({
       if (target === "cua") {
         if (!CUA_METHODS.includes(method)) throw new RelayGuardError(`转接闸口拒绝：未放行的顶层方法 ${method}`);
         if (method === "getApp") {
-          const resolved = await ctx.guard.resolve(args[0]);
-          return encode(await cua.getApp(resolved), { systemUi: isSystemUiSelector(resolved) });
+          const { selector, systemUi } = await ctx.guard.classify(args[0]);
+          let obj;
+          if (typeof selector === "string" && selector.startsWith("/")) {
+            obj = pathHandles.get(selector);
+            if (!obj) {
+              obj = await cua.getApp(selector);
+              pathHandles.set(selector, obj);
+            }
+          } else {
+            obj = await cua.getApp(selector);
+          }
+          return encode(obj, { systemUi, selector });
         }
         return encode(await createGuardedCua({ cua, guard: ctx.guard })[method](...args));
       }
@@ -206,7 +220,13 @@ export async function startRelayHost({
         methodDenied += 1;
         throw new RelayGuardError(`转接闸口拒绝：未放行的${KIND_LABEL[entry.kind]}方法 ${method}`);
       }
-      return encode(await entry.obj[method](...args), { systemUi: entry.kind.startsWith("systemUi") });
+      try {
+        return encode(await entry.obj[method](...args), { systemUi: entry.kind.startsWith("systemUi"), selector: entry.selector });
+      } catch (e) {
+        // 句柄失效（系统界面进程重启等）：丢掉缓存，下一次 getApp 重新取；本次调用不重放。
+        if (entry.selector && /STALE_APP|APP_UNAVAILABLE/.test(String(e?.message ?? e))) pathHandles.delete(entry.selector);
+        throw e;
+      }
     };
     calls += 1;
     return withTimeout(run(), typeof msg.timeoutMs === "number" && msg.timeoutMs > 0 ? msg.timeoutMs : defaultTimeoutMs, label);

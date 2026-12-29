@@ -146,8 +146,8 @@ export function createTargetGuard({
     throw new RelayGuardError(`转接闸口拒绝：${reason}`);
   };
 
-  /** 选择子 → 交给 cua.getApp 的选择子（已核对身份）。 */
-  async function resolve(selector) {
+  /** 选择子 → { selector: 交给 cua.getApp 的选择子（已核对身份）, systemUi: 是否系统界面目标 }。 */
+  async function classify(selector) {
     if (typeof selector !== "string" || selector === "") deny(selector, "选择子不是非空字符串");
     if (/^\d+$/.test(selector)) {
       const pid = Number(selector);
@@ -158,10 +158,10 @@ export function createTargetGuard({
           // 清单里没有身份（如裸二进制）：落到下面的可执行路径核对。
         } else if (canonical(hit.identity) === declared) {
           stats.acceptance += 1;
-          return selector;
+          return { selector, systemUi: false };
         } else if (allowSystemUi && Object.values(SYSTEM_UI_TARGETS).includes(canonical(hit.identity))) {
           stats.systemUi += 1;
-          return canonical(hit.identity);
+          return { selector: canonical(hit.identity), systemUi: true };
         } else {
           deny(selector, `pid ${pid} 是 ${hit.id}（${hit.identity}），不是声明的验收目标 ${declared}`);
         }
@@ -170,27 +170,28 @@ export function createTargetGuard({
       if (exe === null) deny(selector, `pid ${pid} 不在场，读不到可执行路径`);
       if (mainExecutable !== null && exe === mainExecutable) {
         stats.acceptance += 1;
-        return selector;
+        return { selector, systemUi: false };
       }
       const systemUi = allowSystemUi ? systemUiAppFor(exe) : null;
       if (systemUi !== null) {
         stats.systemUi += 1;
-        return systemUi;
+        return { selector: systemUi, systemUi: true };
       }
       deny(selector, `pid ${pid} 的可执行文件是 ${exe}，既不是声明的验收测试版也不是放行的系统界面进程`);
     }
     if (selector === declaredBundleId || canonical(selector) === declared) {
       stats.acceptance += 1;
-      return selector;
+      return { selector, systemUi: false };
     }
     if (allowSystemUi && Object.values(SYSTEM_UI_TARGETS).includes(canonical(selector))) {
       stats.systemUi += 1;
-      return canonical(selector);
+      return { selector: canonical(selector), systemUi: true };
     }
     deny(selector, `选择子 ${selector} 既不是声明的验收测试版（${declaredBundleId}）也不是放行的系统界面进程`);
   }
 
-  return { resolve, stats, declared, declaredBundleId };
+  const resolve = async (selector) => (await classify(selector)).selector;
+  return { resolve, classify, stats, declared, declaredBundleId };
 }
 
 /**

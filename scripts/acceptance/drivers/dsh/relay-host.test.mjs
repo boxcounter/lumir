@@ -159,6 +159,9 @@ test("系统界面目标只放行读取与点击：按键、打字、设值、�
     assert.equal(host.stats().methodDenied, 4);
     assert.equal(host.stats().systemUi, 1);
     assert.ok(cua.order.includes("getApp:" + NC));
+    const again = await call({ kind: "call", target: "cua", method: "getApp", args: [NC] });
+    assert.match(again.value.$ref, /^app:/);
+    assert.equal(cua.order.filter((x) => x === "getApp:" + NC).length, 1, "路径选择子的句柄复用，不重复 getApp");
   });
 });
 

@@ -243,8 +243,8 @@ steps:
   - name: 外部只读现场
     do: settle
     expect:
-      - label: modeline 右段出现只读段（vault 外 · 只读）
-        ax: { has: "vault 外 · 只读" }
+      - label: 标签读屏名标出 vault 外只读（D579；modeline 的只读段已随 slim-chrome-tips-modeline-dec19 退场）
+        ax: { has: "（vault 外只读）" }
       - label: 内容可读（外部合成 fixture 进了编辑器）
         editor: { has: "alpha-external" }
   - name: 到第 2 行行尾（vault 外只读 code 会话）
@@ -288,7 +288,7 @@ Alex 2026-12-19 裁决（提案节点 1 通过）：光标停在“非空、且�
    data-ws / ::before 字形 / hex 颜色）；3 空格行 = 3 个 space；tab+空格行 = tab(→) + space(·)。
 2. 连续 3 次物理 Backspace：计数 3→2→1→0；文档见证确认源文本每次少一个空格（不是标记字形落进文档）。
 3. 非空选区（shift+left）时计数 0，收拢恢复；移开光标到空行后 0。
-4. vault 外只读 code 会话（editable=false）按落位口径 2 同样显示 3 个 space 标记；modeline 带「vault 外 · 只读」。
+4. vault 外只读 code 会话（editable=false）按落位口径 2 同样显示 3 个 space 标记；标签读屏名带「（vault 外只读）」（D579）；modeline 的只读段已随 slim-chrome-tips-modeline-dec19 退场。
 5. 颜色 / 字形取 light 主题的 --text-3（#a9a79b）与 · / →；其余两主题与几何不变量由
    tests/visual/scenes/blank-line-whitespace-markers-dec19.spec.ts 在 chromium + webkit-realua 守。
 
