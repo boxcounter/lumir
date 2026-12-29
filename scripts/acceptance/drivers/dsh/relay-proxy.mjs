@@ -59,7 +59,13 @@ export function createRemote({ call }) {
  * @param {(file: string) => Promise<Uint8Array>} deps.readFile 读截图文件（与接收端同机）
  */
 export async function runProgramRemotely({ call, code, description, timeoutMs, readFile }) {
-  const { cua: remoteCua } = createRemote({ call });
+  // 超时之后这条程序再发出的调用一律本地拒绝：驱动已判失败并进入下一步，迟到的点击 / 按键 / 打字
+  // 会与下一步的调用交错（独立评审 P1）。超时瞬间已在途的那一次调用由接收端串行执行完，
+  // 不会与下一条程序的调用交错。
+  let aborted = false;
+  const guardedCall = (request) =>
+    aborted ? Promise.reject(new Error("转接驱动：程序已超时，不再接受调用")) : call(request);
+  const { cua: remoteCua } = createRemote({ call: guardedCall });
   const texts = [];
   const shots = [];
   const inspectShim = (...values) => {
@@ -75,7 +81,10 @@ export async function runProgramRemotely({ call, code, description, timeoutMs, r
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(
-      () => reject(new Error(`转接驱动：程序超时（${timeoutMs}ms）：${description || "(无描述)"}`)),
+      () => {
+        aborted = true;
+        reject(new Error(`转接驱动：程序超时（${timeoutMs}ms）：${description || "(无描述)"}`));
+      },
       timeoutMs,
     );
   });

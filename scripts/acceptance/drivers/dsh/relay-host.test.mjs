@@ -9,6 +9,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { BUNDLE, DAILY, GUARD_DEPS, TREE, daily, fakeCua, testBuild } from "./relay-fixture.mjs";
+import { SYSTEM_UI_TARGETS } from "./relay-guard.mjs";
 import { detectToolVersion, startRelayHost } from "./relay-host.mjs";
 
 function connect(socketPath) {
@@ -135,7 +136,29 @@ test("闸口：日常版 pid、顶层 / 应用 / 窗口的未放行方法、未�
     await denied({ target: "cua", method: "", args: [] }, /缺方法名/);
     assert.equal(cua.order.length, orderBefore, "被拒的调用不能触达真实对象");
     assert.equal(host.stats().denied, 1);
+    assert.equal(host.stats().methodDenied, 2);
     assert.match(host.stats().denials[0].reason, /com\.lumir\.app/);
+  });
+});
+
+test("系统界面目标只放行读取与点击：按键、打字、设值、滚动一律判红", async () => {
+  const NC = SYSTEM_UI_TARGETS.NotificationCenter;
+  await withHost(async ({ call, host, cua }) => {
+    await call({ kind: "hello", bundlePath: BUNDLE });
+    const got = await call({ kind: "call", target: "cua", method: "getApp", args: [NC] });
+    assert.equal(got.value.$ref, "app:1");
+    const win = await call({ kind: "call", target: "app:1", method: "getWindow", args: ["w1"] });
+    assert.equal(win.value.$ref, "win:2");
+    for (const [target, method] of [["app:1", "pressKey"], ["app:1", "typeText"], ["win:2", "setValue"], ["win:2", "scroll"]]) {
+      const res = await call({ kind: "call", target, method, args: [] });
+      assert.equal(res.error.name, "RelayGuardError", target + "." + method);
+      assert.match(res.error.message, /未放行的系统界面/);
+    }
+    assert.equal((await call({ kind: "call", target: "win:2", method: "getAccessibilityTree", args: [{}] })).value, TREE);
+    assert.deepEqual((await call({ kind: "call", target: "win:2", method: "invoke", args: ["7"] })).value, { dispatched: true });
+    assert.equal(host.stats().methodDenied, 4);
+    assert.equal(host.stats().systemUi, 1);
+    assert.ok(cua.order.includes("getApp:" + NC));
   });
 });
 

@@ -24,12 +24,12 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { RelayGuardError, createGuardedCua, createTargetGuard } from "./relay-guard.mjs";
+import { RelayGuardError, SYSTEM_UI_TARGETS, createGuardedCua, createTargetGuard } from "./relay-guard.mjs";
 
 /** 顶层放行的方法（getApp 由闸口核目标；其余是只读发现）。 */
 export const CUA_METHODS = Object.freeze(["getApp", "listApps", "findApps", "getState", "getCapabilities"]);
-/** 应用对象放行的方法（驱动 8 个工具用到的；activate 是调度层取得前台用的）。 */
-export const APP_METHODS = Object.freeze(["getWindows", "getWindow", "pressKey", "typeText", "activate"]);
+/** 应用对象放行的方法（驱动 8 个工具用到的）。 */
+export const APP_METHODS = Object.freeze(["getWindows", "getWindow", "pressKey", "typeText"]);
 /** 窗口对象放行的方法。 */
 export const WINDOW_METHODS = Object.freeze([
   "getAccessibilityTree",
@@ -41,6 +41,23 @@ export const WINDOW_METHODS = Object.freeze([
   "scroll",
   "listActions",
 ]);
+/** 系统界面目标（通知中心 / 菜单栏宿主）只放行读取与点击：批准口径是「读通知链路 + 点通知条目与时钟项」， */
+/** 不打字、不设值、不按键（独立评审 P2）。 */
+export const SYSTEM_UI_APP_METHODS = Object.freeze(["getWindows", "getWindow"]);
+export const SYSTEM_UI_WINDOW_METHODS = Object.freeze([
+  "getAccessibilityTree",
+  "getScreenshot",
+  "invoke",
+  "performAction",
+  "click",
+  "listActions",
+]);
+
+const KIND_LABEL = { app: "应用", win: "窗口", systemUiApp: "系统界面应用", systemUiWin: "系统界面窗口" };
+
+function isSystemUiSelector(selector) {
+  return typeof selector === "string" && Object.values(SYSTEM_UI_TARGETS).includes(selector);
+}
 
 /** 读 plist 里的一个字符串键（plutil 认二进制 plist）。读不到返回 null。 */
 export function readPlistString(plist, key, run = execFileSync) {
@@ -111,6 +128,7 @@ export async function startRelayHost({
   const refs = new Map();
   let nextRef = 1;
   let calls = 0;
+  let methodDenied = 0;
 
   // 处理循环必须在**调用 startRelayHost 的上下文**里启动并自行 await：会话运行时按异步上下文认定
   // 「这次求值还在不在」，套接字回调里直接调会话工具会报 `PTC evaluation ended`（实测，2026-12-29）。
@@ -142,13 +160,14 @@ export async function startRelayHost({
     if (ctx.socket.writable) ctx.socket.write(JSON.stringify(payload) + "\n");
   };
 
-  function encode(value) {
+  function encode(value, { systemUi = false } = {}) {
     if (value === undefined) return null;
     if (value === null || typeof value !== "object") return value;
-    if (Array.isArray(value)) return value.map(encode);
+    if (Array.isArray(value)) return value.map((item) => encode(item));
     if (isAppFacade(value) || isWindowFacade(value)) {
-      const kind = isAppFacade(value) ? "app" : "win";
-      const ref = `${kind}:${nextRef++}`;
+      const isApp = isAppFacade(value);
+      const kind = isApp ? (systemUi ? "systemUiApp" : "app") : systemUi ? "systemUiWin" : "win";
+      const ref = `${isApp ? "app" : "win"}:${nextRef++}`;
       refs.set(ref, { kind, obj: value });
       const props = {};
       if (typeof value.appHandle === "string") props.appHandle = value.appHandle;
@@ -167,15 +186,27 @@ export async function startRelayHost({
     const run = async () => {
       if (target === "cua") {
         if (!CUA_METHODS.includes(method)) throw new RelayGuardError(`转接闸口拒绝：未放行的顶层方法 ${method}`);
+        if (method === "getApp") {
+          const resolved = await ctx.guard.resolve(args[0]);
+          return encode(await cua.getApp(resolved), { systemUi: isSystemUiSelector(resolved) });
+        }
         return encode(await createGuardedCua({ cua, guard: ctx.guard })[method](...args));
       }
       const entry = refs.get(target);
       if (!entry) throw new Error(`转接接收端：未知对象引用 ${JSON.stringify(target)}`);
-      const allowed = entry.kind === "app" ? APP_METHODS : WINDOW_METHODS;
+      const allowed =
+        entry.kind === "app"
+          ? APP_METHODS
+          : entry.kind === "win"
+            ? WINDOW_METHODS
+            : entry.kind === "systemUiApp"
+              ? SYSTEM_UI_APP_METHODS
+              : SYSTEM_UI_WINDOW_METHODS;
       if (!allowed.includes(method)) {
-        throw new RelayGuardError(`转接闸口拒绝：未放行的${entry.kind === "app" ? "应用" : "窗口"}方法 ${method}`);
+        methodDenied += 1;
+        throw new RelayGuardError(`转接闸口拒绝：未放行的${KIND_LABEL[entry.kind]}方法 ${method}`);
       }
-      return encode(await entry.obj[method](...args));
+      return encode(await entry.obj[method](...args), { systemUi: entry.kind.startsWith("systemUi") });
     };
     calls += 1;
     return withTimeout(run(), typeof msg.timeoutMs === "number" && msg.timeoutMs > 0 ? msg.timeoutMs : defaultTimeoutMs, label);
@@ -249,6 +280,7 @@ export async function startRelayHost({
         acceptance: guards.reduce((n, g) => n + g.stats.acceptance, 0),
         systemUi: guards.reduce((n, g) => n + g.stats.systemUi, 0),
         denied: guards.reduce((n, g) => n + g.stats.denied, 0),
+        methodDenied,
         denials: guards.flatMap((g) => g.stats.denials),
       };
     },
