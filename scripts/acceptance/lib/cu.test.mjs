@@ -179,17 +179,15 @@ test("发出点扫描有区分度：单引号 / 双引号 / 反引号写成的�
 //
 // 三条纪律各有机器判据：
 //   ① 缺驱动的报错**不含任何 harness 专有名词**（含大小写变体）且给出可执行下一步；
-//   ② 发现顺序显式（显式参数 > LUMIR_CU_BIN > 已知外部驱动 > 显式 agent 模式），任何一步失败都
+//   ② 发现顺序显式（显式参数 > LUMIR_CU_BIN > 已知外部驱动），任何一步失败都
 //      **不静默降级**到下一步；
 //   ③ 驱动层源码里不再有旧环境变量名 / 旧安装路径字面量。
 // 每条都配**反向必红**：把违禁内容放回去，判据必须判红（否则判据没有区分度，REVIEW.md
 // 「断言等价于子串」条同族）。
 import {
-  AGENT_MODE_ENV,
   CuError,
   DRIVER_ENV,
   KNOWN_EXTERNAL_DRIVERS,
-  agentModeMessage,
   missingDriverMessage,
   resolveDriverBin,
 } from "./cu.mjs";
@@ -200,13 +198,11 @@ function assertNeutralAndActionable(message, label) {
   assert.ok(!/kimi/i.test(message), `${label}：缺驱动文案 MUST NOT 含 harness 专有名词（实测文案：${message}）`);
   assert.ok(!/curl\s|-fsSL|setup_macos\.sh|https?:\/\//i.test(message), `${label}：缺驱动文案 MUST NOT 教人跑安装脚本`);
   assert.ok(message.includes(DRIVER_ENV), `${label}：必须给出「怎么配驱动」的下一步（${DRIVER_ENV}）`);
-  assert.ok(message.includes(AGENT_MODE_ENV), `${label}：必须给出「怎么显式选 agent 模式」的下一步（${AGENT_MODE_ENV}）`);
 }
 
 test("缺驱动报错：中性且可执行（不含 harness 专有名词、不教安装脚本、给下一步）", () => {
   assertNeutralAndActionable(missingDriverMessage("未配 LUMIR_CU_BIN"), "missingDriverMessage");
-  assertNeutralAndActionable(agentModeMessage(), "agentModeMessage");
-  // 两条文案都不得默认成某个 harness 的路径。
+  // 文案不得默认成某个 harness 的路径。
   assert.ok(!/\/Applications\//.test(missingDriverMessage("x")), "缺驱动文案不得内置任何 harness 的安装路径");
 });
 
@@ -228,7 +224,7 @@ test("反向必红：把 harness 专有名词 / 安装脚本放回缺驱动文�
   assertNeutralAndActionable(good, "合规基线");
 });
 
-test("驱动发现顺序：显式参数 > LUMIR_CU_BIN > 已知外部驱动（空）> 显式 agent 模式", () => {
+test("驱动发现顺序：显式参数 > LUMIR_CU_BIN > 已知外部驱动（空）", () => {
   const env = { [DRIVER_ENV]: "/opt/driver-a" };
   const exists = (p) => p === "/opt/driver-a" || p === "/opt/known";
   assert.deepEqual(resolveDriverBin({ explicit: "/opt/explicit", env, exists }), {
@@ -246,18 +242,12 @@ test("驱动发现顺序：显式参数 > LUMIR_CU_BIN > 已知外部驱动（�
   );
 });
 
-test("驱动发现不静默降级：LUMIR_CU_BIN 配错路径就报错，不落到 agent 模式", () => {
-  const env = { [DRIVER_ENV]: "/opt/missing-driver", [AGENT_MODE_ENV]: "1" };
+test("驱动发现不静默降级：LUMIR_CU_BIN 配错路径就报错，不静默换别的驱动", () => {
+  const env = { [DRIVER_ENV]: "/opt/missing-driver" };
   assert.throws(
     () => resolveDriverBin({ env, exists: () => false }),
     (e) => e instanceof CuError && e.message.includes("/opt/missing-driver"),
-    "环境变量配错路径时必须指名报错，不得静默改走 agent 模式",
-  );
-  // 命令行不能继承授权，不为选了 agent 的调用方伪造一个可启动的 bin。
-  assert.throws(
-    () => resolveDriverBin({ env: { [AGENT_MODE_ENV]: "1" }, exists: () => false }),
-    (e) => e instanceof CuError && /agent 模式/.test(e.message) && /runSessionAcceptance/.test(e.message),
-    "指向真实会话入口，不静默回落",
+    "环境变量配错路径时必须指名报错，不得静默改走别的驱动",
   );
 });
 

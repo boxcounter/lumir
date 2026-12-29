@@ -1,4 +1,4 @@
-// 只用于支持系统元数据读取的外部驱动入口。会话入口只使用宿主报告，不走此通道。
+// 只用于支持系统元数据读取的外部驱动入口。
 import { execFileSync } from "node:child_process";
 import { InfraError } from "./util.mjs";
 

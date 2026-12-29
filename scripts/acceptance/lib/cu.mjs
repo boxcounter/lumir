@@ -14,8 +14,6 @@ import { InfraError } from "./util.mjs";
 
 /** 驱动命令的环境变量名（2026-12-06 起；旧名直接切断，不留别名——零外部消费者）。 */
 export const DRIVER_ENV = "LUMIR_CU_BIN";
-/** 显式选会话内执行。授权对象只由会话中的调用方注入，不能经环境变量序列化。 */
-export const AGENT_MODE_ENV = "LUMIR_CU_AGENT";
 
 /**
  * 已知外部驱动的注册表：**当前为空**——套件不内置任何 harness 的安装路径，缺省即「无默认外部驱动」。
@@ -33,22 +31,13 @@ export const KNOWN_EXTERNAL_DRIVERS = Object.freeze([]);
 export function missingDriverMessage(reason) {
   return [
     `没有可用的 GUI 驱动：${reason}`,
-    "下一步（二选一）：",
-    `  1. 配一个驱动：${DRIVER_ENV}=<命令> node scripts/acceptance/run.mjs …`,
-    "     <命令> 会被以 `<命令> mcp` 拉起，充当 stdio JSON-RPC 的 MCP server，暴露套件的 8 个工具；",
-    "     本仓提供的驱动实现见 scripts/acceptance/drivers/（每个 harness 一个适配实现）。",
-    `  2. 会话内设置 ${AGENT_MODE_ENV}=1，向 scripts/acceptance/session.mjs 的 runSessionAcceptance 注入已授权驱动。`,
-    `发现顺序：显式参数 > ${DRIVER_ENV} > 已知外部驱动（当前注册表为空）> ${AGENT_MODE_ENV}；`,
+    "下一步：",
+    `  配一个驱动：${DRIVER_ENV}=<命令> node scripts/acceptance/run.mjs …`,
+    "  <命令> 会被以 `<命令> mcp` 拉起，充当 stdio JSON-RPC 的 MCP server，暴露套件的 8 个工具；",
+    "  本仓提供的驱动实现见 scripts/acceptance/drivers/（每个 harness 一个适配实现）。",
+    `发现顺序：显式参数 > ${DRIVER_ENV} > 已知外部驱动（当前注册表为空）；`,
     "任何一步都没有就停在这里，不会静默降级。",
   ].join("\n");
-}
-
-/** 外部进程不继承会话里的授权对象，必须在动桌面、建锁或写文件之前拒绝。 */
-export function agentModeMessage() {
-  return (
-    `${AGENT_MODE_ENV}=1 选择了 agent 模式；请在授权会话内调用 scripts/acceptance/session.mjs 的 runSessionAcceptance。` +
-    `命令行没有会话对象；要使用外部驱动，请改配 ${DRIVER_ENV}=<命令>。`
-  );
 }
 
 /**
@@ -56,7 +45,6 @@ export function agentModeMessage() {
  *   1. 显式参数（`CuClient.start({ bin })`）；
  *   2. `LUMIR_CU_BIN` 环境变量；
  *   3. 已知外部驱动（`KNOWN_EXTERNAL_DRIVERS`，当前为空）；
- *   4. 显式 agent 模式（`LUMIR_CU_AGENT=1`）——只在会话内可用，不存在可启动的 bin。
  * 都没有 → 抛 `CuError`（文案见 `missingDriverMessage`）。
  *
  * 环境变量给的是**命令**而不是路径：不含 `/` 的值交给 `spawn` 走 PATH 解析，只有含 `/` 的才按
@@ -76,7 +64,6 @@ export function resolveDriverBin({ explicit, env = process.env, exists = existsS
   for (const known of KNOWN_EXTERNAL_DRIVERS) {
     if (exists(known.bin)) return { bin: known.bin, source: `known:${known.name}` };
   }
-  if (env[AGENT_MODE_ENV] === "1") throw new CuError(agentModeMessage());
   throw new CuError(missingDriverMessage(`未配 ${DRIVER_ENV}，也没有已知外部驱动`));
 }
 

@@ -49,7 +49,7 @@ test("真实入口的只读预览使用精确分组，不建验收目录、暂�
   const results = path.join(root, "results");
   const info = { driver: "fixture-no-table", toolVersion: "test" };
   await writeFile(driver, `#!/bin/sh\n[ "$1" = "info" ] || exit 90\nprintf '%s\\n' '${JSON.stringify(info)}'\n`, { mode: 0o700 });
-  const env = { ...process.env, LUMIR_ACCEPTANCE_RESULTS: results, LUMIR_CU_BIN: driver, LUMIR_CU_AGENT: "" };
+  const env = { ...process.env, LUMIR_ACCEPTANCE_RESULTS: results, LUMIR_CU_BIN: driver };
   const preview = (...extra) => spawnSync(process.execPath, ["scripts/acceptance/run.mjs", "--list",
     "--split-independent", "--pause-installed", "07c-external-reload", ...extra], { env, encoding: "utf8" });
   const ok = preview();
@@ -70,7 +70,7 @@ test("普通列表不能把过期清单宣告为本次跑道；仅版本查询�
   await writeFile(driver, `#!/bin/sh\n[ "$1" = info ] || exit 90\nprintf '%s\\n' "$TEST_INFO"\n`, { mode: 0o700 });
   const list = (version, ...flags) => spawnSync(process.execPath, ["scripts/acceptance/run.mjs",
     "--list", "--batch", "full", ...flags, "252-harness-activity-presence"], { encoding: "utf8",
-    env: { ...process.env, LUMIR_CU_BIN: driver, LUMIR_CU_AGENT: "", LUMIR_ACCEPTANCE_RESULTS: results,
+    env: { ...process.env, LUMIR_CU_BIN: driver, LUMIR_ACCEPTANCE_RESULTS: results,
       TEST_INFO: JSON.stringify({ driver: manifest.driver, toolVersion: version }) } });
   const stale = list("mismatched-test-version");
   assert.equal(stale.status, 0, stale.stderr);

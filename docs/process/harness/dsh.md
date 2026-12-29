@@ -65,6 +65,11 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 
   驱动固定设 `DSH_CUA_CONSENT=allow`（无人值守放行）。翻译细节、快照重排规则与已知 fidelity 缺口见
   [scripts/acceptance/drivers/dsh/README.md](../../../scripts/acceptance/drivers/dsh/README.md)。
+- **套件侧转接（change `relay-session-cua-dec29`）**：当前环境不允许另起 `dsh --profile cua-mcp` 时，
+  `LUMIR_CU_BIN` 指向 `scripts/acceptance/drivers/dsh/relay-bin.mjs` 并设 `LUMIR_DSH_RELAY_SOCKET`（接收端起的套接字）；
+  接收端 `relay-host.mjs` 在会话程序里起（先按上文初始化 bridge 拿到 `cua`），握手声明 `LUMIR_ACCEPTANCE_BUNDLE`。
+  目标闸口、串行与超时纪律见
+  [驱动 README 的转接一节](../../../scripts/acceptance/drivers/dsh/README.md#转接驱动relay-binmjs借用当前会话的授权)。
 - **能力口径不在这里手写**：哪类输入在后台 / 前台可用，以探针实测的
   [scripts/acceptance/capabilities/dsh.json](../../../scripts/acceptance/capabilities/dsh.json) 为准（记录了工具版本），
   口径与跑道推导见 [scripts/acceptance/README.md](../../../scripts/acceptance/README.md)「输入投递」节。
@@ -74,12 +79,13 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 
 **先判入口，再判是否需要独占。** 版本不符说明实测记录到期，不说明工具失效。第 1 项针对原独立驱动，只能在已获准运行它的环境执行。
 默认后台探针可在安装版在场时运行，不要求先暂停；它与随后首次前后台对照是两回事。前者更新能力记录，后者才决定该版本与场景能否长期只跑后台。
-若当前会话只允许宿主定向操作，不能改走外部 CLI。现有[会话适配器说明](../../../scripts/acceptance/drivers/dsh/README.md#会话内驱动与独立驱动分开)明确不提供安装版暂停接口；用户同意安全暂停也不能补足启动时间和操作能力。只停下受限部分，不要求用户退出。
+若当前会话只允许宿主定向操作，不能改走外部 CLI；用户同意安全暂停也不能补足独立驱动所需的启动时间和操作能力。只停下受限部分，不要求用户退出。
 
 DSH 升级（`dsh --version` 变了）后依次做，缺一项都不算升级完成：
 
 1. **重跑能力探针并提交新清单**：`LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" node scripts/acceptance/capability-probe.mjs`
    （缺省只测后台条件，不抢前台；要测前台条件加 `--modes both`，会把被测实例提到前台，先向 Alex 申报机器窗口）。
+   走转接时把 `LUMIR_CU_BIN` 换成 `relay-bin.mjs` 并设 `LUMIR_DSH_RELAY_SOCKET`（接收端由会话程序起）。
    产出 `scripts/acceptance/capabilities/dsh.json`，提交进仓库。不重跑的后果：起跑自检报「能力清单过期」并拒跑。
    清单变化后能进后台跑道的场景会自动增减，台账（`dsh.lane-ledger.json`）里的对照结论随工具版本作废，
    下一次 `--lane all` 会重新做双条件对照。

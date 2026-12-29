@@ -117,11 +117,7 @@ export function assertAcceptanceBundleIdentity({
         `用 node scripts/acceptance/build-bundle.mjs 重建（产物 id 应为 ${ACCEPTANCE_BUNDLE_ID}）。`,
     );
   }
-  // 会话专用隔离 id（与 build-bundle.mjs 的 --session 同形）：仅当调用方显式声明同一 id 时接受。
-  // 通知授权按该 id 单独记账，不与验收 id 的首次授权混用。
-  const declared = (process.env.LUMIR_ACCEPTANCE_BUNDLE_ID ?? "").trim();
-  const sessionId = /^com\.lumir\.app\.acceptance\.session-[a-z0-9]{6,32}$/.test(actual) && declared === actual;
-  if (actual !== ACCEPTANCE_BUNDLE_ID && !sessionId) {
+  if (actual !== ACCEPTANCE_BUNDLE_ID) {
     throw new InfraError(
       `打包实例的 bundle id 是 ${actual}，与验收 id ${ACCEPTANCE_BUNDLE_ID} 不一致：通知授权按 bundle id ` +
         "记账，换 id 会让首次授权作废、点击链路也不可复现——用 node scripts/acceptance/build-bundle.mjs 重建。",

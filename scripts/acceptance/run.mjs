@@ -20,8 +20,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { AGENT_MODE_ENV, CuClient, agentModeMessage, resolveDriverBin } from "./lib/cu.mjs";
-import { sessionIds, sessionPlan, sessionRequested } from "./lib/session-plan.mjs";
+import { CuClient, resolveDriverBin } from "./lib/cu.mjs";
 import {
   acceptPort,
   acceptanceBundleId,
@@ -118,7 +117,6 @@ import {
 } from "./lib/delivery.mjs";
 import {
   loadLedger,
-  priorComparisonNote,
   loadManifest,
   parseLaneArgs,
   readDriverInfo,
@@ -294,31 +292,11 @@ if (args.includes("--check")) {
   log(`\n场景静态校验通过（${all.length} 个）`);
   process.exit(0);
 }
-// 终端只能查询会话支持范围，不持有也不尝试发现桌面授权。必须先于暂停安装版及任何预检副作用。
-if (sessionRequested()) {
-  if (!args.includes("--list")) {
-    log(agentModeMessage());
-    process.exit(2);
-  }
-  try {
-    const wanted = filters.length ? selected : selected.filter((s) => sessionIds.includes(s.id));
-    if (!wanted.length) throw new InfraError("筛选范围中没有支持的会话场景");
-    for (const s of wanted) {
-      const { fingerprint } = sessionPlan(s.id, s.file);
-      log(`${s.id}  ${s.title}  会话候选 ${fingerprint}（未执行）  ${priorComparisonNote(s.id, fingerprint)}`);
-    }
-    process.exit(0);
-  } catch (error) {
-    log(error.message);
-    process.exit(2);
-  }
-}
 // 只供原有外部驱动 CLI 显式分批。父进程不碰桌面、端口或锁。每个子批回到相同的正式校验入口。
 async function dispatchIndependent() {
   const { spawnSync } = await import("node:child_process");
-  // 两种模式同时配置时也不允许自动分批，避免跨越宿主权限边界。
-  if (lane !== "all" || keepApp || process.env[AGENT_MODE_ENV] === "1") {
-    throw Error("独立分批仅限外部驱动、--lane all 且不保留实例；不能用它替代会话授权");
+  if (lane !== "all" || keepApp) {
+    throw Error("独立分批仅限外部驱动、--lane all 且不保留实例");
   }
   const info = readDriverInfo(resolveDriverBin().bin);
   if (!info) throw Error("无法核实驱动身份，不能拆批");

@@ -13,15 +13,13 @@ node --test \
   scripts/acceptance/lib/lanes.test.mjs \
   scripts/acceptance/lib/capability-probe.test.mjs \
   scripts/acceptance/lib/cu.test.mjs \
-  scripts/acceptance/lib/session.test.mjs \
-  scripts/acceptance/lib/session-admission.test.mjs \
   scripts/acceptance/lib/independent-runs.test.mjs \
   scripts/acceptance/lib/desktop-check.test.mjs \
   scripts/acceptance/lib/preflight-order.test.mjs \
-  scripts/acceptance/lib/session-fixture.test.mjs \
-  scripts/acceptance/drivers/dsh/session.test.mjs \
   scripts/acceptance/drivers/dsh/dsh.test.mjs \
   scripts/acceptance/drivers/dsh/keys-coverage.test.mjs \
+  scripts/acceptance/drivers/dsh/relay-guard.test.mjs \
+  scripts/acceptance/drivers/dsh/relay-host.test.mjs \
   scripts/acceptance/lib/display.test.mjs \
   scripts/acceptance/lib/drive.test.mjs \
   scripts/acceptance/lib/env-chmod.test.mjs \

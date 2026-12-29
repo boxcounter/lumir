@@ -4,10 +4,10 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { emptyLedger, foregroundOnlyManifest, ledgerState, manifestProblems } from "./delivery.mjs";
+import { emptyLedger, foregroundOnlyManifest, manifestProblems } from "./delivery.mjs";
 import { repoRoot } from "./util.mjs";
 
 export const LANES = Object.freeze(["background", "foreground", "all"]);
@@ -90,30 +90,6 @@ export function loadLedger(info, root = repoRoot()) {
 export function saveLedger(ledger, root = repoRoot()) {
   mkdirSync(capabilitiesDir(root), { recursive: true });
   writeFileSync(ledgerPath(ledger.driver, root), `${JSON.stringify(ledger, null, 2)}\n`);
-}
-
-/** 仅用于列举和接手诊断，绝不传入调度。对照一致不等于两次都通过，也不能证明外来实例在场。 */
-export function priorComparisonNote(scenarioId, fingerprint, root = repoRoot()) {
-  const notes = [];
-  let files;
-  try {
-    files = readdirSync(capabilitiesDir(root), { withFileTypes: true });
-  } catch {
-    return "历史对照：无可核对的台账；不授予本次资格";
-  }
-  for (const file of files) {
-    const driver = /^([A-Za-z0-9_-]+)[.]lane-ledger[.]json$/.exec(file.name)?.[1];
-    if (!driver || !file.isFile()) continue;
-    const history = loadLedger({ driver }, root);
-    const version = history?.toolVersion;
-    const row = history?.scenarios?.[scenarioId];
-    if (history?.schema !== 1 || history.driver !== driver || typeof version !== "string" ||
-        !/^[a-zA-Z0-9._+-]{1,80}$/.test(version) || !["same", "differs"].includes(row?.verdict)) continue;
-    const state = ledgerState(history, { driver, toolVersion: version, scenarioId, fingerprint });
-    if (state === "unverified") continue;
-    notes.push(`${driver}@${version} 前后台${state === "verified" ? "一致" : "不一致"}`);
-  }
-  return `历史对照：${notes.sort().join("、") || "无可核对的同指纹记录"}；不授予本次资格`;
 }
 
 /** 场景文件指纹：文件一变，台账里的对照结论作废。 */

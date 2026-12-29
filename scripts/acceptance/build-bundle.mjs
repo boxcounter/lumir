@@ -16,17 +16,6 @@
 //
 // 用法：
 //   node scripts/acceptance/build-bundle.mjs
-//   node scripts/acceptance/build-bundle.mjs --session   （会话内接口专用测试包，见下）
-//
-// **会话专用包（--session，change add-session-acceptance-dec25，opt-in）**：为当前会话内接口构建
-// 专用测试包。要求显式 `CARGO_TARGET_DIR`（新建空目录，不复用共享 warm target）与
-// `LUMIR_ACCEPTANCE_BUNDLE_ID`（匹配 `com.lumir.app.acceptance.session-<6..32 位小写字母数字>`）。
-// 与默认路径的差异只在三处，其余（独立身份、真实主程序、隔离 feature、整包 ad-hoc 签名与校验）一致：
-//   1. `--config` 改为**完整读取原始配置**，仅在 `app.windows[0].focus=false` 上覆盖（首启不抢焦点）；
-//   2. 签名前向 Info.plist 注入 `LSEnvironment.LUMIR_ACCEPTANCE_NO_STARTUP_FOCUS=1`（产品侧据此跳过
-//      启动 set_focus，与套件后台跑道同一变量名；签名把注入后的 Info.plist 一起钉进签名）；
-//   3. **不登记 LaunchServices**（经会话直接拉起，不参与通知点击路由）。
-// 不带 --session 时行为一字不变。
 //
 // **通知身份隔离（M752，opt-in）**：设 `LUMIR_ACCEPTANCE_BUNDLE_ID=<独立 id>` 时用该 id 构建。
 // 用途是「手工验证/人肉点击」这类「同机可能同时存在多份同 id 副本」的场合——同 bundle id 的两份
@@ -54,7 +43,7 @@
 // 这是重 cargo 构建：按 tower 纪律先持 /tmp/lumir-cargo-build.lock（`mkdir` 判持有，退出码 0 =
 // 持有），跑完释放；跨 worktree 共享主仓 target 见 REVIEW.md「并行 worktree 的 target 纪律」。
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -64,7 +53,6 @@ import {
   productBundleId,
   readBundleId,
 } from "./lib/app.mjs";
-import { NO_STARTUP_FOCUS_ENV } from "./lib/delivery.mjs";
 import { log, repoRoot } from "./lib/util.mjs";
 
 function run(cmd, args, env = process.env) {
@@ -101,8 +89,7 @@ export function registerCommand(appPath) {
   * 套件的 `do: simulateNotificationTap` 靠它把模拟响应送进与真实 tap 同一条链路。漏了它本步不判红
   * （产物形状判据只认隔离入口），但用到模拟 tap 的场景会在等回执时判 INVALID——探针缺席是环境项。
  */
-export function buildCommand(bundleId, { config } = {}) {
-  const confOverride = config ?? { identifier: bundleId };
+export function buildCommand(bundleId) {
   return [
     "pnpm",
     [
@@ -114,63 +101,9 @@ export function buildCommand(bundleId, { config } = {}) {
       "--features",
       "acceptance-bundle,acceptance-tap-probe",
       "--config",
-      JSON.stringify(confOverride),
+      JSON.stringify({ identifier: bundleId }),
     ],
   ];
-}
-
-/**
- * 会话专用包（--session）的 `--config` 覆盖：**完整读取原始配置**，只在两处改——identifier 换成会话
- * bundle id、`app.windows[0].focus = false`（首启不抢焦点）。全文覆盖（而不是 `{identifier}` 或局部
- * `app.windows` 覆盖）保证 build / bundle / security / 窗口几何等其余键逐字保留，不因 Tauri 深合并
- * 丢失任何一档。纯函数，不改入参对象。
- */
-export function sessionConfig(original, bundleId) {
-  const windows = Array.isArray(original?.app?.windows) ? original.app.windows : [];
-  const patched = windows.map((w, i) => (i === 0 ? { ...w, focus: false } : w));
-  return { ...original, identifier: bundleId, app: { ...(original?.app ?? {}), windows: patched } };
-}
-
-/** 会话专用包的 bundle id 形态：`com.lumir.app.acceptance.session-<6..32 位小写字母数字>`。 */
-export const SESSION_BUNDLE_ID_RE = /^com\.lumir\.app\.acceptance\.session-[a-z0-9]{6,32}$/;
-
-/** `--session` 的 LUMIR_ACCEPTANCE_BUNDLE_ID 校验（fail-closed）：形态不符即抛，不改产品 id 或别的 id。 */
-export function assertSessionBundleId(bundleId) {
-  if (!SESSION_BUNDLE_ID_RE.test(bundleId)) {
-    throw new Error(
-      `--session 需要 LUMIR_ACCEPTANCE_BUNDLE_ID 匹配 ${SESSION_BUNDLE_ID_RE}（会话专用独立 id），收到 ${JSON.stringify(bundleId)}`,
-    );
-  }
-  return bundleId;
-}
-
-/**
- * `--session` 的输入校验（纯函数，不建目录）：bundle id 显式且匹配会话形态、CARGO_TARGET_DIR 显式。
- * 返回 `{ bundleId, targetDir }`（targetDir 为 resolve 后的绝对路径，不创建）。
- */
-export function sessionInputs(env) {
-  const bundleId = (env.LUMIR_ACCEPTANCE_BUNDLE_ID ?? "").trim();
-  if (bundleId === "") {
-    throw new Error("--session 需要显式 LUMIR_ACCEPTANCE_BUNDLE_ID（匹配 session 形态的独立 id）");
-  }
-  assertSessionBundleId(bundleId);
-  if (!env.CARGO_TARGET_DIR) {
-    throw new Error("--session 需要显式 CARGO_TARGET_DIR（新建空目录，不复用共享 warm target）");
-  }
-  return { bundleId, targetDir: path.resolve(env.CARGO_TARGET_DIR) };
-}
-
-/**
- * `--session` 的 CARGO_TARGET_DIR 校验：必须是**显式**且**空**的目录（不复用共享 warm target，
- * 会话专用构建独自占一份空 target，避开跨 worktree 的 cargo 锁）。目录不存在则创建；已有条目即抛。
- */
-export function assertEmptyTargetDir(dir) {
-  mkdirSync(dir, { recursive: true });
-  const entries = readdirSync(dir);
-  if (entries.length > 0) {
-    throw new Error(`--session 的 CARGO_TARGET_DIR 必须是空目录，${dir} 里已有 ${entries.length} 个条目`);
-  }
-  return dir;
 }
 
 /**
@@ -180,29 +113,6 @@ export function assertEmptyTargetDir(dir) {
  */
 export function signCommands({ appPath }) {
   return [["--force", "--sign", "-", appPath]];
-}
-
-/** PlistBuddy（系统自带，路径固定）。 */
-export const PLIST_BUDDY = "/usr/libexec/PlistBuddy";
-
-/**
- * 在 `.app` 的 Info.plist 里注入 LSEnvironment（会话专用包**签名前**执行，`exec` 可注入，自测用）。
- * 幂等：先删后加——删除在键不存在时失败（PlistBuddy 对缺失键报错），容忍之；随后 Add dict + 逐项 Add。
- * LSEnvironment 是 LaunchServices 拉起时注入的环境变量：会话专用包经 `open` 启动时由此拿到
- * LUMIR_ACCEPTANCE_NO_STARTUP_FOCUS=1（与套件后台跑道 env 同一变量名），产品侧据此跳过启动 set_focus。
- */
-export function setLsEnvironment({ appPath, vars, exec = execFileSync }) {
-  const plist = path.join(appPath, "Contents", "Info.plist");
-  try {
-    exec(PLIST_BUDDY, ["-c", "Delete :LSEnvironment", plist]);
-  } catch {
-    // 键不存在：忽略，随后的 Add dict 会新建。
-  }
-  exec(PLIST_BUDDY, ["-c", "Add :LSEnvironment dict", plist]);
-  for (const [key, value] of Object.entries(vars)) {
-    exec(PLIST_BUDDY, ["-c", `Add :LSEnvironment:${key} string ${value}`, plist]);
-  }
-  return plist;
 }
 
 /** `codesign -dv` 输出（stderr）里的 Identifier。 */
@@ -237,14 +147,13 @@ function codesignDisplay(appPath) {
 }
 
 /**
- * 主流程（构建 → [会话注入 LSEnvironment] → 签名 → 登记[仅默认路径] → 身份与产物形状自检）。
+ * 主流程（构建 → 签名 → 登记 → 身份与产物形状自检）。
  *
  * 只在文件被 node 直接执行时跑（见文件末尾的守卫）：自测 import 本模块只取命令与判据，
  * 不能顺带触发一次 cargo 构建。
  */
 function main() {
   const root = repoRoot();
-  const session = process.argv.includes("--session");
   // 通知身份隔离（M752，opt-in）：默认用验收 id；设了 LUMIR_ACCEPTANCE_BUNDLE_ID 就用它。
   const overrideBundleId = (process.env.LUMIR_ACCEPTANCE_BUNDLE_ID ?? "").trim();
   const bundleId = overrideBundleId === "" ? ACCEPTANCE_BUNDLE_ID : overrideBundleId;
@@ -252,14 +161,7 @@ function main() {
   const conf = JSON.parse(readFileSync(confPath, "utf8"));
   const productName = conf.productName;
   if (!productName) fail(`${confPath} 缺 productName，无法定位 .app 产物`);
-  if (session) {
-    // 会话专用包（--session）：输入先校验——bundle id 显式且匹配会话形态、CARGO_TARGET_DIR 显式。
-    try {
-      sessionInputs(process.env);
-    } catch (e) {
-      fail(e.message);
-    }
-  } else if (overrideBundleId !== "") {
+  if (overrideBundleId !== "") {
     if (overrideBundleId === conf.identifier) {
       fail(
         `LUMIR_ACCEPTANCE_BUNDLE_ID 不得等于产品 id（${conf.identifier}）：` +
@@ -279,40 +181,20 @@ function main() {
   const targetDir = process.env.CARGO_TARGET_DIR
     ? path.resolve(process.env.CARGO_TARGET_DIR)
     : path.join(root, "src-tauri", "target");
-  if (session) {
-    // 会话专用包：目标目录必须是**空**目录（新建或已空），不复用共享 warm target。
-    try {
-      assertEmptyTargetDir(targetDir);
-    } catch (e) {
-      fail(e.message);
-    }
-  }
   const appPath = path.join(targetDir, "debug", "bundle", "macos", `${productName}.app`);
   // .app 内的可执行文件名是 Cargo 包名（src-tauri/Cargo.toml 的 `name = "lumir"`），不是
   // productName 的小写——LUMIR_ACCEPTANCE_BUNDLE 的既有用法（README / 历史场景）都按它写。
   const binaryPath = path.join(appPath, "Contents", "MacOS", "lumir");
 
   try {
-    const [buildBin, buildArgs] = session
-      ? buildCommand(bundleId, { config: sessionConfig(conf, bundleId) })
-      : buildCommand(bundleId);
+    const [buildBin, buildArgs] = buildCommand(bundleId);
     // 二进制只认构建期写定的 id（src-tauri/src/acceptance_isolation.rs 的 option_env!）。
-    // 会话专用包额外把 CARGO_TARGET_DIR 钉成校验过的绝对路径（默认路径逐字继承 process.env）。
-    const buildEnv = session
-      ? { ...process.env, LUMIR_ACCEPTANCE_BUNDLE_ID: bundleId, CARGO_TARGET_DIR: targetDir }
-      : { ...process.env, LUMIR_ACCEPTANCE_BUNDLE_ID: bundleId };
+    const buildEnv = { ...process.env, LUMIR_ACCEPTANCE_BUNDLE_ID: bundleId };
     run(buildBin, buildArgs, buildEnv);
-    if (session) {
-      // 签名前注入 LSEnvironment：签名才会把注入后的 Info.plist 一起钉进签名（见 setLsEnvironment）。
-      setLsEnvironment({ appPath, vars: { [NO_STARTUP_FOCUS_ENV]: "1" } });
-    }
     for (const args of signCommands({ appPath })) run("codesign", args);
-    if (!session) {
-      // 签名后登记 LaunchServices：否则「app 退出后点通知」系统找不到能拉起的副本（见 registerCommand）。
-      // 会话专用包不登记：它经会话直接拉起，不参与通知点击路由。
-      const [lsBin, lsArgs] = registerCommand(appPath);
-      run(lsBin, lsArgs);
-    }
+    // 签名后登记 LaunchServices：否则「app 退出后点通知」系统找不到能拉起的副本（见 registerCommand）。
+    const [lsBin, lsArgs] = registerCommand(appPath);
+    run(lsBin, lsArgs);
   } catch (e) {
     fail(e.message);
   }
@@ -345,14 +227,6 @@ function main() {
   log("");
   log(`产物：${appPath}`);
   log(`bundle id：${identity.bundleId}（产品 id ${identity.productBundleId}——身份已隔离）`);
-  if (session) {
-    log("");
-    log("注意：本次是**会话专用包**（--session）：首启不抢焦点。");
-    log(`· 窗口配置 app.windows[0].focus=false + Info.plist 注入 LSEnvironment.${NO_STARTUP_FOCUS_ENV}=1；`);
-    log("· 未登记 LaunchServices（经会话直接拉起，不参与通知点击路由）；");
-    log(`· 独立空 target：${targetDir}。`);
-    return;
-  }
   if (overrideBundleId !== "") {
     log("");
     log(`注意：本次用的是**隔离 id**（LUMIR_ACCEPTANCE_BUNDLE_ID=${overrideBundleId}）。`);
