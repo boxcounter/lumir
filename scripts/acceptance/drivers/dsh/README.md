@@ -29,9 +29,11 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 ## 转接驱动（`relay-bin.mjs`）：借用当前会话的授权
 
 独立驱动（`bin.mjs`）另起一个 `dsh --profile cua-mcp` 进程，要求当前环境允许启动它并自动放行应用控制
-（`DSH_CUA_CONSENT=allow`）。不满足时用转接：执行器照旧把 `relay-bin.mjs` 当「手」，它把每个动作程序经本机
-Unix 套接字交给**持有授权的会话进程**里的接收端（`relay-host.mjs`），接收端调用会话的 `cua` 执行。
-执行器、场景文件、判据、跑道规划一字不改。
+（`DSH_CUA_CONSENT=allow`）。不满足时用转接：执行器照旧把 `relay-bin.mjs` 当「手」。驱动自己的动作程序
+（`programs.mjs`）照旧在执行器侧进程里跑（`relay-proxy.mjs`），程序里对 cua / app / window 的每次方法调用
+经本机 Unix 套接字转成一次 `call`，交给**持有授权的会话进程**里的接收端（`relay-host.mjs`）在真实对象上
+执行，结果原样送回（应用 / 窗口对象编码成引用，截图按路径回传）。会话不执行驱动发来的代码——会话运行时
+禁止从字符串生成代码，且会话只该开放原语操作。执行器、场景文件、判据、跑道规划一字不改。
 
 执行器侧的环境变量：
 
@@ -42,11 +44,14 @@ Unix 套接字交给**持有授权的会话进程**里的接收端（`relay-host
 
 - **握手**：执行器侧 `mcp` 模式先发 `hello` 声明测试版路径；接收端核它的 bundle id 以
   `com.lumir.app.acceptance` 开头才放行，`hello` 之前不执行任何程序，`hello` 只发一次。
-- **目标闸口**（`relay-guard.mjs`）：`cua.getApp` 只放行声明的测试版（进程身份与声明路径一致）与系统界面进程
-  （`NotificationCenter` / `MenuBarAgent` / `ControlCenter`，按路径选——DSH 0.4.0-rc.1 的 `cua.getApp`
-  不认它们的 pid）；顶层只放行 `getApp` 与只读发现（`listApps` / `findApps` / `getState` / `getCapabilities`）。
-  日常版与别的应用一律拒绝。
-- **串行与超时**：程序逐条执行（并发会互相作废 AX 快照）；每条按驱动给的 `timeoutMs` 超时。
+- **目标闸口**（`relay-guard.mjs`）：`getApp` 只放行声明的测试版（进程身份与声明路径一致；打包 flavour 与
+  dev flavour 二选一声明）与系统界面进程（`NotificationCenter` / `MenuBarAgent` / `ControlCenter`，按路径选——
+  DSH 0.4.0-rc.1 的 `getApp` 不认它们的 pid）；顶层只放行 `getApp` 与只读发现（`listApps` / `findApps` /
+  `getState` / `getCapabilities`），应用 / 窗口对象只放行驱动 8 个工具用到的方法
+  （`relay-host.mjs` 的 `APP_METHODS` / `WINDOW_METHODS`）。日常版与别的应用一律拒绝。
+- **串行与超时**：调用逐条串行（并发会互相作废 AX 快照）；程序按驱动给的 `timeoutMs` 超时，接收端单次调用
+  另有上限。接收端的处理循环在会话上下文里启动——套接字回调里直接调会话工具会被运行时拒绝
+  （报 `PTC evaluation ended`）。
 
 工具版本取正在运行的 DSH 应用的 `CFBundleShortVersionString`（与 `dsh --version` 同源），读不到就报错，
 不编版本号。单次会话程序有运行时长上限，批次要切小；会话中断即转接中断。

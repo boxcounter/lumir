@@ -20,6 +20,7 @@ node --test \
   scripts/acceptance/drivers/dsh/keys-coverage.test.mjs \
   scripts/acceptance/drivers/dsh/relay-guard.test.mjs \
   scripts/acceptance/drivers/dsh/relay-host.test.mjs \
+  scripts/acceptance/drivers/dsh/relay-bin.test.mjs \
   scripts/acceptance/lib/display.test.mjs \
   scripts/acceptance/lib/drive.test.mjs \
   scripts/acceptance/lib/env-chmod.test.mjs \

@@ -6,8 +6,9 @@
 // 闸口在调用 cua 之前核对目标身份。
 //
 // 判据（每条在 relay-guard.test.mjs 里都有判红的反例）：
-//   ① 声明的测试版：路径的 Info.plist bundle id 必须是验收 id（com.lumir.app.acceptance[.后缀]）；
-//      产品 id（com.lumir.app）与任何别的 id 都拒绝——日常版由此被挡住；
+//   ① 声明的目标二选一：打包测试版（.app，其 Info.plist bundle id 必须是验收 id
+//      com.lumir.app.acceptance[.后缀]，产品 id 与任何别的 id 都拒绝——日常版由此被挡住），
+//      或开发版裸二进制（dev flavour，路径不得落在 .app 里）；
 //   ② 数字选择子（pid）：cua.listApps() 里该 pid 的 identity 必须就是声明的测试版路径；不在清单里的
 //      pid 用 `ps` 读可执行路径（只读身份核对，不发任何输入），只认「声明的测试版的主程序」
 //      （Info.plist 的 CFBundleExecutable，bundle 里的其他可执行文件不算）或系统界面进程；
@@ -85,12 +86,14 @@ function appRootOf(p) {
  *
  * @param {object} deps
  * @param {object} deps.cua 会话里的 cua 对象
- * @param {string} deps.declaredBundlePath 执行器声明的验收测试版 .app 绝对路径
+ * @param {string} [deps.declaredBundlePath] 执行器声明的验收测试版 .app 绝对路径（打包 flavour）
+ * @param {string} [deps.declaredDevBinary] 执行器声明的开发版二进制绝对路径（dev flavour）；与上一项二选一
  * @param {boolean} [deps.allowSystemUi] 是否放行系统界面进程（通知中心 / 菜单栏宿主）
  */
 export function createTargetGuard({
   cua,
-  declaredBundlePath,
+  declaredBundlePath = null,
+  declaredDevBinary = null,
   allowSystemUi = true,
   readProcessPath: readPath = readProcessPath,
   readBundleInfo: readInfo = readBundleInfo,
@@ -103,19 +106,38 @@ export function createTargetGuard({
       return path.resolve(p);
     }
   };
-  if (typeof declaredBundlePath !== "string" || !path.isAbsolute(declaredBundlePath)) {
-    throw new RelayGuardError("转接闸口：没有声明验收测试版路径（不是绝对路径），拒绝一切应用操作");
+  const hasBundle = typeof declaredBundlePath === "string" && declaredBundlePath !== "";
+  const hasDev = typeof declaredDevBinary === "string" && declaredDevBinary !== "";
+  if (hasBundle === hasDev) {
+    throw new RelayGuardError("转接闸口：必须且只能声明一种目标（验收测试版 .app 或开发版二进制），拒绝一切应用操作");
   }
-  const declared = canonical(appRootOf(declaredBundlePath));
-  const info = readInfo(declared) ?? {};
-  const declaredBundleId = info.bundleId ?? null;
-  if (declaredBundleId === null || !ACCEPTANCE_BUNDLE_ID_RE.test(declaredBundleId)) {
-    throw new RelayGuardError(
-      `转接闸口：${declared} 的 bundle id 是 ${declaredBundleId ?? "(读不到)"}，不是验收测试版 id（${ACCEPTANCE_BUNDLE_ID_RE}），拒绝`,
-    );
+  let declared;
+  let declaredBundleId = null;
+  let mainExecutable;
+  if (hasBundle) {
+    if (!path.isAbsolute(declaredBundlePath)) {
+      throw new RelayGuardError("转接闸口：声明的验收测试版路径不是绝对路径，拒绝一切应用操作");
+    }
+    declared = canonical(appRootOf(declaredBundlePath));
+    const info = readInfo(declared) ?? {};
+    declaredBundleId = info.bundleId ?? null;
+    if (declaredBundleId === null || !ACCEPTANCE_BUNDLE_ID_RE.test(declaredBundleId)) {
+      throw new RelayGuardError(
+        `转接闸口：${declared} 的 bundle id 是 ${declaredBundleId ?? "(读不到)"}，不是验收测试版 id（${ACCEPTANCE_BUNDLE_ID_RE}），拒绝`,
+      );
+    }
+    // 主程序读不到就不放行任何「清单外 pid」（fail-closed）：宁可把测试版自己挡掉，也不放宽到 bundle 里的别的可执行文件。
+    mainExecutable = typeof info.executable === "string" ? path.join(declared, "Contents", "MacOS", info.executable) : null;
+  } else {
+    if (!path.isAbsolute(declaredDevBinary)) {
+      throw new RelayGuardError("转接闸口：声明的开发版二进制路径不是绝对路径，拒绝一切应用操作");
+    }
+    declared = canonical(declaredDevBinary);
+    if (path.basename(declared) !== "lumir" || /\.app\/Contents\/MacOS\/[^/]+$/.test(declared)) {
+      throw new RelayGuardError(`转接闸口：开发版声明 ${declared} 不是裸二进制（不得指向 .app 内的可执行文件），拒绝`);
+    }
+    mainExecutable = declared;
   }
-  // 主程序读不到就不放行任何「清单外 pid」（fail-closed）：宁可把测试版自己挡掉，也不放宽到 bundle 里的别的可执行文件。
-  const mainExecutable = typeof info.executable === "string" ? path.join(declared, "Contents", "MacOS", info.executable) : null;
 
   const stats = { acceptance: 0, systemUi: 0, denied: 0, denials: [] };
   const deny = (selector, reason) => {
@@ -132,15 +154,17 @@ export function createTargetGuard({
       const apps = await cua.listApps();
       const hit = apps.find((a) => a.pid === pid);
       if (hit) {
-        if (hit.identity !== null && canonical(hit.identity) === declared) {
+        if (hit.identity === null || hit.identity === undefined) {
+          // 清单里没有身份（如裸二进制）：落到下面的可执行路径核对。
+        } else if (canonical(hit.identity) === declared) {
           stats.acceptance += 1;
           return selector;
-        }
-        if (allowSystemUi && hit.identity !== null && Object.values(SYSTEM_UI_TARGETS).includes(canonical(hit.identity))) {
+        } else if (allowSystemUi && Object.values(SYSTEM_UI_TARGETS).includes(canonical(hit.identity))) {
           stats.systemUi += 1;
           return canonical(hit.identity);
+        } else {
+          deny(selector, `pid ${pid} 是 ${hit.id}（${hit.identity}），不是声明的验收目标 ${declared}`);
         }
-        deny(selector, `pid ${pid} 是 ${hit.id}（${hit.identity ?? "身份未知"}），不是声明的验收测试版 ${declared}`);
       }
       const exe = readPath(pid);
       if (exe === null) deny(selector, `pid ${pid} 不在场，读不到可执行路径`);

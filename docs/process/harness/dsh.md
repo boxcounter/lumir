@@ -68,6 +68,7 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 - **套件侧转接（change `relay-session-cua-dec29`）**：当前环境不允许另起 `dsh --profile cua-mcp` 时，
   `LUMIR_CU_BIN` 指向 `scripts/acceptance/drivers/dsh/relay-bin.mjs` 并设 `LUMIR_DSH_RELAY_SOCKET`（接收端起的套接字）；
   接收端 `relay-host.mjs` 在会话程序里起（先按上文初始化 bridge 拿到 `cua`），握手声明 `LUMIR_ACCEPTANCE_BUNDLE`。
+  动作程序在执行器侧进程里跑，程序里对 cua 的每次方法调用经套接字转成原语调用交给接收端；会话不执行驱动发来的代码。
   目标闸口、串行与超时纪律见
   [驱动 README 的转接一节](../../../scripts/acceptance/drivers/dsh/README.md#转接驱动relay-binmjs借用当前会话的授权)。
 - **能力口径不在这里手写**：哪类输入在后台 / 前台可用，以探针实测的

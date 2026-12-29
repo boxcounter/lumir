@@ -1,32 +1,15 @@
-// 转接接收端的对账自测（node:test，零新增依赖）。真起 Unix 套接字（临时目录），假 cua / 假截图文件，
+// 转接接收端的对账自测（node:test，零新增依赖）。真起 Unix 套接字（临时目录），cua 用假对象，
 // 不碰真实应用。每条协议纪律都配判红的反例。
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { BUNDLE, DAILY, GUARD_DEPS, TREE, daily, fakeCua, testBuild } from "./relay-fixture.mjs";
 import { detectToolVersion, startRelayHost } from "./relay-host.mjs";
-
-const BUNDLE = "/private/tmp/lumir-acceptance/Lumir.app";
-const DAILY = "/Applications/Lumir.app";
-
-function fakeCua({ order = [] } = {}) {
-  const apps = [
-    { id: "com.lumir.app", identity: DAILY, pid: 14051, isRunning: true, displayName: "Lumir" },
-    { id: "com.lumir.app.acceptance", identity: BUNDLE, pid: 4242, isRunning: true, displayName: "Lumir" },
-  ];
-  return {
-    order,
-    listApps: async () => apps,
-    getApp: async (selector) => {
-      order.push("getApp:" + selector);
-      return { appHandle: "handle:" + selector };
-    },
-  };
-}
 
 function connect(socketPath) {
   return new Promise((resolve, reject) => {
@@ -61,15 +44,9 @@ function ask(sock) {
     });
 }
 
-const GUARD_DEPS = {
-  readBundleInfo: (appPath) => ({ bundleId: appPath === BUNDLE ? "com.lumir.app.acceptance" : "com.lumir.app", executable: "lumir" }),
-  readProcessPath: () => null,
-  realpath: (p) => p,
-};
-
-async function withHost(fn, { cua = fakeCua(), allowSystemUi } = {}) {
+async function withHost(fn, { cua = fakeCua(), allowSystemUi, defaultTimeoutMs } = {}) {
   const baseDir = mkdtempSync(path.join(tmpdir(), "lumir-relay-test-"));
-  const host = await startRelayHost({ cua, toolVersion: "9.9.9", baseDir, allowSystemUi, guardDeps: GUARD_DEPS });
+  const host = await startRelayHost({ cua, toolVersion: "9.9.9", baseDir, allowSystemUi, defaultTimeoutMs, guardDeps: GUARD_DEPS });
   const sock = await connect(host.socketPath);
   try {
     return await fn({ host, call: ask(sock), cua });
@@ -80,22 +57,21 @@ async function withHost(fn, { cua = fakeCua(), allowSystemUi } = {}) {
   }
 }
 
-test("info 不需要 hello；run 在 hello 之前一律判红", async () => {
+test("info 不需要 hello；call 在 hello 之前一律判红", async () => {
   await withHost(async ({ call }) => {
     assert.deepEqual(await call({ kind: "info" }), { id: 1, toolVersion: "9.9.9" });
-    const early = await call({ kind: "run", code: 'inspect("不该执行")', description: "early" });
-    assert.match(early.error, /hello 之前不执行任何程序/);
-    assert.equal(early.texts, undefined);
+    const early = await call({ kind: "call", target: "cua", method: "listApps", args: [] });
+    assert.match(early.error, /hello 之前不接受任何调用/);
   });
 });
 
-test("hello 声明日常版：判红，之后的 run 仍不执行；hello 只发一次", async () => {
+test("hello 声明日常版：判红，之后的 call 仍不执行；hello 只发一次", async () => {
   await withHost(async ({ call, host }) => {
     const hello = await call({ kind: "hello", bundlePath: DAILY });
     assert.match(hello.error, /不是验收测试版 id/);
-    const run = await call({ kind: "run", code: 'inspect("不该执行")', description: "after-bad-hello" });
-    assert.match(run.error, /hello 之前不执行任何程序/);
-    assert.equal(host.stats().programs, 0);
+    const run = await call({ kind: "call", target: "cua", method: "listApps", args: [] });
+    assert.match(run.error, /hello 之前不接受任何调用/);
+    assert.equal(host.stats().calls, 0);
     const good = await call({ kind: "hello", bundlePath: BUNDLE });
     assert.deepEqual(good, { id: 3, ok: true, toolVersion: "9.9.9" });
     const again = await call({ kind: "hello", bundlePath: BUNDLE });
@@ -103,71 +79,104 @@ test("hello 声明日常版：判红，之后的 run 仍不执行；hello 只发
   });
 });
 
-test("hello 之后：放行测试版 pid 的程序，文本原样回送；指向日常版的程序判红且不调 cua", async () => {
+test("hello 之后：顶层只读发现与测试版 getApp 放行；应用 / 窗口对象编码成引用，方法按白名单转发", async () => {
   await withHost(async ({ call, host, cua }) => {
     assert.equal((await call({ kind: "hello", bundlePath: BUNDLE })).ok, true);
-    const ok = await call({
-      kind: "run",
-      description: "state",
-      code: 'const app = await cua.getApp("4242"); const apps = await cua.listApps(); inspect(JSON.stringify({ h: app.appHandle, n: apps.length }));',
+    assert.deepEqual((await call({ kind: "call", target: "cua", method: "listApps", args: [] })).value, [daily, testBuild]);
+    assert.deepEqual((await call({ kind: "call", target: "cua", method: "getCapabilities", args: [] })).value, { platform: "macos" });
+    const got = await call({ kind: "call", target: "cua", method: "getApp", args: ["4242"] });
+    assert.deepEqual(got.value, { $ref: "app:1", props: { appHandle: "h1" } });
+    const wins = await call({ kind: "call", target: "app:1", method: "getWindows", args: [] });
+    assert.deepEqual(wins.value, [
+      { windowId: "w1", appName: "Lumir", title: "Lumir", bounds: { x: 0, y: 0, width: 1200, height: 800 }, isOnScreen: true, onCurrentSpace: true },
+    ]);
+    const win = await call({ kind: "call", target: "app:1", method: "getWindow", args: ["w1"] });
+    assert.deepEqual(win.value, { $ref: "win:2", props: { windowId: "w1" } });
+    assert.equal((await call({ kind: "call", target: "win:2", method: "getAccessibilityTree", args: [{ details: true }] })).value, TREE);
+    assert.deepEqual((await call({ kind: "call", target: "win:2", method: "getScreenshot", args: [] })).value, {
+      attachmentId: "a1",
+      path: "/tmp/lumir-relay-fake-shot.jpg",
+      width: 2,
+      height: 2,
     });
-    assert.deepEqual(ok.texts, [JSON.stringify({ h: "handle:4242", n: 2 })]);
-    assert.deepEqual(ok.images, []);
-    const bad = await call({ kind: "run", description: "daily", code: 'await cua.getApp("14051"); inspect("不该到这")' });
-    assert.match(bad.error, /转接闸口拒绝/);
-    assert.deepEqual(cua.order, ["getApp:4242"]);
+    assert.deepEqual((await call({ kind: "call", target: "win:2", method: "invoke", args: ["7"] })).value, { dispatched: true });
+    assert.deepEqual((await call({ kind: "call", target: "app:1", method: "pressKey", args: ["a", ["command"]] })).value, { dispatched: true });
+    assert.deepEqual(cua.order, [
+      "getApp:4242",
+      "getWindows",
+      "getWindow:w1",
+      'tree:{"details":true}',
+      "shot",
+      "invoke:7",
+      "pressKey:a+[\"command\"]",
+    ]);
     const stats = host.stats();
-    assert.deepEqual([stats.programs, stats.acceptance, stats.denied], [2, 1, 1]);
-    assert.match(stats.denials[0].reason, /com\.lumir\.app/);
+    assert.deepEqual([stats.calls, stats.acceptance, stats.denied], [9, 1, 0]);
   });
 });
 
-test("截图按扩展名回 mimeType 与 base64；未知消息 kind 判红；程序抛错原样回错误", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "lumir-relay-shot-"));
-  const png = path.join(dir, "shot.png");
-  writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  try {
-    await withHost(async ({ call }) => {
-      await call({ kind: "hello", bundlePath: BUNDLE });
-      const res = await call({
-        kind: "run",
-        description: "shot",
-        code: `inspect(JSON.stringify({ ok: true }), { path: ${JSON.stringify(png)}, width: 2, height: 2, attachmentId: "a" });`,
-      });
-      assert.equal(res.texts.length, 1);
-      assert.deepEqual(res.images.map((i) => i.mimeType), ["image/png"]);
-      assert.equal(res.images[0].data, readFileSync(png).toString("base64"));
-      assert.match((await call({ kind: "nope" })).error, /未知消息 kind/);
-      const boom = await call({ kind: "run", description: "boom", code: 'throw new Error("程序自己抛的")' });
-      assert.equal(boom.error, "程序自己抛的");
-    });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test("闸口：日常版 pid、顶层 / 应用 / 窗口的未放行方法、未知引用、缺方法名，一律判红且不碰真实对象", async () => {
+  await withHost(async ({ call, host, cua }) => {
+    await call({ kind: "hello", bundlePath: BUNDLE });
+    await call({ kind: "call", target: "cua", method: "getApp", args: ["4242"] });
+    await call({ kind: "call", target: "app:1", method: "getWindow", args: ["w1"] });
+    const orderBefore = cua.order.length;
+    const denied = async (request, pattern, name = "RelayGuardError") => {
+      const res = await call({ kind: "call", ...request });
+      assert.equal(res.error.name, name, JSON.stringify(request));
+      assert.match(res.error.message, pattern, JSON.stringify(request));
+      assert.equal(res.value, undefined);
+    };
+    await denied({ target: "cua", method: "getApp", args: ["14051"] }, /不是声明的验收目标/);
+    await denied({ target: "cua", method: "launchApp", args: [] }, /未放行的顶层方法 launchApp/);
+    await denied({ target: "app:1", method: "launchApp", args: [] }, /未放行的应用方法 launchApp/);
+    await denied({ target: "win:2", method: "drag", args: [[0, 0], [1, 1]] }, /未放行的窗口方法 drag/);
+    await denied({ target: "app:9", method: "getWindows", args: [] }, /未知对象引用/, "Error");
+    await denied({ target: "cua", method: "", args: [] }, /缺方法名/);
+    assert.equal(cua.order.length, orderBefore, "被拒的调用不能触达真实对象");
+    assert.equal(host.stats().denied, 1);
+    assert.match(host.stats().denials[0].reason, /com\.lumir\.app/);
+  });
 });
 
-test("串行：两条程序先后到达时逐条执行（并发会互相作废快照）", async () => {
+test("错误原样带回：错误名与错误文逐字（驱动按错误文判 WINDOW_UNAVAILABLE / WINDOW_CHANGED / 索引失效）", async () => {
+  const treeError = Object.assign(new Error("WINDOW_UNAVAILABLE: window closed"), { name: "ToolCallError" });
+  await withHost(
+    async ({ call }) => {
+      await call({ kind: "hello", bundlePath: BUNDLE });
+      await call({ kind: "call", target: "cua", method: "getApp", args: ["4242"] });
+      await call({ kind: "call", target: "app:1", method: "getWindow", args: ["w1"] });
+      const res = await call({ kind: "call", target: "win:2", method: "getAccessibilityTree", args: [{}] });
+      assert.deepEqual(res.error, { name: "ToolCallError", message: "WINDOW_UNAVAILABLE: window closed" });
+    },
+    { cua: fakeCua({ treeError }) },
+  );
+});
+
+test("串行：两条调用先后到达时逐条执行；未知消息 kind 判红；调用超时判红", async () => {
   const order = [];
   await withHost(
     async ({ call }) => {
       await call({ kind: "hello", bundlePath: BUNDLE });
-      const first = call({ kind: "run", description: "first", code: 'await new Promise((r) => setTimeout(r, 40)); await cua.getApp("4242"); inspect("first")' });
-      const second = call({ kind: "run", description: "second", code: 'await cua.getApp("4242"); inspect("second")' });
+      const first = call({ kind: "call", target: "cua", method: "getApp", args: ["4242"] });
+      const second = call({ kind: "call", target: "app:1", method: "getWindows", args: [] });
       const [a, b] = await Promise.all([first, second]);
-      assert.deepEqual([a.texts, b.texts], [["first"], ["second"]]);
+      assert.equal(a.value.$ref, "app:1");
+      assert.equal(b.value[0].windowId, "w1");
+      assert.match((await call({ kind: "nope" })).error, /未知消息 kind/);
     },
-    { cua: fakeCua({ order }) },
+    { cua: fakeCua({ order, windowsDelayMs: 40 }) },
   );
-  assert.deepEqual(order, ["getApp:4242", "getApp:4242"]);
-});
-
-test("程序超时判红（超时的程序迟到 inspect 不回送）", async () => {
-  await withHost(async ({ call }) => {
-    await call({ kind: "hello", bundlePath: BUNDLE });
-    const res = await call({ kind: "run", description: "slow", timeoutMs: 20, code: 'await new Promise((r) => setTimeout(r, 300)); inspect("late")' });
-    assert.match(res.error, /程序超时（20ms）：slow/);
-    assert.equal(res.texts, undefined);
-  });
+  assert.deepEqual(order, ["getApp:4242", "getWindows"]);
+  await withHost(
+    async ({ call }) => {
+      await call({ kind: "hello", bundlePath: BUNDLE });
+      await call({ kind: "call", target: "cua", method: "getApp", args: ["4242"] });
+      const slow = await call({ kind: "call", target: "app:1", method: "getWindows", args: [] });
+      assert.match(slow.error.message, /调用超时（20ms）：app:1\.getWindows/);
+    },
+    { cua: fakeCua({ windowsDelayMs: 300 }), defaultTimeoutMs: 20 },
+  );
 });
 
 test("close：套接字目录被清掉，之后连不上", async () => {
