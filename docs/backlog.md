@@ -42,6 +42,7 @@
 - `#fix` **表格全屏遮罩内点过链接后 Esc，打开命令有约 5ms 不认表格**（Alex 2026-12-12 裁「记 backlog」）：用户碰不到（人手间隔远超），测试已改条件等待（`tests/visual/scenes/m240-table-fullscreen-links.spec.ts` 6.8，读数见归档 `align-snapshot-link-activation-dec11` 的 readings 第七节：Esc 后 2ms 命令门为假、7ms 为真）→ 下一动作：查关闭后表格模型 / 视口恢复为何晚一帧（疑在 `focusPreservingReadingPosition` 之后）；触发再议：真机或用户报告出现「Esc 后立刻 ⌘J 打不开」。
 - `#probe` **窗口拖拽在本机当前环境不生效**（2026-12-07，change `fix-dsh-driver-drag-fidelity-dec07` 诊断；四条候选假设与「DSH CUA helper 拦截」假设已证伪且读数落盘；**Safari 对照未落盘、产品侧未排除**——见 `openspec/changes/archive/2026-12-07-fix-dsh-driver-drag-fidelity-dec07/design.md`）→ 下一动作：在窗口拖拽可用的环境复跑场景 39 确认断言仍有效（KimiCU 2026-12-06 PASS）、补做 Safari 原生标题栏对照并落盘读数，并查本机环境差异（注入进程的辅助功能 / 输入监控授权、Stage Manager、HID 卡键）；证据 `.local/acceptance/2026-12-07-dsh-drag-probe/`。
 ## 承接残项（长期口径 + 未闭合尾巴）
+- **会话入口三份提案已撤回**（2026-12-29）：`extend-session-activity-dec26` / `extend-session-vault-activity-dec26` / `extend-session-reuse-dec28` 移到 `openspec/changes/archive/` 下三个带 `2026-12-29-withdrawn-` 前缀的目录；承接：change `relay-session-cua-dec29`（原执行器经转接驱动借用会话授权）。下一动作：不要再按「逐场景白名单 + 会话入口」形态提案。
 - **describe-config 面板**：Alex 裁「中期另立项」；照 `describe-bindings` 做「每键生效值 / 出厂值 / 改法」，config 参考文档已由 M247 落地 `docs/specs/config-reference.md`。
 - **`vault-open-ignore-set` 未完成项**（M327）：7.2 / 9.3①②⑤ 真机反向验证、10.4 visual 门禁、8.3 残余档复采；下一动作：并成一个小验收 mission。
 - **UX 重做批（攒批）**：demo 探针栏去留、宽表横向溢出裁切是否预期、Emacs 档 3 与全产品键位、会话名钮可发现性；下一动作：随 UX 重做会话一起做。
