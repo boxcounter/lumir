@@ -50,7 +50,25 @@
 - 影响的代码/系统：`src-tauri/src/cron/script_runner.rs`（`absolutize_stderr`、新增 `has_parent_dir`、同文件单测）。
 - 关联约束：ADR 0016（脚本运行不送审；越界写入由沙箱拒绝并作为失败出现）；运行记录不落绝对路径。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
-未到：实现未提交（worker 不提交），待编排方跑门禁、派独立 reviewer、复跑真机验收场景后按
-`docs/process/openspec-workflow.md`「状态分列」填写。
+### 归档前：2026-12-29
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是 | 分支 `dsh-6053efb3-797d` 提交 `0ca64640`（`src-tauri/src/cron/script_runner.rs`；未合并，归档提交只落本分支） |
+| released | 否 | 本批不打包（打包重建只为真机复验，`BUILD_EXIT=0`） |
+| machine PASS | 是 | `scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0 |
+| native PASS | 是 | `1347-cron-script-write-outside-vault/status.txt` = PASS |
+| archived | 否：待归档 | 归档后在本块追加 |
+
+1. **方案已批准**：见本提案头部「节点 1 依据」——确定性缺陷（可复现、违背现行 `cron` living spec、修法不改产品设定），按 `AGENTS.md`「可自决清单」的「确定性缺陷直接立项修」直接立项；另据编排方转述的 Alex 2026-12-29 授权。实施期没有静默扩 scope，Non-goals 五条照办。
+2. **独立评审**：非作者 reviewer（`review-branch`）对分支 tip `8a3d8f0`（含本修复 `0ca64640`）结论 clean / merge，无 P1 / P2；结论经 agent 消息送达，未另落盘评审文件。
+3. **tasks**：11 项全部勾选（1.1–1.3、2.1–2.8），无放弃项。
+4. **门禁与真机证据**：
+   - 机器：`scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0。本 change 只动 `src-tauri/src/cron/script_runner.rs`，未动 `src/**` 与 `tests/visual/**`，视觉档不适用。
+   - 真机：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-29-r2/1347-cron-script-write-outside-vault/status.txt` = PASS（打包验收构建，固定标识测试版）。
+   - 定向读数：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/script-denied-path-20261229/`（`script_runner` 27 passed、`cron::` 179 passed、clippy、fmt、打包重建 `BUILD_EXIT=0`）。该目录 `README.md` 记明：反向必红那次跑的原始日志缺失，红基线只有本 change `tasks.md` 里的一行读数（`24 passed; 3 failed`），不是日志。
+5. **规格对账（归档前读数）**：零 delta（`skip_specs: true`，living spec 已要求该行为）。`scripts/openspec-archive-check.mjs` 门禁模式随 docs-check 通过；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 44 passed, 0 failed (44 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列里本 change 恰好一条。
+
+机器 + 独立评审放行（本节要件），未命中「必须找 Alex 的例外类别」。

@@ -12,11 +12,11 @@
 - [x] 2.1 `cargo test --manifest-path src-tauri/Cargo.toml script_runner` 全绿；`cargo fmt --check` 干净。
 - [x] 2.2 新增断言逐条反向必红：把修复条件临时还原后重跑，三条 `..` 形态断言判红、其余全绿；恢复后判绿。两次读数见下方记录。
 - [x] 2.3 AI 入口：豁免——只修正既有失败归类对 `..` 形态的漏判，不新增模型可用能力；无 spec 增量，`lumir` skill 正文无需重新生成。
-- [ ] 2.4 `scripts/gate.sh` 对应档全绿（合并前由编排方跑）。
-- [ ] 2.5 独立 reviewer 评审 clean / merge。
-- [ ] 2.6 真机验收场景 1347（脚本越界写入 vault 之外）复跑 PASS，证据落 `.local/acceptance/`。
-- [ ] 2.7 `openspec validate --all --strict` 通过。
-- [ ] 2.8 节点 2 记录按 `proposal.md` 的五态表填写。
+- [x] 2.4 `scripts/gate.sh` 对应档全绿（合并前由编排方跑）。
+- [x] 2.5 独立 reviewer 评审 clean / merge。
+- [x] 2.6 真机验收场景 1347（脚本越界写入 vault 之外）复跑 PASS，证据落 `.local/acceptance/`。
+- [x] 2.7 `openspec validate --all --strict` 通过。
+- [x] 2.8 节点 2 记录按 `proposal.md` 的五态表填写。
 
 ## 记录
 
@@ -30,4 +30,5 @@
 - 修复后：`test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 1907 filtered out`，退出码 0。
 - 过程中一次测试 oracle 缺陷：记号级单测的期望串漏算了「去尾部冒号后以空格拼接」的既有行为，修正期望串后判绿（产品代码未动）。
 - `cargo test --manifest-path src-tauri/Cargo.toml cron::`：`test result: ok. 179 passed; 0 failed`。
-- 读数只在本会话终端与 `/tmp` 日志里，未落 `.local/`；合并前请按门禁口径重新取证。
+- 读数已落 `.local/`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/script-denied-path-20261229/`
+  （该目录 `README.md` 记明：红基线那次跑的原始日志缺失，只有绿跑 / `cron::` / clippy / fmt / 打包重建五份）。
