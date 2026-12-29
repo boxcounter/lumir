@@ -66,7 +66,7 @@
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | `scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0；`node scripts/acceptance/run.mjs --check` → `场景静态校验通过（437 个）`，退出码 0 |
 | native PASS | 是 | 见下文第 4 条的 `status.txt` 指针 |
-| archived | 否：待归档 | 归档后在本块追加 |
+| archived | 是 | 归档提交 `ccb9c7c7`；`--archived` 读数见归档后段 |
 
 1. **方案已批准**：见本提案「节点 1：批准依据」——Alex 2026-12-29 10:10 采纳四条；同日晚上逐项确认采用转接方案、闸口只放行验收测试版与系统通知中心、删除会话入口及其逐场景白名单、测试版统一固定标识。实施期没有超出该范围的静默扩 scope。
 2. **独立评审**：非作者 reviewer（`review-branch`）在第二轮 verdict 之后只读复核了最后两处改动（729 的 busy 窗口与前置断言、系统界面句柄缓存挪到模块作用域），结论为「上一轮 verdict 的 P1 与 P2 全部收口，tip `8a3d8f0` 可按 clean / merge 放行归档」，余下 P3 不阻断。评审绑定 tip `8a3d8f0`；结论经 agent 消息送达，未另落盘评审文件。复核时 reviewer 另跑 `node scripts/acceptance/run.mjs --check`（437 场景，退出码 0）与 `bash scripts/acceptance/check-suite.sh`（633 tests，0 fail，退出码 0）。
@@ -83,3 +83,11 @@
 5. **规格对账（归档前读数）**：零 delta（`.openspec.yaml` 的 `skip_specs: true`，纯测试工具与流程）。`scripts/openspec-archive-check.mjs` 门禁模式随 docs-check 通过（`docs-check: PASS（… 归档对账无静默丢段 + 归档队列齐备 …）`）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 44 passed, 0 failed (44 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列里本 change 恰好一条。
 
 机器 + 独立评审放行（本节要件），未命中「必须找 Alex 的例外类别」。
+
+### 归档后：2026-12-29 22:55 CST
+
+- 归档提交 `ccb9c7c7`（归档目录 `openspec/changes/archive/2026-12-29-relay-session-cua-dec29/` 与原活跃目录的删除同批提交；本 change 零 delta，living spec 无改动）。
+- `node scripts/openspec-archive.mjs relay-session-cua-dec29` 退出码 0：`Task status: ✓ Complete`、`Change 'relay-session-cua-dec29' archived as '2026-12-29-relay-session-cua-dec29'.`。
+- 修链与门禁读数：`归档后修链 0 处（扫过 2 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 842 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- `node scripts/openspec-archive-check.mjs --archived relay-session-cua-dec29` 退出码 0：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-29-relay-session-cua-dec29 没有 specs/ 增量，无需对账）`。
+- `docs/backlog.md` 归档跟踪队列里本 change 的条目随归档核销删除。

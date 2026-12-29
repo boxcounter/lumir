@@ -60,7 +60,7 @@
 | released | 否 | 本批不打包（打包重建只为真机复验，`BUILD_EXIT=0`） |
 | machine PASS | 是 | `scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0 |
 | native PASS | 是 | `1347-cron-script-write-outside-vault/status.txt` = PASS |
-| archived | 否：待归档 | 归档后在本块追加 |
+| archived | 是 | 归档提交 `3c19d52b`；`--archived` 读数见归档后段 |
 
 1. **方案已批准**：见本提案头部「节点 1 依据」——确定性缺陷（可复现、违背现行 `cron` living spec、修法不改产品设定），按 `AGENTS.md`「可自决清单」的「确定性缺陷直接立项修」直接立项；另据编排方转述的 Alex 2026-12-29 授权。实施期没有静默扩 scope，Non-goals 五条照办。
 2. **独立评审**：非作者 reviewer（`review-branch`）对分支 tip `8a3d8f0`（含本修复 `0ca64640`）结论 clean / merge，无 P1 / P2；结论经 agent 消息送达，未另落盘评审文件。
@@ -72,3 +72,11 @@
 5. **规格对账（归档前读数）**：零 delta（`skip_specs: true`，living spec 已要求该行为）。`scripts/openspec-archive-check.mjs` 门禁模式随 docs-check 通过；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 44 passed, 0 failed (44 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列里本 change 恰好一条。
 
 机器 + 独立评审放行（本节要件），未命中「必须找 Alex 的例外类别」。
+
+### 归档后：2026-12-29 22:55 CST
+
+- 归档提交 `3c19d52b`（归档目录 `openspec/changes/archive/2026-12-29-fix-script-denied-path-relative-dec29/` 与原活跃目录的删除同批提交；本 change 零 delta，living spec 无改动）。
+- `node scripts/openspec-archive.mjs fix-script-denied-path-relative-dec29` 退出码 0：`Task status: ✓ Complete`、`Change 'fix-script-denied-path-relative-dec29' archived as '2026-12-29-fix-script-denied-path-relative-dec29'.`。
+- 修链与门禁读数：`归档后修链 0 处（扫过 2 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 842 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- `node scripts/openspec-archive-check.mjs --archived fix-script-denied-path-relative-dec29` 退出码 0：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-29-fix-script-denied-path-relative-dec29 没有 specs/ 增量，无需对账）`。
+- `docs/backlog.md` 归档跟踪队列里本 change 的条目随归档核销删除。
