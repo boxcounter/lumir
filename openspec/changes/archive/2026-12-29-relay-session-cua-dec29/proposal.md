@@ -55,3 +55,31 @@
 - 真机证据：首批批次读数与闸口统计（放行 / 拒绝计数），待日常版退出后补齐。
 - 已知边界：单条动作程序上限 50 秒（驱动按工具给）、接收端单次调用上限 60 秒；程序超时后不再向会话发调用；
   会话中断即转接中断；闸口不替代宿主对应用访问的许可。
+
+## 节点 2：归档记录
+
+### 归档前：2026-12-29
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是 | 分支 `dsh-6053efb3-797d` tip `8a3d8f0`（转接驱动、目标闸口、会话入口删除、固定标识构建；未合并，归档提交只落本分支） |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | `scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0；`node scripts/acceptance/run.mjs --check` → `场景静态校验通过（437 个）`，退出码 0 |
+| native PASS | 是 | 见下文第 4 条的 `status.txt` 指针 |
+| archived | 否：待归档 | 归档后在本块追加 |
+
+1. **方案已批准**：见本提案「节点 1：批准依据」——Alex 2026-12-29 10:10 采纳四条；同日晚上逐项确认采用转接方案、闸口只放行验收测试版与系统通知中心、删除会话入口及其逐场景白名单、测试版统一固定标识。实施期没有超出该范围的静默扩 scope。
+2. **独立评审**：非作者 reviewer（`review-branch`）在第二轮 verdict 之后只读复核了最后两处改动（729 的 busy 窗口与前置断言、系统界面句柄缓存挪到模块作用域），结论为「上一轮 verdict 的 P1 与 P2 全部收口，tip `8a3d8f0` 可按 clean / merge 放行归档」，余下 P3 不阻断。评审绑定 tip `8a3d8f0`；结论经 agent 消息送达，未另落盘评审文件。复核时 reviewer 另跑 `node scripts/acceptance/run.mjs --check`（437 场景，退出码 0）与 `bash scripts/acceptance/check-suite.sh`（633 tests，0 fail，退出码 0）。
+3. **tasks**：8 项全部勾选（1.1–1.2、2.1–2.6），无放弃项。
+4. **门禁与真机证据**：
+   - 机器：`scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0（含 docs-check 与 openspec-validate 两项）。本 change 只动 `scripts/acceptance/**`、`docs/` 与 `openspec/`，未动 `src/**` 与 `tests/visual/**`，视觉档不适用。
+   - 真机：证据已从 worktree 拷到 git 外的主仓 `.local/`，目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-29-r2/`（原目录 `/Users/boxcounter/Code/Boxcounter/lumir/.agents/worktrees/dsh-6053efb3-797d/.local/acceptance/2026-12-29-r2/`）。
+     - 固定标识测试版的后台跑道：`48-vault-registry-migration/status.txt` = PASS。
+     - 七个气泡场景 `76-harness-usage`、`87-harness-ctx-warn`、`131-harness-cache-session`、`132-harness-cache-dilution`、`133-harness-cache-write`、`155-harness-ctxpop-tokens`、`232-harness-ctxpop-width`：各自 `status.txt` = PASS。
+     - `729-harness-lazy-restore-current-busy/status.txt` = PASS（夹具延迟回到 30000 ms、点 B 之前加「停止钮在场」前置断言之后）。
+     - `1347-cron-script-write-outside-vault/status.txt` = PASS。
+   - 闸口统计：1347 批次 1174 次转接调用、闸口放行 290、拒绝 0。**这条读数是会话现场读数**——`relay-host.mjs` 的 `stats()` 是内存计数、不落盘，当前没有可 `ls` 的日志指针；可复核的落盘指针是 `relay-host.test.mjs` / `relay-guard.test.mjs`（每条放行判据配判红反例）与上面的 `status.txt`。
+   - 同一 `summary.md` 索引里另有 3 个 FAIL 场景（`54-bare-url-cmd-click`、`252-harness-activity-presence`、`213-cron-startup-notification`），不属本 change 声明的验收面，本记录不声称它们通过。
+5. **规格对账（归档前读数）**：零 delta（`.openspec.yaml` 的 `skip_specs: true`，纯测试工具与流程）。`scripts/openspec-archive-check.mjs` 门禁模式随 docs-check 通过（`docs-check: PASS（… 归档对账无静默丢段 + 归档队列齐备 …）`）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 44 passed, 0 failed (44 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列里本 change 恰好一条。
+
+机器 + 独立评审放行（本节要件），未命中「必须找 Alex 的例外类别」。
