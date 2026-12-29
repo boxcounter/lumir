@@ -114,11 +114,13 @@ export function stateProgram({ pid, mode, windowId = null }) {
     "    let candidates = wins.filter((x) => x.isOnScreen);",
     "    if (candidates.length === 0) candidates = wins;",
     "    const reads = [];",
+    // 读取失败会作废当前快照：跳过过任何窗口时，最后必须重读选中的主窗。
+    "    let skippedRead = false;",
     "    for (const w of candidates) {",
     // 枚举之后才关闭的临时窗口（菜单、浮层）不是主窗候选：只在读取它时跳过，主窗判定不变。
     "      let win, tree;",
     "      try { win = await app.getWindow(w.windowId); tree = await readTree(win); }",
-    '      catch (e) { if (String(e && e.message).includes("WINDOW_UNAVAILABLE")) continue; throw e; }',
+    '      catch (e) { if (String(e && e.message).includes("WINDOW_UNAVAILABLE")) { skippedRead = true; continue; } throw e; }',
     "      reads.push({ w, win, tree, root: rootOf(tree) });",
     "    }",
     '    const standards = reads.filter((r) => r.root.role === "AXWindow" && r.root.subrole === "AXStandardWindow");',
@@ -127,7 +129,7 @@ export function stateProgram({ pid, mode, windowId = null }) {
     '    if (standards.length > 1) throw new Error("有 " + standards.length + " 扇 AXStandardWindow，主窗不可判定（不按面积猜）——窗口清单：" + listing);',
     "    chosen = standards[0];",
     "    // 能力侧「最后一次显式读树」才是当前快照：选中的窗不是最后读的那扇时补读一次。",
-    "    if (reads.at(-1) !== chosen) chosen = { ...chosen, tree: await readTree(chosen.win) };",
+    "    if (reads.at(-1) !== chosen || skippedRead) chosen = { ...chosen, tree: await readTree(chosen.win) };",
     "  }",
     '  const shot = mode === "full" ? await chosen.win.getScreenshot() : null;',
     "  return {",

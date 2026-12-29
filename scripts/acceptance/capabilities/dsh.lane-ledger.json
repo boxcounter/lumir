@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "driver": "dsh",
-  "toolVersion": "0.3.0-rc.4",
+  "toolVersion": "0.4.0-rc.1",
   "scenarios": {
     "01-mermaid-click": {
       "fingerprint": "91e67f4f38db7598",
@@ -35,9 +35,10 @@
       "at": "2026-12-20T15:28:37.626Z"
     },
     "104-harness-stop-immediacy": {
-      "fingerprint": "d8778dd2ab50e7e5",
-      "verdict": "same",
-      "at": "2026-12-20T15:28:53.010Z"
+      "fingerprint": "1f672e14d48be4b8",
+      "verdict": "differs",
+      "at": "2026-12-29T02:44:29.906Z",
+      "diff": "终态不同：FAIL ≠ PASS"
     },
     "104-harness-thinking-tool-order": {
       "fingerprint": "f4ae4b58be92ecdf",
@@ -158,7 +159,7 @@
     "180-subagent-delegate-discovery": {
       "fingerprint": "f0c1b95a457feddc",
       "verdict": "same",
-      "at": "2026-12-20T15:38:51.201Z"
+      "at": "2026-12-29T02:28:10.499Z"
     },
     "181-subagent-default-tools": {
       "fingerprint": "b7a44b61c30fbe3c",
