@@ -77,14 +77,23 @@ export function writeManifest(manifest, root = repoRoot()) {
   writeFileSync(manifestPath(manifest.driver, root), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
+/**
+ * 读台账。台账只对「同一驱动 + 工具版本」有效：读到的台账属于别的驱动或旧工具版本时，**整体作废**
+ * 返回空台账，不把旧条目带进本次会话。否则本次任意一个场景对照后写回，会把文件头改成新版本、而
+ * 其余旧版本的对照结论原样保留——它们从此被当成新版本的已对照结论，直接只跑后台（2026-12-30 实测：
+ * DSH 0.4.0 → 0.4.1 后一次对照把 109 条旧结论整体改标成 0.4.1）。
+ */
 export function loadLedger(info, root = repoRoot()) {
   const file = ledgerPath(info.driver, root);
   if (!existsSync(file)) return emptyLedger(info);
+  let ledger;
   try {
-    return JSON.parse(readFileSync(file, "utf8"));
+    ledger = JSON.parse(readFileSync(file, "utf8"));
   } catch {
     return emptyLedger(info);
   }
+  if (ledger?.driver !== info.driver || ledger?.toolVersion !== info.toolVersion) return emptyLedger(info);
+  return ledger;
 }
 
 export function saveLedger(ledger, root = repoRoot()) {

@@ -69,3 +69,20 @@ test("台账读写与指纹", () => {
   writeFileSync(f, "b");
   assert.notEqual(p1, scenarioFingerprint(f));
 });
+
+test("台账换工具版本 / 换驱动整体作废：旧条目不被带进本次会话、写回时不会改标成新版本", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "lanes-"));
+  const old = loadLedger({ driver: "d", toolVersion: "1" }, root);
+  old.scenarios.a = { fingerprint: "fa", verdict: "same" };
+  old.scenarios.b = { fingerprint: "fb", verdict: "same" };
+  saveLedger(old, root);
+  const next = loadLedger({ driver: "d", toolVersion: "2" }, root);
+  assert.equal(next.toolVersion, "2");
+  assert.deepEqual(next.scenarios, {}, "新版本起空台账：旧版本的对照结论不算数");
+  // run.mjs 的写回路径：对照完一个场景后整份写回。旧条目不得以新版本身份留存。
+  next.scenarios.a = { fingerprint: "fa", verdict: "same" };
+  saveLedger(next, root);
+  const reread = loadLedger({ driver: "d", toolVersion: "2" }, root);
+  assert.deepEqual(Object.keys(reread.scenarios), ["a"], "b 是旧版本结论，写回后不得出现");
+  assert.deepEqual(loadLedger({ driver: "other", toolVersion: "2" }, root).scenarios, {}, "换驱动同样作废");
+});
