@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "driver": "dsh",
-  "toolVersion": "0.4.0-rc.1",
-  "probedAt": "2026-12-29T02:20:38.198Z",
+  "toolVersion": "0.4.1-alpha.1",
+  "probedAt": "2026-12-30T04:27:43.957Z",
   "probeVersion": 1,
   "classes": {
     "keyboard": {
       "background": {
         "status": "available",
-        "evidence": "界面真变了：KBD1 出现 0→1 次，z 出现 0→1 次；前台 54894 → 54894"
+        "evidence": "界面真变了：KBD1 出现 0→1 次，z 出现 0→1 次；前台 9946 → 9946"
       },
       "foreground": {
         "status": "untested",
@@ -18,7 +18,7 @@
     "press": {
       "background": {
         "status": "available",
-        "evidence": "界面真变了：编辑器内容 \"alpha-1\\nalph\" → \"bravo-1\\nbrav\"；前台 54894 → 54894"
+        "evidence": "界面真变了：编辑器内容 \"alpha-1\\nalph\" → \"bravo-1\\nbrav\"；前台 1553 → 1553"
       },
       "foreground": {
         "status": "untested",
@@ -28,7 +28,7 @@
     "set-value": {
       "background": {
         "status": "available",
-        "evidence": "界面真变了：SETV-1 出现 0→1 次；前台 54894 → 54894"
+        "evidence": "界面真变了：SETV-1 出现 0→1 次；前台 9946 → 9946"
       },
       "foreground": {
         "status": "untested",
@@ -48,7 +48,7 @@
     "pointer-click": {
       "background": {
         "status": "unavailable",
-        "evidence": "界面未变：基线标记 B0 在偏移 15，点击后键入的 PCK 在偏移 17（紧跟 B0 = 17 说明光标没动）（工具自报 {\"ok\":true,\"path\":\"pointer\",\"point\":[1173,722],\"result\":{\"dispatched\":true},\"delivery\":\"background\",\"verified\":false}）"
+        "evidence": "界面未变：基线标记 B0 在偏移 15，点击后键入的 PCK 在偏移 17（紧跟 B0 = 17 说明光标没动）（工具自报 {\"ok\":true,\"path\":\"pointer\",\"point\":[1164,652],\"result\":{\"dispatched\":true},\"delivery\":\"background\",\"verified\":false}）"
       },
       "foreground": {
         "status": "untested",
@@ -68,7 +68,7 @@
     "scroll": {
       "background": {
         "status": "available",
-        "evidence": "界面真变了：编辑器节点 y 223 → -71；前台 54894 → 54894"
+        "evidence": "界面真变了：编辑器节点 y 211 → -67；前台 9946 → 9946"
       },
       "foreground": {
         "status": "untested",
