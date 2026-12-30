@@ -1454,13 +1454,13 @@ impl Session {
     /// 定义是 `phase != Idle`，因此与升级前的一位 `busy` **语义逐字相同**；
     /// 六个既有读点（在途拒绝发送 / 新会话、请求停止、会话忙探测、子运行的
     /// `parent_busy` 与唤醒合并、标题任务）一律不改。
-    /// 待批项数（会话列表「待批 N」/ 重载后账本对账用；子运行透传的卡不在这里）。
     /// 测试专用：待批项 id（按 ask 时间序）。
     #[cfg(test)]
     pub(crate) fn pending_ids(&self) -> Vec<String> {
         self.pending.iter().map(|p| p.id.clone()).collect()
     }
 
+    /// 待批项数（会话列表「待批 N」/ 重载后账本对账用；子运行透传的卡不在这里）。
     pub fn pending_count(&self) -> usize {
         self.pending.len()
     }

@@ -5607,6 +5607,36 @@ mod tests {
         );
     }
 
+    /// 防绕开：废纸篓只经 [`trash_context`] 一处入口。直接调 `trash::delete` / `trash::delete_all`
+    /// 会回到 crate 默认（macOS 上即 osascript 驱动 Finder），上面那条配置断言拦不住，这里按源码拦。
+    #[test]
+    fn trash_is_only_reached_through_trash_context() {
+        let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let needle = ["trash::", "delete"].concat();
+        let mut offenders = Vec::new();
+        let mut stack = vec![src_dir];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).expect("读 src 目录") {
+                let path = entry.expect("目录项").path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).expect("读源码");
+                    for (n, line) in text.lines().enumerate() {
+                        let code = line.split("//").next().unwrap_or("");
+                        if code.contains(&needle) {
+                            offenders.push(format!("{}:{}", path.display(), n + 1));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "废纸篓须经 trash_context()，不得直接调 trash 的 delete 系列：{offenders:?}"
+        );
+    }
+
     /// `hidden` 档的既有条目（finding 20261023 的同款面）：删除 / 改名 / 移动的**源**都不得
     /// 越过可见集。树里没有行的条目没有正当操作入口——`vault_delete` 今天走
     /// `resolve_in_vault` 不查 hidden，`.git` 整个目录因此可以被一条免批准以外的调用搬走。
