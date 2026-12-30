@@ -81,6 +81,9 @@ export function stepCapabilities(step, ctx = { editorFocused: false }) {
   if (SYSTEM_CHANNEL_ACTIONS.has(name)) {
     const spec = SYSTEM_CHANNEL_ACTIONS.get(name);
     need(...spec.classes);
+    // `focusWindow click: true` 取得前台后还会真实单击正文建立焦点（execute.mjs 的 establishEditorFocus），
+    // 那是一次真实指针点按：能力类如实带上 pointer-click，覆盖统计不漏。
+    if (name === "focusWindow" && step.click === true) need("pointer-click");
     front(`${name}：${spec.why}`);
     return finish(out);
   }

@@ -87,6 +87,10 @@ steps:
     expect:
       - label: 编辑器仍可读（前台已回到 Lumir）
         editor: { has: "home54" }
+      # 下一步「装饰被撤下」要证明 ⌃E ⌃B 落地，前提是这次单击本身没把光标放进 URL（否则装饰
+      # 在按键前就已撤下，那条断言退化成恒真）。这里钉住「单击后装饰仍在」。
+      - label: 单击后装饰仍在（光标尚未进 URL 区间，下一步的显露态才是按键的见证）
+        editor: { has: '/home54↗/' }
   - name: 把光标移进 URL 区间（⌃E 到行尾，再 ⌃B 退回一个字符）
     # **必须的落点铺垫**：`open` 把选区复位到 0，而 0 落在 `[homepage]: ` **前缀**里——前缀不是
     # URL 节点，⌘⏎ 在那里无操作（M272 实测：漏了这一步，三次 ⌘⏎ 里只有首行就是裸 URL 的那次
@@ -140,6 +144,8 @@ steps:
     expect:
       - label: 编辑器仍可读（前台已回到 Lumir）
         editor: { has: "auto54" }
+      - label: 单击后装饰仍在（光标尚未进 URL 区间，下一步的显露态才是按键的见证）
+        editor: { has: '/auto54↗/' }
   - name: 把光标移进 URL 区间（⌃E 到行尾，再 ⌃B 退到 `>` 之前 = URL 末位）
     do: keys
     keys: ["ctrl+e", "ctrl+b"]

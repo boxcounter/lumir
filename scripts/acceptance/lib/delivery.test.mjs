@@ -56,6 +56,8 @@ test("动作 → 能力类：典型动作", () => {
   for (const d of ["doubleClick", "hover", "drag", "pointer", "focusWindow", "modifier"]) {
     assert.equal(stepCapabilities({ do: d }).foreground, true, d);
   }
+  assert.deepEqual(stepCapabilities({ do: "focusWindow" }).classes, [], "只取前台：无指针输入");
+  assert.deepEqual(stepCapabilities({ do: "focusWindow", click: true }).classes, ["pointer-click"], "click: true 会真实单击正文");
   assert.deepEqual(stepCapabilities({ do: "waitFor" }), { classes: [], foreground: false, reasons: [] });
   assert.deepEqual(stepCapabilities({ expect: [] }), { classes: [], foreground: false, reasons: [] });
 });
