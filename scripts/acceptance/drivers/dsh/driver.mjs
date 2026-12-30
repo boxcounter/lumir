@@ -18,7 +18,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { SYNTHETIC_INDEX_BASE, SYSTEM_UI_APP_NAMES, renderSnapshot } from "./ax-render.mjs";
+import { SYNTHETIC_INDEX_BASE, renderSnapshot } from "./ax-render.mjs";
+import { SYSTEM_UI_TARGETS } from "./relay-guard.mjs";
 import { clampPointToWindow } from "./landing.mjs";
 import { mapChord } from "./keys.mjs";
 import {
@@ -126,23 +127,30 @@ function parsePayload(texts, tool) {
   return payload;
 }
 
-/** `ps` 读 pid 的可执行文件名（basename）；读不到返回 null。只读身份核对。 */
-export function readProcessName(pid, run = execFileSync) {
+/**
+ * pid 是系统界面进程时返回它在 `SYSTEM_UI_TARGETS` 里的名字，否则 null。身份按**完整可执行路径**认
+ * （与转接闸口 relay-guard 同一份清单、同一把尺）：只看文件名会把 `/tmp/NotificationCenter` 也认成系统界面。
+ */
+export function systemUiNameOf(pid, run = execFileSync) {
+  let exe;
   try {
-    const comm = String(run("/bin/ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" })).trim();
-    return comm === "" ? null : path.basename(comm);
+    exe = String(run("/bin/ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" })).trim();
   } catch {
     return null;
   }
+  for (const [name, appPath] of Object.entries(SYSTEM_UI_TARGETS)) {
+    if (exe === path.join(appPath, "Contents", "MacOS", name)) return name;
+  }
+  return null;
 }
 
 /**
  * @param {object} deps
  * @param {(program: {code: string, description: string}, opts: {timeoutMs: number}) => Promise<{texts: string[], images: object[]}>} deps.runProgram
  * @param {(image: {data: string, mimeType?: string}) => {data: string, mimeType: string}} [deps.convertImage]
- * @param {(pid: number) => string|null} [deps.processName] 读进程名（判系统界面进程用）
+ * @param {(pid: number) => string|null} [deps.systemUiName] pid → 系统界面进程名或 null（按完整可执行路径认）
  */
-export function createDriver({ runProgram, convertImage = convertImageToJpeg, processName = readProcessName }) {
+export function createDriver({ runProgram, convertImage = convertImageToJpeg, systemUiName = systemUiNameOf }) {
   /** 上一次 get_app_state 的读数：动作类工具靠它定位窗口与 index。 */
   const state = { windowId: null, nodes: new Map(), lastFull: null, windowBounds: null };
 
@@ -231,9 +239,7 @@ export function createDriver({ runProgram, convertImage = convertImageToJpeg, pr
           mode,
           windowId: args.window_id ?? null,
           // 系统界面进程（通知中心面板收起时零窗口）：ax 模式下报空树，让套件的轮询继续，不当成读失败。
-          systemUiName: mode === "ax" && args.window_id == null && SYSTEM_UI_APP_NAMES.includes(processName(args.pid) ?? "")
-            ? processName(args.pid)
-            : null,
+          systemUiName: mode === "ax" && args.window_id == null ? systemUiName(args.pid) : null,
         }),
       );
       const payload = parsePayload(texts, "get_app_state");
@@ -245,6 +251,7 @@ export function createDriver({ runProgram, convertImage = convertImageToJpeg, pr
         shot: payload.shot ? { w: payload.shot.width, h: payload.shot.height } : null,
         snapshotId: randomUUID(),
         screenshotId: randomUUID(),
+        windowless: payload.windowless === true,
       });
       state.windowId = payload.window.windowId;
       state.nodes = rendered.nodes;

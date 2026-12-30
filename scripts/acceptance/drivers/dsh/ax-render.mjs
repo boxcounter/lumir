@@ -340,7 +340,7 @@ const COORDS_SCREENSHOT_PIXELS =
  * @param {boolean} [input.imageBounds] 仅观察图片的会话可保留宿主提供的真实尺寸，不补造可点击动作。
  * @returns {{ text: string, nodes: Map<number, object>, notices: string[] }}
  */
-export function renderSnapshot({ appName, pid, window: win, tree, shot, snapshotId, screenshotId, imageBounds = false }) {
+export function renderSnapshot({ appName, pid, window: win, tree, shot, snapshotId, screenshotId, imageBounds = false, windowless = false }) {
   const { nodes, notices } = parseDshTree(tree);
   const windowBounds = {
     x: Math.round(win.bounds.x),
@@ -408,6 +408,8 @@ export function renderSnapshot({ appName, pid, window: win, tree, shot, snapshot
     `- element_count: ${rendered}`,
     "- is_electron: false",
     truncatedLine,
+    // 系统界面进程零窗口（通知中心面板收起）：空树是「没有窗口」，不是「窗口里没东西」。
+    ...(windowless ? ["- windowless: true"] : []),
     `- ${mode === "full" ? "captured_bounds" : "window_bounds"}: x=${windowBounds.x} y=${windowBounds.y} w=${windowBounds.w} h=${windowBounds.h} (screen points)`,
     mode === "full" ? `- screenshot: ${shot.w}×${shot.h} px` : "- screenshot: none — no image attached",
     mode === "full" ? COORDS_SCREENSHOT_PIXELS : COORDS_WINDOW_LOCAL,

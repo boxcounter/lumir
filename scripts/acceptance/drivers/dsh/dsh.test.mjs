@@ -17,7 +17,7 @@ import { parseNodes, coordsSpace, windowBounds, nodeName, findNode } from "../..
 import { snapshotBody } from "../../lib/drive.mjs";
 import { pickMenuBarClock, screenshotSize } from "../../lib/execute.mjs";
 import { SYNTHETIC_INDEX_BASE, parseDshTree, renderSnapshot } from "./ax-render.mjs";
-import { TOOL_NAMES, convertImageToJpeg, createDriver } from "./driver.mjs";
+import { TOOL_NAMES, convertImageToJpeg, createDriver, systemUiNameOf } from "./driver.mjs";
 import { clampPointToWindow, pickTargetLine, pickTargetValue, subtreeFingerprint, treeFingerprint } from "./landing.mjs";
 import { mapChord } from "./keys.mjs";
 import * as programs from "./programs.mjs";
@@ -1203,8 +1203,19 @@ test("get_app_state 零窗口：系统界面进程（driver 判名后传 systemU
   await ok.pending;
   const payload = JSON.parse(ok.outputs[0][0]);
   assert.equal(payload.ok, true);
-  assert.equal(parseNodes(renderSnapshot({ ...payload, shot: null, snapshotId: "s", screenshotId: "x" }).text).length, 0, "空树：套件轮询读到 0 个节点、继续等");
+  const rendered = renderSnapshot({ ...payload, shot: null, snapshotId: "s", screenshotId: "x" }).text;
+  assert.equal(parseNodes(rendered).length, 0, "空树：套件轮询读到 0 个节点、继续等");
+  assert.match(rendered, /^- windowless: true$/m, "零窗口要在快照里如实标出（读不到 ≠ 没有）");
   await assert.rejects(zero(null).pending, /没有可枚举的窗口/);
+});
+
+test("systemUiNameOf：按完整可执行路径认系统界面进程（与转接闸口同一份清单），同名异路径不认", () => {
+  const ps = (exe) => () => exe + "\n";
+  assert.equal(systemUiNameOf(768, ps("/System/Library/CoreServices/NotificationCenter.app/Contents/MacOS/NotificationCenter")), "NotificationCenter");
+  assert.equal(systemUiNameOf(721, ps("/System/Library/CoreServices/MenuBarAgent.app/Contents/MacOS/MenuBarAgent")), "MenuBarAgent");
+  assert.equal(systemUiNameOf(1, ps("/tmp/NotificationCenter")), null, "只看文件名会被同名进程冒充");
+  assert.equal(systemUiNameOf(1, ps("/Applications/Lumir.app/Contents/MacOS/lumir")), null);
+  assert.equal(systemUiNameOf(1, () => { throw new Error("no such pid"); }), null);
 });
 
 test("get_app_state：Lumir 或其他进程只剩一扇非标准窗时照旧报错（不拿辅助窗冒充主窗）", async () => {

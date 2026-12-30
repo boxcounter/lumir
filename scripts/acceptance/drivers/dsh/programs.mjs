@@ -118,7 +118,7 @@ export function stateProgram({ pid, mode, windowId = null, systemUiName = null }
     // 无在屏横幅时就是这样（2026-12-30 真机读数）。上游驱动此时给的是只有应用根的树，套件的轮询据此
     // 继续等；照旧抛错会让 waitForNotification 第一次读就判失败。其余进程照旧报错。
     "  if (wins.length === 0 && systemUiName !== null) {",
-    '    return { appName: systemUiName, window: { windowId: null, title: "", bounds: { x: 0, y: 0, width: 0, height: 0 } }, tree: "AX scope=window offsets=UTF-16 bounds=global-points", shotImage: null, shot: null };',
+    '    return { appName: systemUiName, windowless: true, window: { windowId: null, title: "", bounds: { x: 0, y: 0, width: 0, height: 0 } }, tree: "AX scope=window offsets=UTF-16 bounds=global-points", shotImage: null, shot: null };',
     "  }",
     '  if (wins.length === 0) throw new Error("pid=" + pid + " 没有可枚举的窗口");',
     "  let chosen = null;",
@@ -163,7 +163,7 @@ export function stateProgram({ pid, mode, windowId = null, systemUiName = null }
     "  };",
     "};",
     "const observed = await retryWindowChanged(observe);",
-    "const payload = { ok: true, appName: observed.appName, pid, window: observed.window, tree: observed.tree, shot: observed.shot };",
+    "const payload = { ok: true, appName: observed.appName, pid, window: observed.window, tree: observed.tree, shot: observed.shot, windowless: observed.windowless === true };",
     "if (observed.shotImage) inspect(JSON.stringify(payload), observed.shotImage);",
     "else inspect(JSON.stringify(payload));",
     "})();",

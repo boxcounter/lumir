@@ -130,6 +130,16 @@ steps:
         file: { path: "env:cron-state.json", has: "/\"write_dirs\":\\s*\\[\\s*\"logs\"\\s*\\]/" }
       - label: "运行记录没有 vault 绝对路径"
         file: { path: "env:cron-state.json", not: "/tmp/lumir-m102-acceptance" }
+      - shot: "02-运行完成"
+  # 诊断日志是批量落盘（200ms 静默期），cron-state.json 先落盘时日志可能还没写到（2026-12-30 真机复现）。
+  # 判日志前先等它落盘（README「保存后的磁盘断言：先 waitForFile 再判」）。
+  - name: "等运行终态的诊断日志落盘"
+    do: "waitForFile"
+    waitForFile:
+      path: "env:logs/*.jsonl"
+      jsonl: { event: "cron_run_finished", task: "acc-script-rtn" }
+    timeoutMs: 10000
+    expect:
       - label: "诊断：脚本运行以 session=script 发起"
         file:
           path: "env:logs/*.jsonl"
@@ -146,7 +156,6 @@ steps:
         file:
           path: "env:cron-state.json"
           count: { pattern: "\"status\": \"completed\"", exact: 1 }
-      - shot: "02-运行完成"
   - name: "等结果通知横幅（run-then-notify 终态后投递「已完成」）"
     do: "waitForNotification"
     title: "验收脚本任务"

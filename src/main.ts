@@ -196,7 +196,7 @@ import {
 } from "./copy";
 import type { Language } from "./copy";
 import { cronNoticeText, cronNoticeTone } from "./copy";
-import { ensureCronVaultWith } from "./cron-vault";
+import { createStartupGate, ensureCronVaultWith } from "./cron-vault";
 import type { CronNoticePayload } from "./copy";
 import { invalidateMermaidTheme } from "./preview/mermaid";
 import { logEvent, sampleCallback } from "./diagnostics";
@@ -1358,6 +1358,15 @@ let vaultFilePaths: string[] = [];
 injectEach((handle) => handle.setLinkSuggestFiles(() => vaultFilePaths));
 /** 是否已有 vault 装载成功；onOpenVault 失败时据此决定空态还是浮条提示。 */
 let vaultLoaded = false;
+// 启动装载到终态的闸门（场景 252 冷启动 relaunch 竞态，见 src/cron-vault.ts）：首个 applyVault
+// 发起恢复、或启动状态落到「无 vault / 读失败」时放行，此后恒为已放行。上限 15s：装载卡住时
+// 不让点击永远挂起，到点记一条诊断后按当下状态照旧判定。
+const startupVaultGate = createStartupGate({
+  timeoutMs: 15_000,
+  // 复用 slow_callback（name + ms 白名单）：一次性超时诊断不值得新开一个事件名。
+  onTimeout: () => logEvent("slow_callback", { name: "cron_vault_startup_wait_timeout", ms: "15000" }),
+});
+const settleStartupVault = (): void => startupVaultGate.settle();
 /** 已装载的 vault 根（`vaultLoaded` 为真时有效）：启动恢复有两条入口（完成信号与首次
  *  拉取），两者可能同时到达——同一个 vault 的重复响应只装载一次，避免重复走一遍
  *  装载副作用（编辑器整批复位、崩溃备份入口再弹一次）。 */
@@ -4359,6 +4368,7 @@ async function ensureCronVault(root: string): Promise<void> {
         generation = activeVaultGeneration();
         return vaultRestoreDone;
       },
+      startupSettled: () => startupVaultGate.wait(),
     },
     root,
   );
@@ -6006,6 +6016,7 @@ async function applyVault(
   // 恢复 Promise 另存一份（change open-file-on-vault-reveal-dec14）：「切换并定位」要等恢复收尾的
   // activate 跑完再打开目标文件，否则新开的标签会被恢复的激活项顶回后台。
   vaultRestoreDone = switcher.onVaultLoaded(vaultId, entries).catch(() => undefined);
+  settleStartupVault();
   void vaultRestoreDone.finally(() => {
     phaseMs(restoreAt, "vault_load_restore", true);
     vaultLoading.end();
@@ -6129,6 +6140,7 @@ function refreshVaultStatus(): Promise<void> {
           // 未打开终态：非首启的第二个撤下信号，随后露出既有空态与提示。首启模式不撤下，
           // 也不铺树空态——启动面就是首启屏，直到用户添加首个 vault。
           startup?.notifyNoVault();
+          settleStartupVault();
           if (!firstRunPending) tree.showEmpty(status.notice);
         }
       }
@@ -6139,6 +6151,7 @@ function refreshVaultStatus(): Promise<void> {
         // 再铺既有错误空态——错误必须可见，不能被启动面盖住。非首启同样只铺错误空态，
         // 不给启动态发 no_vault 信号（读失败由安全阀兜底）。
         if (firstRunPending) startup?.degrade();
+        settleStartupVault();
         tree.showEmpty(errorMessage(e));
       }
     });

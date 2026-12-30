@@ -6188,7 +6188,9 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         kind: "note",
         text:
           `snapshotNotification ${JSON.stringify(step.as)}（pid ${pid}）：匹配 title=${JSON.stringify(spec.title)}` +
-          `${spec.body === undefined ? "" : `、body=${JSON.stringify(spec.body)}`} 的条目 ${describeNotificationSet(notificationMatches(ax.nodes, spec))}`,
+          `${spec.body === undefined ? "" : `、body=${JSON.stringify(spec.body)}`} 的条目 ${describeNotificationSet(notificationMatches(ax.nodes, spec))}` +
+          // 驱动在零窗口时报 `- windowless: true`：基线取于面板收起态，旧条目可能不在树里（读不到 ≠ 没有）。
+          (/^- windowless: true$/m.test(ax.text) ? "（基线取于通知中心零窗口态：已在通知中心但不可见的旧条目不在基线里）" : ""),
       });
       return `${step.as}: ${baseline.size} 个签名`;
     }

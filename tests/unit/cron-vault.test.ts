@@ -5,7 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ensureCronVaultWith } from "../../src/cron-vault.ts";
+import { createStartupGate, ensureCronVaultWith } from "../../src/cron-vault.ts";
 import type { CronVaultDeps } from "../../src/cron-vault.ts";
 
 interface World {
@@ -38,6 +38,7 @@ function deps(w: World, blocked: string | null = null): CronVaultDeps {
       });
     },
     restoreDone: () => w.restore,
+    startupSettled: () => Promise.resolve(),
   };
 }
 
@@ -84,6 +85,52 @@ test("同一 vault 但恢复仍在途（冷启动 relaunch）：等恢复收尾�
   assert.equal(w.switches, 0);
 });
 
+test("冷启动 relaunch：点击早于启动装载（loadedRoot 未定）时先等启动装载，装上同一 vault 就不切换", async () => {
+  // 场景 252（2026-12-30 真机）：点击派发早于启动恢复提交 last_vault；直接切换会与启动装载争装载代次，
+  // 复核报「内容已更改或仍在写入」，运行 cron_run_failed。
+  const w = world(undefined);
+  let settle = () => {};
+  const d: CronVaultDeps = {
+    ...deps(w),
+    startupSettled: () => new Promise<void>((resolve) => { settle = resolve; }),
+  };
+  const run = clickRun(w, d, "/v/a", "p");
+  await tick();
+  assert.equal(w.switches, 0, "启动装载未到终态前不得发起切换");
+  w.loaded = "/v/a"; // 启动恢复装上了 last_vault
+  settle();
+  await run;
+  assert.equal(w.switches, 0, "启动装载的就是目标 vault：不切换");
+  assert.equal(w.paneOpen, true);
+});
+
+test("冷启动 relaunch：启动装载落到别的 vault（或无 vault）时，等完再切到目标 vault", async () => {
+  for (const loadedAfter of ["/v/other", undefined]) {
+    const w = world(undefined);
+    let settle = () => {};
+    const d: CronVaultDeps = { ...deps(w), startupSettled: () => new Promise<void>((r) => { settle = r; }) };
+    const run = clickRun(w, d, "/v/a", "p");
+    await tick();
+    assert.equal(w.switches, 0);
+    w.loaded = loadedAfter;
+    settle();
+    await tick();
+    assert.equal(w.switches, 1, `启动后 loadedRoot=${String(loadedAfter)}：切到目标 vault`);
+    w.finishRestore();
+    await run;
+    assert.equal(w.loaded, "/v/a");
+  }
+});
+
+test("已装载时不等启动信号（点击路径不引入额外等待）", async () => {
+  const w = world("/v/a");
+  let asked = 0;
+  const d: CronVaultDeps = { ...deps(w), startupSettled: () => { asked += 1; return new Promise<void>(() => {}); } };
+  await clickRun(w, d, "/v/a", "p");
+  assert.equal(asked, 0);
+  assert.equal(w.paneOpen, true);
+});
+
 test("有未保存修改：抛拦截文案、不切换、不等恢复", async () => {
   const w = world("/v/a");
   const error = await ensureCronVaultWith(deps(w, "dirty"), "/v/b").then(
@@ -92,4 +139,59 @@ test("有未保存修改：抛拦截文案、不切换、不等恢复", async ()
   );
   assert.ok(error instanceof Error && /dirty/.test(error.message), "必须抛出拦截文案");
   assert.equal(w.switches, 0);
+});
+
+// 启动闸门（main.ts 的接线只是 createStartupGate + 三处 settle；时序判据都在这里钉住）。
+function fakeTimers() {
+  const pending = new Map<number, () => void>();
+  let next = 1;
+  return {
+    setTimer: (fn: () => void) => { const id = next++; pending.set(id, fn); return id as unknown as ReturnType<typeof setTimeout>; },
+    clearTimer: (id: ReturnType<typeof setTimeout>) => { pending.delete(id as unknown as number); },
+    fire: () => { for (const [id, fn] of [...pending]) { pending.delete(id); fn(); } },
+    size: () => pending.size,
+  };
+}
+
+test("启动闸门：放行即返回，并清掉在途计时器（不触发超时诊断）", async () => {
+  const t = fakeTimers();
+  let timeouts = 0;
+  const gate = createStartupGate({ timeoutMs: 15_000, onTimeout: () => { timeouts += 1; }, ...t });
+  let done = false;
+  void gate.wait().then(() => { done = true; });
+  await tick();
+  assert.equal(done, false, "未放行前不返回");
+  assert.equal(t.size(), 1);
+  gate.settle();
+  await tick();
+  assert.equal(done, true);
+  assert.equal(t.size(), 0, "放行后不留悬挂计时器");
+  assert.equal(timeouts, 0);
+});
+
+test("启动闸门：超时即返回并记一次诊断；之后放行不重复", async () => {
+  const t = fakeTimers();
+  let timeouts = 0;
+  const gate = createStartupGate({ timeoutMs: 15_000, onTimeout: () => { timeouts += 1; }, ...t });
+  let done = false;
+  void gate.wait().then(() => { done = true; });
+  t.fire();
+  await tick();
+  assert.equal(done, true, "超时后照常返回（按当下状态判定，与修复前一致）");
+  assert.equal(timeouts, 1);
+  gate.settle();
+  assert.equal(timeouts, 1);
+});
+
+test("启动闸门：放行后再等不起计时器、不等待；settle 幂等", async () => {
+  const t = fakeTimers();
+  const gate = createStartupGate({ timeoutMs: 15_000, ...t });
+  gate.settle();
+  gate.settle();
+  let done = false;
+  void gate.wait().then(() => { done = true; });
+  await Promise.resolve();
+  assert.equal(done, true, "已放行只多一个微任务");
+  assert.equal(t.size(), 0);
+  assert.equal(gate.settled(), true);
 });
