@@ -279,7 +279,9 @@ fn approving_in_one_session_never_reaches_the_other_sessions_waiter() {
 
     // harness_approve 的寻址：令牌钉 A。
     f.runtime
-        .with_session(&f.scope.pinned(a), |s| s.resolve_approval(&id_a, true, None))
+        .with_session(&f.scope.pinned(a), |s| {
+            s.resolve_approval(&id_a, true, None)
+        })
         .unwrap()
         .unwrap();
     assert!(matches!(
@@ -295,7 +297,9 @@ fn approving_in_one_session_never_reaches_the_other_sessions_waiter() {
     // 错投：拿 A 的 id 对 B 采纳必须找不到，不得误决 B 的卡。
     let err = f
         .runtime
-        .with_session(&f.scope.pinned(b), |s| s.resolve_approval(&id_a, true, None))
+        .with_session(&f.scope.pinned(b), |s| {
+            s.resolve_approval(&id_a, true, None)
+        })
         .unwrap()
         .unwrap_err();
     assert_eq!(err.code, "approval_not_found");
