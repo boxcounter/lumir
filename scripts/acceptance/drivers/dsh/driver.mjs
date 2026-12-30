@@ -18,7 +18,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { SYNTHETIC_INDEX_BASE, renderSnapshot } from "./ax-render.mjs";
+import { SYNTHETIC_INDEX_BASE, SYSTEM_UI_APP_NAMES, renderSnapshot } from "./ax-render.mjs";
 import { clampPointToWindow } from "./landing.mjs";
 import { mapChord } from "./keys.mjs";
 import {
@@ -126,12 +126,23 @@ function parsePayload(texts, tool) {
   return payload;
 }
 
+/** `ps` 读 pid 的可执行文件名（basename）；读不到返回 null。只读身份核对。 */
+export function readProcessName(pid, run = execFileSync) {
+  try {
+    const comm = String(run("/bin/ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" })).trim();
+    return comm === "" ? null : path.basename(comm);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * @param {object} deps
  * @param {(program: {code: string, description: string}, opts: {timeoutMs: number}) => Promise<{texts: string[], images: object[]}>} deps.runProgram
  * @param {(image: {data: string, mimeType?: string}) => {data: string, mimeType: string}} [deps.convertImage]
+ * @param {(pid: number) => string|null} [deps.processName] 读进程名（判系统界面进程用）
  */
-export function createDriver({ runProgram, convertImage = convertImageToJpeg }) {
+export function createDriver({ runProgram, convertImage = convertImageToJpeg, processName = readProcessName }) {
   /** 上一次 get_app_state 的读数：动作类工具靠它定位窗口与 index。 */
   const state = { windowId: null, nodes: new Map(), lastFull: null, windowBounds: null };
 
@@ -215,7 +226,15 @@ export function createDriver({ runProgram, convertImage = convertImageToJpeg }) 
       }
       const { texts, images } = await run(
         "get_app_state",
-        stateProgram({ pid: args.pid, mode, windowId: args.window_id ?? null }),
+        stateProgram({
+          pid: args.pid,
+          mode,
+          windowId: args.window_id ?? null,
+          // 系统界面进程（通知中心面板收起时零窗口）：ax 模式下报空树，让套件的轮询继续，不当成读失败。
+          systemUiName: mode === "ax" && args.window_id == null && SYSTEM_UI_APP_NAMES.includes(processName(args.pid) ?? "")
+            ? processName(args.pid)
+            : null,
+        }),
       );
       const payload = parsePayload(texts, "get_app_state");
       const rendered = renderSnapshot({

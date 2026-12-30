@@ -19,6 +19,7 @@
 
 import { pickTargetLine, pickTargetValue, subtreeFingerprint, treeFingerprint } from "./landing.mjs";
 import { retryWindowChanged } from "./retry.mjs";
+import { SYSTEM_UI_APP_NAMES } from "./ax-render.mjs";
 
 const RETRY_READ = [
   "const readTree = async (win) => {",
@@ -87,21 +88,38 @@ function observeShotLines(gx, gy) {
  *
  * 主窗选择与套件 lib/ax.mjs 的 mainWindowPlan 同一把尺：只认 AXStandardWindow，
  * 多扇标准窗 / 一扇都没有都如实报错（不按面积猜、不退而求其次）。
+ *
+ * 唯一例外：窗口属主是系统界面进程（`SYSTEM_UI_APP_NAMES`：菜单栏宿主 / 通知中心 / 控制中心）、
+ * 场上只有**一扇**可读窗口、它又不是标准窗——读这扇窗。菜单栏宿主只有一扇 `AXWindow`（无 subrole，
+ * 2026-12-30 真机读数），套件对这些进程本就不做主窗判定（`findMenuBarClock` 直接用 `cu.state`）。
+ * 只有一扇窗时没有「选哪扇」的问题，不是猜。身份按窗口的 appName 认：`cua.listApps()` 不列这些
+ * 后台进程（同日实测），查不到 bundle id。其余进程（含 Lumir）照旧只认标准窗：主窗没了、只剩辅助窗时
+ * 不能拿辅助窗的树冒充界面。
+ *
+ * `systemUiName`（driver 按 `ps` 进程名判定，仅 ax 模式、未指定窗口时给）：该进程零窗口时返回空树而不是报错。
  */
-export function stateProgram({ pid, mode, windowId = null }) {
+export function stateProgram({ pid, mode, windowId = null, systemUiName = null }) {
   const code = [
     "await (async () => {",
     RETRY_READ,
     RETRY_WINDOW_CHANGED,
     ROOT_OF,
     "const pid = " + pid + ";",
+    "const SYSTEM_UI_APP_NAMES = " + JSON.stringify(SYSTEM_UI_APP_NAMES) + ";",
     "const mode = " + JSON.stringify(mode) + ";",
+    "const systemUiName = " + JSON.stringify(systemUiName) + ";",
     "const wantWindowId = " + (windowId === null ? "null" : JSON.stringify(String(windowId))) + ";",
     // 整个观察（窗口枚举 + AX 读 + 截图）包进 WINDOW_CHANGED 有界重试：无输入调用，重试是
     // 重新观察；三者同一次观察也保证窗口矩形 / 树 / 截图配套（不拿旧 bounds 配新截图）。
     "const observe = async () => {",
     "  const app = await cua.getApp(String(pid));",
     "  const wins = await app.getWindows();",
+    // 零窗口：系统界面进程（driver 按进程名判定后传 systemUiName）是合法状态——通知中心面板收起、
+    // 无在屏横幅时就是这样（2026-12-30 真机读数）。上游驱动此时给的是只有应用根的树，套件的轮询据此
+    // 继续等；照旧抛错会让 waitForNotification 第一次读就判失败。其余进程照旧报错。
+    "  if (wins.length === 0 && systemUiName !== null) {",
+    '    return { appName: systemUiName, window: { windowId: null, title: "", bounds: { x: 0, y: 0, width: 0, height: 0 } }, tree: "AX scope=window offsets=UTF-16 bounds=global-points", shotImage: null, shot: null };',
+    "  }",
     '  if (wins.length === 0) throw new Error("pid=" + pid + " 没有可枚举的窗口");',
     "  let chosen = null;",
     "  if (wantWindowId !== null) {",
@@ -124,10 +142,14 @@ export function stateProgram({ pid, mode, windowId = null }) {
     "      reads.push({ w, win, tree, root: rootOf(tree) });",
     "    }",
     '    const standards = reads.filter((r) => r.root.role === "AXWindow" && r.root.subrole === "AXStandardWindow");',
-    '    const listing = reads.map((r) => r.w.windowId + ":" + r.root.role + "/" + (r.root.subrole ?? "-")).join(" / ");',
-    '    if (standards.length === 0) throw new Error("没有 AXStandardWindow 主窗——窗口清单：" + listing);',
+    '    const listing = reads.map((r) => r.w.windowId + ":" + r.root.role + "/" + (r.root.subrole ?? "-") + "@" + JSON.stringify(r.w.appName)).join(" / ");',
+    "    let lone = null;",
+    "    if (standards.length === 0 && reads.length === 1) {",
+    "      if (SYSTEM_UI_APP_NAMES.includes(reads[0].w.appName)) lone = reads[0];",
+    "    }",
+    '    if (standards.length === 0 && lone === null) throw new Error("没有 AXStandardWindow 主窗——窗口清单：" + listing);',
     '    if (standards.length > 1) throw new Error("有 " + standards.length + " 扇 AXStandardWindow，主窗不可判定（不按面积猜）——窗口清单：" + listing);',
-    "    chosen = standards[0];",
+    "    chosen = lone ?? standards[0];",
     "    // 能力侧「最后一次显式读树」才是当前快照：选中的窗不是最后读的那扇时补读一次。",
     "    if (reads.at(-1) !== chosen || skippedRead) chosen = { ...chosen, tree: await readTree(chosen.win) };",
     "  }",

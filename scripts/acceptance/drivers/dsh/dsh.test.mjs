@@ -15,7 +15,7 @@ import vm from "node:vm";
 
 import { parseNodes, coordsSpace, windowBounds, nodeName, findNode } from "../../lib/ax.mjs";
 import { snapshotBody } from "../../lib/drive.mjs";
-import { screenshotSize } from "../../lib/execute.mjs";
+import { pickMenuBarClock, screenshotSize } from "../../lib/execute.mjs";
 import { SYNTHETIC_INDEX_BASE, parseDshTree, renderSnapshot } from "./ax-render.mjs";
 import { TOOL_NAMES, convertImageToJpeg, createDriver } from "./driver.mjs";
 import { clampPointToWindow, pickTargetLine, pickTargetValue, subtreeFingerprint, treeFingerprint } from "./landing.mjs";
@@ -907,7 +907,10 @@ const WINDOW_CHANGED_MESSAGE = "WINDOW_CHANGED: Window moved or resized during c
  * 每个输入点单独计数，才能为「输入不重放」逐点加行为用例（评审 P2-1：此前只有坐标 click 被钉住）。
  * setTimeout 换成 setImmediate——重试的 400ms 等待不拖慢单测；400ms 这个数字由纯函数用例钉住。
  */
-function runProgramWithFakeCua(code, { screenshotFailures = 0, inputFailures = {}, invokeDispatched = true } = {}) {
+function runProgramWithFakeCua(
+  code,
+  { screenshotFailures = 0, inputFailures = {}, invokeDispatched = true, tree = DSH_TREE, appName = "Lumir" } = {},
+) {
   const calls = [];
   const remaining = { ...inputFailures };
   const windowChanged = () => new Error(WINDOW_CHANGED_MESSAGE);
@@ -922,7 +925,7 @@ function runProgramWithFakeCua(code, { screenshotFailures = 0, inputFailures = {
   const win = {
     getAccessibilityTree: async () => {
       calls.push("getAccessibilityTree");
-      return DSH_TREE;
+      return tree;
     },
     getScreenshot: async () => {
       calls.push("getScreenshot");
@@ -965,7 +968,7 @@ function runProgramWithFakeCua(code, { screenshotFailures = 0, inputFailures = {
   };
   const windowInfo = {
     windowId: WINDOW.windowId,
-    appName: "Lumir",
+    appName,
     title: WINDOW.title,
     bounds: WINDOW.bounds,
     isOnScreen: true,
@@ -1154,6 +1157,61 @@ test("get_app_state 的瞬时 WINDOW_CHANGED：整次观察（窗口枚举 / 树
   const payload = JSON.parse(run.outputs[0][0]);
   assert.equal(payload.ok, true);
   assert.match(payload.tree, /AXStandardWindow/);
+});
+
+// 菜单栏宿主（MenuBarAgent）的唯一一扇窗是无 subrole 的 AXWindow（2026-12-30 真机读数，DSH 0.4.1-alpha.1）。
+const MENU_BAR_TREE = [
+  "AX scope=window offsets=UTF-16 bounds=global-points",
+  '- [0] AXWindow id="MenuBarRevealShield" actions=["AXRaise"] bounds=[1600.0,390.0,1512.0,33.0]',
+  '- AXMenuBar disabled expanded=false selected=false description="Menu Extras"',
+  '  - [7] AXMenuBarItem subrole=AXMenuExtra = "Wed 12:41" description="Clock" id="com.apple.menuextra.clock" actions=["AXShowMenu","AXPress"] bounds=[1506.0,4.0,71.5,22.0]',
+].join("\n");
+
+test("get_app_state：系统界面进程只有一扇非标准窗（菜单栏宿主）时读这扇窗", async () => {
+  const run = runProgramWithFakeCua(programs.stateProgram({ pid: 721, mode: "ax" }).code, {
+    tree: MENU_BAR_TREE,
+    appName: "MenuBarAgent",
+  });
+  await run.pending;
+  const payload = JSON.parse(run.outputs[0][0]);
+  assert.equal(payload.ok, true);
+  assert.match(payload.tree, /com\.apple\.menuextra\.clock/);
+});
+
+test("菜单栏宿主的时钟项保留为独立节点：套件 pickMenuBarClock 能找到并按 index 点", () => {
+  const win = { windowId: "18639", title: "", bounds: { x: 1600, y: 390, width: 1512, height: 33 } };
+  const render = (appName) => renderSnapshot({ appName, pid: 721, window: win, tree: MENU_BAR_TREE, shot: null, snapshotId: "s", screenshotId: "x" });
+  const clock = pickMenuBarClock(parseNodes(render("MenuBarAgent").text));
+  assert.ok(clock, "系统界面进程的 AXMenuBarItem (Clock) 必须在 dump 里");
+  assert.equal(clock.index, 7, "用能力侧真实 index（可寻址），不是合成 index");
+  assert.equal(pickMenuBarClock(parseNodes(render("Lumir").text)), null, "应用自己的菜单栏子项照旧折叠");
+});
+
+test("get_app_state 零窗口：系统界面进程（driver 判名后传 systemUiName）报空树；其余进程照旧报错", async () => {
+  const zero = (systemUiName) => {
+    const app = { getWindows: async () => [], getWindow: async () => { throw new Error("不该读窗"); } };
+    const outputs = [];
+    const code = programs.stateProgram({ pid: 768, mode: "ax", systemUiName }).code;
+    const pending = vm.runInNewContext("(async () => {\n" + code + "\n})()", {
+      cua: { getApp: async () => app, listApps: async () => [] },
+      inspect: (...a) => outputs.push(a),
+      setTimeout: (fn) => setImmediate(fn),
+    });
+    return { pending, outputs };
+  };
+  const ok = zero("NotificationCenter");
+  await ok.pending;
+  const payload = JSON.parse(ok.outputs[0][0]);
+  assert.equal(payload.ok, true);
+  assert.equal(parseNodes(renderSnapshot({ ...payload, shot: null, snapshotId: "s", screenshotId: "x" }).text).length, 0, "空树：套件轮询读到 0 个节点、继续等");
+  await assert.rejects(zero(null).pending, /没有可枚举的窗口/);
+});
+
+test("get_app_state：Lumir 或其他进程只剩一扇非标准窗时照旧报错（不拿辅助窗冒充主窗）", async () => {
+  for (const appName of ["Lumir", "Finder", ""]) {
+    const run = runProgramWithFakeCua(programs.stateProgram({ pid: 4321, mode: "ax" }).code, { tree: MENU_BAR_TREE, appName });
+    await assert.rejects(run.pending, /没有 AXStandardWindow 主窗/, `appName=${JSON.stringify(appName)}`);
+  }
 });
 
 test("坐标点击：截图瞬时 WINDOW_CHANGED 重试，输入 click 只投递一次（不重放）", async () => {

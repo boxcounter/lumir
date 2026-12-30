@@ -38,6 +38,13 @@ const ACTIONS_WITHOUT_BBOX = new Set(["AXMenuBar", "AXMenu"]);
 const DROPPED_ROLES = new Set(["AXMenuBarItem"]);
 
 /**
+ * 系统界面进程（菜单栏宿主 / 通知中心 / 控制中心）的窗口属主名。这些进程的菜单栏子项**要**保留：
+ * 套件靠 `AXMenuBarItem (Clock)` 点时钟开合通知中心（`lib/execute.mjs` 的 `pickMenuBarClock`），上游对
+ * 菜单栏宿主的读数也是独立节点（2026-12-20 只读探查）。折叠只针对应用自己的菜单栏（Lumir 的 File / Edit…）。
+ */
+export const SYSTEM_UI_APP_NAMES = Object.freeze(["MenuBarAgent", "NotificationCenter", "Notification Center", "ControlCenter", "Control Center"]);
+
+/**
  * 上游 dump 里「help 与可访问名同值」的角色（实测：AXButton 4680 行里 4568 行带 help，
  * 且取值与括号里的可访问名逐字相同；AXCheckBox / AXPopUpButton 同形；AXRadioButton 未保存时
  * 两者不同、已保存时相同）。能力侧对**同值字段去重**（`AXTextFormatter.field` 的
@@ -346,11 +353,13 @@ export function renderSnapshot({ appName, pid, window: win, tree, shot, snapshot
   const nodeMap = new Map();
   let nextSynthetic = SYNTHETIC_INDEX_BASE;
   let rendered = 0;
+  const keepMenuBarItems = SYSTEM_UI_APP_NAMES.includes(appName);
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i];
     // 菜单栏子项在上游 dump 里被折叠进 AXMenuBar 行，不作为独立节点出现（套件因此用 Swift helper
     // 点菜单）。照搬成独立节点会改掉既有断言的解析结果，也会让菜单点击的兜底判据失效。
-    if (DROPPED_ROLES.has(node.role)) continue;
+    // 系统界面进程例外（见 SYSTEM_UI_APP_NAMES）：时钟项是套件要点的目标。
+    if (DROPPED_ROLES.has(node.role) && !keepMenuBarItems) continue;
     const synthetic = node.index === null;
     const index = synthetic ? nextSynthetic++ : node.index;
     const actions = node.actions.filter((a) => !DROPPED_ACTIONS.has(a));
