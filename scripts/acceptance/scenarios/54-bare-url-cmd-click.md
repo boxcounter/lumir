@@ -79,7 +79,11 @@ steps:
     # 坐标点击**）而不只是 `focusWindow`（AXRaise）：坐标点击本身会把窗口带到前台并给编辑器焦点，
     # AXRaise 是尽力而为、失败只留一条 note（M272 实测：只靠 AXRaise 时后续 ⌘⏎ 静默不落地，
     # 日志零新增而断言看似全绿）。
-    do: clickEditor
+    # 2026-12-30 起改用 `focusWindow click: true`：`clickEditor` 的坐标点击是窗口定向投递，浏览器在前台时
+    # 不把 Lumir 带回前台、也不让窗口成为 key（截图红绿灯转灰），随后 ⌃E ⌃B 整批不落地。`focusWindow click`
+    # 先取前台、再真实点正文，并自校验编辑器焦点——这正是这一步要的「拿回前台 + 键盘有落点」。
+    do: focusWindow
+    click: true
     expect:
       - label: 编辑器仍可读（前台已回到 Lumir）
         editor: { has: "home54" }
@@ -131,7 +135,8 @@ steps:
       - shot: 自动链接-渲染态
 
   - name: 重新拿回前台（同前：上一次 ⌘⏎ 又把浏览器拉到了前台）
-    do: clickEditor
+    do: focusWindow
+    click: true
     expect:
       - label: 编辑器仍可读（前台已回到 Lumir）
         editor: { has: "auto54" }
