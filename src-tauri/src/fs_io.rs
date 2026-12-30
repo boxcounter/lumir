@@ -1236,7 +1236,7 @@ pub fn trash_entry(root: &Path, policy: &IgnorePolicy, rel: &str) -> Result<(), 
         .param("rel", rel));
     }
     policy.validate_not_hidden(rel, &abs)?;
-    trash::delete(&abs).map_err(|e| {
+    trash_context().delete(&abs).map_err(|e| {
         // trash::Error 的 Display 是内部 Debug 结构（英文、带字段名），人话在前、
         // 原始错误附在尾部只作排查线索。
         CommandError::new(
@@ -1245,6 +1245,24 @@ pub fn trash_entry(root: &Path, policy: &IgnorePolicy, rel: &str) -> Result<(), 
         )
         .param("rel", rel)
     })
+}
+
+/// 废纸篓调用的上下文：macOS 上钉 `NsFileManager`（进程内 `trashItemAtURL`），与
+/// file-tree-context-menu design §1.6 的选型一致、并落实其否决项 6（不经 `osascript` 调 Finder）。
+/// trash crate 的 macOS 默认是 `DeleteMethod::Finder`：起 `osascript` 子进程，未获「控制 Finder」
+/// 授权的构建会触发系统授权框，子进程阻塞到有人点击——批准后的 `vault_delete` 因此整轮卡死
+/// （2026-12-30 真机多会话场景；日志 `tccd: Prompting for access to indirect object Finder.app by Lumir.app`）。
+/// 代价（crate 文档）：部分系统版本的 Finder 不显示「放回原处」，条目仍在废纸篓、可拖出恢复——
+/// 满足 fs-io spec「用户可经系统通道恢复」。
+fn trash_context() -> trash::TrashContext {
+    #[allow(unused_mut)]
+    let mut ctx = trash::TrashContext::default();
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        ctx.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    ctx
 }
 
 /// 同目录改末段名（v1 不支持跨目录移动，proposal 非目标）。源走 [`resolve_in_vault`]，
@@ -5573,6 +5591,20 @@ mod tests {
         let err = trash_entry(root, &policy, "").unwrap_err();
         assert_eq!(err.code, "fs_path_invalid");
         assert!(root.join("note.md").exists());
+    }
+
+    /// 废纸篓走进程内的系统调用，不起外部进程（design file-tree-context-menu §1.6 / 否决项 6）。
+    /// trash crate 在 macOS 的默认是 `osascript` 驱动 Finder：未授权「控制 Finder」的构建会弹系统
+    /// 授权框，`osascript` 一直阻塞到有人点——批准后的 `vault_delete` 因此卡住整轮
+    /// （2026-12-30 真机：多会话场景采纳后无工具结果、无第二次请求）。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn trash_uses_in_process_file_manager_not_finder_script() {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        assert!(
+            matches!(trash_context().delete_method(), DeleteMethod::NsFileManager),
+            "废纸篓 MUST 走 NSFileManager trashItemAtURL，不得经 osascript 调 Finder"
+        );
     }
 
     /// `hidden` 档的既有条目（finding 20261023 的同款面）：删除 / 改名 / 移动的**源**都不得

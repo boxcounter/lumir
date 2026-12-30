@@ -249,3 +249,55 @@ fn promoting_a_background_session_drops_the_idle_former_current() {
     assert_eq!(residents.len(), 1, "空闲的 B 退出内存");
     assert_eq!(residents[0].token, a);
 }
+
+/// 两个会话各有一张待批卡：A 的采纳只送到 A 的等待者，B 的卡原样待批、通道无信号；
+/// 两张卡的 id 不撞（批准序号是运行时级的，不按会话从 0 起）。
+#[test]
+fn approving_in_one_session_never_reaches_the_other_sessions_waiter() {
+    use super::approval::{ApprovalRequest, ApprovalSignal};
+    let f = Fixture::new("approve-routing");
+    let a = f.runtime.acquire_turn(&f.scope, &f.config).unwrap();
+    let (tx_a, rx_a) = std::sync::mpsc::channel();
+    let id_a = f
+        .runtime
+        .park_approval(
+            &f.scope.pinned(a),
+            ApprovalRequest::new("vault_delete".into(), None, None, None, None, tx_a),
+        )
+        .unwrap();
+    f.runtime.new_session(&f.scope).unwrap();
+    let b = f.runtime.acquire_turn(&f.scope, &f.config).unwrap();
+    let (tx_b, rx_b) = std::sync::mpsc::channel();
+    let id_b = f
+        .runtime
+        .park_approval(
+            &f.scope.pinned(b),
+            ApprovalRequest::new("vault_delete".into(), None, None, None, None, tx_b),
+        )
+        .unwrap();
+    assert_ne!(id_a, id_b, "两张待批卡的 id 不得相同");
+
+    // harness_approve 的寻址：令牌钉 A。
+    f.runtime
+        .with_session(&f.scope.pinned(a), |s| s.resolve_approval(&id_a, true, None))
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        rx_a.try_recv(),
+        Ok(ApprovalSignal::Decided(d)) if d.approved
+    ));
+    assert!(rx_b.try_recv().is_err(), "B 的等待者不得收到 A 的决定");
+    let b_pending = f
+        .runtime
+        .with_session(&f.scope.pinned(b), |s| s.pending_ids())
+        .unwrap();
+    assert_eq!(b_pending, vec![id_b.clone()], "B 的卡仍待批");
+    // 错投：拿 A 的 id 对 B 采纳必须找不到，不得误决 B 的卡。
+    let err = f
+        .runtime
+        .with_session(&f.scope.pinned(b), |s| s.resolve_approval(&id_a, true, None))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(err.code, "approval_not_found");
+    assert!(rx_b.try_recv().is_err());
+}
