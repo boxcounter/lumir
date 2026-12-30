@@ -5524,7 +5524,8 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // 开窗时把步骤名打到 stdout 并朗读，结束时朗读「时间到」。只读出提示，不碰任何应用。
       const announce = process.env.LUMIR_ACCEPTANCE_ANNOUNCE === "1" && /^人工窗口/.test(step.name ?? "");
       const say = (text) => {
-        try { spawn("/usr/bin/say", ["-v", "Tingting", text], { stdio: "ignore", detached: true }).unref(); } catch { /* 朗读失败不影响跑批 */ }
+        try { // spawn 找不到程序时异步发 'error'，try/catch 接不住；不监听会让跑批崩掉。
+          spawn("/usr/bin/say", ["-v", "Tingting", text], { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch { /* 朗读失败不影响跑批 */ }
       };
       if (announce) {
         process.stdout.write(`MANUAL-WINDOW start ${new Date().toISOString()} ${step.name}\n`);

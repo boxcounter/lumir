@@ -40,6 +40,11 @@ steps:
   - name: P1 见证矩形已建好（清空事务序记录）
     do: editorWitness
     witness: { tag: "rect-ime-h-empty-rect", declaredRoute: "cgevent" }
+    expect:
+      - label: 两个空格子的矩形已建好（×3 会选到三格，在这里先红）
+        file:
+          path: "env:acceptance/editor-witness/rect-ime-h-empty-rect.jsonl"
+          jsonl: { anchor: 63, head: 67 }
   - name: 人工窗口 40 秒——先点一下 Lumir 标题栏，再用拼音键入 shi 并按空格提交「是」
     do: sleep
     ms: 40000
@@ -81,6 +86,10 @@ steps:
         file:
           path: "env:acceptance/editor-witness/rect-ime-h-empty-cancel.jsonl"
           jsonl: { doc: "# probe\n\n一段普通文字，用来对照段落。\n\n| 名称 | 数量 | 备注 |\n| --- | --- | --- |\n|  |  | 甲 |\n| cx | d | 乙 |\n" }
+      - label: 取消后两格矩形仍在（与 266g 的取消判据同口径）
+        file:
+          path: "env:acceptance/editor-witness/rect-ime-h-empty-cancel.jsonl"
+          jsonl: { anchor: 63, head: 67 }
       - shot: 03-全空矩形取消后
   - name: 两行矩形：P3 点进第一格（起点同 P1）
     do: clickInNode
