@@ -64,8 +64,13 @@ steps:
         file:
           path: "env:acceptance/editor-witness/rect-ime-h-empty-undo.jsonl"
           jsonl: { doc: "# probe\n\n一段普通文字，用来对照段落。\n\n| 名称 | 数量 | 备注 |\n| --- | --- | --- |\n|  |  | 甲 |\n| cx | d | 乙 |\n" }
+      - label: 一次 ⌘Z 同时恢复两个空格子的矩形（下一窗口直接在它上面组合，不要人重建）
+        file:
+          path: "env:acceptance/editor-witness/rect-ime-h-empty-undo.jsonl"
+          jsonl: { anchor: 63, head: 67 }
       - shot: 02-全空矩形撤销后
-  - name: 人工窗口 40 秒——先点一下 Lumir 标题栏，重新用 ⇧→ ×1 建两个空格矩形，再用拼音键入 shi 后按 Esc 取消
+  # 2026-12-31 真机：一次 ⌘Z 已把两格矩形恢复，旧提示要人「重新 ⇧→ ×1」会把「甲」也选进去（三格）。
+  - name: 人工窗口 40 秒——先点一下 Lumir 标题栏，两个空格子已经选中（不要再按 ⇧→），直接用拼音键入 shi 后按 Esc 取消
     do: sleep
     ms: 40000
   - name: P2 见证全空矩形取消结果

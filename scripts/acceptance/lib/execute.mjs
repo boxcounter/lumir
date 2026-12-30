@@ -4,7 +4,7 @@
 // 人读正文；一个验收项一个文件。步骤是动作，`expect` 是断言列表，逐条独立记结果——
 // 一条断言失败不阻断后续步骤，好让一次运行把该场景的问题一次暴露齐。
 import { foregroundGuardViolation } from "./delivery.mjs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { appendFile, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -5519,8 +5519,33 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       });
       return;
     }
-    case "sleep":
-      return sleep(step.ms ?? 1000);
+    case "sleep": {
+      // 人工窗口的提示（opt-in：LUMIR_ACCEPTANCE_ANNOUNCE=1）：套件不实时打印步骤，人不知道窗口何时开始。
+      // 开窗时把步骤名打到 stdout 并朗读，结束时朗读「时间到」。只读出提示，不碰任何应用。
+      const announce = process.env.LUMIR_ACCEPTANCE_ANNOUNCE === "1" && /^人工窗口/.test(step.name ?? "");
+      const say = (text) => {
+        try { spawn("/usr/bin/say", ["-v", "Tingting", text], { stdio: "ignore", detached: true }).unref(); } catch { /* 朗读失败不影响跑批 */ }
+      };
+      if (announce) {
+        process.stdout.write(`MANUAL-WINDOW start ${new Date().toISOString()} ${step.name}\n`);
+        // 念出要做的事：去掉「人工窗口 N 秒——」前缀、「先点一下 Lumir 标题栏，」与括号里的备注。
+        const action = step.name
+          .replace(/^人工窗口\s*\d+\s*秒——/, "")
+          .replace(/^先点一下 Lumir 标题栏，/, "")
+          .replace(/（[^）]*）/g, "")
+          .replace(/\bshi\b/g, "s h i")
+          .replace(/\bxyz\b/g, "x y z");
+        // 只有步骤本身要求点标题栏时才念这一句；有的窗口明确要求「不要动鼠标」。
+        const clickFirst = /先点一下 Lumir 标题栏/.test(step.name);
+        say(`开始。${clickFirst ? "点标题栏，然后" : ""}${action.replace(/^矩形仍在：/, "")}`);
+      }
+      await sleep(step.ms ?? 1000);
+      if (announce) {
+        process.stdout.write(`MANUAL-WINDOW end ${new Date().toISOString()}\n`);
+        say("时间到，请停手。");
+      }
+      return;
+    }
     case "scroll": {
       // 滚动（M379 接入；早期 backlog 表达力缺口的「缺 `scroll` 动作」项，原文见 git 历史，
       // 现行动作见 README 的 `scroll` 条）：此前只有 `lib/cu.mjs:184` 的 MCP 封装，场景 DSL

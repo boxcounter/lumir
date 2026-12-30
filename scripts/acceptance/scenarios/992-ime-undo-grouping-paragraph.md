@@ -89,9 +89,22 @@ steps:
           path: "env:acceptance/editor-witness/ime-undo-cancel.jsonl"
           jsonl: { doc: "普通段落对照。\n第二行文字。\n", empty: false }
       - shot: 03-取消后
-  - name: 光标到第一行行尾（机器段，为中文接拉丁准备折叠光标）
+  - name: 拿回正文焦点（中文接拉丁之前）
+    # 人工窗口里人会点标题栏、也可能点到别的窗口；不先拿回焦点，下面的 ⌃E 可能不落地，
+    # 光标停在上一窗口留下的位置（2026-12-31 真机：「是xyz」落在句号前，后三条连带判红）。
+    do: focusWindow
+    click: true
+  - name: 光标到第一行行尾（机器段，为下一窗口准备折叠光标）
     do: key
     key: "ctrl+e"
+  - name: 见证光标已在第一行行尾（下一窗口的落点前提）
+    do: editorWitness
+    witness: { tag: "ime-undo-eol-mixed", declaredRoute: "press_key" }
+    expect:
+      - label: 光标折叠在第一行行尾（否则下一窗口的判据失去前提，先红在这里）
+        file:
+          path: "env:acceptance/editor-witness/ime-undo-eol-mixed.jsonl"
+          jsonl: { head: 7, anchor: 7 }
   - name: 人工窗口 40 秒——先点一下 Lumir 标题栏，用拼音键入 shi 并空格提交「是」，紧接着（不移动光标）键入拉丁 xyz
     do: sleep
     ms: 40000
@@ -103,9 +116,22 @@ steps:
         file:
           path: "env:acceptance/editor-witness/ime-undo-mixed.jsonl"
           jsonl: { doc: "普通段落对照。是xyz\n第二行文字。\n" }
-  - name: 光标到第一行行尾（机器段，为 Chatterfly 准备折叠光标）
+  - name: 拿回正文焦点（Chatterfly 之前）
+    # 人工窗口里人会点标题栏、也可能点到别的窗口；不先拿回焦点，下面的 ⌃E 可能不落地，
+    # 光标停在上一窗口留下的位置（2026-12-31 真机：「是xyz」落在句号前，后三条连带判红）。
+    do: focusWindow
+    click: true
+  - name: 光标到第一行行尾（机器段，为下一窗口准备折叠光标）
     do: key
     key: "ctrl+e"
+  - name: 见证光标已在第一行行尾（下一窗口的落点前提）
+    do: editorWitness
+    witness: { tag: "ime-undo-eol-chatterfly", declaredRoute: "press_key" }
+    expect:
+      - label: 光标折叠在第一行行尾（否则下一窗口的判据失去前提，先红在这里）
+        file:
+          path: "env:acceptance/editor-witness/ime-undo-eol-chatterfly.jsonl"
+          jsonl: { head: 11, anchor: 11 }
   - name: 人工窗口 40 秒——先点一下 Lumir 标题栏，切换到 Chatterfly 输入法，用拼音键入 shi 并空格提交「是」（与系统拼音同款组合路径）
     do: sleep
     ms: 40000
