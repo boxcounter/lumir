@@ -30,6 +30,7 @@ import {
   straysInClickWindow,
   waitForAppExit,
   waitForProcessExit,
+  quitBundleApp,
 } from "./app.mjs";
 import { InfraError, repoRoot } from "./util.mjs";
 
@@ -382,6 +383,27 @@ test("waitForProcessExit：立即退出零等待、延迟退出提前返回、�
   clock = 0;
   assert.equal(await waitForProcessExit(async () => true, { ...options, timeoutMs: 200 }), false);
   assert.equal(clock, 200, "仍在运行时最多等到原上界");
+});
+
+test("quitBundleApp：进程消失即成功、仍在场才判超时（谓词方向，2026-12-30 回归）", async () => {
+  const deps = (gone) => ({
+    appPath: "/tmp/fake/Lumir.app",
+    bundleId: "com.lumir.app.acceptance",
+    exec: () => ({ status: 0, stdout: "", stderr: "" }),
+    timeoutMs: 100,
+  });
+  let calls = 0;
+  // 第一次 findPid 给出实例（退出前），之后进程消失。
+  const out = await quitBundleApp({
+    ...deps(),
+    findPid: () => (calls++ === 0 ? 4242 : null),
+    wait: (alive) => waitForProcessExit(alive, { timeoutMs: 100, everyMs: 10 }),
+  });
+  assert.deepEqual(out, { pid: 4242 });
+  await assert.rejects(
+    quitBundleApp({ ...deps(), findPid: () => 4242, wait: (alive) => waitForProcessExit(alive, { timeoutMs: 50, everyMs: 10 }) }),
+    /没有退出/,
+  );
 });
 
 test("stopApp：dev 已退出时只发 SIGTERM，不付兜底等待", async () => {

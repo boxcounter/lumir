@@ -2100,7 +2100,9 @@ export async function quitBundleApp({
   }
   exec("/usr/bin/osascript", ["-e", `tell application id "${bundleId}" to quit`]);
   // pid 消失即退出成功；仍在场说明退出被挡住（dirty 守卫 / 系统拒绝），按异常边界停手。
-  const exited = await wait(() => findPid(entry) === null, { timeoutMs });
+  // `waitForProcessExit` 收的是「仍存活？」谓词（返回 false 即退出成功）。这里曾误传「已消失？」，
+  // 进程刚退出就被判成超时（2026-12-30 真机复现：进程已无、报 20s 未退出）。
+  const exited = await wait(() => findPid(entry) !== null, { timeoutMs });
   if (!exited) {
     throw new InfraError(
       `quitApp：app 在 ${timeoutMs}ms 内没有退出（可能被未保存修改挡住）——按异常边界停手，不代为丢弃更改。`,

@@ -20,6 +20,13 @@ steps:
     do: "vaultWrite"
     file: "notes/.keep"
     content: ""
+  # 基线必须取在任务注册之前：脚本到点即跑、终态即投递，结果通知可能早于下面的 waitForNotification
+  # 开始轮询；在等待时才取基线会把本轮这条当旧条目挡掉（2026-12-30 真机两次复现）。
+  - name: "预取「已完成」通知的新鲜度基线（任务注册之前）"
+    do: "snapshotNotification"
+    title: "验收脚本任务"
+    body: "已完成"
+    as: "scriptResult"
   - name: "⌘⇧A 打开 harness pane"
     do: "keys"
     keys: ["cmd+shift+a"]
@@ -144,6 +151,7 @@ steps:
     do: "waitForNotification"
     title: "验收脚本任务"
     body: "已完成"
+    baseline: "scriptResult"
     timeoutMs: 60000
     expect:
       - label: "终态后投递了结果通知（kind=result）"

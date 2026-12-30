@@ -28,10 +28,10 @@ steps:
   - name: 打开 A 里的 foo.md 并键入未保存内容
     do: open
     file: foo.md
-    marker: "# foo"
+    marker: "# Foo"
     expect:
       - label: 正文是 foo.md
-        editor: { has: "# foo" }
+        editor: { has: "# Foo" }
   - name: 键入唯一标记（未保存）
     do: type
     text: "CROSS-RUNTHEN-UNSAVED"
