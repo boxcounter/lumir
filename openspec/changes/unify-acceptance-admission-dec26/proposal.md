@@ -69,14 +69,14 @@ Alex 已同意先恢复并实测原路径，满足需求后才撤回会话专属
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（暂停一半放弃） | 共同检查与选路、跨入口正反测试已在 master（见上文「节点 2：归档记录」）；本批只改记录与规则文字 |
+| implemented | 是（暂停一半放弃） | `2d379048`（独立无副作用检查先跑）、`c90067aa`（共存优先）、`5f127972`（暂停分支与结果区分），均在 master；本批只改记录与规则文字 |
 | released | 否 | 不打包 |
 | machine PASS | 是 | `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，退出码 0 |
 | native PASS | 是（共存一栏） | `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-bg-coexist/summary.md`：3/3 PASS，安装版在场、未抢焦点；暂停一栏放弃，不记 |
 | archived | 否：待归档 | — |
 
 1. **方案已批准**：节点 1 见头部；放弃暂停一半见上节 Alex 原话。规则文字改动（`AGENTS.md`、`scripts/acceptance/README.md`、`docs/process/harness/dsh.md`）只落实该裁决，不扩权。
-2. **独立评审**：交非作者 reviewer 复核本批 tip，结论见归档后段。
+2. **独立评审**：非作者 reviewer（`reviewer-admission`）在 tip `9ef903c2` 结论 merge-with-nits，即 clean / merge，无 P1 / P2；三条 P3 已在下一提交补改，补改后复核见归档后段。
 3. **tasks**：9/9 勾选；2.2 写明放弃理由。
 4. **门禁证据**：本批只改文档。`bash scripts/gate.sh quick` → `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual 依赖未装，本批不改视觉），日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-gate-quick-admission.log`。
 5. **规格对账（归档前读数）**：零 delta（无 `specs/`）。`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 0 份 delta，0 条 MODIFIED，对比 0 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；`validate --all --strict` → `Totals: 35 passed, 0 failed (35 items)`。
