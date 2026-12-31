@@ -2,7 +2,7 @@
 
 ## 已有事实与新入口的责任
 
-现行规则分别见 [仓库约束](../../../AGENTS.md)、[现行验收说明](../../../scripts/acceptance/README.md)。原有 [暂停编排](../../../scripts/acceptance/lib/installed-app.mjs) 已分离保存判据与宿主动作，应优先复用。现有 [场景调度](../../../scripts/acceptance/lib/delivery.mjs) 先排后台再排前台，但 [外来实例规则](../../../scripts/acceptance/lib/foreign-lumir.mjs) 对整个传入计划决定是否拒跑。新入口在场景执行前另有拒绝分支。
+现行规则分别见 [仓库约束](../../../../AGENTS.md)、[现行验收说明](../../../../scripts/acceptance/README.md)。原有 [暂停编排](../../../../scripts/acceptance/lib/installed-app.mjs) 已分离保存判据与宿主动作，应优先复用。现有 [场景调度](../../../../scripts/acceptance/lib/delivery.mjs) 先排后台再排前台，但 [外来实例规则](../../../../scripts/acceptance/lib/foreign-lumir.mjs) 对整个传入计划决定是否拒跑。新入口在场景执行前另有拒绝分支。
 
 | 条件 | 正确结果 | 禁止的副作用 |
 |---|---|---|
