@@ -2099,3 +2099,12 @@ MUST NOT 在那里重复失败详情。运行器识别不出被拒路径时 SHAL
 - **WHEN** 一次运行因 `fingerprint_mismatch` / `script_missing` / `forbidden` / `sandbox_unavailable` / `policy_invalid` /
   `sandbox_level_unsupported` 未被发起
 - **THEN** 记录终态为 `failed`、步骤为 `start`「未发起」、带对应原因码；`cron-state.json` 的 `last_fired` 不写；当日下一次拉取触发会重新评估
+
+### Requirement: 任务落地动作的有效期
+
+系统 SHALL 在目标库就绪后绑定本次装载，迟到的定位请求不得打开、激活或定位其他库的同名文档，不得擅自切回。
+
+#### Scenario: 读取指纹后切库
+
+- **WHEN** 为 A 读目标文件期间用户切到 B
+- **THEN** 结果不打开 B 的同名文件，旧操作停止且有失败反馈
