@@ -48,8 +48,8 @@
 - **describe-config 面板**：Alex 裁「中期另立项」；照 `describe-bindings` 做「每键生效值 / 出厂值 / 改法」，config 参考文档已由 M247 落地 `docs/specs/config-reference.md`。
 - **`vault-open-ignore-set` 未完成项**（M327）：7.2 / 9.3①②⑤ 真机反向验证、10.4 visual 门禁、8.3 残余档复采；下一动作：并成一个小验收 mission。
 - **UX 重做批（攒批）**：demo 探针栏去留、宽表横向溢出裁切是否预期、Emacs 档 3 与全产品键位、会话名钮可发现性；下一动作：随 UX 重做会话一起做。
-- **dogfood 性能专项（攒批）**：内存合同存量超标（218–222MB vs <200MB，门禁 250MB；2026-12-17 本机实测 267–275MB 已超门禁，同机 A/B 证实改动前的 3e7da710 同值，`gate.sh all` 的 perf-thresholds 因此必红，读数见 `openspec/changes/archive/2026-12-17-widen-harness-reading-column-dec17/tasks.md` 4.6）、`open-1mb-file` 端点仍是占位口径、vault 打开 / 切换仍同步；下一动作：专项立项时拍板。
-- **常驻内存 master 实测 267MB 超 gate 阈值 250MB**（Alex 2026-12-19 裁决暂不立项）：出口：Alex 重新裁决或阈值修订（读数见 `openspec/changes/archive/2026-12-17-widen-harness-reading-column-dec17/tasks.md` 4.6）。
+- **dogfood 性能专项（攒批）**：`open-1mb-file` 端点仍是占位口径、vault 打开 / 切换仍同步；下一动作：专项立项时拍板。（内存一项已由 change `trim-resident-memory-jan01` 处理，见下条。）
+- **常驻内存：门禁口径与合同值待定**（change `trim-resident-memory-jan01` 已把本机 gate 读数从 262–265MB 降到 226–229MB、perf-thresholds 回绿；拆账见 `docs/specs/perf-measurement.md` §4「2026-12-31 拆账结论」）：剩两件归 Alex——门禁是否改用 phys_footprint 口径（同版本跨次差 ≤1MB，RSS 差 10–13MB），以及 ADR 0002 的 200MB 合同值怎么定（9-05 的 110MB 校准值是空白页读数，不可作基线）。另有可省项候选：代码大纲的 8 个 lezer 解析器懒加载（footprint 约 −6MB）、代码块着色 legacy-modes 懒加载（约 −3MB）。下一动作：Alex 裁决口径后再定阈值。
 - **输入法组合结束后的分片耗时是否迁入性能测量**（Alex 2026-12-11 裁决暂缓）：`tests/visual/scenes/editing-oracle.spec.ts` 现要求本地解析分片扣除 dispatch 后最大耗时 <30ms，整链 dispatch 至多一次；旧整回调 60ms 不再适用。出口：负载复核后仍持续误报，或需在 CI 执行墙钟预算时再议。
 - `#fix` **输入来源追踪的修饰键清单不含 CapsLock / Fn / AltGraph**（unify-selection-focus-style-dec16 评审 r2 P3-a，low）→ 下一动作：给 `src/input-source.ts` 的修饰键集合补 CapsLock / Fn / AltGraph（先确认各键的 `event.key` 形态并补单测）；现状是 macOS WKWebView 上单按它们会把 `data-input-source` 切成 keyboard，只让已持焦按钮显 1px 框。
 - `#hygiene` **非交互持焦容器缺指针来源的独立视觉断言** → 下一动作：在 `tests/visual/scenes/selection-focus-style-dec16.spec.ts` 补指针来源下 `[tabindex]` 非交互容器无默认焦点框的断言；对照 `src/style.css` 的 `data-input-source="pointer"` 规则。

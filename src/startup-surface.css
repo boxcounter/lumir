@@ -116,6 +116,15 @@
    真正首次启动：只有唯一「添加 vault」主操作，整窗水平 / 垂直居中。不建骨架 /
    产品标记 / 阶段行；顶部保留透明拖拽带（z-index 高于内容层），窗口仍可拖动。
    颜色全部取既有 token，三主题同构；零 animation / transition。 */
+/* 首启面不用 position: fixed（change trim-resident-memory-jan01）：WKWebView 把整窗
+   fixed 层提升为独立合成层，首启面要常驻到用户选好 vault，这一层在真机实测多占约 18MB 图形
+   内存（WebContent 的 graphics footprint 18 → 36MB）。html / body / #app 都是 100% 高、
+   body 不滚动，absolute 贴在初始包含块上与 fixed 几何相同。非首启的启动面只停留到树就绪，
+   保持原样。 */
+#startup.startup-first-run {
+  position: absolute;
+}
+
 .startup-first-run .startup-body {
   display: block;
 }

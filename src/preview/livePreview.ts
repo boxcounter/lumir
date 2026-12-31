@@ -36,7 +36,7 @@ import type { ImageLightbox } from "../lightbox";
 import { findWikilinkSpans } from "./wikilinks";
 import { createLinkMarkElement } from "./link-mark";
 import { classifyLinkTarget, imageRevealAnchorOfNode, literalLinkOfNode, literalLinkRevealed, soleImageOfLink, standardImageTarget, standardLinkParts } from "./links";
-import { collectInlineMath, mathBlockSet } from "./math";
+import { collectInlineMath, mathBlockSet, onKatexReady } from "./math";
 import { footnoteIndexOf, footnoteIndexPlugin, footnoteIndexReady, footnoteMatched, footnotesIn } from "./footnotes";
 import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
@@ -844,6 +844,7 @@ export function livePreview(ctx: PreviewContext) {
     }),
     mermaidBlockDecorations,
     mermaidSettleBridge,
+    katexReadyBridge,
     blockGeometry,
     listDecorations,
     EditorView.blockWrappers.of(tableWrappers),
@@ -1057,6 +1058,27 @@ const mermaidSettleBridge = ViewPlugin.fromClass(
   },
 );
 
+// KaTeX 懒加载就绪 → previewRefresh 的桥（与 mermaidSettleBridge 同形）：公式在库加载前按原文
+// 显示，就绪时强制装饰层重建一次，widget 因 ready 字段不等而换成渲染结果。
+const katexReadyBridge = ViewPlugin.fromClass(
+  class {
+    private unsubscribe: () => void;
+
+    constructor(view: EditorView) {
+      this.unsubscribe = onKatexReady(() => {
+        if (!view.dom.isConnected) return;
+        sampleCallback("katex_ready", () => {
+          view.dispatch({ effects: previewRefresh.of(null) });
+        });
+      });
+    }
+
+    destroy() {
+      this.unsubscribe();
+    }
+  },
+);
+
 // 块级数学公式 $$...$$ 可跨行，与 frontmatter 同约束走 StateField（插件装饰
 // 不允许替换换行符）；词法扫描为单趟全文档字符循环，渲染在 widget toDOM
 // 惰性发生且有缓存（见 math.ts），docChanged / selection 变化时重算。
@@ -1072,9 +1094,10 @@ const mathBlockDecorations = StateField.define<DecorationSet>({
   update(value, tr) {
     // pointerPressFrame：按压窗口开 / 关不改选区，但决定显露判据用快照还是活选区（M259，
     // change fix-reveal-press-snapshot-dec14）——不监听它，抬起后公式不会补显露。
+    // previewRefresh：KaTeX 懒加载就绪时由 katexReadyBridge 派发，块级公式从原文换成渲染结果。
     return tr.docChanged ||
       tr.selection ||
-      tr.effects.some((e) => e.is(pointerPressFrame)) ||
+      tr.effects.some((e) => e.is(pointerPressFrame) || e.is(previewRefresh)) ||
       syntaxTree(tr.state) !== syntaxTree(tr.startState)
       ? mathBlockSet(tr.state)
       : value;

@@ -202,6 +202,11 @@
 - **本护栏不改阈值、不改量纲**：250MB 门禁阈值、ADR 0002 §6 的 200MB 合同值、RSS 计数口径全部不动；`maxHelpers=3` 也不动（外来 helper 靠证据剔除，不靠放宽上限）；phys_footprint 口径是独立的待裁决项（report §4 B），不在本护栏范围内。
 - **"常驻"（settle 条件）**：ready 信号出现后 idle 10 秒（无输入、无窗口操作），随后进入采样窗口。
 - **口径缺陷声明**：RSS 含 shared pages，多进程合计会重复计数共享区，读数系统性偏高（虚高方向，即偏保守）；`vmmap -summary` 的 Physical footprint 是更准的口径，但单进程采样耗时数秒、不适合 CI 高频采样。校准期若发现 RSS 口径把阈值顶死，允许以 OpenSpec 循环将口径修订为 phys_footprint——这属于测量方法学修订，不属于 ADR 0002 的一次性数字校准。
+- **2026-12-31 拆账结论（change `trim-resident-memory-jan01`，证据 `.local/reports/resident-memory-dec31/`）**：
+  - **9-05 的「约 110MB 校准值」不可作基线**：那次 perf 构建没带 `custom-protocol`（`a4918dd5` 才加），窗口加载的是 devUrl、页面空白；带 feature 的同提交本机复测 RSS 202–214MB。「稳态翻倍」大半是这次口径切换，不是产品增长。
+  - **本机比 CI 高约 40MB 是机器差异**：本机多一个 WebKit GPU 进程（约 22MB RSS）、主进程 RSS 大约 24MB；WebContent 两边相近（133 vs 130MB）。
+  - **夹具测的是首启画面**（无 `last_vault`）。11-26 首启引导后首启面以 `position: fixed` 常驻，WebContent graphics footprint 18 → 36MB；KaTeX 急加载另占约 19MB footprint / 45MB RSS。两处已由该 change 修掉：本机 gate 读数 262.06 → 226.56MB（max）。
+  - **RSS 与 phys_footprint 对照**（同进程集，本机）：同一版本 RSS 跨次差 10–13MB，phys_footprint（第 5 样本）跨次差 ≤1MB；修前 145MB、修后 127MB。口径是否换成 footprint 仍待 Alex 定（见上条预授权）。
 - **CI 门禁阈值（2026-09-18 M174 提阈为 250MB）**：`tests/perf/thresholds.json` 的 `resident-memory.threshold` = **250MB**。依据：2026-09-16~18 抽样 9 次 master perf run，该项 **9/9 确定性超阈**、读数 206.50–215.28MB（非抖动；另见 backlog「承接残项」的「dogfood 性能专项」条——其中的「内存合同存量超标」记 2026-09-06 读数 218–222MB），而 2026-09-05 校准实测约 110MB——稳态相对校准值翻了一倍。250MB 相对实测最高读数 215.28MB 留 ≥16% 余量（稳态再涨 16% 即报警）。
 - **提阈的性质（如实标注，勿混同于本 spec 的其他口径修正）**：这是改到了 ADR 0002 §6 的**数字之一**（常驻内存 200MB），不是「只改 CI 判据、不动合同值」那一类（对照总约定「性质声明（2026-09-18 M174）」）。它按 Alex 2026-09-18 的裁决落地，**不占用** 2026-09-05 的一次性校准额度（未在标准化环境重新测量），但也**不解除**「稳态为何翻倍」这个产品问题——提阈只让 CI 重新可用；归因与治理（或按上条改用 phys_footprint 口径）是独立议题。artifact 的 `contract` 字段仍记 200MB（ADR 合同值），CI 实际使用的门禁阈值记在 `.local/perf/gate-status.json` 的 `threshold` 字段；ADR 0002 §6 的文本修订登记为 follow-up。
 
