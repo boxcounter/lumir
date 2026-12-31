@@ -61,4 +61,4 @@
 - 左栏拖拽（场景 159）→ 下一动作：Alex 手拖复验根落点（M538）。
 - **跨面粘回文本后的撤销观察** → 下一动作：单独核对 `145-harness-composer-kill-yank` 关联的 `mod+z` 观察是否仍适用于当前输入框；跨面粘回的通过记录不代替撤销判定。
 ## 归档跟踪队列
-- **`preserve-vault-handoff-dec25`**（13/13）：五要件待本批非作者复核；有 delta（四个 capability）；常驻内存超阈经 Alex 2026-12-31 裁决不挡。
+- **`preserve-vault-handoff-dec25`**（13/13）：已评审（`aa10b199` merge-with-nits，无 P1 / P2），待归档；有 delta（四个 capability）；常驻内存超阈经 Alex 2026-12-31 裁决不挡。
