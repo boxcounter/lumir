@@ -55,16 +55,19 @@ test("渲染：KaTeX 未加载时返回 pending 并触发加载，pending 不入
     await gate;
     return (await import("katex")).default as never;
   });
-  expect(katexLoaded()).toBe(false);
-  const pending = renderMath("x^2", false);
-  expect("pending" in pending).toBe(true);
-  expect(mathRenderCacheSize()).toBe(0);
-  release();
-  await loadKatexForRender();
-  expect(katexLoaded()).toBe(true);
-  const ok = renderMath("x^2", false);
-  expect("html" in ok && ok.html).toContain("katex");
-  setKatexLoaderForTests(null);
+  try {
+    expect(katexLoaded()).toBe(false);
+    const pending = renderMath("x^2", false);
+    expect("pending" in pending).toBe(true);
+    expect(mathRenderCacheSize()).toBe(0);
+    release();
+    await loadKatexForRender();
+    expect(katexLoaded()).toBe(true);
+    const ok = renderMath("x^2", false);
+    expect("html" in ok && ok.html).toContain("katex");
+  } finally {
+    setKatexLoaderForTests(null);
+  }
 });
 
 test("渲染：KaTeX 加载失败不缓存失败态，下次渲染重试", async () => {
@@ -73,16 +76,19 @@ test("渲染：KaTeX 加载失败不缓存失败态，下次渲染重试", async
     calls += 1;
     throw new Error("load failed");
   });
-  expect("pending" in renderMath("y^2", false)).toBe(true);
-  await expect(loadKatexForRender()).rejects.toThrow("load failed");
-  expect(katexLoaded()).toBe(false);
-  expect(mathRenderCacheSize()).toBe(0);
-  expect(calls).toBe(1);
-  // 失败态未缓存：下一次渲染仍是 pending，并重新发起加载
-  expect("pending" in renderMath("y^2", false)).toBe(true);
-  await expect(loadKatexForRender()).rejects.toThrow("load failed");
-  expect(calls).toBe(2);
-  setKatexLoaderForTests(null);
+  try {
+    expect("pending" in renderMath("y^2", false)).toBe(true);
+    await expect(loadKatexForRender()).rejects.toThrow("load failed");
+    expect(katexLoaded()).toBe(false);
+    expect(mathRenderCacheSize()).toBe(0);
+    expect(calls).toBe(1);
+    // 失败态未缓存：下一次渲染仍是 pending，并重新发起加载
+    expect("pending" in renderMath("y^2", false)).toBe(true);
+    await expect(loadKatexForRender()).rejects.toThrow("load failed");
+    expect(calls).toBe(2);
+  } finally {
+    setKatexLoaderForTests(null);
+  }
 });
 
 test("渲染：renderToString 成功/失败与缓存", async () => {

@@ -113,13 +113,25 @@ test("加载中显示原文、无失败样式；放行后不经任何输入自�
   await expect(page.locator(".cm-lp-math-pending")).toHaveCount(0);
 });
 
-test("KaTeX 模块加载失败：原文显示、记一条 stage=load 诊断", async ({ page }) => {
+test("KaTeX 模块加载失败：原文显示、只记一条 stage=load 诊断", async ({ page }) => {
   await routeKatex(page, (route) => route.fulfill({ status: 500, body: "" }));
-  await openDoc(page, "math.md", MATH_MD);
-  await expect(page.locator(".cm-lp-math-inline")).toHaveText("$E=mc^2$");
+  // 第二个公式在长文末尾：滚到它时触发第二次渲染 → 第二次加载尝试（失败态未缓存）。
+  const filler = Array.from({ length: 200 }, (_, i) => `第 ${i + 1} 行正文。`).join("\n\n");
+  const doc = `# 数学\n\n首个 $a^2$ 公式。\n\n${filler}\n\n末尾 $b^2$ 公式。\n`;
+  await openDoc(page, "math-long.md", doc);
+  await expect(page.locator(".cm-lp-math-inline")).toHaveCount(1);
+  await expect(page.locator(".cm-lp-math-inline").first()).toHaveText("$a^2$");
   await expect(page.locator(".katex")).toHaveCount(0);
   await expect(page.locator(".cm-lp-math-fallback")).toHaveCount(0);
-  await expect
-    .poll(async () => (await logEvents(page, "render_error")).map((e) => e.fields))
-    .toContainEqual({ kind: "katex", stage: "load", code: "load_failed" });
+  const loadErrors = async () =>
+    (await logEvents(page, "render_error")).filter((e) => e.fields.kind === "katex" && e.fields.stage === "load");
+  await expect.poll(async () => (await loadErrors()).length).toBe(1);
+  expect((await loadErrors())[0].fields).toEqual({ kind: "katex", stage: "load", code: "load_failed" });
+  await page.evaluate(() => {
+    const scroller = document.querySelector(".cm-scroller") as HTMLElement;
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  await expect(page.locator(".cm-lp-math-inline", { hasText: "$b^2$" })).toHaveCount(1);
+  await page.waitForTimeout(300);
+  expect((await loadErrors()).length).toBe(1);
 });
