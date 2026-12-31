@@ -80,3 +80,12 @@ Alex 已同意先恢复并实测原路径，满足需求后才撤回会话专属
 3. **tasks**：9/9 勾选；2.2 写明放弃理由。
 4. **门禁证据**：本批只改文档。`bash scripts/gate.sh quick` → `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual 依赖未装，本批不改视觉），日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-gate-quick-admission.log`。
 5. **规格对账（归档前读数）**：零 delta（无 `specs/`）。`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 0 份 delta，0 条 MODIFIED，对比 0 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；`validate --all --strict` → `Totals: 35 passed, 0 failed (35 items)`。
+
+### 归档后：2026-12-31
+
+- 补改后复核：非作者 reviewer（`reviewer-admission`）在 tip `77570cc7` 确认 clean / merge，可以归档。
+- 归档提交 `33406c45`（零 delta，living spec 无改动）。
+- `node scripts/openspec-archive.mjs unify-acceptance-admission-dec26` 退出码 0：``。
+- 修链与门禁：`INFO 修链 openspec/changes/archive/2026-12-31-unify-acceptance-admission-dec26/design.md:5：../../../AGENTS.md → ../../../../AGENTS.md`；`openspec-links: PASS（校验 842 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- `node scripts/openspec-archive-check.mjs --archived unify-acceptance-admission-dec26` 退出码 0：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-31-unify-acceptance-admission-dec26 没有 specs/ 增量，无需对账）`。
+- `docs/backlog.md` 归档跟踪队列本条目随归档核销，空的队列标题一并删除。
