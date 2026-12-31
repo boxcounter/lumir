@@ -49,3 +49,10 @@ Alex 已同意先恢复并实测原路径，满足需求后才撤回会话专属
 ## 未读历史材料的接手复验
 
 新执行者仅沿现行手册已能区分“版本过期”和“工具失效”，但仍不能从升级段判断当前适配器是否支持暂停，也把独占入口与场景本身的需求混在一起。升级段现指向实际适配器，区分默认后台探针与首次前后台对照。不新增流程、权限或人工步骤。证据位于主仓 `.local/reports/primary-oracle-20261226.fiaHdZ/`。
+
+## 现场读数：2026-12-31
+
+- **后台共存：通过。** 安装版 `/Applications/Lumir.app`（pid 53944）在场，`--lane background` 跑 3 个台账已对照场景 3/3 PASS，三次启动均「抢焦点：否」，跑前跑后外来实例 pid 与路径不变，未读其界面。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-bg-coexist/summary.md` 与 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-bg-coexist-1798706747025.log`。这是 2.4「共存」一栏的实测。
+- **受保护暂停：本宿主当前不可用（具体技术缺口）。** 暂停流程要激活安装版、读它的 AX 状态日志、按 ⌘Q（`scripts/acceptance/run.mjs` 的 `runPausePhase` 经驱动调 `cu.state` / `pressKey`）。当前唯一获准的驱动是转接驱动，其目标闸口按 2026-12-29 Alex 批准的口径只放行验收测试版与系统界面进程，日常版一律拒绝（`scripts/acceptance/drivers/dsh/relay-guard.mjs` 第 10 行）。所以暂停在本宿主上走不通；没有试，也没有改闸口。要补齐 2.2 / 2.4 的「暂停」一栏，须 Alex 另行批准转接闸口在暂停阶段放行日常版（仅读状态日志、点 Save All、⌘Q），或换一个获准的独立驱动。
+- **前台独占：通过（安装版不在场时）。** 2026-12-30 夜与 12-31 早，安装版由 Alex 自行关闭后，前台跑道的通知、删除、拼音场景全部 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-30-final/`、`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31/`）。
+- 2.2 / 2.4 / 2.5 仍未勾：暂停一栏有缺口，按本提案 2.4「未完成不得据离线结果归档」不归档。

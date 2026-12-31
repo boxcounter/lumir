@@ -44,6 +44,8 @@
 - `#probe` **窗口拖拽在本机当前环境不生效**（2026-12-07，change `fix-dsh-driver-drag-fidelity-dec07` 诊断；四条候选假设与「DSH CUA helper 拦截」假设已证伪且读数落盘；**Safari 对照未落盘、产品侧未排除**——见 `openspec/changes/archive/2026-12-07-fix-dsh-driver-drag-fidelity-dec07/design.md`）→ 下一动作：在窗口拖拽可用的环境复跑场景 39 确认断言仍有效（KimiCU 2026-12-06 PASS）、补做 Safari 原生标题栏对照并落盘读数，并查本机环境差异（注入进程的辅助功能 / 输入监控授权、Stage Manager、HID 卡键）；证据 `.local/acceptance/2026-12-07-dsh-drag-probe/`。
 ## 承接残项（长期口径 + 未闭合尾巴）
 - **会话入口三份提案已撤回**（2026-12-29）：`extend-session-activity-dec26` / `extend-session-vault-activity-dec26` / `extend-session-reuse-dec28` 移到 `openspec/changes/archive/` 下三个带 `2026-12-29-withdrawn-` 前缀的目录；承接：change `relay-session-cua-dec29`（原执行器经转接驱动借用会话授权）。下一动作：不要再按「逐场景白名单 + 会话入口」形态提案。
+- **两份验收工具提案已撤回**（2026-12-31，Alex 采纳）：`repair-session-consent-dec28`（实现随会话入口删除，未回应不等于拒绝已由宿主本身成立）、`protect-driver-profile-dec26`（独立驱动无授权亦无需求，配置保护代码保留）移到 `openspec/changes/archive/` 下两个带 `2026-12-31-withdrawn-` 前缀的目录；承接：change `relay-session-cua-dec29`。下一动作：要恢复独立驱动先取得「另起进程自动放行应用控制」的授权。
+- **安装版受保护暂停在转接驱动下不可用**（2026-12-31，change `unify-acceptance-admission-dec26` 现场）：暂停要读日常版 AX、点 Save All、⌘Q，转接闸口按 12-29 批准口径拒绝日常版（`scripts/acceptance/drivers/dsh/relay-guard.mjs`）。后台共存已实测通过。出口：Alex 批准闸口在暂停阶段放行日常版的这三个动作，或换获准的独立驱动；之后补 2.2 / 2.4 的暂停实测再归档。
 - **describe-config 面板**：Alex 裁「中期另立项」；照 `describe-bindings` 做「每键生效值 / 出厂值 / 改法」，config 参考文档已由 M247 落地 `docs/specs/config-reference.md`。
 - **`vault-open-ignore-set` 未完成项**（M327）：7.2 / 9.3①②⑤ 真机反向验证、10.4 visual 门禁、8.3 残余档复采；下一动作：并成一个小验收 mission。
 - **UX 重做批（攒批）**：demo 探针栏去留、宽表横向溢出裁切是否预期、Emacs 档 3 与全产品键位、会话名钮可发现性；下一动作：随 UX 重做会话一起做。
@@ -58,3 +60,8 @@
 - `02-math-click`（item 2）→ 下一动作：真机判定「公式后 ⌃B 是否 1–2 次」（AX 不暴露光标 / 选区）。
 - 左栏拖拽（场景 159）→ 下一动作：Alex 手拖复验根落点（M538）。
 - **跨面粘回文本后的撤销观察** → 下一动作：单独核对 `145-harness-composer-kill-yank` 关联的 `mod+z` 观察是否仍适用于当前输入框；跨面粘回的通过记录不代替撤销判定。
+## 归档跟踪队列
+- **`acknowledge-visible-session-dec26`**（6/6）：五要件待本批非作者复核；零 delta。
+- **`verify-read-roundtrip-dec27`**（7/7）：五要件待本批非作者复核；零 delta。
+- **`repair-check-coverage-dec26`**（8/8）：五要件待本批非作者复核；零 delta。
+- **`clarify-approval-scope-dec28`**（6/6）：五要件待本批非作者复核；零 delta。

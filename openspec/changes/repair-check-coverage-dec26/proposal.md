@@ -46,3 +46,20 @@
 | archived | 否：后续真实推送的工作流观察尚未发生。 |
 
 环境 INVALID：第一次把副本放在系统临时区，四项需要临时区外目录的夹具失败（同目录 `standalone.log`）。不改测试和权限设置，在常规位置按相同 Git 目录对象重跑（`first-tree.txt` 与 `retry-tree.txt` 一致）。
+
+### 归档前：2026-12-31
+
+| 状态 | 结论与证据 |
+|---|---|
+| implemented | 是：`035c8b5a`、`7e4ce6a9`、`346d5eef`，均在 master。 |
+| released | 不适用：只改工程入口。 |
+| machine PASS | 见上表；本批另跑 `gate.sh quick`。 |
+| native PASS | 不适用：校验触发与工具调用，不证明产品原生操作。 |
+| 远端触发与终态 | 首次含 `346d5eef` 的推送 `06e6e04b`（2026-12-29）：rust / docs-check / visual / perf 四条 success（run 52546671912 / 52546672227 / 52546671983 / 52546671881）。之后按改动面核对触发：只改 `scripts/acceptance/**` 的 `620f3866`、`b17435ab`、`342d23d4`、`9aea3170` 只触发 docs-check，均 success；改 `src-tauri/**` 的 `11843e84` 触发 rust / perf / docs-check，均 success（run 52780831197 / 52780831138 / 52780831200）。改 `src/**` 的 `754c307d` 触发 docs-check / visual success，perf 两次均无运行器被取消（环境类，非代码失败）。 |
+| archived | 否：待归档。 |
+
+1. **方案已批准**：节点 1（见头部）。
+2. **独立评审**：本批收尾统一交非作者 reviewer 复核（`reviewer-close`，结论与 tip 见本批归档后段）；此前的评审：2026-12-26 有独立复核记录，但只覆盖本地抽离与组合检查（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/autonomy-scope-20261228.5UnTBv/已有成果的独立交付核查.md` 第 42 行），没有对 `346d5eef` 的 clean / merge 原文。
+3. **tasks**：全部勾选。
+4. **门禁与远端证据**：见上表。
+5. **规格对账（归档前读数）**：零 delta（无 `specs/` 目录）。`scripts/openspec-archive-check.mjs` 门禁模式随 docs-check 读数见本批 `gate.sh quick`；`validate --all --strict` 与归档跟踪队列唯一条目读数见本批提交前核对。
