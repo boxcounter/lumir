@@ -4,26 +4,26 @@
 
 ## 1. 机器断言
 
-- [ ] 1.1 单测：KaTeX 未加载时 renderMath 返回 pending、pending 不入缓存、加载后渲染成功（tests/visual/scenes/math.spec.ts）
-- [ ] 1.2 视觉场景：公式在懒加载就绪后渲染（既有 math 场景全绿）
-- [ ] 1.3 结构断言：首启面 computed position 为 absolute，非首启为 fixed
-- [ ] 1.4 新增断言反向必红
+- [x] 1.1 单测：KaTeX 未加载时 renderMath 返回 pending、pending 不入缓存、加载后渲染成功（tests/visual/scenes/math.spec.ts「KaTeX 未加载时返回 pending」）
+- [x] 1.2 视觉场景：既有 math 系列场景全绿（math / m111 / m113 / m119 / partial-tree-math，visual-targeted-1.log 与 gate all）
+- [x] 1.3 结构断言：首启面 computed position 为 absolute、非首启为 fixed；无公式文档不加载 KaTeX 库代码；含公式文档就绪后渲染（tests/visual/scenes/trim-resident-memory-jan01.spec.ts）
+- [x] 1.4 反向必红：首启面改回 fixed ⇒ 第 1 例红（revred-mut.log）；KaTeX 改回急加载 ⇒「无公式文档不加载 KaTeX」红（revred-mut3.log）；恢复后 4/4 绿（revred-restore3.log）。中途发现探针用 `KaTeX parse error` 串判库是否加载会被本仓 math.ts 的错误码分类串误中，改判库内部函数名 `__renderToDomTree`（oracle 缺陷，已修）
 
 ## 2. 实现
 
-- [x] 2.1 `src/preview/math.ts` 懒加载 KaTeX；`livePreview.ts` 就绪桥
+- [x] 2.1 `src/preview/math.ts` 懒加载 KaTeX；`livePreview.ts` 就绪桥（katexReadyBridge）与块级公式字段监听 previewRefresh
 - [x] 2.2 `src/startup-surface.css` 首启面 absolute
 
 ## 3. 读数
 
-- [ ] 3.1 本机 perf 内存读数修前 / 修后（探针与 gate all）
+- [x] 3.1 本机 perf 内存：修前 gate 262.06 / 264.72MB（12-30 / 12-31）、探针 260–273MB；修后 gate 226.56MB（gate-all-br1-resident-memory.json），探针 226–227MB；footprint 145 → 127MB
 
 ## 4. AI 入口
 
-- [ ] 4.1 豁免：不新增工具 / 命令；渲染时机变化对模型不可见
+- [x] 4.1 豁免：不新增工具 / 命令 / 参数；公式渲染时机与首启面定位对模型不可见
 
 ## 5. 验证
 
-- [ ] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`
-- [ ] 5.2 `scripts/gate.sh all` 照抄 GATE RESULT 与退出码
+- [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（35 passed）
+- [x] 5.2 `scripts/gate.sh all` at 32592833：`GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）` 退出码 0（gate-all-br1.log）
 - [ ] 5.3 真机：公式文档渲染、首启面观感
