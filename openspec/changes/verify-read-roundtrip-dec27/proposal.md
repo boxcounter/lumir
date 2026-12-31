@@ -36,7 +36,7 @@
 | archived | 否：待归档 | — |
 
 1. **方案已批准**：节点 1（见头部）。无扩 scope。
-2. **独立评审**：本批收尾统一交非作者 reviewer 复核（`reviewer-close`，结论与 tip 见本批归档后段）；此前的评审：非作者技术复核对 `38f32a7d..8b4abd03` 判定 clean（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/verify-read-roundtrip-20261227.MvElN5/review.md` 第 4 行；原文声明不含合并、归档或实机结论）。
+2. **独立评审**：本批非作者 reviewer（`reviewer-close`）在 tip `30f1b342` 结论 clean / merge，无 P1 / P2；其 P3 已按意见补改，补改后复核见归档后段。此前的评审：非作者技术复核对 `38f32a7d..8b4abd03` 判定 clean（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/verify-read-roundtrip-20261227.MvElN5/review.md` 第 4 行；原文声明不含合并、归档或实机结论）。
 3. **tasks**：7 项全部勾选。
 4. **门禁与真机证据**：见上表。
-5. **规格对账（归档前读数）**：零 delta（无 `specs/` 目录）。`scripts/openspec-archive-check.mjs` 门禁模式随 docs-check 读数见本批 `gate.sh quick`；`validate --all --strict` 与归档跟踪队列唯一条目读数见本批提交前核对。
+5. **规格对账（归档前读数，2026-12-31）**：零 delta（无 `specs/` 目录）。`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 4 份 delta，1 条 MODIFIED，对比 51 段，无静默丢段；归档队列 4 项已完成 change 均有唯一条目）`；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 40 passed, 0 failed (40 items)`；`bash scripts/gate.sh quick` → `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual 依赖未装，本批不改视觉）。

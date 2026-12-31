@@ -42,12 +42,12 @@
 
 ## 试行记录：2026-12-30 至 12-31（不归档）
 
-本批 7 次推送 master 均由推送方逐条核对触发与终态，按 ADR 0017 口径写报告：
+本批 8 次推送 master 均由推送方逐条核对触发与终态，按 ADR 0017 口径写报告：
 
 | 推送 | 触发 | 终态 | 处置 |
 |---|---|---|---|
 | `754c307d` | docs-check / visual / perf | 前两条 success；perf 两次 cancelled | 无运行器（runner 空、0 步、15 分钟取消），归环境类，重跑一次仍无运行器，记「未获结果」；不报全绿 |
-| `620f3866` `b17435ab` `342d23d4` `8aa31189` `9aea3170` | docs-check | 全部 success | 只改 `scripts/acceptance/**`，其余三条不适用 |
+| `c6ad9f9d` `620f3866` `b17435ab` `342d23d4` `8aa31189` `9aea3170` | docs-check | 全部 success | 只改 `scripts/acceptance/**`，其余三条不适用（`c6ad9f9d` 为 docs-check run 52679669918） |
 | `11843e84` | rust / perf / docs-check | 全部 success | perf 按步骤核对，常驻内存门禁步骤 success |
 
 - 推送后的无关工作没有等远端：perf 排队期间继续做了 3 个 change。

@@ -44,11 +44,11 @@
 | implemented | 是 | `3ca40392`、`7f6bfff0`，均在 master |
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | 见上表；本批另跑 `gate.sh quick`（读数见归档后段） |
-| native PASS | 是 | `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-30-final/252-harness-activity-presence/status.txt` = PASS（前台）；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-30-final/253-harness-vault-activity/status.txt` = PASS，前后台双条件一致；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-30-final/994-harness-multisession-dec16/status.txt` = PASS（同日修复废纸篓卡死后，见提交 `11843e84`）；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-bg-coexist/253-harness-vault-activity/status.txt` = PASS（安装版在场，后台跑道） |
+| native PASS | 是 | `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-30-final/252-harness-activity-presence/status.txt` = PASS（前台）；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-30-final/253-harness-vault-activity/status.txt` = PASS，前后台双条件一致；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-30-final/994-harness-multisession-dec16/status.txt` = PASS（同日修复废纸篓卡死后，修复提交 `7e792a59`）；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-bg-coexist/253-harness-vault-activity/status.txt` = PASS（安装版在场，后台跑道） |
 | archived | 否：待归档 | — |
 
 1. **方案已批准**：节点 1（确定性缺陷自决，见头部）。实施期无扩 scope。
-2. **独立评审**：本批收尾统一交非作者 reviewer 复核（`reviewer-close`，结论与 tip 见本批归档后段）；此前的评审：初审在 `3ca40392` 提出快照失败滞留风险，复审在 `7f6bfff0` 结论 clean / merge（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/session-visible-20261226.rEsgwk/review.md` 第 3 行）。
+2. **独立评审**：本批非作者 reviewer（`reviewer-close`）在 tip `30f1b342` 结论 clean / merge，无 P1 / P2；其 P3 已按意见补改，补改后复核见归档后段。此前的评审：初审在 `3ca40392` 提出快照失败滞留风险，复审在 `7f6bfff0` 结论 clean / merge（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/session-visible-20261226.rEsgwk/review.md` 第 3 行）。
 3. **tasks**：6 项全部勾选。
-4. **门禁与真机证据**：见上表。
-5. **规格对账（归档前读数）**：零 delta（无 `specs/` 目录）。`scripts/openspec-archive-check.mjs` 门禁模式随 docs-check 读数见本批 `gate.sh quick`；`validate --all --strict` 与归档跟踪队列唯一条目读数见本批提交前核对。
+4. **门禁与真机证据**：见上表。边界：三项原生场景证明没有回归，但都没有断言「重开后会话列表行不再显示完成未读」；缺陷已修好由浏览器夹具的机器门禁证明（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/session-visible-20261226.rEsgwk/gate-steps/visual-regression.log`），不在原生证据里。原生证据的打包构建未记构建提交，按时间在 `7e792a59` 之后。
+5. **规格对账（归档前读数，2026-12-31）**：零 delta（无 `specs/` 目录）。`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 4 份 delta，1 条 MODIFIED，对比 51 段，无静默丢段；归档队列 4 项已完成 change 均有唯一条目）`；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 40 passed, 0 failed (40 items)`；`bash scripts/gate.sh quick` → `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual 依赖未装，本批不改视觉）。

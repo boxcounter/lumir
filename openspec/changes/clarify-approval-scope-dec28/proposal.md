@@ -46,7 +46,7 @@
 | archived | 否：待归档 | — |
 
 1. **方案已批准**：Alex 原话「B1到B9都采纳你的建议」（见头部）。
-2. **独立评审**：本批收尾统一交非作者 reviewer 复核（`reviewer-close`，结论与 tip 见本批归档后段）；此前的评审：同一非作者先对 `c3b53485` 初审、再对 `51796b7d` 复核，结论 clean / merge（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/approval-scope-20261228.3pqTOV/独立试读与复核.md`「最终技术复核」节）。`51796b7d` 之后同面有 `c5a00746`、`87628cb8`（转接驱动），属另一 change，已另行评审归档。
+2. **独立评审**：本批非作者 reviewer（`reviewer-close`）在 tip `30f1b342` 结论 clean / merge，无 P1 / P2；其 P3 已按意见补改，补改后复核见归档后段。此前的评审：同一非作者先对 `c3b53485` 初审、再对 `51796b7d` 复核，结论 clean / merge（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/approval-scope-20261228.3pqTOV/独立试读与复核.md`「最终技术复核」节）。`51796b7d` 之后同面有 `c5a00746`、`87628cb8`（转接驱动），属另一 change，已另行评审归档。
 3. **tasks**：全部勾选。
 4. **门禁证据**：见上表。
-5. **规格对账（归档前读数）**：零 delta（无 `specs/` 目录）。`scripts/openspec-archive-check.mjs` 门禁模式随 docs-check 读数见本批 `gate.sh quick`；`validate --all --strict` 与归档跟踪队列唯一条目读数见本批提交前核对。
+5. **规格对账（归档前读数，2026-12-31）**：零 delta（无 `specs/` 目录）。`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 4 份 delta，1 条 MODIFIED，对比 51 段，无静默丢段；归档队列 4 项已完成 change 均有唯一条目）`；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 40 passed, 0 failed (40 items)`；`bash scripts/gate.sh quick` → `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual 依赖未装，本批不改视觉）。
