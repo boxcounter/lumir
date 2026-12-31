@@ -43,7 +43,7 @@
 | implemented | 是 | 产品实现截至 `ea8972d4`，在 master。之后同面有 `754c307d`（冷启动由通知拉起时先等启动装载，触及 `src/main.ts` 的 cron 切库入口）与 `7e792a59` / `11843e84`（废纸篓改进程内调用，触及 `src-tauri/src/fs_io.rs`）；两者属其他修复，交本次评审核对是否影响本 change 的合同 |
 | released | 否 | 本批不打包 |
 | machine PASS | 否：25/26，唯一 FAIL 为常驻内存，Alex 2026-12-31 裁决不挡本次归档 | 本 worktree（基于 master `4104d8fc`）`bash scripts/gate.sh all`：`GATE RESULT: 25/26 PASS（SKIP 0，沿用 0）`，退出码 1，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-gate-all-vault.log`。唯一 FAIL 是 perf-thresholds 的常驻内存（max 264.72MB > 250MB）；Alex 2026-12-31 裁决「不挡，我们在另一个会话里专项处理」，交接 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/handoff-resident-memory-20261231.md`。本批正式性能四项读数齐：冷启动 median 141.74ms、按键到帧 fastMedian 10.50ms、打开 1MB p95 0.31ms、常驻内存 max 264.72MB。视觉回归 1212 passed、18 skipped。 |
-| native PASS | 是 | 打包测试版（固定标识，二进制构建时间 2026-12-30 23:15，晚于 `7e792a59` 23:06 与 `4e9a03eb` 23:11；之后唯一产品面提交 `11843e84` 23:24 只加源码守卫测试、改注释与 `Cargo.toml` 注释，不改运行逻辑）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-crash/08e-crash-pending-old-keeps-new/status.txt` = PASS；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-crash/19b-vault-switch-discard-keeps-other-vault-backup/status.txt` = PASS。两次「硬停机后重启」由套件 `stopApp` 发 SIGTERM 再兜底 SIGKILL；产品未装信号处理，进程不走退出路径，等价硬停机。 |
+| native PASS | 是 | 打包测试版（固定标识，二进制构建时间 2026-12-30 23:15，晚于 `7e792a59` 23:06 与 `4e9a03eb` 23:14:56；之后唯一产品面提交 `11843e84` 23:24 只加源码守卫测试、改注释与 `Cargo.toml` 注释，不改运行逻辑）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-crash/08e-crash-pending-old-keeps-new/status.txt` = PASS；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-crash/19b-vault-switch-discard-keeps-other-vault-backup/status.txt` = PASS。两次「硬停机后重启」由套件 `stopApp` 发 SIGTERM 再兜底 SIGKILL；产品未装信号处理，进程不走退出路径，等价硬停机。 |
 | archived | 否：待归档 | — |
 
 **2.2c 反向必红与恢复判绿**（同一批、同一构建）：各造一份只改一条判据的临时副本（用后已删，不入库）。
@@ -57,3 +57,13 @@
 3. **tasks**：全部勾选。
 4. **门禁与真机证据**：见上表。
 5. **规格对账（归档前读数，2026-12-31）**：有 delta（`specs/` 下 clipboard-image-paste / cron / fs-io / vault-workspace）。`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 4 份 delta，1 条 MODIFIED，对比 51 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`；归档跟踪队列本 change 恰一条。
+
+### 归档后：2026-12-31
+
+- 补改后复核：非作者 reviewer（`reviewer-vault`）在 tip `4a1fa4a2` 确认 clean / merge，可以归档；顺带指出 `4e9a03eb` 时间应为 23:14:56（仍早于构建时间 23:15，结论不变），已在本段提交改正。
+- 归档提交 `edc86820`：四份 delta 并入 `openspec/specs/{clipboard-image-paste,cron,fs-io,vault-workspace}/spec.md`。
+- `node scripts/openspec-archive.mjs preserve-vault-handoff-dec25` 退出码 0：`Totals: + 4, ~ 1, - 0, → 0`；`Change 'preserve-vault-handoff-dec25' archived as '2026-12-31-preserve-vault-handoff-dec25'.`。
+- 修链与门禁：`归档后修链 0 处（扫过 7 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 842 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。四个 capability 均为既有 capability，无新建、无 `TBD` Purpose。
+- `node scripts/openspec-archive-check.mjs --archived preserve-vault-handoff-dec25` 退出码 0：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-31-preserve-vault-handoff-dec25：1 条 MODIFIED，对比 51 段；人工恢复 0 段，声明认领 0 段）`。
+- `docs/backlog.md` 归档跟踪队列本条目随归档核销，空的队列标题一并删除。
+- 后续：fs-io 备份位置一条的措辞（评审 P3-3）不在本次改，留给下一次触及 fs-io 的 change。
