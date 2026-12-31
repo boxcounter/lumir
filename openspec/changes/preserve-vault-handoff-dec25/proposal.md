@@ -35,3 +35,25 @@
 | archived | 否。保留活动提案和现行规格，待完整放行后再做正式归档及事后审计。 |
 
 预演范围：`.local/reports/phase4-rehearsal-20261226.f3c3aR/content.log`、`preview.log` 与 `preview-strict.log`。只在无 Git 历史的临时副本合入四份增量。4 条新增、1 条修改的 71 段逐条一致，其余 79 条需求未变；生成后的技能正文无变化，题集检查通过。该记录不代替正式归档、归档后审计或原生证据。
+
+### 归档前：2026-12-31
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是 | 产品实现截至 `ea8972d4`，在 master。之后同面有 `754c307d`（冷启动由通知拉起时先等启动装载，触及 `src/main.ts` 的 cron 切库入口）与 `7e792a59` / `11843e84`（废纸篓改进程内调用，触及 `src-tauri/src/fs_io.rs`）；两者属其他修复，交本次评审核对是否影响本 change 的合同 |
+| released | 否 | 本批不打包 |
+| machine PASS | 是（含一项已裁决的既有 FAIL） | 本 worktree（基于 master `4104d8fc`）`bash scripts/gate.sh all`：`GATE RESULT: 25/26 PASS（SKIP 0，沿用 0）`，退出码 1，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-gate-all-vault.log`。唯一 FAIL 是 perf-thresholds 的常驻内存（max 264.72MB > 250MB）；Alex 2026-12-31 裁决「不挡，我们在另一个会话里专项处理」，交接 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/handoff-resident-memory-20261231.md`。本批正式性能四项读数齐：冷启动 median 141.74ms、按键到帧 fastMedian 10.50ms、打开 1MB p95 0.31ms、常驻内存 max 264.72MB。视觉回归 1212 passed、18 skipped。 |
+| native PASS | 是 | 打包测试版（固定标识，构建于 `7e792a59` 之后）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-crash/08e-crash-pending-old-keeps-new/status.txt` = PASS；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-crash/19b-vault-switch-discard-keeps-other-vault-backup/status.txt` = PASS。两次「硬停机后重启」由套件 `stopApp` 发 SIGTERM 再兜底 SIGKILL；产品未装信号处理，进程不走退出路径，等价硬停机。 |
+| archived | 否：待归档 | — |
+
+**2.2c 反向必红与恢复判绿**（同一批、同一构建）：各造一份只改一条判据的临时副本（用后已删，不入库）。
+
+- 08e：把「丢弃后旧正文已移除」改成「旧正文仍在」→ `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-crash/999r-08e-redcheck-dec31/status.txt` = FAIL（期望含 `PENDING-OLD-8E`，实际备份里只有新正文）。原场景同批 PASS。
+- 19b：把「切换后恢复目录只剩 1 份」改成「仍有 2 份」→ `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-crash/999r-19b-redcheck-dec31/status.txt` = FAIL（期望 2，实际 1）。原场景同批 PASS。
+- 日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-crash-1798725829665.log`。
+
+1. **方案已批准**：节点 1（Alex「采纳你的建议。」A / A / A，见头部）。性能项：Alex 2026-12-31 裁决内存超阈不挡本次归档。实施期无扩 scope。
+2. **独立评审**：此前三方复核截至 `ea8972d4`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/data-safety-20261225.irbYtI/独立评审与反例.md`）。本批由非作者 reviewer 对当前 tip 复核，结论见归档后段。
+3. **tasks**：全部勾选。
+4. **门禁与真机证据**：见上表。
+5. **规格对账（归档前读数，2026-12-31）**：有 delta（`specs/` 下 clipboard-image-paste / cron / fs-io / vault-workspace）。`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 4 份 delta，1 条 MODIFIED，对比 51 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`；归档跟踪队列本 change 恰一条。
