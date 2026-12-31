@@ -52,3 +52,12 @@
 3. **tasks**：6 项全部勾选。
 4. **门禁与真机证据**：见上表。边界：三项原生场景证明没有回归，但都没有断言「重开后会话列表行不再显示完成未读」；缺陷已修好由浏览器夹具的机器门禁证明（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/session-visible-20261226.rEsgwk/gate-steps/visual-regression.log`），不在原生证据里。原生证据的打包构建未记构建提交，按时间在 `7e792a59` 之后。
 5. **规格对账（归档前读数，2026-12-31）**：零 delta（无 `specs/` 目录）。`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 4 份 delta，1 条 MODIFIED，对比 51 段，无静默丢段；归档队列 4 项已完成 change 均有唯一条目）`；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 40 passed, 0 failed (40 items)`；`bash scripts/gate.sh quick` → `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual 依赖未装，本批不改视觉）。
+
+### 归档后：2026-12-31
+
+- 补改后复核：非作者 reviewer（`reviewer-close`）在 tip `a3897ab5` 确认 clean / merge，四份可归档。
+- 归档提交 `47d69d38`（零 delta，living spec 无改动）。
+- `node scripts/openspec-archive.mjs acknowledge-visible-session-dec26` 退出码 0：`Task status: ✓ Complete`；`Change 'acknowledge-visible-session-dec26' archived as '2026-12-31-acknowledge-visible-session-dec26'.`。
+- 修链与门禁：`归档后修链 0 处（扫过 2 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 842 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- `node scripts/openspec-archive-check.mjs --archived acknowledge-visible-session-dec26` 退出码 0：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-31-acknowledge-visible-session-dec26 没有 specs/ 增量，无需对账）`。
+- `docs/backlog.md` 归档跟踪队列里本 change 的条目随归档核销删除。
