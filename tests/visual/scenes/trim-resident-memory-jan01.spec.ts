@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { stubTauri, type VaultFixture } from "./tauri-stub";
+import { logEvents, stubTauri, type VaultFixture } from "./tauri-stub";
 // Guards: openspec:app-startup/首启面不独占合成层
 // Guards: openspec:editor-live-preview/公式渲染库按需加载
 
@@ -18,6 +18,13 @@ test("首启面用 absolute 定位且覆盖整窗", async ({ page }) => {
     return { position: getComputedStyle(el).position, x: r.x, y: r.y, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight };
   });
   expect(box.position).toBe("absolute");
+  // absolute 与 fixed 等几何的前提：文档不可滚动（scroll 高度不超过视口，滚动后位置不变）
+  const scroll = await page.evaluate(() => {
+    window.scrollTo(0, 10_000);
+    return { y: window.scrollY, sh: document.documentElement.scrollHeight, vh: innerHeight };
+  });
+  expect(scroll.y).toBe(0);
+  expect(scroll.sh).toBeLessThanOrEqual(scroll.vh);
   expect(box.x).toBeCloseTo(0, 1);
   expect(box.y).toBeCloseTo(0, 1);
   expect(box.w).toBeCloseTo(box.vw, 1);
@@ -72,4 +79,47 @@ test("含公式文档：KaTeX 按需加载后渲染", async ({ page }) => {
   await expect(page.locator(".cm-lp-math-pending")).toHaveCount(0);
   await expect(page.locator(".cm-lp-math-fallback")).toHaveCount(0);
   expect(await katexCodeLoaded(page)).toBe(true);
+});
+/** 拦截 KaTeX 模块请求（构建产物 / dev 两种路径），按 handler 处置。 */
+async function routeKatex(
+  page: import("@playwright/test").Page,
+  handler: (route: import("@playwright/test").Route) => Promise<void>,
+): Promise<void> {
+  await page.route(/\/(assets\/katex-[^/]*\.js|node_modules\/.*katex\/dist\/katex\.m?js|@fs\/.*katex\/dist\/katex\.m?js)(\?.*)?$/, handler);
+}
+
+test("加载中显示原文、无失败样式；放行后不经任何输入自动渲染", async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let requested = false;
+  await routeKatex(page, async (route) => {
+    requested = true;
+    await gate;
+    await route.continue();
+  });
+  await openDoc(page, "math.md", MATH_MD);
+  await expect.poll(() => requested).toBe(true);
+  // 加载中：行内与块级都按原文显示，没有渲染结果，也没有失败样式
+  await expect(page.locator(".cm-lp-math-inline.cm-lp-math-pending")).toHaveText("$E=mc^2$");
+  await expect(page.locator(".cm-lp-math-block.cm-lp-math-pending")).toContainText("x^2");
+  await expect(page.locator(".katex")).toHaveCount(0);
+  await expect(page.locator(".cm-lp-math-fallback")).toHaveCount(0);
+  // 稳定一段时间仍是 pending（不是被别的重建顺手换掉的）
+  await page.waitForTimeout(500);
+  await expect(page.locator(".cm-lp-math-pending")).toHaveCount(2);
+  release();
+  await expect(page.locator(".cm-lp-math-inline .katex")).toHaveCount(1);
+  await expect(page.locator(".cm-lp-math-block .katex-display")).toHaveCount(1);
+  await expect(page.locator(".cm-lp-math-pending")).toHaveCount(0);
+});
+
+test("KaTeX 模块加载失败：原文显示、记一条 stage=load 诊断", async ({ page }) => {
+  await routeKatex(page, (route) => route.fulfill({ status: 500, body: "" }));
+  await openDoc(page, "math.md", MATH_MD);
+  await expect(page.locator(".cm-lp-math-inline")).toHaveText("$E=mc^2$");
+  await expect(page.locator(".katex")).toHaveCount(0);
+  await expect(page.locator(".cm-lp-math-fallback")).toHaveCount(0);
+  await expect
+    .poll(async () => (await logEvents(page, "render_error")).map((e) => e.fields))
+    .toContainEqual({ kind: "katex", stage: "load", code: "load_failed" });
 });

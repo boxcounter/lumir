@@ -4,8 +4,8 @@
 // renderToString 同步产出 HTML，嵌入 WidgetType.toDOM；结果按源码缓存。
 // 失败降级：解析失败回落为「提示 + 完整原文」，不伪装已支持；装饰只改视图，
 // 文档文本不动，选择/复制输出原始 Markdown（与其他 replace 装饰同口径）。
-// KaTeX 懒加载（change lazy-katex-first-run-memory-jan01）：库本体约 9MB 常驻（JS 堆 + JIT），
-// 不放进主 chunk。首个公式出现时才 import；加载完成前公式按原文显示（与 mermaid 的 pending
+// KaTeX 懒加载（change trim-resident-memory-jan01）：库的 JS 模块急加载时本机实测常驻多占约
+// 19MB phys_footprint（JS 堆 + JIT），不放进主 chunk（样式表仍随 style.css 入口加载）。首个公式出现时才 import；加载完成前公式按原文显示（与 mermaid 的 pending
 // 同口径），加载完成后经 onKatexReady 通知装饰层重建。
 // KaTeX 无 eval，CSS 经 style.css @import 本地打包（字体走 vite asset，'self' 符合
 // 现有 CSP，无需改动）；CSS 不在本模块侧效应导入，保证 Node 端测试可直接 import。
@@ -55,6 +55,10 @@ const defaultKatexLoader = (): Promise<KatexModule> =>
 let loadKatex = defaultKatexLoader;
 let katexLib: KatexModule | null = null;
 let katexLoading: Promise<KatexModule> | null = null;
+/** 加载世代：测试钩子复位时自增，复位前发起的加载 settle 后不得写回状态。 */
+let katexGeneration = 0;
+/** 本次运行是否已记过加载失败：失败后每个新公式都会重试，诊断只记第一次，免得刷日志。 */
+let katexLoadFailureLogged = false;
 const readyListeners = new Set<() => void>();
 
 /** 订阅「KaTeX 已加载」。返回退订函数。装饰层据此派发 previewRefresh。 */
@@ -66,23 +70,30 @@ export function onKatexReady(listener: () => void): () => void {
 /** 触发加载（幂等）。失败不缓存拒绝态：下一次渲染重新尝试（mermaid 同口径）。 */
 function requestKatex(): void {
   if (katexLib !== null || katexLoading !== null) return;
+  const generation = katexGeneration;
   katexLoading = loadKatex().then(
     (lib) => {
+      if (generation !== katexGeneration) return lib;
       katexLib = lib;
       katexLoading = null;
       for (const listener of readyListeners) listener();
       return lib;
     },
     (error: unknown) => {
-      katexLoading = null;
-      logEvent("render_error", { kind: "katex", stage: "load", code: "load_failed" });
+      if (generation === katexGeneration) {
+        katexLoading = null;
+        if (!katexLoadFailureLogged) {
+          katexLoadFailureLogged = true;
+          logEvent("render_error", { kind: "katex", stage: "load", code: "load_failed" });
+        }
+      }
       throw error;
     },
   );
   katexLoading.catch(() => {});
 }
 
-/** 预加载 KaTeX 并在就绪时 resolve（测试与需要同步结果的调用方用）。 */
+/** 预加载 KaTeX 并在就绪时 resolve（测试与需要同步结果的调用方用）；加载失败时 reject。 */
 export async function loadKatexForRender(): Promise<void> {
   requestKatex();
   if (katexLib === null && katexLoading !== null) await katexLoading;
@@ -91,8 +102,10 @@ export async function loadKatexForRender(): Promise<void> {
 /** 测试钩子：替换加载器并清空已加载状态（null 复位为 dynamic import）。 */
 export function setKatexLoaderForTests(loader: (() => Promise<KatexModule>) | null): void {
   loadKatex = loader ?? defaultKatexLoader;
+  katexGeneration += 1;
   katexLib = null;
   katexLoading = null;
+  katexLoadFailureLogged = false;
   renderCache.clear();
 }
 

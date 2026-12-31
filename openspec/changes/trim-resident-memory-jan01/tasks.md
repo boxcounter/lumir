@@ -1,13 +1,14 @@
 # Tasks: trim-resident-memory-jan01
 
-> 证据落 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/resident-memory-dec31/`。
+> 证据落主仓 `.local/reports/resident-memory-dec31/`（git 外）。
 
 ## 1. 机器断言
 
 - [x] 1.1 单测：KaTeX 未加载时 renderMath 返回 pending、pending 不入缓存、加载后渲染成功（tests/visual/scenes/math.spec.ts「KaTeX 未加载时返回 pending」）
 - [x] 1.2 视觉场景：既有 math 系列场景全绿（math / m111 / m113 / m119 / partial-tree-math，visual-targeted-1.log 与 gate all）
+- [x] 1.3a 浏览器内挂起 KaTeX 模块：加载中显示原文、无失败样式，放行后不经输入自动渲染；模块 500 ⇒ 原文 + 一条 stage=load 诊断；首启期文档不可滚动（trim-resident-memory-jan01.spec.ts）
 - [x] 1.3 结构断言：首启面 computed position 为 absolute、非首启为 fixed；无公式文档不加载 KaTeX 库代码；含公式文档就绪后渲染（tests/visual/scenes/trim-resident-memory-jan01.spec.ts）
-- [x] 1.4 反向必红：首启面改回 fixed ⇒ 第 1 例红（revred-mut.log）；KaTeX 改回急加载 ⇒「无公式文档不加载 KaTeX」红（revred-mut3.log）；恢复后 4/4 绿（revred-restore3.log）。中途发现探针用 `KaTeX parse error` 串判库是否加载会被本仓 math.ts 的错误码分类串误中，改判库内部函数名 `__renderToDomTree`（oracle 缺陷，已修）
+- [x] 1.4 反向必红（证据目录 revred-*.log）：首启面改回 fixed ⇒「absolute 定位」红（revred-mut.log，r1 前版本测试文件，断言未变）；KaTeX 改回急加载 ⇒「无公式文档不加载」红（revred-mut3.log）。r1 评审后补：去掉 katexReadyBridge ⇒ 6 例红；去掉行内 / 块级 widget 的 ready 判等各 4 例红；去掉失败时清 loading ⇒「加载失败不缓存失败态」红；去掉失败诊断 ⇒「stage=load 诊断」红（revred-r2-*.log）；恢复后全绿（visual-r2.log）。探针改判库内部函数名 `__renderToDomTree`：原用 `KaTeX parse error` 串会误中本仓 math.ts 的错误码分类（oracle 缺陷，已修）
 
 ## 2. 实现
 

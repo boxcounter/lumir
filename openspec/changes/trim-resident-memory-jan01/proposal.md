@@ -36,6 +36,7 @@ Alex 2026-12-31 委托本专项：「修好是定位到根因，根据根因来�
 - 影响的 specs：editor-live-preview（公式渲染时机）、app-startup（首启面定位口径）。
 - 影响的代码：`src/preview/math.ts`、`src/preview/livePreview.ts`、`src/startup-surface.css`、`tests/visual/scenes/math.spec.ts`。
 - 关联约束：ADR 0002 §6 性能合同（常驻内存）。公式首次出现时多一次异步加载（本地 chunk，约 260KB）。
+- 已知观感：块级公式首次加载时先显示多行原文、就绪后换成一行渲染结果，高度会变一次；只在本次运行第一次遇到公式时发生。
 
 ## 读数（本机，同一夹具，5 样本取 max）
 

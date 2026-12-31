@@ -1,5 +1,5 @@
 // Mermaid 图表渲染（foundation-markdown「Math 与 Mermaid」用户裁决，M105 选型
-// mermaid 官方包）。与 math.ts 的同步 KaTeX 不同，mermaid 体积大且渲染异步：
+// mermaid 官方包）。与 math.ts 的 KaTeX（懒加载、加载后同步渲染）不同，mermaid 体积大且渲染异步：
 // - 懒加载：mermaid 只经 dynamic import 引用，Vite 隔离为独立 chunk，首个
 //   ```mermaid 围栏块出现时才开始加载，不进入主 bundle；
 // - 异步范式与 wikilink pending → previewRefresh 一致：装饰构建时缓存未命中
