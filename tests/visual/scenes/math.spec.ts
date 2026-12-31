@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
-import { findMathSpans, mathRenderCacheSize, renderMath } from "../../../src/preview/math";
+import { findMathSpans, katexLoaded, loadKatexForRender, mathRenderCacheSize, renderMath, setKatexLoaderForTests } from "../../../src/preview/math";
 import { logEvents, stubTauri } from "./tauri-stub";
 // Guards: docs/specs/foundation-markdown.md#3. 常见 Markdown 覆盖
 // Guards: openspec:editor-live-preview/live preview 装饰层
@@ -46,7 +46,29 @@ test("词法：行内/块级/跨行/转义/货币/反引号", () => {
 // 渲染缓存：成功与失败都按源码缓存
 // ---------------------------------------------------------------------------
 
-test("渲染：renderToString 成功/失败与缓存", () => {
+test("渲染：KaTeX 未加载时返回 pending 并触发加载，pending 不入缓存", async () => {
+  // 懒加载合同（change lazy-katex-first-run-memory-jan01）：首个公式触发 import，加载完成前
+  // 返回 pending（调用方按原文显示），pending MUST NOT 写进缓存——否则就绪后仍拿到旧态。
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  setKatexLoaderForTests(async () => {
+    await gate;
+    return (await import("katex")).default as never;
+  });
+  expect(katexLoaded()).toBe(false);
+  const pending = renderMath("x^2", false);
+  expect("pending" in pending).toBe(true);
+  expect(mathRenderCacheSize()).toBe(0);
+  release();
+  await loadKatexForRender();
+  expect(katexLoaded()).toBe(true);
+  const ok = renderMath("x^2", false);
+  expect("html" in ok && ok.html).toContain("katex");
+  setKatexLoaderForTests(null);
+});
+
+test("渲染：renderToString 成功/失败与缓存", async () => {
+  await loadKatexForRender();
   const before = mathRenderCacheSize();
   const ok1 = renderMath("x^2", false);
   expect("html" in ok1 && ok1.html).toContain("katex");

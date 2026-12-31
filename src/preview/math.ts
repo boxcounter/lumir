@@ -4,10 +4,12 @@
 // renderToString 同步产出 HTML，嵌入 WidgetType.toDOM；结果按源码缓存。
 // 失败降级：解析失败回落为「提示 + 完整原文」，不伪装已支持；装饰只改视图，
 // 文档文本不动，选择/复制输出原始 Markdown（与其他 replace 装饰同口径）。
+// KaTeX 懒加载（change lazy-katex-first-run-memory-jan01）：库本体约 9MB 常驻（JS 堆 + JIT），
+// 不放进主 chunk。首个公式出现时才 import；加载完成前公式按原文显示（与 mermaid 的 pending
+// 同口径），加载完成后经 onKatexReady 通知装饰层重建。
 // KaTeX 无 eval，CSS 经 style.css @import 本地打包（字体走 vite asset，'self' 符合
 // 现有 CSP，无需改动）；CSS 不在本模块侧效应导入，保证 Node 端测试可直接 import。
 
-import katex from "katex";
 import { Decoration, WidgetType } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
 import type { EditorState, Range, Text } from "@codemirror/state";
@@ -40,17 +42,78 @@ export { findMathSpans, type MathSpan } from "./math-lex";
 const RENDER_CACHE_LIMIT = 2000;
 
 type RenderResult = { html: string } | { error: string };
+/** KaTeX 尚未加载：调用方按原文显示，加载完成后由 onKatexReady 触发重建。 */
+type PendingResult = { pending: true };
 
 const renderCache = new Map<string, RenderResult>();
 
-/** 渲染一条公式；失败返回 error（消息取首行），不抛。 */
-export function renderMath(source: string, displayMode: boolean): RenderResult {
+type KatexModule = { renderToString(source: string, options: { displayMode: boolean; throwOnError: boolean }): string };
+
+const defaultKatexLoader = (): Promise<KatexModule> =>
+  import("katex").then((m) => m.default as unknown as KatexModule);
+
+let loadKatex = defaultKatexLoader;
+let katexLib: KatexModule | null = null;
+let katexLoading: Promise<KatexModule> | null = null;
+const readyListeners = new Set<() => void>();
+
+/** 订阅「KaTeX 已加载」。返回退订函数。装饰层据此派发 previewRefresh。 */
+export function onKatexReady(listener: () => void): () => void {
+  readyListeners.add(listener);
+  return () => readyListeners.delete(listener);
+}
+
+/** 触发加载（幂等）。失败不缓存拒绝态：下一次渲染重新尝试（mermaid 同口径）。 */
+function requestKatex(): void {
+  if (katexLib !== null || katexLoading !== null) return;
+  katexLoading = loadKatex().then(
+    (lib) => {
+      katexLib = lib;
+      katexLoading = null;
+      for (const listener of readyListeners) listener();
+      return lib;
+    },
+    (error: unknown) => {
+      katexLoading = null;
+      logEvent("render_error", { kind: "katex", stage: "load", code: "load_failed" });
+      throw error;
+    },
+  );
+  katexLoading.catch(() => {});
+}
+
+/** 预加载 KaTeX 并在就绪时 resolve（测试与需要同步结果的调用方用）。 */
+export async function loadKatexForRender(): Promise<void> {
+  requestKatex();
+  if (katexLib === null && katexLoading !== null) await katexLoading;
+}
+
+/** 测试钩子：替换加载器并清空已加载状态（null 复位为 dynamic import）。 */
+export function setKatexLoaderForTests(loader: (() => Promise<KatexModule>) | null): void {
+  loadKatex = loader ?? defaultKatexLoader;
+  katexLib = null;
+  katexLoading = null;
+  renderCache.clear();
+}
+
+/** KaTeX 是否已加载（测试与诊断用）。 */
+export function katexLoaded(): boolean {
+  return katexLib !== null;
+}
+
+/** 渲染一条公式；失败返回 error（消息取首行），不抛。KaTeX 未加载时返回 pending 并触发加载。 */
+export function renderMath(source: string, displayMode: boolean): RenderResult | PendingResult {
   const key = `${displayMode ? "D" : "I"}\n${source}`;
   const hit = renderCache.get(key);
   if (hit) return hit;
+  const lib = katexLib;
+  if (lib === null) {
+    requestKatex();
+    return { pending: true };
+  }
   let result: RenderResult;
   try {
-    result = { html: katex.renderToString(source, { displayMode, throwOnError: true }) };
+    result = { html: lib.renderToString(source, { displayMode, throwOnError: true }) };
   } catch (e) {
     const message = e instanceof Error ? e.message.split("\n")[0] : String(e);
     // 诊断埋点（结果入缓存，同一公式只记一次）：只记分类后的错误码，**不记原始错误
@@ -88,19 +151,26 @@ function enterMathSource(event: MouseEvent, view: EditorView, dom: HTMLElement, 
  *  display=true 仅用于同行 $$ 定界（点击进编辑态的光标钳制跳过 2 字符定界符），
  *  渲染样式仍取行内（见 collectInlineMath 注释）。 */
 class InlineMathWidget extends WidgetType {
+  /** 构造时 KaTeX 是否已加载：加载前后的同源 widget MUST NOT 判等，否则就绪后的重建复用原文 DOM。 */
+  readonly ready = katexLoaded();
+
   constructor(readonly source: string, readonly raw: string, readonly display = false) {
     super();
   }
 
   eq(other: InlineMathWidget): boolean {
-    return other.source === this.source && other.display === this.display;
+    return other.source === this.source && other.display === this.display && other.ready === this.ready;
   }
 
   toDOM(view: EditorView): HTMLElement {
     const el = document.createElement("span");
     el.className = "cm-lp-math cm-lp-math-inline";
     const result = renderMath(this.source, false);
-    if ("html" in result) {
+    if ("pending" in result) {
+      // KaTeX 加载中：先按原文显示（不加失败样式、不报错），就绪后装饰重建换成公式。
+      el.classList.add("cm-lp-math-pending");
+      el.textContent = this.raw;
+    } else if ("html" in result) {
       el.innerHTML = result.html;
       el.title = this.raw;
     } else {
@@ -115,19 +185,28 @@ class InlineMathWidget extends WidgetType {
 
 /** 块级公式 widget（block:true replace，可跨行）。失败回落：提示 + 原文完整保留。 */
 class BlockMathWidget extends WidgetType {
+  /** 同 InlineMathWidget.ready。 */
+  readonly ready = katexLoaded();
+
   constructor(readonly source: string, readonly raw: string) {
     super();
   }
 
   eq(other: BlockMathWidget): boolean {
-    return other.source === this.source;
+    return other.source === this.source && other.ready === this.ready;
   }
 
   toDOM(view: EditorView): HTMLElement {
     const box = document.createElement("div");
     box.className = "cm-lp-math cm-lp-math-block";
     const result = renderMath(this.source, true);
-    if ("html" in result) {
+    if ("pending" in result) {
+      box.classList.add("cm-lp-math-pending");
+      const raw = document.createElement("pre");
+      raw.className = "cm-lp-math-raw";
+      raw.textContent = this.raw;
+      box.append(raw);
+    } else if ("html" in result) {
       box.innerHTML = result.html;
       box.title = this.raw;
     } else {
