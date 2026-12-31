@@ -60,8 +60,3 @@
 - `02-math-click`（item 2）→ 下一动作：真机判定「公式后 ⌃B 是否 1–2 次」（AX 不暴露光标 / 选区）。
 - 左栏拖拽（场景 159）→ 下一动作：Alex 手拖复验根落点（M538）。
 - **跨面粘回文本后的撤销观察** → 下一动作：单独核对 `145-harness-composer-kill-yank` 关联的 `mod+z` 观察是否仍适用于当前输入框；跨面粘回的通过记录不代替撤销判定。
-## 归档跟踪队列
-- **`acknowledge-visible-session-dec26`**（6/6）：五要件齐，非作者评审在 `30f1b342` clean / merge；零 delta，待归档。
-- **`verify-read-roundtrip-dec27`**（7/7）：五要件齐，非作者评审在 `30f1b342` clean / merge；零 delta，待归档。
-- **`repair-check-coverage-dec26`**（8/8）：五要件齐，非作者评审在 `30f1b342` clean / merge；零 delta，待归档。
-- **`clarify-approval-scope-dec28`**（6/6）：五要件齐，非作者评审在 `30f1b342` clean / merge；零 delta，待归档。
