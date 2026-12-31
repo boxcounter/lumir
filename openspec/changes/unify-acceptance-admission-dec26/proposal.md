@@ -55,4 +55,28 @@ Alex 已同意先恢复并实测原路径，满足需求后才撤回会话专属
 - **后台共存：通过。** 安装版 `/Applications/Lumir.app`（pid 53944）在场，`--lane background` 跑 3 个台账已对照场景 3/3 PASS，三次启动均「抢焦点：否」，跑前跑后外来实例 pid 与路径不变，未读其界面。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-bg-coexist/summary.md` 与 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-bg-coexist-1798706747025.log`。这是 2.4「共存」一栏的实测。
 - **受保护暂停：本宿主当前不可用（具体技术缺口）。** 暂停流程要激活安装版、读它的 AX 状态日志、按 ⌘Q（`scripts/acceptance/run.mjs` 的 `runPausePhase` 经驱动调 `cu.state` / `pressKey`）。当前唯一获准的驱动是转接驱动，其目标闸口按 2026-12-29 Alex 批准的口径只放行验收测试版与系统界面进程，日常版一律拒绝（`scripts/acceptance/drivers/dsh/relay-guard.mjs` 第 10 行）。所以暂停在本宿主上走不通；没有试，也没有改闸口。要补齐 2.2 / 2.4 的「暂停」一栏，须 Alex 另行批准转接闸口在暂停阶段放行日常版（仅读状态日志、点 Save All、⌘Q），或换一个获准的独立驱动。
 - **前台独占：通过（安装版不在场时）。** 2026-12-30 夜与 12-31 早，安装版由 Alex 自行关闭后，前台跑道的通知、删除、拼音场景全部 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-30-final/`、`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31/`）。
-- 2.2 / 2.4 / 2.5 仍未勾：暂停一栏有缺口，按本提案 2.4「未完成不得据离线结果归档」不归档。
+- 2.2 / 2.4 / 2.5 当日仍未勾：暂停一栏有缺口，当时不归档。随后的处置见下节。
+
+## 放弃暂停这一半（2026-12-31）
+
+- Alex 2026-12-31 原话：「好，没问题，那就按这个方式来落实吧」，采纳的建议是「放弃暂停这一半。在任务清单里写明放弃的原因，然后归档其余部分。以后需要独占屏幕的测试，还是请你先关掉日常版。」
+- 原因：受保护暂停要读日常版状态、点「保存全部」、⌘Q。当前唯一获准的驱动经会话转接，闸口只放行测试版；宿主权限存储里也没有日常版的授权。补上它须同时放宽闸口、由 Alex 在系统里授权本会话控制日常版，等于让验收工具能操作真实在用的应用，为归档一份提案不值得。
+- 保留：跑前的共同无副作用检查与选路（2.1）、跨入口正反测试（2.3）、后台共存（实测 3/3 PASS）。`--pause-installed` 编排代码不删，仅在将来获准的独立驱动下可用；在转接驱动下照旧在暂停前拒绝。
+- 同步改准规则：`AGENTS.md`「单机无人值守验收由 agent 负责选路」与 `scripts/acceptance/README.md`「单机无人值守验收」第 4 步，写明当前驱动不能暂停时，把需独占的队列一次申报，请 Alex 自行关闭日常版，不放宽闸口、不改道操作日常版。
+- 遗留：安装版常驻时的前台独占验收仍要 Alex 动手关一次日常版；规格零增量，无口径缺口。
+
+## 节点 2：归档前：2026-12-31
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是（暂停一半放弃） | 共同检查与选路、跨入口正反测试已在 master（见上文「节点 2：归档记录」）；本批只改记录与规则文字 |
+| released | 否 | 不打包 |
+| machine PASS | 是 | `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，退出码 0 |
+| native PASS | 是（共存一栏） | `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-bg-coexist/summary.md`：3/3 PASS，安装版在场、未抢焦点；暂停一栏放弃，不记 |
+| archived | 否：待归档 | — |
+
+1. **方案已批准**：节点 1 见头部；放弃暂停一半见上节 Alex 原话。规则文字改动（`AGENTS.md`、`scripts/acceptance/README.md`、`docs/process/harness/dsh.md`）只落实该裁决，不扩权。
+2. **独立评审**：交非作者 reviewer 复核本批 tip，结论见归档后段。
+3. **tasks**：9/9 勾选；2.2 写明放弃理由。
+4. **门禁证据**：本批只改文档。`bash scripts/gate.sh quick` → `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual 依赖未装，本批不改视觉），日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-31-gate-quick-admission.log`。
+5. **规格对账（归档前读数）**：零 delta（无 `specs/`）。`node scripts/openspec-archive-check.mjs` → `openspec-archive-check: PASS（扫过 0 份 delta，0 条 MODIFIED，对比 0 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；`validate --all --strict` → `Totals: 35 passed, 0 failed (35 items)`。
