@@ -21,12 +21,12 @@
 ## 4. 验证
 
 - [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 4.2 `scripts/gate.sh visual` 通过（照抄 `GATE RESULT` 原文行 + 退出码）
+- [x] 4.2 `scripts/gate.sh visual` 通过（照抄 `GATE RESULT` 原文行 + 退出码）：分支期两次 18/19（唯一红为 100k 列表用例）；合并树读数见 `proposal.md` 节点 2 machine PASS 行（`94af53f3` 上 19/19 退出码 0；`5ac21f72` 上 18/19 退出码 1，唯一红 100k 按环境类放行）
 - [x] 4.3 新增断言逐条做**反向必红**：去掉标记派发 / 去掉 onClose 清除 / 样式改回 `--hover` / 字段不清除，各自判红、恢复判绿；读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/gutter-mark-MUTATIONS.md`；r2 补 M5–M7（文档变化不关菜单 / 字段改回随改动映射 / 后台会话关闭不清标记），读数同文件（真机场景 1375 的反向必红随 4.6 合并后跑批做）
 - [x] 4.4 改前 / 改后截图（light / dark / eink × md / code）落 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-gutter-mark/` 交 Alex 过目
 - [x] 4.5 改动面 grep 清扫仓库信息卫生（fixture 全为合成内容）
-- [ ] 4.6 真机场景 1375 PASS（编排方合并后统一跑批），证据落主仓 `.local/acceptance/`
-- [ ] 4.7 节点 2 记录按 `proposal.md` 的五态表填写；失败项按四类归因
+- [x] 4.6 真机场景 1375 PASS（编排方合并后统一跑批）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-jan01/1375-gutter-menu-mark/status.txt` = PASS；1375 的真机反向必红读数未找到，照实记在 `proposal.md` 节点 2
+- [x] 4.7 节点 2 记录按 `proposal.md` 的五态表填写；失败项按四类归因
 
 ## 人工步骤
 

@@ -50,9 +50,9 @@
 系统 SHALL 按 **pane** 各自承载标签条：每个文档 pane 拥有自己的标签条（显示该 pane 的标签
 子列表），标签子列表的并集等于该 vault 打开的全部标签。**单 pane 常态下标签条 SHALL 维持
 pane 化之前的呈现位置与几何逐像素不变**（位于标题栏内）；双 pane 时标题栏的标签区 SHALL
-左右分区为两槽——左槽承载左 pane 的标签条、右槽承载右 pane 的标签条，两槽宽度比例 SHALL
-跟随分隔条位置（与 `pane_split_ratio` 同源），顶部恒为一条横带（MUST NOT 出现第二条横带）。
-双 pane 时标题栏右簇 SHALL 同步退让（产品标识块退 modeline、harness 开关钮隐藏；定义见
+左右分区为两槽——左槽承载左 pane 的标签条、右槽承载右 pane 的标签条，两槽分界 SHALL
+跟随分隔条（右槽左缘对齐分隔条 hairline，口径见 `ui-design-system` 的「应用骨架布局」），顶部恒为一条横带（MUST NOT 出现第二条横带）。
+双 pane 时标题栏右簇 SHALL 同步退让（harness 开关钮隐藏；产品标识块在 traffic 区，不退让；定义见
 `ui-design-system` 的「应用骨架布局」），单 pane 全量在场。标签 MUST NOT 出现在其所属 pane
 之外的标签条上。
 
@@ -102,7 +102,7 @@ SHALL 另外表明该标签已 pin（不得只靠图标传达）。vault 外只�
 
 - **WHEN** 双 pane，A 开着 `a.md`、`b.md`（前台 a），B 开着 `c.md`
 - **THEN** 标题栏标签区呈左右两槽：左槽显示 a、b 两条（a 激活），右槽显示 c 一条（c 激活）；
-  两槽宽度比例与分隔条一致，顶部恒为一条横带；`c.md` MUST NOT 出现在左槽；收起 pane 后
+  两槽分界跟随分隔条（右槽左缘对齐分隔条 hairline），顶部恒为一条横带；`c.md` MUST NOT 出现在左槽；收起 pane 后
   标签区回到单 pane 形态（位置与几何与常态逐像素一致）
 
 #### Scenario: pin 标签沿用普通标签的宽度规则且仍显示文件名
@@ -174,10 +174,25 @@ MUST NOT 把待写的定时器带到新文档上（否则会把 A 的备份挂�
 ### Requirement: 文件树联动与空态
 
 文件树的高亮 SHALL 跟随**活跃 pane 的前台**标签的文件；没有打开任何文件（包括关掉最后一个
-标签）时 SHALL 清空高亮，modeline 的文件名 SHALL 显示「无当前文件」。活跃 pane 切换或
+标签）时 SHALL 清空高亮，modeline MUST NOT 显示文件名或「无当前文件」之类的占位字样（change `slim-modeline-path-jan01`）。活跃 pane 切换或
 活跃 pane 内切换标签时，高亮 SHALL 在同一帧内移到新目标的行上，原行不再高亮。
 `syncActiveDocument` 是「活跃 pane 的前台标签 ⇄ chrome」的唯一同步点，MUST NOT 存在第二个
 同步通道。
+
+**前台变化时左栏自动跟随**（Alex 2027-01-01 裁决，默认开、不设开关）：前台文档**变化**时（打开、切标签、
+活跃 pane 切换、关标签后的相邻激活、会话恢复的激活），文件树 SHALL 对新前台的路径执行一次
+`file-tree`「在树中定位路径」的同一份定位：展开它的全部祖先、按该 requirement 的滚动落点（完整可见不动，
+否则滚到左栏垂直居中）把该行滚进左栏、标成当前行。祖先里有惰性目录（fs-io 惰性档 / vault 的 VCS 忽略声明）时 SHALL 同样跟随，经按需取数逐层
+展开（Alex 2027-01-01 原话：「去掉例外，全部跟随」）。路径不在树模型里（vault 外只读、已删除、不显示档）
+时 SHALL 只按上段写当前行，MUST NOT 展开或滚动；该路径之后出现在树模型里（watcher 回响、按需取数）且仍是
+前台时 SHALL 补一次跟随——「已跟随」只在定位真正落地后才记。同一前台路径的重复同步（pin / unpin、关后台标签等）
+MUST NOT 再次展开或滚动——用户手动折叠或滚走之后不被拽回；换 vault 后新树的第一个前台文档照常跟随。
+惰性取数在途时前台又换走，较早的跟随 MUST NOT 落地（不展开、不改当前行、不滚动）。
+**由文件树点击发起的打开是落点的一个例外**（评审 r2 N-1）：那一行就在指针下，跟随 SHALL 只展开祖先、标当前行，
+并只把被左栏边缘裁掉的那一截补进可视区（完整可见时不动），MUST NOT 滚到居中——否则行会从指针下跑走，双击的
+第二下会落到别的行上、就地打开另一个文件。其余入口（快速打开、wikilink、标签切换、harness 路径链接、菜单定位）
+照旧按居中落点跟随。跟随的驱动点
+SHALL 就是 `syncActiveDocument`，MUST NOT 另建同步通道。
 
 **定位请求是这条规则的一个显式例外**（Alex 2026-10-01 裁决维持）：收到「在树中定位路径」
 （`file-tree` 的同名 requirement；入口是标签菜单的 Reveal in File Tree）时，高亮 SHALL 改为跟随
@@ -193,7 +208,7 @@ MUST NOT 把待写的定时器带到新文档上（否则会把 A 的备份挂�
 #### Scenario: 活跃 pane 切换时高亮同帧换源
 
 - **WHEN** 双 pane（A 前台 `a.md`、B 前台 `b.md`），焦点从 A 的 contentDOM 移到 B 的 contentDOM
-- **THEN** 文件树高亮同帧从 `a.md` 的行移到 `b.md` 的行，modeline 同帧切到 `b.md`
+- **THEN** 文件树高亮同帧从 `a.md` 的行移到 `b.md` 的行，modeline 右段读数同帧换成 `b.md` 的
 
 #### Scenario: 定位到非前台标签的文件时高亮跟随被定位的那一行
 
@@ -203,8 +218,34 @@ MUST NOT 把待写的定时器带到新文档上（否则会把 A 的备份挂�
 #### Scenario: 关掉最后一个标签回空态
 
 - **WHEN** 依次关闭活跃 pane 的所有标签
-- **THEN** 标签区隐藏（单 pane）、modeline 显示「无当前文件」、文件树无高亮；此后单击树里的
+- **THEN** 标签区隐藏（单 pane）、modeline 右段读数清空、文件树无高亮；此后单击树里的
   文件开一个标签（开在活跃 pane）
+
+#### Scenario: 打开折叠目录里、首屏外的文件时左栏跟随
+
+- **WHEN** 树里 `zz/sub/deep.md` 的祖先都折叠且该行在左栏首屏之外，用户打开它
+- **THEN** `zz`、`zz/sub` 展开，`deep.md` 行滚到左栏垂直居中、完整可见并是唯一当前行
+
+#### Scenario: 惰性目录下的文件同样跟随
+
+- **WHEN** `lz` 是惰性目录（其子孙不在装载枚举里），用户打开 `lz/inner/hidden.md`
+- **THEN** 树逐层按需取回 `lz`、`lz/inner` 并展开，`hidden.md` 行进视口并成为当前行
+
+#### Scenario: 同一前台的重复同步不把手动折叠拽回
+
+- **WHEN** 前台是 `zz/sub/deep.md`（左栏已跟随），用户把 `zz` 折起，随后 pin / unpin 该标签
+- **THEN** `zz` 保持折叠、左栏不滚动；之后切到别的标签再切回时照常跟随
+
+#### Scenario: 打开时还不在树里的文件在出现后补一次跟随
+
+- **WHEN** 前台文档 `a/b/new.md` 打开时树模型里还没有它（新建后立即打开，watcher 回响未到），随后回响把它加进树
+- **THEN** 回响落地后 `a`、`b` 展开，`new.md` 行滚进左栏并成为当前行；此前不展开、不滚动
+
+#### Scenario: 点左栏底部半露出的行不把它滚走
+
+- **WHEN** 左栏底部一行被底边裁掉一截，用户单击它打开该文件，或在 150ms 内连点两下
+- **THEN** 左栏只把被裁的那一截补进来（`scrollTop` 的变化不超过被裁高度），该行成为当前行；连点两下打开的仍是
+  同一个文件（标签数不变）
 
 ### Requirement: 打开文档时恢复上次阅读位置
 
@@ -488,7 +529,7 @@ Right / Close All Tabs）SHALL 逐个提交关闭：同一时刻 MUST NOT 出现
 Close Tabs to the Right / Close All Tabs 均为空动作。
 
 Close All Tabs 把可关的未 pin 标签全部关完之后，该 pane 若已无带路径标签，前台 SHALL 回到空工作区
-（modeline「无当前文件」、单 pane 时标签区隐藏；空工作区的正文不是焦点落点）；若该 pane 还留有
+（文件树无高亮、modeline 右段读数清空、单 pane 时标签区隐藏；空工作区的正文不是焦点落点）；若该 pane 还留有
 pin 标签，这些 pin 标签 SHALL 原样保留（pin 顺序不变），前台落到其中之一（按既有 close 交接规则），
 MUST NOT 进入空工作区。
 
@@ -546,7 +587,7 @@ vault 外只读会话与图片会话沿用 `closeTab` 的既有语义（恒无�
 #### Scenario: 关闭全部标签（全 clean）
 
 - **WHEN** 某 pane 有三个干净且未 pin 的标签，右键其中任意一条并选 Close All Tabs
-- **THEN** 三条全部关闭（包括右键那一条），该 pane 回到空工作区：modeline 显示「无当前文件」、
+- **THEN** 三条全部关闭（包括右键那一条），该 pane 回到空工作区：文件树无高亮、modeline 右段读数清空、
   单 pane 时标签区隐藏、标题栏与正文区的位置不因关完标签而移动；焦点落在该 pane 的静态 region，
   MUST NOT 落在正文或 `body`
 
@@ -643,7 +684,7 @@ vault 外只读标签（`session.external`）的可见标记 SHALL 是一枚小�
 （如「· 只读」）：图标取既有细线 SVG 工艺（10×10、`currentColor`、1.3px 描边），带 `aria-hidden`，
 排在文件名之前；可见标签文字 SHALL 只有文件名。只读语义对读屏用户 SHALL 由按钮的可访问名承担
 （`{名称}（vault 外只读）`），MUST NOT 依赖图标传达——图形不会自动进入可访问名。判据 SHALL 是
-`session.external`：vault 内标签 MUST NOT 出现该图标。图标 MUST NOT 引入新 token / 色值 / 字号
+`session.external`：vault 内标签 MUST NOT 出现该图标。vault 外只读文件的完整绝对路径 SHALL 由该标签的悬停提示给出，这是界面上唯一的路径读数（change `slim-modeline-path-jan01` 删掉了 modeline 的路径段）。图标 MUST NOT 引入新 token / 色值 / 字号
 （颜色取既有 `--text-2`，三主题由 token 体系覆盖）。
 
 #### Scenario: 只读标签的可见标记
@@ -961,7 +1002,7 @@ MUST 拒绝退出并返回稳定错误码。普通退出守卫 MUST NOT 因本�
 #### Scenario: 关闭最后一个标签后不产生可保存内容
 
 - **WHEN** 单 pane 的最后一个干净标签被关闭
-- **THEN** 前台回到空工作区：modeline 显示「无当前文件」，`⌘S` 无提示、无写入；编辑器不是焦点
+- **THEN** 前台回到空工作区：文件树无高亮、modeline 右段读数清空，`⌘S` 无提示、无写入；编辑器不是焦点
   落点，也不存在随后的「未命名文档 dirty」状态
 
 ### Requirement: 标签的紧凑静止态与空间不足时的自适应收缩

@@ -1479,12 +1479,12 @@ IME 确认拍（WebKit end-first）SHALL 走 `src/ime-keys.ts` 的共享确认�
 可见面上右键，系统 SHALL 在指针位置弹出**复制菜单**，MUST NOT 在右键时直接写剪贴板。菜单项的
 输出都是精确形式 `{path}:{line}`：花括号是占位说明，输出 MUST NOT 含字面花括号；路径与行号之间
 只有一个 `:`，冒号两侧 MUST NOT 有空格或其它字符。行号 SHALL 在右键那一刻锁定，菜单打开期间
-指针移动或文档变化 MUST NOT 改变它。
+指针移动 MUST NOT 改变它；菜单所属文档在菜单开着时发生任何变化（键入编辑、外部改盘后的重载、harness 写入），菜单 SHALL 立即关闭（不执行任何项、不写剪贴板、不出反馈），锁定的行号因此不会被用于一份已经变了的文档。
 
 菜单项 SHALL 按会话类型给出：
 
 - **vault 内文档**有两项，顺序固定：「复制相对路径」输出 `{rel}:{line}`，`rel` 是会话的 `path`
-  原样（vault 相对路径，与 modeline 路径段 / 快速打开 / harness 路径链接同一份语义）；「复制绝对路径」
+  原样（vault 相对路径，与标签悬停提示 / 快速打开 / harness 路径链接同一份语义）；「复制绝对路径」
   输出 `{abs}:{line}`，`abs` SHALL 由文件树「复制完整路径」已有的唯一拼法（`vaultAbsolutePath`）
   从当前 vault 根与 `rel` 得到，MUST NOT 另拼一份。
 - **vault 外只读文档**的会话 `path` 已是绝对路径，菜单 SHALL 只有「复制绝对路径」一项，输出
@@ -1504,8 +1504,18 @@ IME 确认拍（WebKit end-first）SHALL 走 `src/ime-keys.ts` 的共享确认�
 不环绕），Enter 执行游标项，Esc 与 ⌃G 关闭；点击项执行；点击菜单外或焦点移出时被动关闭。执行任一项
 或关闭后菜单 SHALL 消失，焦点 SHALL 归还右键前的归属。菜单 SHALL 登记进浮层登记表与 Escape 层栈。
 
+**作用行标记**：菜单开着期间，被右键的那一格行号（gutter 里该源行的行号元素）SHALL 换底色，让人看出菜单作用于哪一行；
+底色 SHALL 取设计 token 层已有的编辑器选区带（`--sel-band`），文字取正文色（`--text`），MUST NOT 新增色值。
+该底色 MUST 与普通行号格、以及当前行行号格（`--hover` 底）在 light / dark / eink 三主题下都可辨；右键的正好是
+当前行时 SHALL 显示作用行底色。标记的在场期 SHALL 严格等于「菜单开着」：菜单确实弹出后才出现（无路径不弹菜单时
+也不出现）；菜单以任一路径关闭——执行菜单项、Esc / ⌃G、点击菜单外、焦点移出（含窗口失焦后焦点落到别处）、
+被下一次右键弹出的新菜单替换、菜单所属文档发生变化——SHALL 立即恢复，不残留；菜单开着时切到别的标签后再关闭菜单，切回时也 MUST NOT 残留。同一时刻至多一格带标记。标记只改颜色，MUST NOT 改变行号格
+及相邻元素的盒几何（ui-design-system「状态切换不改变盒几何」）。gutter 滚动或重排（行号元素被复用）期间，标记
+SHALL 保持在同一源行上；标记 MUST NOT 随文档改动挪到别的行。
+
 右键、打开菜单、选择或取消 MUST NOT 修改文档内容、选区、dirty、撤销栈、模式、行号开关或阅读位置
-（滚动位置与滚动快照）；MUST NOT 派发文档事务。右键的 `mousedown` 默认行为（辅助键抢焦点）SHALL
+（滚动位置与滚动快照）；MUST NOT 派发改动文档或选区的事务。唯一允许的事务是下面「作用行标记」的装 / 卸：
+它只携带标记状态，不改文档、不改选区、不滚动、不进撤销栈。右键的 `mousedown` 默认行为（辅助键抢焦点）SHALL
 被消费：`"off"` 档下由跳转输入条带出的临时 gutter 因此 MUST NOT 在菜单打开、移动游标、选择或
 取消的过程中被卸除，跳转输入条 SHALL 保持打开，菜单关闭后焦点 SHALL 回到输入条（直到用户按
 Escape 收起输入条）。原生的 `contextmenu` 默认行为 SHALL 被消费（不弹出浏览器 / 系统菜单）。
@@ -1573,6 +1583,26 @@ MUST NOT 显示成功提示，MUST NOT 静默吞掉失败。成功与失败 MUST
 - **WHEN** 某个 pane 的前台是空工作区（`path` 缺失、结构性只读），用户在原行号列位置右键（正常产品路径下没有 gutter，本 Scenario 只钉「不得编造路径」的兜底）
 - **THEN** 没有本手势：不弹菜单、不写剪贴板、不出现成功 / 失败反馈、不产生 console 诊断；实现即使被防御性调用也 MUST NOT 输出 `undefined:{line}`、`: {line}` 或任何编造的路径
 
+#### Scenario: 菜单开着时被右键的行号换底色，关闭即恢复
+
+- **WHEN** `ui.line_numbers = "on"`，光标在第 1 行（该格行号带当前行底色），在 md 文档 gutter 的第 3 行上右键；随后分别以「点菜单项」「Esc」「⌃G」「点击菜单外的正文」「焦点移到菜单外（Tab）」五种方式关闭菜单，每种之前都重新右键第 3 行；再右键当前行（第 1 行）
+- **THEN** 菜单开着时第 3 行行号格的计算底色等于 `--sel-band` 的现值、与普通行号格和当前行行号格都不同，其余行号格底色不变；每种关闭方式之后第 3 行行号格恢复普通行号格的底色；右键当前行时该格显示作用行底色而不是当前行底色，关闭后回到当前行底色；全程文档、选区、dirty、撤销栈与滚动位置不变，行号格的位置与尺寸不变
+
+#### Scenario: 三主题都看得清；换行右键与 code 模式同一口径
+
+- **WHEN** 分别在 light / dark / eink 主题下右键 md 与只读 code 文档的某一行行号；菜单开着时再右键另一行
+- **THEN** 三主题、两模式下作用行格的底色都是各自主题的 `--sel-band` 值、与同主题普通行号格和当前行行号格可辨；再右键另一行时旧菜单关闭、旧行恢复，只有新行带标记（同一时刻至多一格）
+
+#### Scenario: 菜单开着时文档变化，菜单关闭、标记清除
+
+- **WHEN** 在 md 文档 gutter 第 3 行上右键（第 3 行带作用行底色），菜单开着时文档在第 3 行上方插入一行；分别以「键入编辑」「外部改盘后的自动重载」两种来源各做一轮
+- **THEN** 每一轮菜单都立即关闭，剪贴板不变、无成功 / 失败提示；任何行号格都不再带作用行底色（既不留在第 3 行，也不跟着内容挪到第 4 行）
+
+#### Scenario: 菜单开着时切标签，再关闭菜单，不残留标记
+
+- **WHEN** 打开两份文档，在前台文档 gutter 第 3 行上右键后按 `⌃Tab` 切到另一份文档，再按 Esc 关闭菜单，然后切回原文档
+- **THEN** 两份文档的行号格都不带作用行底色
+
 ### Requirement: 行号开关命令（view.toggle-line-numbers）
 
 行号 gutter 的全局开关 SHALL 由统一键位表分发一条全局命令：`view.toggle-line-numbers`。它 SHALL
@@ -1603,12 +1633,12 @@ MUST NOT 改动文档、选区、dirty、撤销栈、模式或阅读位置。
 已切换状态，并以 toast 告知「重启后将回到配置文件值」，另记一条诊断日志（与 `ui.theme` /
 `ui.language` 同一条降级口径）。开关是全局持久偏好，MUST NOT 按 pane、MUST NOT 按 vault。
 
-**默认键位**：SHALL 是 `⌘⇧N`（token `Cmd-Shift-N`，单段、无空白——用户可经 `[keys]` 重绑 /
-解绑；MUST NOT 采用含空白的多段 chord 作默认键位）。键位占用 SHALL 按三条独立来源核实并写进
-绑定对象的 `doc`：① 表内（`src/keys.ts` 即真源，⌘⇧N 不在现表）；② 原生菜单 accelerator 集合
-（muda 预置项：⌘C / ⌘X / ⌘V / ⌘Z / ⇧⌘Z / ⌘A / ⌘M / ⌃⌘F / ⌘H / ⌥⌘H / ⌘W / ⌘Q，不含 ⌘⇧N）；
-③ macOS 系统级。第③条 MUST 在实现前实机复核并记录结论；若被系统占用，MUST 停手上报裁决，
-MUST NOT 自行改用备选键位。该命令默认有绑定，因此 MUST NOT 进 `KEYLESS_COMMAND_IDS`。
+**默认键位**：本命令 SHALL **默认不绑键**（change add-harness-new-session-key-jan01，Alex 2027-01-01
+裁决：原默认键 `⌘⇧N` 让给 `harness.new-session`，见 `harness` 的「新建会话的键盘入口」），SHALL 登记进
+`KEYLESS_COMMAND_IDS`，`KEY_BINDINGS` 里 MUST NOT 有指向本命令的默认绑定。命令本身 SHALL 保留：
+鼠标入口是 modeline 行号指示钮；用户 SHALL 可经 `[keys]` 把任一单段组合（含 `⌘⇧N` 本身）绑到本命令，
+绑定后作用域仍机械派生为 `global`。键位面板（`⌘/`）里本命令 SHALL 成行并标注「未绑定」（默认不绑键
+的成因）。
 
 **命令元数据**：`COMMAND_META` SHALL 收录本命令的标签与别名（键位面板与查找共用同一份元数据，
 `COMMAND_IDS` 与 `COMMAND_META` 的键集相等由单测守住）。命令标签与指示钮文案 SHALL 走界面文案
@@ -1621,32 +1651,32 @@ MUST NOT 自行改用备选键位。该命令默认有绑定，因此 MUST NOT �
 
 #### Scenario: 无标签 pane 切开关仍不出行号
 
-- **WHEN** 单 pane 空态 scratch（或分栏空 pane）时按 `⌘⇧N` 从 `off` 切到 `on`，再切回 `off`；随后在该 pane 打开一份带路径文档
+- **WHEN** 单 pane 空态 scratch（或分栏空 pane）时执行本命令（经 `[keys]` 绑定的键或指示钮）从 `off` 切到 `on`，再切回 `off`；随后在该 pane 打开一份带路径文档
 - **THEN** 两次切换的属性、指示钮文本与配置回写照常变化，但空 pane 始终没有行号 gutter（`on` 档不覆盖 per-pane 的「无标签」条件）；打开文档后 `on` 档的行号立即出现在该 pane，再切 `off` 时随之消失；切换全程不改文档、dirty、选区或滚动位置
 
 #### Scenario: 命令切换即时生效
 
-- **WHEN** 焦点在编辑器内按 `⌘⇧N`（当前为 `off`）
+- **WHEN** `[keys]` 把某个单段组合绑到本命令，焦点在编辑器内按该键（当前为 `off`）
 - **THEN** md 与 code 的 gutter 立即出现、行号 = 源文档逻辑行号；`<html data-line-numbers>` 变为 `"on"`；指示钮文本同步变为 `on`；再按一次，gutter 立即消失、属性与钮文本回到 `"off"`；两次切换都不重启、不整窗 reload，文档字节 / dirty / 选区 / 滚动位置不变
 
 #### Scenario: 开关与跳转临时 gutter 的交叉态
 
-- **WHEN** ① 当前 `"on"`，按 `⌥G` 打开输入条后按 `⌘⇧N` 切到 `"off"`，再收起输入条；② 当前 `"off"`，按 `⌥G` 打开输入条后按 `⌘⇧N` 切到 `"on"`，再收起输入条
+- **WHEN** ① 当前 `"on"`，按 `⌥G` 打开输入条后按绑定键切到 `"off"`，再收起输入条；② 当前 `"off"`，按 `⌥G` 打开输入条后按绑定键切到 `"on"`，再收起输入条
 - **THEN** ① 切到 `"off"` 的瞬间 gutter 仍在场（输入条还开着），收起输入条后卸除；② 切到 `"on"` 后 gutter 保持在场，收起输入条后仍常驻（不因收起而消失）；两种顺序都不改变文档字节、选区与滚动位置
 
 #### Scenario: 焦点不在编辑器内同样命中
 
-- **WHEN** 焦点在左栏文件树、搜索框、大纲浮层或 harness composer 内按 `⌘⇧N`
+- **WHEN** 焦点在左栏文件树、搜索框、大纲浮层或 harness composer 内按 `[keys]` 绑定到本命令的键
 - **THEN** 开关照常切换（作用域为 `global` 的绑定与焦点无关），当前文档 pane 的 gutter 随之变化
 
 #### Scenario: 指示钮与命令同一条实现
 
 - **WHEN** 点击 modeline 右段的行号指示钮
-- **THEN** 与按 `⌘⇧N` 产生逐项相同的效果（属性、gutter、钮文本、配置回写都相同）；改经 `[keys]` 重绑 / 解绑后钮仍可用（它是另一条同源入口）
+- **THEN** 与按绑定键执行本命令产生逐项相同的效果（属性、gutter、钮文本、配置回写都相同）；没有任何键位绑定时钮仍可用（它是默认入口）
 
 #### Scenario: 全部 pane 与后台会话同步
 
-- **WHEN** 双 pane（各有一个 md 或 code 前台会话）时按 `⌘⇧N`；或切到标签 A 按 `⌘⇧N` 后再切到后台标签 B
+- **WHEN** 双 pane（各有一个 md 或 code 前台会话）时执行本命令；或切到标签 A 执行本命令后再切到后台标签 B
 - **THEN** 两个 pane 的前台会话同时变化；切回后台标签 B 时它已是新状态（后台会话经 state 重配，不是切回时才补）
 
 #### Scenario: 新 pane 继承当前值
@@ -1661,13 +1691,13 @@ MUST NOT 自行改用备选键位。该命令默认有绑定，因此 MUST NOT �
 
 #### Scenario: 写回失败不回滚
 
-- **WHEN** 配置写通道失败（磁盘只读 / 权限拒绝）时按 `⌘⇧N` 切到 `"on"`
+- **WHEN** 配置写通道失败（磁盘只读 / 权限拒绝）时执行本命令切到 `"on"`
 - **THEN** gutter 保持在场、指示钮保持 `on`、`<html data-line-numbers>` 为 `"on"`；出现 toast 说明「已生效、未写入配置、重启后回落到配置文件值」，并记一条诊断日志；应用其他行为不受影响；再次切换照常工作
 
 #### Scenario: 可重绑与解绑
 
-- **WHEN** 在 `[keys]` 里把 `⌘⇧N` 重绑到另一组合，或把 `view.toggle-line-numbers` 解绑
-- **THEN** 重绑后新组合生效、`⌘⇧N` 不再触发；解绑后 `⌘⇧N` 无操作，键位面板（`⌘/`）里该命令显示「未绑定」并给出成因；指示钮仍可用
+- **WHEN** 默认配置下按 `⌘⇧N`；另一轮在 `[keys]` 里把某个组合（例如 `⌘⇧N` 本身）绑到 `view.toggle-line-numbers`
+- **THEN** 默认配置下 `⌘⇧N` 不切换行号（它归 `harness.new-session`），键位面板（`⌘/`）里本命令显示「未绑定」并给出「默认不占键位」成因；绑定后该组合切换行号、作用域为 `global`（绑回 `⌘⇧N` 时该键只指向本命令，`harness.new-session` 随之无默认键）；两轮里指示钮都可用
 
 #### Scenario: 旧键退场与非法值回落
 
@@ -1677,7 +1707,7 @@ MUST NOT 自行改用备选键位。该命令默认有绑定，因此 MUST NOT �
 #### Scenario: 无孤儿命令对账不变
 
 - **WHEN** 对账 `COMMAND_IDS` / `KEY_BINDINGS` / `KEYLESS_COMMAND_IDS` / `COMMAND_META` 四者
-- **THEN** 新命令有默认绑定、不在默认不绑键清单里、在 `COMMAND_META` 里有标签与别名；键位面板的分组里恰有一行（「全局」组经 `NON_TAB_GLOBAL_COMMAND_IDS` 自动收纳，没有落进兜底「其他」组）
+- **THEN** 本命令在 `COMMAND_IDS` 里、在 `COMMAND_META` 里有标签与别名、登记在默认不绑键清单（`KEYLESS_COMMAND_IDS`）里，`KEY_BINDINGS` 里没有指向它的绑定；键位面板的「全局」组里恰有一行（经 `NON_TAB_GLOBAL_COMMAND_IDS` 自动收纳，没有落进兜底「其他」组）并标注「未绑定」
 
 ### Requirement: 列表行缩进键与有序编号重排（TAB / SHIFT+TAB）
 
