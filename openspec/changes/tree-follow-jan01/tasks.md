@@ -44,5 +44,5 @@
 ## 5. 验证
 
 - [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 5.2 `scripts/gate.sh visual`（GATE RESULT 原文见提交说明与完工报告）
+- [ ] 5.2 `scripts/gate.sh visual`：`db7d2cb6` 上 `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（gate-visual-4.log）；本项留待编排方合并后勾选并落归档队列条目（全勾即触发归档队列判据）
 - [x] 5.3 新增断言逐条反向必红（见 1.3 / 2.5）

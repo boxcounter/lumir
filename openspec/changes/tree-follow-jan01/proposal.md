@@ -67,6 +67,6 @@ A 的缺陷在 chromium 视觉桩上未复现（12 格矩阵全绿，记录见 d
 |---|---|---|
 | implemented | 是（分支 `fix/tree-follow-jan01`） | 见分支提交 |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 待填 | `scripts/gate.sh visual` |
+| machine PASS | 是 | `db7d2cb6`：visual `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0；quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（主仓 `.local/missions/jan01/tree-follow/gate-visual-4.log`、`gate-quick-4.log`） |
 | native PASS | 否：真机跑批由编排方合并后统一做 | 场景 1350 |
 | archived | 否：待归档 | 无 |
