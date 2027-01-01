@@ -9,7 +9,7 @@
 // Guards: openspec:keymap-commands/行号 gutter 的右键复制（`{path}:{line}`，随行号开关在场）
 
 import { expect, test, type Page } from "@playwright/test";
-import { configApplied, stubTauri } from "./tauri-stub";
+import { configApplied, externalWrite, fireFsEvent, stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
 
 const MD_PATH = "标记 示例.md";
@@ -207,6 +207,59 @@ test("菜单开着时滚动（gutter 元素被复用 / 重写）：标记仍在�
   await expect.poll(async () => (await facts(page, 4, 5)).markedLines).toEqual(["4"]);
   await page.keyboard.press("Escape");
   await expect.poll(async () => (await facts(page, 4, 5)).markedLines).toEqual([]);
+});
+
+// 评审 r1 P3-1 的编排方裁定：菜单开着时文档一变化（编辑、外部改盘重载、harness 写入），菜单直接关闭、标记清除，
+// 不让「标的是一行、复制的是另一行」出现。两种可在桩里造出的来源各一轮：键入编辑走前台 updateListener，
+// 外部改盘走装配层的自动重载（harness 写入与之同一条 reloadSession / applySessionChanges 路径）。
+for (const source of ["键入编辑", "外部改盘重载"] as const) {
+  test(`菜单开着时文档变化（${source}）：菜单立即关闭，标记清除、不跟内容挪`, async ({ page, context, browserName }) => {
+    if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await open(page, MD_PATH);
+    if (browserName === "chromium") await page.evaluate(() => navigator.clipboard.writeText("SENTINEL-MARK-DOC"));
+    await rightClick(page, 3);
+    expect((await facts(page, 3, 5)).markedLines).toEqual(["3"]);
+    if (source === "键入编辑") {
+      await page.locator(".cm-content").evaluate((el) => {
+        const view = (el as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
+        view.dispatch({ changes: { from: 0, insert: "新插入的一行\n" }, userEvent: "input.type" });
+      });
+    } else {
+      await externalWrite(page, MD_PATH, `外部插入的一行\n${MD_DOC}`);
+      await fireFsEvent(page, [{ kind: "modified", path: MD_PATH, entry_kind: "file" }]);
+      await expect(page.locator(".cm-content")).toContainText("外部插入的一行");
+    }
+    await expect(menu(page), "文档变化后菜单关闭").toHaveCount(0);
+    await expect
+      .poll(async () => (await facts(page, 4, 5)).markedLines, { message: "标记既不留在第 3 行也不挪到第 4 行" })
+      .toEqual([]);
+    await expect(page.locator(".lumir-toast", { hasText: /已复制|复制失败/ })).toHaveCount(0);
+    if (browserName === "chromium") {
+      expect(await page.evaluate(() => navigator.clipboard.readText()), "关菜单不写剪贴板").toBe("SENTINEL-MARK-DOC");
+    }
+  });
+}
+
+test("菜单开着时 ⌃Tab 切到另一标签，再 Esc 关菜单：两份文档都不残留标记", async ({ page }) => {
+  await open(page, MD_PATH);
+  // 第二份文档以新标签打开（⌘-点击），再切回第一份，让两份都在标签条上。
+  await page.locator(`.ft-row[title="${CODE_PATH}"]`).click({ modifiers: ["Meta"] });
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await page.locator(".tab-open", { hasText: MD_PATH }).click();
+  await expect(page.locator(".cm-content")).toContainText("第 1 行");
+  await rightClick(page, 3);
+  expect((await facts(page, 3, 5)).markedLines).toEqual(["3"]);
+
+  await page.keyboard.press("Control+Tab");
+  await expect(page.locator(".cm-content")).toContainText("const mark1");
+  // 菜单若随切标签已被动关闭，Esc 是空操作；没关的话 Esc 关它。两种情况都要求标记清干净。
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  expect((await facts(page, 3, 5)).markedLines, "切到的那份文档不带标记").toEqual([]);
+
+  await page.locator(".tab-open", { hasText: MD_PATH }).click();
+  await expect(page.locator(".cm-content")).toContainText("第 1 行");
+  await expect.poll(async () => (await facts(page, 3, 5)).markedLines, { message: "切回原文档后无残留" }).toEqual([]);
 });
 
 for (const theme of ["light", "dark", "eink"] as const) {

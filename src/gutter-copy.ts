@@ -46,6 +46,9 @@ export interface GutterCopyRequest {
  *  false）——编辑器只在 true 时标记行号格，否则标记没有对应的关闭信号、会一直挂着。 */
 export interface GutterCopyPort {
   open(request: GutterCopyRequest): boolean;
+  /** 关闭当前菜单（主动关闭：归还焦点）；没开着时空操作。编辑器在菜单所属会话的文档变化时调它
+   *  （change mark-gutter-menu-line-jan01，评审 r1 P3-1：文档变了，锁定的行号与标记的行不再对得上）。 */
+  close(): void;
 }
 
 /** 菜单项的身份：相对路径项 / 绝对路径项（顺序固定，相对在前）。 */

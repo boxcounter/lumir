@@ -1666,6 +1666,7 @@ injectEach((handle) =>
 injectEach((handle) =>
   handle.setGutterCopy({
     open: (request) => openGutterCopyMenu(request),
+    close: () => gutterCopyMenu.close(true),
   }),
 );
 

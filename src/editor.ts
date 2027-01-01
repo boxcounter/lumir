@@ -2472,6 +2472,9 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
    *  `setGutterCopy` 注入菜单装配、剪贴板写入与反馈。**DOM 事件处理器执行时才读**，因此注入
    *  不需要重建；未注入时右键不接管（原生菜单照旧），不假装能开菜单。 */
   let gutterCopy: GutterCopyPort | null = null;
+  /** 本实例弹出的复制菜单所属会话（change mark-gutter-menu-line-jan01）：菜单确实打开时写入、
+   *  菜单任一路径关闭（`onClose`）时清空。该会话的文档一变化就关菜单（`closeGutterMenuOnDocChange`）。 */
+  let gutterMenuSession: EditorSession | null = null;
   /**
    * 剪贴板图片口令（M416，change paste-clipboard-image）：装配层经 `setPasteImagePort` 注入。
    * **DOM 事件处理器执行时才读**（不是装饰层构建期），因此注入不需要重建；未注入时
@@ -2952,11 +2955,17 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
               line: editorView.state.doc.lineAt(block.from).number,
               x: mouse.clientX,
               y: mouse.clientY,
-              onClose: () => markGutterMenuTarget(session, null),
+              onClose: () => {
+                if (gutterMenuSession === session) gutterMenuSession = null;
+                markGutterMenuTarget(session, null);
+              },
             });
             // 先开菜单、再标：无路径 ⇒ 不弹菜单 ⇒ 没有关闭信号，此时标了就会一直挂着。
             // 替换旧菜单时旧菜单的 onClose 已在 open 里先跑完（teardown），新标记不会被它清掉。
-            if (opened) markGutterMenuTarget(session, block.from);
+            if (opened) {
+              gutterMenuSession = session;
+              markGutterMenuTarget(session, block.from);
+            }
             return true;
           },
         },
@@ -2975,11 +2984,27 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
    *  字段随迁移带走的只会是「无标记」。 */
   function markGutterMenuTarget(session: EditorSession, pos: number | null): void {
     const spec = { effects: setGutterMenuTarget.of(pos), annotations: Transaction.addToHistory.of(false) };
+    // 清除时字段已空（文档变化那一笔已把它清掉，或 gutter 已卸）就不派发：没有要撤的标记。
+    if (pos === null) {
+      const current = (session === active ? view.state : session.state).field(gutterMenuTargetField, false);
+      if (current === undefined || current.size === 0) return;
+    }
     if (session === active) {
       view.dispatch(spec);
     } else if (sessions.includes(session)) {
       session.state = session.state.update(spec).state;
     }
+  }
+
+  /** 菜单所属会话的文档变化了（编辑、外部改盘重载、harness 写入；前台与后台路径都调这里）：
+   *  关掉复制菜单（change mark-gutter-menu-line-jan01，评审 r1 P3-1 的编排方裁定）。标记已由字段
+   *  在同一笔变化里清掉；关菜单放进微任务——调用点可能正处在 CM 的一次更新里，不能同步派发
+   *  事务或移动焦点。 */
+  function closeGutterMenuOnDocChange(session: EditorSession): void {
+    if (gutterMenuSession === null || gutterMenuSession !== session) return;
+    gutterMenuSession = null;
+    const port = gutterCopy;
+    queueMicrotask(() => port?.close());
   }
 
   /** 行号 gutter 的**在场判据的唯一来源**（REVIEW.md「同一语义两处真源」条——别处 MUST NOT
@@ -3055,6 +3080,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         if (update.docChanged) {
           updateDirty(update.state.doc.toString() !== active.cleanDoc);
           docChangedListeners.forEach((listener) => listener());
+          closeGutterMenuOnDocChange(active);
         }
       }),
       // 剪贴板贴图（M416）：装在**基础层**而不是 `sessionState` 的顶层扩展里——它绑实例闭包
@@ -4100,6 +4126,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         // 路径显式选择 deferReady，则在首次成为前台时补齐一次 ready 与篇首视口；外部变更自动
         // 重载、恢复备份和外部只读文档维持既有语义，不在后台发事件。
         session.state = loadedState(session.state, doc, mode, path, editable, session.structuralReadOnly);
+        closeGutterMenuOnDocChange(session);
         setSessionDirty(session, false);
         if (deferReady) pendingReady.set(session, requestId);
         return;
@@ -4159,6 +4186,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       const update = session.state.update({ changes: specs, userEvent: "input.rewrite", annotations: [appRewrite.of(true), Transaction.addToHistory.of(false)] });
       if (!update.docChanged) return false;
       session.state = update.state;
+      closeGutterMenuOnDocChange(session);
       setSessionDirty(session, update.state.doc.toString() !== session.cleanDoc);
       return true;
     },

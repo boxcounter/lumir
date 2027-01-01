@@ -41,12 +41,27 @@ test("标记事务零副作用：文档与选区不变，不产生可撤销的�
   assert.ok(tr.state.selection.eq(state.selection));
 });
 
-test("菜单开着时文档在上方插入新行：标记随改动映射，仍指向原来那一行的内容", () => {
+test("文档一变化标记就清除（上方插行 / 删掉标记行 / 整篇替换）：不跟内容挪，也不留在锁定行号上", () => {
+  // 评审 r1 P3-1 的编排方裁定：文档变了，复制的锁定行号与标记的行对不上，菜单关闭、标记清除。
+  for (const change of [
+    { from: 0, insert: "新插入\n" },
+    { from: fresh().doc.line(2).from, to: fresh().doc.line(4).from },
+    { from: 0, to: fresh().doc.length, insert: "整篇替换\n" },
+    { from: fresh().doc.length, insert: "末尾追加\n" },
+  ]) {
+    let state = fresh();
+    state = state.update({ effects: setGutterMenuTarget.of(state.doc.line(3).from) }).state;
+    assert.equal(gutterMenuTargetLine(state), 3);
+    state = state.update({ changes: change }).state;
+    assert.equal(gutterMenuTargetLine(state), null, JSON.stringify(change));
+  }
+});
+
+test("同一事务里先改文档、再设新标记：新标记保留（字段按事务后文档落行）", () => {
   let state = fresh();
-  state = state.update({ effects: setGutterMenuTarget.of(state.doc.line(3).from) }).state;
-  state = state.update({ changes: { from: 0, insert: "新插入\n" } }).state;
-  assert.equal(gutterMenuTargetLine(state), 4);
-  assert.equal(state.doc.line(4).text, "第三行");
+  state = state.update({ effects: setGutterMenuTarget.of(state.doc.line(1).from) }).state;
+  state = state.update({ changes: { from: 0, insert: "X\n" }, effects: setGutterMenuTarget.of(0) }).state;
+  assert.equal(gutterMenuTargetLine(state), 1);
 });
 
 test("越界位置钳到文档末尾所在行，不抛错", () => {

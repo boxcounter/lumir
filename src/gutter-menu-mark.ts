@@ -7,7 +7,8 @@
 // 与 `highlightActiveLineGutter` 同一条通道。
 //
 // 在场期的唯一真源：`src/editor.ts` 在菜单**确实打开**后派发 `setGutterMenuTarget.of(行首位置)`，
-// 菜单 teardown 的 `onClose` 回调派发 `setGutterMenuTarget.of(null)`。这两条事务只带本 effect：
+// 菜单 teardown 的 `onClose` 回调派发 `setGutterMenuTarget.of(null)`；文档一变化字段自己清空（见下）。
+// 装 / 卸两条事务只带本 effect：
 // 不改文档、不改选区、不滚动、不进撤销史。
 //
 // 本模块零 DOM（只有 CM 的 state / marker 对象），`tests/unit/gutter-menu-mark.test.ts` 直接加载。
@@ -27,16 +28,19 @@ class GutterMenuTargetMarker extends GutterMarker {
 
 const marker = new GutterMenuTargetMarker();
 
-/** 设置（某行任一位置）或清除（`null`）作用行标记。位置随文档变化映射，落到所在行的行首。 */
-export const setGutterMenuTarget = StateEffect.define<number | null>({
-  map: (value, mapping) => (value === null ? null : mapping.mapPos(value)),
-});
+/** 设置（某行任一位置，落到所在行的行首）或清除（`null`）作用行标记。 */
+export const setGutterMenuTarget = StateEffect.define<number | null>();
 
-/** 作用行标记字段：至多一行带标记（新标记替换旧标记）；文档变化时随改动映射。 */
+/** 作用行标记字段：至多一行带标记（新标记替换旧标记）。
+ *
+ *  **文档一变化就清除**（编辑、外部改盘重载、harness 写入都算）：菜单复制的行号在右键那一刻锁定，
+ *  文档变了以后「标的那一行」与「要复制的那一行」不再是同一个东西。编排方裁定（评审 r1 P3-1）：
+ *  文档变化时菜单直接关闭、标记一并清除，而不是让标记跟着内容挪——关菜单由 `src/editor.ts` 做，
+ *  这里只保证标记不残留（含后台会话只换代 state、没有视图更新的路径）。 */
 export const gutterMenuTargetField = StateField.define<RangeSet<GutterMarker>>({
   create: () => RangeSet.empty,
   update(value, tr) {
-    let next = value.map(tr.changes);
+    let next = tr.docChanged ? RangeSet.empty : value;
     for (const effect of tr.effects) {
       if (!effect.is(setGutterMenuTarget)) continue;
       if (effect.value === null) {
