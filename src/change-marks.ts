@@ -194,6 +194,18 @@ const insertLine = Decoration.line({ class: "lumir-chg-ins" });
 const insertLineFocused = Decoration.line({ class: "lumir-chg-ins lumir-chg-focus" });
 const insertStrong = Decoration.mark({ class: "lumir-chg-ins-strong" });
 
+/** 行首非文字前缀的长度（空白、列表 / 引用记号、编号标点）：「整行都变了」的判定从第一个字母 / 数字 / 汉字算起。
+ *  不判它是不是合法的 Markdown 记号——那是 lists.ts 的 markerTextAt 的职责；这里只为视觉上的「整行新」留余量。 */
+function leadingMarkupLength(text: string): number {
+  let i = 0;
+  while (i < text.length && !/[\p{L}\p{N}]/u.test(text[i])) i++;
+  // 有序列表的编号（如 `12. `）：数字后紧跟标点 + 空白时一并算进前缀。
+  let j = i;
+  while (j < text.length && text.charCodeAt(j) >= 48 && text.charCodeAt(j) <= 57) j++;
+  if (j > i && j + 1 < text.length && (text[j] === "." || text[j] === ")") && text[j + 1] === " ") return j + 2;
+  return i;
+}
+
 /** 一段文字范围按行切开，行内改动字按行裁剪。 */
 function deletedLines(doc: Text, from: number, to: number, changes: readonly (readonly [number, number])[]): DeletedLine[] {
   const lines: DeletedLine[] = [];
@@ -208,7 +220,7 @@ function deletedLines(doc: Text, from: number, to: number, changes: readonly (re
       if (e > s) strong.push([s - line.from, e - line.from]);
     }
     // 整行都变了就不再加深：加深只表达「一行里改了哪几个字」（spec「行内改动」）。
-    const bodyStart = /^\s*(?:[-*+]|\d+[.)]|>)\s+/.exec(line.text)?.[0].length ?? 0;
+    const bodyStart = leadingMarkupLength(line.text);
     const whole = strong.length === 1 && strong[0][0] <= bodyStart && strong[0][1] >= line.text.length;
     lines.push({ text: line.text, strong: whole ? [] : strong });
   }
@@ -274,7 +286,7 @@ function buildDecorations(
           if (to > from) parts.push([from, to]);
         }
         // 整行（行首的列表 / 引用记号之后）都是新字就不再加深（同 deletedLines）：加深只表达「一行里改了哪几个字」。
-        const bodyStart = line.from + (/^\s*(?:[-*+]|\d+[.)]|>)\s+/.exec(line.text)?.[0].length ?? 0);
+        const bodyStart = line.from + leadingMarkupLength(line.text);
         const whole = parts.length === 1 && parts[0][0] <= bodyStart && parts[0][1] >= line.to;
         if (!whole) for (const [from, to] of parts) decos.push(insertStrong.range(from, to));
       }
