@@ -20,6 +20,8 @@
 
 - [x] 4.1 属性测试 `tests/visual/scenes/titlebar-slot-align-jan01.spec.ts`：harness 与双文档两种分栏，窗口宽 5 档 × 比例 5 档，外加侧栏 311px、侧栏收起；偏差 ≤ 1px；单 pane 不留 inline 布局样式。chromium 与 webkit-realua（DPR 2）各判一次
 - [x] 4.2 反向必红（`scripts/visual/mutation-check.sh`）：两槽改回按比例 flex ⇒ 2 例红（`revred-ratio-flex.log`，退出码 1）；去掉 ResizeObserver ⇒ 2 例红（`revred-no-observer.log`，退出码 1）；恢复后主包哈希回到变异前
+- [x] 4.3 评审 r1 P3-3 补四条用例：侧栏收起后开 harness（含拖到 0.72）、双文档直接切 harness（保持 1:1）、双文档收回单 pane 零残留、只改 traffic 区宽度（加长产品名，pane 行不动）
+- [x] 4.4 r1 反向必红（证据目录 `revred-r1-*.log`，均退出码 1，恢复后主包哈希回到变异前）：只删 traffic 观察 ⇒「只有 traffic 区变宽」1 例红；删分栏开合时的同步对齐 ⇒「双文档直接切 harness」1 例红（`r1-no-split-sync-v2`；首版用例先拖到 0.3，左 pane 宽度有净变化、观察回调兜住，读数 0 例红，已改用 1:1 钉住）；删单 pane 的 flex 清理 ⇒ 2 例红；两槽改回按比例 flex ⇒ 5 例红；只删左 pane 观察 ⇒ 5 例红
 
 ## 5. 验证
 

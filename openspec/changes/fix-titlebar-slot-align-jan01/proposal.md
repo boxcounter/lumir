@@ -48,7 +48,7 @@ Alex 2027-01-01 对齐会话逐条确认本批事项后说：「开工，全部�
 - 影响的 specs：ui-design-system（应用骨架布局）、multi-tabs（标签栏的显示与形态：两槽分界跟随分隔条，替掉「两槽宽度比例与 `pane_split_ratio` 同源」）。
 - 影响的代码：`src/main.ts`（`applySplitRatio` / 新增 `alignTitlebarSlots` 与 ResizeObserver）、`src/shell.ts`（暴露 traffic 区元素）；相关注释同步（`src/style.css`、`src/harness-panel.ts`、`src/harness-panel.css`）。
 - 测试：新增 `tests/visual/scenes/titlebar-slot-align-jan01.spec.ts`（chromium + webkit DPR 2）；新增真机验收场景 1355（截图证据）。
-- 视觉：默认比例 + 侧栏展开时两槽几何与修前逐像素相同，既有基线不应变化；只有拖过分隔条或侧栏收起的画面会变（harness 段回到分隔条处）。
+- 视觉：默认比例 + 侧栏展开时两槽几何与修前逐像素相同，既有基线不应变化；只有拖过分隔条或侧栏收起的画面会变（harness 段回到分隔条处）。修前 / 修后对照图（左栏收起、分隔条 0.72，light / dark）在 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-tab-align/`，Alex 2027-01-01 13:00 过目：「两组截图都可以」。
 
 ## 节点 2：归档记录（实现完成后填写）
 
