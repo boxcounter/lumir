@@ -157,7 +157,9 @@ function starved<T>(fn: () => T): T {
 // `starve` 为真时，生产侧的两步（上游事务求值、删除计划）在解析预算落空下执行；判定结果用的 completeTree 不受注入。
 let lastDeleted: { from: number; to: number } = { from: 0, to: 0 };
 let lastChain: { from: number; to: number } | null = null;
-function backspaceAt(s: EditorState, p: number, starve = false): EditorState {
+// `planState`：交给 planBackwardDelete 的输入 state（缺省即 `s`）。上游 deleteMarkupBackward 始终读 `s`——它读半截树时
+// 不处理本次删除属上游行为，不在本判定的合同内；这里只钉删除计划自身对输入快照的刷新。
+function backspaceAt(s: EditorState, p: number, starve = false, planState: EditorState = s): EditorState {
   let up: EditorState | null = null;
   lastChain = null;
   const run = starve ? starved : <T>(fn: () => T): T => fn();
@@ -166,7 +168,7 @@ function backspaceAt(s: EditorState, p: number, starve = false): EditorState {
       up = tr.state;
       tr.changes.iterChangedRanges((a, b) => { lastChain = { from: a, to: b }; });
     } });
-    return planBackwardDelete(s, p, Math.max(0, p - 1), up);
+    return planBackwardDelete(planState, p, Math.max(0, p - 1), up);
   });
   if (plan === "upstream") { lastDeleted = lastChain!; return completeTree(up!); }
   lastDeleted = plan;
@@ -205,7 +207,9 @@ test("不变量 3：内容起点删除后屏幕必有可见变化（源码变化
         assert.notEqual(screenAfter, before, `内容起点 @${range.to - line.from} 删除后屏幕无变化：${JSON.stringify(doc)} → ${JSON.stringify(after.doc.toString())}`);
         // 解析进度无关：新 state 的语法树快照停在半截（解析预算落空，机器忙时的形态）时，删除计划与解析完整时逐字相同。
         // 判定若读到半截树，会挑出屏幕不变的删法（2027-01-01 gate 偶发红的现场），这里每次都确定判红。
-        const starvedAfter = backspaceAt(state(doc, range.to), range.to, true);
+        // 删除计划的输入 state 也在注入下构造（不过 completeTree）：对应编辑器里 view.state 的快照只解析到视口的情形。
+        const starvedInput = starved(() => EditorState.create({ doc, selection: EditorSelection.cursor(range.to), extensions: MD }));
+        const starvedAfter = backspaceAt(state(doc, range.to), range.to, true, starvedInput);
         starvedProbes++;
         assert.equal(
           starvedAfter.doc.toString(),

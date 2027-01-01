@@ -416,12 +416,11 @@ export function leftStepTarget(state: EditorState, pos: number): number {
  *  逐片推进直到覆盖，不设「预算用完就按半截树判」的退路：没有完整的树就判不了屏幕变没变，任何退路都会重新
  *  放进这个缺陷。每次 `ensureSyntaxTree` 至少推进一步（上游 `ParseContext.work` 先 advance 再查时限），
  *  所以循环必然结束，耗时只取决于累计工作量；删除后的重解析复用未改动的片段，通常一片内完成。
- *  `JUDGE_STALL_MS` 只防解析器卡死把编辑器冻住（不是预算）：正常文档远到不了它，触发即上游解析器异常，
- *  此时按已有的树判定，与修前同一退化形态。 */
+ *  `stallAt` 只防解析器卡死把编辑器冻住（不是预算）：一次删除计划的全部判定共用一个截止点
+ *  （`JUDGE_STALL_MS`），正常文档远到不了它；触发即上游解析器异常，此时按已有的树判定，与修前同一退化形态。 */
 const JUDGE_STALL_MS = 5000;
-function judgedState(st: EditorState, upto: number): EditorState {
+function judgedState(st: EditorState, upto: number, stallAt: number): EditorState {
   if (st.facet(language) === null) return st;
-  const stallAt = performance.now() + JUDGE_STALL_MS;
   let tree = ensureSyntaxTree(st, upto, 50);
   while (tree === null && performance.now() < stallAt) tree = ensureSyntaxTree(st, upto, 50);
   if (tree === null) return st;
@@ -440,7 +439,8 @@ export function planBackwardDelete(
   clusterFrom: number,
   upstream: EditorState | null,
 ): "upstream" | { from: number; to: number } {
-  const settle = (st: EditorState) => judgedState(st, Math.min(st.doc.length, st.doc.lineAt(st.selection.main.head).to + 1));
+  const stallAt = performance.now() + JUDGE_STALL_MS;
+  const settle = (st: EditorState) => judgedState(st, Math.min(st.doc.length, st.doc.lineAt(st.selection.main.head).to + 1), stallAt);
   state = settle(state);
   if (upstream && screenChanged(state, settle(upstream))) return "upstream";
   const tryRange = (from: number) => screenChanged(state, settle(state.update({ changes: { from, to: pos }, selection: { anchor: from } }).state));
