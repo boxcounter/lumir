@@ -321,9 +321,10 @@ test("作用域筛选：单选、即时、计数分母随筛选变化", async ({
   await openPanel(page);
 
   await page.locator(".lumir-bindings-scope-button", { hasText: "全局" }).click();
-  // NON_TAB_GLOBAL 31（change add-harness-new-session-key-jan01 的 harness.new-session；含 document.save-all、nav.back / nav.forward、change align-link-activation-dec11 的 link.actions 与 change propose-table-fullscreen-wrap-dec11 的 table.toggle-fullscreen-wrap、change add-harness-session-picker-key-dec15 的 harness.sessions、change add-in-file-replace-dec19 的 app.search-replace-open）+ TAB 13（tab.close / tab.toggle-pin（change add-pinned-tabs-dec19）/ tab.next / tab.prev / tab.goto-1…9）= 44。
-  await expect(rows(page)).toHaveCount(44);
-  await expect(page.locator(".lumir-bindings-count")).toHaveText("44 条命令 · 2 组");
+  // NON_TAB_GLOBAL 31（change add-harness-new-session-key-jan01 的 harness.new-session；含 document.save-all、nav.back / nav.forward、change align-link-activation-dec11 的 link.actions 与 change propose-table-fullscreen-wrap-dec11 的 table.toggle-fullscreen-wrap、change add-harness-session-picker-key-dec15 的 harness.sessions、change add-in-file-replace-dec19 的 app.search-replace-open）+ TAB 13（tab.close / tab.toggle-pin（change add-pinned-tabs-dec19）/ tab.next / tab.prev / tab.goto-1…9）= 44；
+  // change add-external-change-marks-jan01 再加 document.change-prev / change-next / changes-seen 三条 = 47。
+  await expect(rows(page)).toHaveCount(47);
+  await expect(page.locator(".lumir-bindings-count")).toHaveText("47 条命令 · 2 组");
   for (const badge of await page.locator(".lumir-bindings-scope-badge").allTextContents()) {
     expect(badge).toBe("全局");
   }

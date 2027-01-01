@@ -151,6 +151,8 @@ type ImplementedEditor = Pick<
   | "onDocChanged"
   | "onSessionDirty"
   | "reloadSession"
+  | "reloadSessionExternally"
+  | "clearChangeMarks"
   | "activateSession"
   | "closeSession"
 >;
@@ -179,11 +181,20 @@ export interface EditorDouble {
   rename(from: string, to: string): void;
   /** reloadSession 的调用记录（外部修改 / 强制重载链路的断言）。 */
   reloads: Array<{ path: string | undefined; content: string }>;
+  /** 外部改动自动重载的调用记录（change add-external-change-marks-jan01）：`baseline` 是替换前的文档。 */
+  externalReloads: Array<{ path: string; content: string; baseline: string }>;
+  /** 替身的「重载后是否有标记」：缺省 false（照旧提示 D50）；测试置真即模拟「留下了改动标记」。 */
+  markOnExternalReload: boolean;
+  /** clearChangeMarks 的调用记录（外部删除丢弃基准）。 */
+  clearedMarks: Array<string | undefined>;
 }
 
 export function createEditorDouble(): EditorDouble {
   const list: EditorSession[] = [];
   const reloads: EditorDouble["reloads"] = [];
+  const externalReloads: EditorDouble["externalReloads"] = [];
+  const clearedMarks: EditorDouble["clearedMarks"] = [];
+  const flags = { markOnExternalReload: false };
   let active: EditorSession | undefined;
   let nextId = 1;
   const listeners = new Set<() => void>();
@@ -228,6 +239,12 @@ export function createEditorDouble(): EditorDouble {
       setDirty(session, false);
       reloads.push({ path, content: doc });
     },
+    reloadSessionExternally: (session, doc, path, requestId) => {
+      externalReloads.push({ path, content: doc, baseline: session.state.doc.toString() });
+      implemented.reloadSession(session, doc, path, requestId);
+      return flags.markOnExternalReload;
+    },
+    clearChangeMarks: (session) => void clearedMarks.push(session.path),
     activateSession: (session) => void (active = session),
     closeSession: (session) => {
       const index = list.indexOf(session);
@@ -243,6 +260,14 @@ export function createEditorDouble(): EditorDouble {
   return {
     handle,
     reloads,
+    externalReloads,
+    clearedMarks,
+    get markOnExternalReload() {
+      return flags.markOnExternalReload;
+    },
+    set markOnExternalReload(next: boolean) {
+      flags.markOnExternalReload = next;
+    },
     open(path, content, options = {}) {
       const existing = find(path);
       const kind = options.kind ?? "doc";

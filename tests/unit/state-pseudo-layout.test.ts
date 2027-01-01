@@ -120,6 +120,8 @@ const CLASS_STATE_LAYOUT_ALLOW = new Map<string, LayoutException>([
   [".tab.is-dirty.is-readonly", { props: ["min-width"], reason: "同上（组合态）" }],
   [".tab.is-pinned:not(.is-dirty)", { props: ["min-width"], reason: "只改收缩下限，为 pin 图标（10 + gap 5）预留；pin 切换本身会多一枚图标" }],
   [".tab.is-pinned.is-dirty", { props: ["min-width"], reason: "同上（组合态）" }],
+  [".tab.is-unseen:not(.is-dirty):not(.is-pinned)", { props: ["min-width"], reason: "只改收缩下限，为未看改动圈（8 + gap 5）预留（change add-external-change-marks-jan01）" }],
+  [".tab.is-unseen.is-pinned:not(.is-dirty)", { props: ["min-width"], reason: "同上（叠 pin 的组合态）" }],
   [".tabstrip.is-cmd-held .tab-cmd-index", { props: ["display"], reason: "序号绝对定位于既有左内边距，不进流" }],
   [".cron-ic.is-wait::before", { props: ["width", "height", "border"], reason: "cron 状态图标伪元素：border-box 固定 7×7，父级固定 14×19，线宽只在盒内" }],
   [".cron-ic.is-next::before", { props: ["width", "height", "border"], reason: "同上" }],

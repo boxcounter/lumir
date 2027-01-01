@@ -1276,6 +1276,30 @@ const editor: EditorHandle = {
       deferReady,
     );
   },
+  // 外部改动标记（change add-external-change-marks-jan01）：会话级的按属主 pane 路由（同 reloadSession）；
+  // 前台动作（跳转 / 看过了）落活跃 pane；订阅与注入广播到全部 pane。
+  reloadSessionExternally: (session, doc, path, requestId) => {
+    const owner = paneEntryOfSession(session)?.[1].handle;
+    return ((owner?.kind === "doc" ? owner.editor : undefined) ?? activeEditor()).reloadSessionExternally(
+      session,
+      doc,
+      path,
+      requestId,
+    );
+  },
+  changeMarkCount: (session) => {
+    const owner = paneEntryOfSession(session)?.[1].handle;
+    return ((owner?.kind === "doc" ? owner.editor : undefined) ?? activeEditor()).changeMarkCount(session);
+  },
+  hasUnseenChanges: (session) => activeEditor().hasUnseenChanges(session),
+  jumpToChange: (direction) => activeEditor().jumpToChange(direction),
+  markChangesSeen: () => activeEditor().markChangesSeen(),
+  clearChangeMarks: (session) => {
+    const owner = paneEntryOfSession(session)?.[1].handle;
+    ((owner?.kind === "doc" ? owner.editor : undefined) ?? activeEditor()).clearChangeMarks(session);
+  },
+  setChangeMarkEditGuard: (guard) => forEachEditor((handle) => handle.setChangeMarkEditGuard(guard)),
+  onChangeMarks: (listener) => onEachEditor((handle) => handle.onChangeMarks(listener)),
   // 通过属主 pane 路由（与 reloadSession / setSessionEditable 同口径）：会话的 state 与
   // 撤销栈归它所在的实例所有，别的实例拿不到它。
   applySessionChanges: (session, changes) => {
@@ -1784,6 +1808,14 @@ injectEach((handle) => handle.setGotoLinePrompt(gotoLine));
 // 尝试编辑不生效**并给一次性提示**）。触发与去重都在编辑器层（`src/editor.ts` 的 contentDOM
 // 探针：每会话一次），这里只给提示出口——瞬态 toast、非 sticky；内容由 D584 提供。
 injectEach((handle) => handle.setExternalEditGuard(() => toast(t("D584"))));
+// 有改动标记时的「编辑尝试」提示（change add-external-change-marks-jan01 节点 1 P3）：触发与「每段一次」的去重在
+// 编辑器层，这里只给提示出口（瞬态 toast），内容 D1561。
+injectEach((handle) => handle.setChangeMarkEditGuard(() => toast(t("D1561"))));
+// 改动处数 / 未看标志变化：重绘 modeline 读数与标签条（空心圈）。
+editor.onChangeMarks(() => {
+  syncModelineChanges();
+  renderAllTabStrips();
+});
 // change propose-table-selection-shape-dec09：表格多格编辑「操作没有执行」时的一句话说明（粘贴块放不下 / 结构后置校验不过 /
 // 事务层兜底拒收用户发起的写入）——ADR 0009 Decision 8 的唯一例外；模块级单一出口，全部 pane 共用同一个 toast。
 setTableEditNotice((text) => toast(text));
@@ -3437,6 +3469,7 @@ function syncActiveDocument({ passiveOverlayClose = false }: DocumentSwitchOptio
   // resolve 的 from 基准不在这里同步：它由 link-follow.ts 的 resolveBase() 活读前台会话
   //（见那边的注释，那份副本曾在装载时序上造成一整批 wikilink 停在 pending）。
   syncModelineMeta();
+  syncModelineChanges();
   syncBackendDirty();
   // 指示段与文档同一帧到位（不落在 120ms 节流窗口之后）：见 TocHandle.refresh 的说明。
   toc.refresh();
@@ -5102,6 +5135,11 @@ const commands: CommandRuntime = {
   // 共用的一条屏障实现（见 `saveAll`）。默认不绑键——菜单是鼠标入口，键盘入口留给
   // 用户在 [keys] 里自绑。
   "document.save-all": () => void saveAll.run(),
+  // 外部改动标记的三条命令（change add-external-change-marks-jan01，默认不绑键）：作用于活跃 pane 的前台文档，
+  // 无标记时为空动作。改动条的三个按钮走同一组实现（src/change-marks.ts）。
+  "document.change-prev": () => void editor.jumpToChange(-1),
+  "document.change-next": () => void editor.jumpToChange(1),
+  "document.changes-seen": () => void editor.markChangesSeen(),
   // 轨道 A 原样迁入（键位与作用域不变）；M144 起跟随光标/选区处的链接——外链交系统
   // 浏览器、wikilink 走既有跳转链路；M145 补齐其余形态：相对路径 md 走应用内跳转、
   // vault 内非 md 交系统默认应用、纯锚点只提示。落在非链接处无操作（不假装有反馈）。
@@ -5544,6 +5582,16 @@ onMenuCommand((payload) => {
  *  查看面（宽度 / 高度 = `<img>` 的自然尺寸；文件大小由 data: URL 的字节数反推——不为此另开
  *  一次 IPC）。装载中 / 失败 / 查看面不在场时只有标签（D546），MUST NOT 用 0×0 冒充读数。
  *  无打开文件（session.path 未定义）时整个 meta 段清空——不显示行数（Alex 2026-12-19 裁决）。 */
+/** modeline 右段的「N 处改动」（change add-external-change-marks-jan01 design §7.4）：前台文档有标记时显示，
+ *  字色 --accent；无标记时整段隐藏。只在值变化时写 DOM。 */
+function syncModelineChanges(): void {
+  const session = editor.activeSession();
+  const n = isDocSession(session) ? editor.changeMarkCount(session) : 0;
+  const text = n > 0 ? tPlural("D1556", n, { n }) : "";
+  if (shell.modelineChanges.textContent !== text) shell.modelineChanges.textContent = text;
+  shell.modelineChanges.hidden = n === 0;
+}
+
 function syncModelineMeta(): void {
   const session = editor.activeSession();
   if (!isDocSession(session)) {

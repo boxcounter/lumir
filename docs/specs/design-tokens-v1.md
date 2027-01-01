@@ -72,6 +72,8 @@
 | `--ok-tint` | `#e9f4ec` | `rgba(124,192,147,.13)` | `transparent` |
 | `--danger` | `#bf4438` | `#e08a80` | `#000000` |
 | `--danger-tint`（v1.2） | `#f9ecea` | `rgba(224,138,128,.13)` | `transparent` |
+| `--diff-ins-strong`（v1.7） | `#c9e4d2` | `rgba(124,192,147,.26)` | `transparent` |
+| `--diff-del-strong`（v1.7） | `#f0cdc9` | `rgba(224,138,128,.24)` | `transparent` |
 | `--code-bg` | `#f2f1ec` | `rgba(255,255,255,.05)` | `#f0f0f0` |
 | `--tk-k`（keyword） | `#3a5fcd` | `#8ba3ef` | `#000000`＋700 |
 | `--tk-s`（string） | `#2c7a4d` | `#7cc093` | `#000000` |
@@ -598,6 +600,16 @@ callout 类型标签的 `color: "#000"`。登记当时它们不属上述两族�
 一处前景均读到写死的 `rgb(255,255,255)` / `rgb(0, 0, 0)` 纹丝不动）、① 全绿——同样是
 「值不变、只是不再硬编码」的签名。
 
+## 改动标记的两档强调色（v1.7 增补，2027-01-01）
+
+change add-external-change-marks-jan01（外部改动后在正文标出差异）新增两个色彩 token，只服务「一行里改了哪几个字」的加深一档：
+
+- `--diff-ins-strong`：新加行里改动的字。底行是 `--ok-tint`，强调档是原型 `color-mix(in srgb, var(--ok) 26%, transparent)` 折算的定值——light 叠在 `--content-bg` 上取 `#c9e4d2`，dark 直接用 `--ok` 的 26% 透明度 `rgba(124,192,147,.26)`。
+- `--diff-del-strong`：删除行里改动的字。底行是 `--danger-tint`，强调档同理取 `--danger` 的 24%：light `#f0cdc9`、dark `rgba(224,138,128,.24)`。
+- eink 两档都是 `transparent`：eink 不用底色分新旧（eink 规则①），改用四条线索（行首 `+` / `−`、实线 / 虚线左边线、黑 / 灰字色、粗下划线 / 粗删除线，见该 change 的 design §7.3）。四条线索的字面色值（`#000000` / `#6e6e6e`）与 `--tk-c` 的 eink 值同档，按组件级 eink 覆盖写在 `src/style.css`，不另立 token。
+
+为什么是定值而不是 `color-mix`：`src/style.css` 的 token 层一律写定值（本文件「收敛规则」），原型里的 `color-mix` 只是推导手段。
+
 ## 与现行实现的差距（对照 src/style.css）
 
 现行实现是单主题米色 editorial 风（`:root` 一组 token，无主题机制），
@@ -653,8 +665,8 @@ callout 类型标签的 `color: "#000"`。登记当时它们不属上述两族�
 
 ## 统计
 
-共 **106 个 token**：色彩 33（含阴影 2、遮罩 1、traffic 组 1、danger-tint 1、
-`--sel-band` 1；`--shadow-raise` / `--scrim` 为 v1.1 增补、`--danger-tint` 为 v1.2 增补，均
+共 **108 个 token**：色彩 35（标题锚沿用「33 个」作守护锚点，不随增补改名；含阴影 2、遮罩 1、traffic 组 1、danger-tint 1、
+`--sel-band` 1、`--diff-ins-strong` / `--diff-del-strong` 2；`--shadow-raise` / `--scrim` 为 v1.1 增补、`--danger-tint` 为 v1.2 增补，均
 2026-09-24，`--sel-band` 为 v1.3 增补，2026-09-28，缘起各见其节）、字体 31（族 3 + 字号 14 + 字重 7 + 行高 7；
 字号 12→14 为 heading-hierarchy-ramp 修订，2026-09-26）、
 间距 14、圆角 8、布局 16、动效 4。

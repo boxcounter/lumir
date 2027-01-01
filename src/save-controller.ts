@@ -87,6 +87,10 @@ export interface VaultSwitchBlock {
   hasUnsaveable: boolean;
 }
 
+/** 重载结果：false = 没有重载；true = 已重载；"marked" = 外部改动自动重载且留下了改动标记
+ *  （change add-external-change-marks-jan01：调用方据此让改动条替代「已自动重载」提示）。 */
+type ReloadOutcome = boolean | "marked";
+
 export interface SaveControllerDeps {
   editor: EditorHandle;
   /** toast 挂载点（守卫提示的整批撤下要按 DOM 查询）。 */
@@ -956,8 +960,8 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
    *  换代由 editor.reloadSession 完成，不抢前台、不重置用户正在看的那一份的滚动位置。 */
   async function reloadDocument(
     path: string,
-    opts: { onlyIfChanged?: boolean; snapshot?: ReadSnapshot } = {},
-  ): Promise<boolean> {
+    opts: { onlyIfChanged?: boolean; snapshot?: ReadSnapshot; external?: boolean } = {},
+  ): Promise<ReloadOutcome> {
     const session = sessionOf(path);
     if (switching || session === undefined || saveBaseline(path) === null) return false;
     // 覆盖层（暂不支持预览 / 读取错误）在场时前台文档不在编辑态，重载会把它藏起来。
@@ -984,7 +988,12 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       if (saveBaseline(path) === null) return false;
       revisions.set(path, snapshot.revision);
       deps.invalidateResolve(); // from 未变，但内容已换，按 from 键控的缓存整批失效
-      editor.reloadSession(session, snapshot.content, path, request);
+      // 外部改动的自动重载（watch 分流的 clean 分支）在替换前留基准（change add-external-change-marks-jan01
+      // design §1：重载前 session.state.doc 就是「用户上次看到的那一版」）。其余重载（放弃我的修改 /
+      // 应用自己的改写）不经这一条，也不建基准。
+      let marked = false;
+      if (opts.external === true) marked = editor.reloadSessionExternally(session, snapshot.content, path, request);
+      else editor.reloadSession(session, snapshot.content, path, request);
       if (path === displayedPath()) {
         // 装载后对齐（次序与 `openFile` 的 `loadSessionContent` 一致：先恢复阅读位置，再让
         // 表现层收口）。重载刚把视口复位到篇首，落盘位置在这里补施——M279 的 T6：外部改写
@@ -995,7 +1004,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
         deps.documentReplaced();
         deps.showEditor();
       }
-      return true;
+      return marked ? "marked" : true;
     } catch (e) {
       if (!current()) return false;
       toast(errorText(e), [], false, "error");
@@ -1008,7 +1017,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
   /** 重新载入（放弃我的修改）：冲突处置与 watch 重载共用的入口，给出完成反馈。
    *  载入即「内存内容回到磁盘基准」——该路径的备份由 dirty 转 clean 的订阅清掉。 */
   async function discardAndReload(path: string): Promise<void> {
-    if (await reloadDocument(path)) {
+    if ((await reloadDocument(path)) !== false) {
       toast(t("D94", { path, message: t("D46") }), [], false, "success");
     }
   }
@@ -1065,6 +1074,9 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       switching || vault !== vaultSeq || epoch !== epochOf(path) || externalReads.get(path) !== seq;
     if (kind === "deleted") {
       logExternalChange(path, kind);
+      // 外部删除：基准丢弃（design §1 表末行）。
+      const deletedSession = sessionOf(path);
+      if (deletedSession !== undefined) editor.clearChangeMarks(deletedSession);
       toast(t("D241", { name: nameOf(path) }), [], true);
       return;
     }
@@ -1103,10 +1115,14 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     } else {
       void reloadDocument(path, {
         onlyIfChanged: true,
+        external: true,
         ...(snapshot === null ? {} : { snapshot }),
       }).then((reloaded) => {
-        if (!reloaded) return; // 回声：revision 与本次保存的结果一致，磁盘没有变化
+        if (reloaded === false) return; // 回声：revision 与本次保存的结果一致，磁盘没有变化
         logExternalChange(path, kind);
+        // 有改动标记时改动条替代这一路的「已自动重载」提示（spec「改动条替代自动重载提示」）：两者
+        // MUST NOT 同时出现。没有标记（超上限 / 改回去 / 差异为零）时照旧提示。
+        if (reloaded === "marked") return;
         toast(t("D94", { path, message: t("D50") }));
       });
     }
@@ -1355,8 +1371,10 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       return false;
     }
     if (session === undefined || saveBaseline(path) === null) return false;
-    revisions.set(path, entry.base_revision ?? UNKNOWN_BASE_REVISION);
-    restoredRecords.set(path, { token, epoch: epochOf(path) });
+    // 有改动标记时只读（change add-external-change-marks-jan01 design §1「恢复备份 → 清除」）：恢复是用户的
+    // 显式动作，先清掉基准（只读随之解除）再写入。不清则恢复事务被只读兜底拒掉，而下面照旧改 CAS 基准
+    // 并报「已恢复」——文档没恢复、基准却被换成备份的旧值（评审 F4）。
+    editor.clearChangeMarks(session);
     if (session !== editor.activeSession()) editor.activateSession(session);
     const target = editor.view.state;
     editor.view.dispatch({
@@ -1364,6 +1382,13 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       // 事务层兜底按 annotation 点名豁免（change propose-table-selection-shape-dec09 tasks 6.1d）。
       annotations: backupRestore.of(true),
     });
+    // 写入没落地（任何一层只读兜底拒收）就不改基准、不报成功：成功提示只描述真实发生的事。
+    if (editor.view.state.doc.toString() !== entry.content) {
+      toast(t("D1548"), [], false, "error");
+      return false;
+    }
+    revisions.set(path, entry.base_revision ?? UNKNOWN_BASE_REVISION);
+    restoredRecords.set(path, { token, epoch: epochOf(path) });
     toast(t("D60"), [], false, "success");
     return true;
   }

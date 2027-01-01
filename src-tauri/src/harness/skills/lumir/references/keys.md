@@ -13,6 +13,9 @@
 | `app.settings-open` | `Cmd-,` | 设置面板 |
 | `block.copy` | （无默认键位） | 复制整块 |
 | `code-block.toggle-fullscreen` | （无默认键位） | 代码块全屏 |
+| `document.change-next` | （无默认键位） | 下一处改动 |
+| `document.change-prev` | （无默认键位） | 上一处改动 |
+| `document.changes-seen` | （无默认键位） | 看过了（清除改动标记） |
 | `document.save` | `Cmd-s` | 保存文件 |
 | `document.save-all` | （无默认键位） | 保存全部 |
 | `editor.cursor-backward` | `Ctrl-b` `ArrowLeft` | 后移一个字符 |

@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：445
-- 验收项（不同 item 编号）：373
-- 分档：core 39 / full 384 / bundle 10 / evidence 12（full 批 = 全部 445 个，含其余各档）
+- 场景：446
+- 验收项（不同 item 编号）：374
+- 分档：core 39 / full 385 / bundle 10 / evidence 12（full 批 = 全部 446 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -384,6 +384,7 @@
 | 1346 | `1346-cron-script-net-loopback-offline` | 网络档（本机回环）：net_hosts 为空时网络关闭，脚本连不上本机回环桩（tasks 7.1） | full |
 | 1347 | `1347-cron-script-write-outside-vault` | 脚本越界写入 vault 之外：失败行只显示「目标 vault 之外」，状态与界面都没有绝对路径（tasks 7.1） | full |
 | 1348 | `1348-cron-script-write-protect-visible` | 脚本目录写保护：agent 写类工具改不了 .lumir/scripts/（policy_file_protected），读与 vault_list 照常可见（tasks 7.1 / 7.3 / 2.4 / 2.5） | full |
+| 1349 | `1349-external-change-marks` | 外部改动标记——外部进程连改两次只标首尾差、下一处跳转、有标记时键入被拒并提示、看过了恢复可编辑、再改只标新处、后台标签出圈切过去消失、vault_patch 同样出标记（change add-external-change-marks-jan01） | full |
 | 1350 | `1350-tree-follow-jan01` | 打开折叠目录里的文件时左栏自动跟随——两级祖先展开、目标行现身；切回标签时重新跟随 | full |
 | 1355 | `1355-titlebar-slot-align` | 大窗口下 harness 段与分隔条对齐：近乎全屏、侧栏收起与展开三态截图 | full |
 | 1360 | `1360-harness-at-path-jan01` | harness composer 的 @ 路径提及：键入 @ 弹出 vault 文件与目录候选，接受只插入路径文本（change add-harness-at-path-jan01） | full |

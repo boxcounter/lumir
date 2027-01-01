@@ -13,9 +13,10 @@
 | 你尝试编辑 | 拒绝（有标记时只读，见 §2）；基准不动 |
 | 你按 ⌘S | 文档不 dirty，无动作 |
 | 外部改动到达时文档有未保存修改 | 不建立基准，走既有 sticky 提示（只读只在有标记时生效，之前的修改仍可能存在） |
-| 应用自己的改写（改名对账改写引用） | 不算外部改动，MUST NOT 出现在差异里（实现期二选一：同一改动也应用到基准，或改写时清除标记；在 tasks 2.4 定） |
+| 应用自己的改写（改名对账改写引用） | 不算外部改动，MUST NOT 出现在差异里。**tasks 2.4 定：改写时清除标记**（带 `appRewrite` 的事务清基准；clean 会话改名后的磁盘重载走普通 `reloadSession`，同样清除）。不选「同改动应用到基准」：改写点按当前文档算，对基准不一定成立，映射错就造出一处假改动；清除只丢掉还没看的标记，不丢内容 |
 | app 内改名 | 随会话迁移 |
-| 关标签 / 切 vault / 退出 / 外部删除 | 丢弃 |
+| 关标签 / 切 vault / 退出 / 外部删除 | 丢弃（基准在会话 state 的 StateField 里，前三者随 state 丢弃；外部删除显式清除） |
+| 打开别的文件 / 恢复备份 / 放弃我的修改 | 清除（只有外部改动的自动重载保留基准，其余装载一律清） |
 
 接入点是 `src/save-controller.ts` 的外部变更分流：非 dirty 分支调用 `reloadDocument`（现第 1104 行）。
 重载前 `session.state.doc` 就是旧内容，在 `editor.reloadSession` 之前取下。自身写盘的回声已在更早处被识别并丢弃
@@ -38,22 +39,32 @@
 - 算法：`@codemirror/merge` 的 `presentableDiff`（按词边界对齐、丢掉过短的未改段），带 `scanLimit` 与 `timeout`，
   超限时它自己退回快速但粗的算法（同 index.d.ts 的 `DiffConfig`）。
 - 时机：只在外部重载后算一次（有标记时只读，文档不会因按键变化），不在按键路径里。
-- 上限：文档或基准超过 512 KiB 时不建立基准，照旧给「已自动重载」提示。初值是推测；实现期测一次重载后的比较耗时
-  与有标记时的滚动 / 光标移动帧耗时，按读数调整（数值微调属可自决，报告里写读数）。
+- 上限：文档或基准超过 512 KiB（UTF-8 字节）时不建立基准，照旧给「已自动重载」提示。
+- 实测（tasks 1.2，2027-01-01，本机；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/perf/`）：
+  - `Chunk.build`（20 处分散改动 + 删一行）：512 KiB 中位 29.8ms、最大 32ms；1 MB 中位 93ms、最大 179ms。
+  - `scanLimit: 500` 会把 20 处分散改动并成 1 个覆盖全文的差异块（整篇标绿），因此**不设 scanLimit，只留 `timeout: 200`**。
+  - 有标记时滚动 + 光标移动的帧间隔（chromium）：479 KiB fixture p50 8.3ms、p95 9.9ms、最大 31.7ms；**恰好 512 KiB**（UTF-8 524288 字节，22 处改动）p50 8.3ms、p95 10.2ms、最大 15.9ms，148 帧里超过 16.7ms 的 0 帧；「下一处」一次点击的同步耗时 p50 2.4ms、最大 3.3ms（跳转只换焦点、复用整块区域，评审 F8）。
+  - **最坏值**：一次外部重载在主线程同步执行一次比较，`timeout: 200` 只是精细算法的超时阈值，超时后退回的快速算法本身也要时间：复审在 Node 下实测 25–43 万字节、每行都改的文档要 370–744ms（WebKit 下未测）；再加整块判定的有界补解析约 50ms（`ensureSyntaxTree(…, 50)`）。最坏按约 800ms 计。它只发生在外部重载那一刻，不在按键路径上；有标记期间只读，没有按键编辑。
+  - 结论：上限维持 512 KiB。1 MB 的帧读数未取得（合成 1 MB 文档在 headless 下装载超时），超出上限不建基准，不影响结论。
 - 内存：基准多占一份文本。512 KiB 上限下单标签最多多约 1 MB（UTF-16），不影响常驻内存合同的量级；实现期实测记录。
 
 ## 4. 标记怎么画
 
 - 新加的行：`Decoration.line` 行底色；行内改动的字：`Decoration.mark` 加深一档。
+- 「行内改动」与「整行新 / 整行删」的分界（评审 F5 / F5-r2）：按差异块两侧的**行配对**判。两侧文本的公共段（差异区间之外、两侧等长）逐字把旧行连到新行，空白不计分；得分最高的行对先配，不交叉、每行至多一次。配上对的行按行内改动加深；没有对应旧行的新行、没有对应新行的旧行都不加深。不用「改动外只剩标点就算整行」：只改括号或加粗里的词（`（草稿）→（定稿）`、`**甲**→**乙**`）剩下的也只有标点，却是行内改动。已知边界：整句重写且新旧两句没有公共字时配不上，按整行新 / 整行删显示、不加深；两句只共享句末标点或列表记号（`。`、`- `）时能配上对，整句都会加深。这是取舍：收紧计分会让 `（草稿）→（定稿）` 重新配不上。
 - 删掉的行：`Decoration.widget`（block）插在原位，按原文显示（见 proposal P1），不进可编辑文本。
 - 落在整块替换渲染里的改动（表格、图片、公式块、mermaid、frontmatter 盒）：以整块为单位标记（块左边线 + 底色），
   不要求块内逐字。删掉的是整块时，删除 widget 里按原文显示该块。
-- 先做探针：`unifiedMergeView` 能否与现有实时预览装饰共存（删除 widget 插在 replace 装饰之间的几何）。
-  共存则直接用它（关掉 `mergeControls`）；不共存则只用 `presentableDiff` 的结果，自己出装饰。两条路都只用公开 API。
+- 探针结论（tasks 1.1）：**不共存，只用 `Chunk.build`（内部即 `presentableDiff`）自出装饰**。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/probe/`（`before.png` / `after.png` / `result.json`）：
+  - 表格：`unifiedMergeView` 的删除 widget 落在表格的 BlockWrapper 里，旧行 `| 甲 | 乙 |` 与被删的图片引用挤成表格 grid 的一列，整块渲染被拆散。
+  - 它给改动行加的 `cm-changedLine` 伸进表格行与公式块后的空行，底色盖住渲染块的一部分。
+  - frontmatter、公式块、mermaid 本身照常渲染；光标逐行下移能穿过，无报错。
+- 实现：`src/change-marks.ts` 的 StateField 持有基准与差异块。删除行用块级 widget 插在对应行首；新加行用 `Decoration.line` 打类名、底色画在 CM 的底层 layer 上（给行盒直接上背景会盖住 drawSelection 画在负 z 层的选区）。表格 / 代码块 / HTML 块（`OPAQUE_BLOCK_NODES`）、多行公式块、frontmatter 按整块标记：整块底色，不插 widget、不逐字。
+- 有标记时只读：三个 `Prec.highest` facet（editable / readOnly / aria-readonly）在基准在场时贡献值，事务层 `changeFilter` 用同一判据（`src/change-filter.ts` 的 `allowMarkedChange`）。基准清除后 facet 不再贡献，会话原本的可编辑性恢复，不需要重配 Compartment。
 
 ## 5. 改动条、跳转与命令
 
-- 改动条在 pane 顶部，正文之上，随正文滚动时保持可见（sticky）。它不是提示条堆叠（`ui-design-system`
+- 改动条在 pane 顶部，正文之上，随正文滚动时保持可见（实现为 CM 顶部 panel，在滚动区之外）。它不是提示条堆叠（`ui-design-system`
   「提示条的纵向堆叠」）里的一员，也不计入瞬态上限。
 - 「上一处 / 下一处」：把光标和视口移到相邻一处改动，循环；被跳到的那处画一圈 2px `--accent` 焦点框（约 0.3s 过渡）。
 - 命令 id：`document.change-prev`、`document.change-next`、`document.changes-seen`，作用域 `global`，
@@ -106,7 +117,8 @@ Alex 2027-01-01 选定方案 A，并要求改进 eink；第二版 eink 经 Alex 
 
 ### 7.4 标签与 modeline
 
-- 空心圈：8×8，1.6px `--accent` 描边，透明填充，排在文件名之前（pin 图标之后）；eink 下为黑描边。
+- 空心圈：8×8，1.5px `--accent` 描边，透明填充，排在文件名之前（pin 图标之后）；eink 下为黑描边。
+  线宽由原型的 1.6px 改为 1.5px：`docs/specs/design-tokens-v1.md` 的 eink 规则⑧ 把 1.4 / 1.6px 这类亚像素线宽留给 eink 强调档，非 eink 主题不得声明（restyle-eink 场景机器判定）；1.5px 在 2x 屏上恰是 3 个设备像素，观感与 1.6px 无差。描边用 inset 阴影画，不占布局。
 - 与 dirty 实心点（6×6 `--pending`）形状不同，不靠颜色区分。
 - modeline 右段：「N 处改动」，字色 `--accent`，排在模式名之前。
 

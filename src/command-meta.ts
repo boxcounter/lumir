@@ -83,6 +83,9 @@ export const COMMAND_META: Record<CommandId, CommandMeta> = {
   // 保存全部（change add-acceptance-installed-app-pause）：菜单 / 验收通道的鼠标与脚本入口，
   // 默认不绑键（见 keys.ts 的 KEYLESS_COMMAND_IDS）。别名写成自然短语，便于在键位面板里查。
   "document.save-all": { labelKey: "D1048", aliases: ["save all"] },
+  "document.change-prev": { labelKey: "D1563", aliases: ["previous change", "prev change"] },
+  "document.change-next": { labelKey: "D1564", aliases: ["next change"] },
+  "document.changes-seen": { labelKey: "D1565", aliases: ["mark as seen", "changes seen", "seen"] },
   "link.follow": { labelKey: "D632", aliases: ["follow link", "open link"] },
   "link.actions": { labelKey: "D1180", aliases: ["link menu", "link actions", "copy link"] },
   // change unify-document-navigation-dec06：当前标签的 Back / Forward（Cmd-[ / Cmd-]）。

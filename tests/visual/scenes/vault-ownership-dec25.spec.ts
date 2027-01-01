@@ -482,7 +482,10 @@ async function fireChange(page: Page): Promise<void> {
     { path: TARGET },
   );
 }
-const bodyText = (page: Page) => page.locator(".cm-content").evaluate((el) => el.textContent);
+// 读**文档**而不是 contentDOM 的 textContent：外部重载后的改动标记把删除行以原文 widget 画进 contentDOM
+// （change add-external-change-marks-jan01），textContent 因此含旧内容；判据要的是编辑器里的文档字节。
+const bodyText = (page: Page) =>
+  page.locator(".cm-content").evaluate((el) => (el as unknown as { cmTile: { root: { view: { state: { doc: { toString(): string } } } } } }).cmTile.root.view.state.doc.toString());
 
 test("外部读取依次返回：最终是较新的内容", async ({ page }) => {
   await start(page);

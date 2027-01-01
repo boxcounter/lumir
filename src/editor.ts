@@ -53,6 +53,20 @@ import { gutterMenuTargetField, setGutterMenuTarget } from "./gutter-menu-mark";
 import { detectFrontmatter, firstBodyLineStart, frontmatterBlockField, normalizeFrontmatterCaret } from "./preview/frontmatter";
 import { appRewrite, trustedLoad } from "./editor-annotations";
 import { allowSessionChange } from "./change-filter";
+import {
+  CHANGE_MARK_LIMIT_BYTES,
+  changeMarksField,
+  changeBaselineOf,
+  changeMarkCount,
+  changeMarks,
+  clearChangeBaseline,
+  hasChangeBaseline,
+  jumpToChange,
+  markChangesSeen,
+  setChangeBaseline,
+  unseenChangeSessions,
+  withinChangeMarkLimit,
+} from "./change-marks";
 import { mathSpansInWindow } from "./preview/math-lex";
 import type { MathSpan } from "./preview/math-lex";
 import { isMermaidFence } from "./preview/block-nodes";
@@ -130,6 +144,7 @@ import { fsFileMtime } from "./ipc";
 import {
   attachmentDirOf,
   imagePasteItemIndex,
+  hasImagePasteItem,
   paragraphContext,
   pastedImageInsertion,
   semanticNameTask,
@@ -1981,6 +1996,26 @@ export interface EditorHandle {
    */
   reloadSession(session: EditorSession, doc: string, path: string | undefined, requestId?: number, deferReady?: boolean): void;
   /**
+   * 外部改动的自动重载（change add-external-change-marks-jan01 design §1）：与 `reloadSession` 同一条装载，
+   * 另在替换前把当时的文档留作比较基准（已有基准则不动；文档或基准超上限则不建并清掉既有基准）。
+   * 返回重载后是否有标记——调用方据此决定改动条替代「已自动重载」提示，还是照旧提示。
+   * 后台会话（非前台）在有标记时记一次「有未看的改动」（标签空心圈，design §6）。
+   */
+  reloadSessionExternally(session: EditorSession, doc: string, path: string, requestId?: number): boolean;
+  /** 会话的改动处数（没有标记为 0）。 */
+  changeMarkCount(session: EditorSession): number;
+  /** 会话是否有「未看的改动」（后台被外部改动、还没成为过前台）。 */
+  hasUnseenChanges(session: EditorSession): boolean;
+  /** 前台会话的改动跳转 / 看过了（命令 `document.change-prev` / `-next` / `document.changes-seen`）；无标记时空动作。 */
+  jumpToChange(direction: 1 | -1): boolean;
+  markChangesSeen(): boolean;
+  /** 清掉某会话的基准（外部删除）。 */
+  clearChangeMarks(session: EditorSession): void;
+  /** 注入「有改动标记时尝试编辑」通知口（每段有标记期间一次）。 */
+  setChangeMarkEditGuard(guard: ((session: EditorSession) => void) | null): void;
+  /** 标记状态变化的订阅（改动处数 / 未看标志变了）：装配层据此重绘 modeline 与标签条。 */
+  onChangeMarks(listener: (session: EditorSession) => void): () => void;
+  /**
    * 对一个会话应用一组**文本改写点**（change add-semantic-image-naming，design §5.3）：异步改名
    * 完成时，dirty 文档的内存文本里可能还有指向旧名的引用（刚粘贴、尚未保存的引用只存在于内存）。
    * 按编辑事务应用 ⇒ 保留撤销栈与未保存内容；选区由 CM 映射。后台会话同样支持（只换代它的
@@ -2522,6 +2557,13 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
    *  save-controller 原先往 view 上 appendConfig 一个 updateListener 的写法
    *（那条路径由 M149 收编——扩展追加只作用于当时那一个 state，新建会话会漏掉它）。 */
   const docChangedListeners = new Set<() => void>();
+  /** 改动标记状态变化的订阅者（modeline 读数 / 标签空心圈，change add-external-change-marks-jan01）。 */
+  const changeMarkListeners = new Set<(session: EditorSession) => void>();
+  /** reloadSession 正被外部改动的自动重载调用（保留基准）；其余装载一律清除基准。 */
+  let externalReloadInFlight = false;
+  function notifyChangeMarks(session: EditorSession): void {
+    changeMarkListeners.forEach((listener) => listener(session));
+  }
   // 装载事务的注解住在叶子模块（frontmatter 光标过滤器也要读它，见 src/editor-annotations.ts）。
 
   // ---------------------------------------------------------------------------
@@ -3077,6 +3119,10 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         // 前台会话的 state 回写（M149）：装配层与保存链路都按会话读文档全文与选区，
         // 会话对象因此必须始终持有最新那一份（setState 不触发本监听，激活时另写）。
         active.state = update.state;
+        // 改动标记状态变了（改动条按钮 / 命令 / 差异归零）：通知装配层重绘 modeline 与标签条。
+        if (update.startState.field(changeMarksField, false) !== update.state.field(changeMarksField, false)) {
+          notifyChangeMarks(active);
+        }
         if (update.docChanged) {
           updateDirty(update.state.doc.toString() !== active.cleanDoc);
           docChangedListeners.forEach((listener) => listener());
@@ -3092,6 +3138,17 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       // 走 DOM 事件层而不是 keymap 的 ⌘V：⌘V 还有菜单路径（M131 菜单命令事件），事件层两条都罩。
       EditorView.domEventHandlers({
         paste: (event, view) => {
+          // 有改动标记时只读（change add-external-change-marks-jan01 design §2）：图片粘贴 MUST 在落盘之前拒收。
+          // 图片通道的判据只看会话的 editable，而改动标记的只读走 facet、不改 editable——不在这里先挡，
+          // `fs_write_attachment` 会先把图片写进 vault，插入事务再被事务层兜底拒掉，留下孤儿附件（评审 F3）。
+          // 只读提示由 contentDOM 的 paste 探针给出（同一句、每段一次）。
+          if (hasChangeBaseline(view.state)) {
+            const items = event.clipboardData?.items;
+            if (items !== undefined && items !== null && hasImagePasteItem(items)) {
+              event.preventDefault();
+              return true;
+            }
+          }
           if (pasteImagePort !== null) {
             const items = event.clipboardData?.items;
             if (items !== undefined && items !== null) {
@@ -3181,6 +3238,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       const pasteDoc = view.state.doc;
       const pasteRange = view.state.selection.main;
       const namingEnabled = port.semanticNaming?.() ?? false;
+      // 第二道：落盘前再判一次只读（改动标记在场 / 会话已不可编辑）——任何绕过 paste 处理器的调用也不落盘。
+      if (view.state.readOnly) return;
       const written = await writePastedImage(port, attachmentDirOf(notePath), blob);
       // 落盘期间前台会话可能已换（切标签 / 关标签）：换过就不插——插进别的文档比不插更糟。
       // 图片本身已落盘（内容寻址，重贴即去重命中），不构成「半截状态」。
@@ -3360,6 +3419,9 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         // 范围经 setLineHighlight 效果设置 / 清除。同样装在模式无关的基础层，md / code 与只读
         // 会话都生效；生命周期（计时 / 替换 / 切标签 / 关闭会话）归本模块的会话内核。
         lineHighlightExtension,
+        // 外部改动标记（change add-external-change-marks-jan01）：基准 / 差异 / 只读 / 改动条随会话 state 走，
+        // md 与 code 模式共用；装在模式无关层，模式热切换不重建它（基准因此跨模式重配保留）。
+        changeMarks(),
         modeCompartment.of(modeExtensions(mode, path, editable, structuralReadOnly)),
         // 基础层（changeFilter + updateListener）：绑实例闭包，收进模块级共享的 baseCompartment，
         // 由 adoptSession 用目标实例的闭包重配（见 baseExtensions / rebindEffects 的 P1-1 说明）。
@@ -3505,6 +3567,29 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
   });
   view.contentDOM.addEventListener("paste", () => reportExternalEditAttempt());
   view.contentDOM.addEventListener("drop", () => reportExternalEditAttempt());
+
+  // 有改动标记时的「编辑尝试」探针（change add-external-change-marks-jan01 design §2）：与上面外部只读会话
+  // 的探针同一形态——只读由 change-marks 的 facet 与 changeFilter 决定，这里只报「发生了一次编辑尝试」。
+  // 去重按「一段有标记期间」：记住提示时的基准对象，基准换了（看过了之后再被改）即是新的一段。
+  let changeMarkEditGuard: ((session: EditorSession) => void) | null = null;
+  const changeMarkHinted = new WeakMap<EditorSession, unknown>();
+  function reportChangeMarkEditAttempt(): void {
+    if (changeMarkEditGuard === null) return;
+    const session = active;
+    if (!isDocSession(session)) return;
+    const baseline = changeBaselineOf(view.state);
+    if (baseline === null || changeMarkHinted.get(session) === baseline) return;
+    changeMarkHinted.set(session, baseline);
+    changeMarkEditGuard(session);
+  }
+  view.contentDOM.addEventListener("keydown", (event) => {
+    const typing = event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey;
+    const editing = event.key === "Enter" || event.key === "Backspace" || event.key === "Delete";
+    if (typing || editing) reportChangeMarkEditAttempt();
+  });
+  view.contentDOM.addEventListener("paste", () => reportChangeMarkEditAttempt());
+  view.contentDOM.addEventListener("drop", () => reportChangeMarkEditAttempt());
+  view.contentDOM.addEventListener("compositionstart", () => reportChangeMarkEditAttempt());
 
   // 统一键位层（keys.ts）的编辑器侧命令实现：每条只读 view 当前状态并自行 dispatch。
   // 全部返回 void——命中即已消费，分发器统一吞掉默认行为（命中但无事可做，例如历史
@@ -3796,6 +3881,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     active = session;
     syncProjection();
     readyPath = session.path;
+    // 成为前台即「看到了」：标签空心圈消失（正文标记保留到「看过了」，design §6）。
+    if (unseenChangeSessions.delete(session)) notifyChangeMarks(session);
     // 壳态（内容未装载）不取 mtime：那是每标签一次的 IPC，而壳的正文本来就没有可标注的
     // doc-meta（M283）；装载时 `reloadSession` 会补上，随后前台重建装饰时缓存已就位。
     // 图片会话同样不取：它没有正文装饰，字节装载走查看面（装配层）。
@@ -4095,6 +4182,18 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       // 图片会话没有可装载的文本：字节装载走查看面（装配层），MUST NOT 经本条把一份
       // 「空文本」装进图片会话——那会把它变成一份可被 ⌘S 写回的空文档（design §1.2 的红线）。
       if (!isDocSession(session)) return;
+      // 改动标记（change add-external-change-marks-jan01 design §1）：只有外部改动的自动重载
+      // （reloadSessionExternally）保留基准；打开别的文件、恢复备份、放弃我的修改、应用自己的改写
+      // （改名对账后的磁盘重载）都不是「外部改动」，一律清除，否则它们会以差异的形式出现在正文里。
+      if (!externalReloadInFlight) {
+        const marked = session === active ? view.state : session.state;
+        if (hasChangeBaseline(marked)) {
+          if (session === active) view.dispatch({ effects: clearChangeBaseline.of(null) });
+          else session.state = session.state.update({ effects: clearChangeBaseline.of(null) }).state;
+          unseenChangeSessions.delete(session);
+          notifyChangeMarks(session);
+        }
+      }
       const mode = modeForPath(path, defaultMode);
       // 可编辑性按文件类（与 mode 正交，唯一判据 isEditablePath）：path 一换就要一起改，
       // 否则会话会停在上一份文件的编辑性上。无路径（防御性：空工作区占位会话）恒不可编辑，
@@ -4168,6 +4267,58 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       emitReady("decoration-ready");
       emitReady("frontmatter-ready");
       schedulePaint(serial);
+    },
+    reloadSessionExternally(session: EditorSession, doc: string, path: string, requestId?: number) {
+      if (!isDocSession(session)) return false;
+      const before = session === active ? view.state : session.state;
+      const previous = before.doc;
+      // 上限（design §3）：重载前后任一份超上限就不建基准；已有基准时一并清掉（基准本身在上限内，但
+      // 对超限文档算差异会越过性能合同）。
+      const limited = !withinChangeMarkLimit(doc) || previous.length > CHANGE_MARK_LIMIT_BYTES ||
+        !withinChangeMarkLimit(previous.toString());
+      const effect = limited ? clearChangeBaseline.of(null) : setChangeBaseline.of(previous);
+      // 基准先落进 state（装载事务之前），随后的装载事务按它算差异。
+      if (session === active) view.dispatch({ effects: effect });
+      else session.state = session.state.update({ effects: effect }).state;
+      externalReloadInFlight = true;
+      try {
+        this.reloadSession(session, doc, path, requestId);
+      } finally {
+        externalReloadInFlight = false;
+      }
+      const state = session === active ? view.state : session.state;
+      const marked = hasChangeBaseline(state);
+      if (marked && session !== active) unseenChangeSessions.add(session);
+      if (!marked) unseenChangeSessions.delete(session);
+      notifyChangeMarks(session);
+      return marked;
+    },
+    changeMarkCount(session: EditorSession) {
+      if (!isDocSession(session)) return 0;
+      return changeMarkCount(session === active ? view.state : session.state);
+    },
+    hasUnseenChanges: (session: EditorSession) => unseenChangeSessions.has(session),
+    jumpToChange: (direction: 1 | -1) => isDocSession(active) && jumpToChange(view, direction),
+    markChangesSeen() {
+      if (!isDocSession(active) || !markChangesSeen(view)) return false;
+      notifyChangeMarks(active);
+      return true;
+    },
+    clearChangeMarks(session: EditorSession) {
+      if (!isDocSession(session)) return;
+      const state = session === active ? view.state : session.state;
+      if (!hasChangeBaseline(state)) return;
+      if (session === active) view.dispatch({ effects: clearChangeBaseline.of(null) });
+      else session.state = session.state.update({ effects: clearChangeBaseline.of(null) }).state;
+      unseenChangeSessions.delete(session);
+      notifyChangeMarks(session);
+    },
+    setChangeMarkEditGuard(guard) {
+      changeMarkEditGuard = guard;
+    },
+    onChangeMarks(listener) {
+      changeMarkListeners.add(listener);
+      return () => changeMarkListeners.delete(listener);
     },
     applySessionChanges(session, changes) {
       if (!sessions.includes(session) || changes.length === 0) return false;

@@ -1398,3 +1398,56 @@ test("prepareDiscard 后键入不排期；restoreBackupProtection 立即补备�
     mock.timers.reset();
   }
 });
+
+// change add-external-change-marks-jan01 的 watch 分流接线（design §1 / spec「外部改动的比较基准」）。
+test("外部改动标记：clean 走带基准的外部重载、基准取重载前内容；有标记时改动条替代 D50；无标记照旧提示", async () => {
+  const rig = createRig();
+  let disk = { revision: "rev-2", content: "# 磁盘版" };
+  rig.backend.handle("fs_read_snapshot", () => disk);
+  rig.editor.open("a.md", "# A");
+  rig.controller.noteOpened("a.md", "rev-1");
+
+  rig.editor.markOnExternalReload = true;
+  rig.controller.handleExternalChange("a.md", "modified");
+  await flush();
+  assert.deepEqual(rig.editor.externalReloads, [{ path: "a.md", content: "# 磁盘版", baseline: "# A" }]);
+  assert.equal(rig.toasts.texts().some((text) => text.includes("已自动重载")), false, "有标记：改动条替代提示，两者不同时出现");
+
+  // 超上限 / 改回去等「重载后无标记」：照旧提示
+  rig.editor.markOnExternalReload = false;
+  disk = { revision: "rev-3", content: "# 磁盘又改" };
+  rig.controller.handleExternalChange("a.md", "modified");
+  await flush();
+  assert.equal(rig.editor.externalReloads.length, 2);
+  assert.ok(rig.toasts.texts().some((text) => text.includes("已自动重载")));
+});
+
+test("外部改动标记：自身写盘回声 / dirty / 放弃我的修改都不建基准；外部删除丢弃基准", async () => {
+  const rig = createRig();
+  let disk = { revision: "rev-1", content: "# A" };
+  rig.backend.handle("fs_read_snapshot", () => disk);
+  rig.editor.open("a.md", "# A");
+  rig.controller.noteOpened("a.md", "rev-1");
+
+  // 回声：磁盘 revision 与已知基准一致
+  rig.controller.handleExternalChange("a.md", "modified");
+  await flush();
+  assert.equal(rig.editor.externalReloads.length, 0, "自己保存的回声 MUST NOT 建立基准");
+
+  // dirty：sticky 提示，不建基准
+  disk = { revision: "rev-2", content: "# 磁盘版" };
+  rig.editor.edit("a.md", "# 我的修改");
+  rig.controller.handleExternalChange("a.md", "modified");
+  await flush();
+  assert.equal(rig.editor.externalReloads.length, 0, "有未保存修改：维持现状，不建基准");
+  // 点「重载（放弃我的修改）」：走普通重载，不是外部改动的自动重载
+  rig.toasts.live().at(-1)!.actions[0].run();
+  await flush();
+  assert.equal(rig.editor.externalReloads.length, 0);
+  assert.equal(rig.editor.reloads.at(-1)?.content, "# 磁盘版");
+
+  rig.controller.handleExternalChange("a.md", "deleted");
+  await flush();
+  assert.deepEqual(rig.editor.clearedMarks, ["a.md"], "外部删除：基准丢弃");
+  stopTimers(rig);
+});

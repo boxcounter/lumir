@@ -147,7 +147,9 @@ test("watch 外部修改（未 dirty）：自动重载并提示", async ({ page 
   await fireFsEvent(page, [{ kind: "modified", path: "README.md", entry_kind: "file" }]);
 
   await expect(content).toContainText("External version");
-  await expect(page.locator(".lumir-toast", { hasText: "已自动重载" })).toBeVisible();
+  // change add-external-change-marks-jan01：有改动标记时改动条替代「已自动重载」提示（两者 MUST NOT 同时出现）。
+  await expect(page.locator(".lumir-chg-bar")).toBeVisible();
+  await expect(page.locator(".lumir-toast", { hasText: "已自动重载" })).toHaveCount(0);
   await expectActiveDirty(page, false);
 });
 

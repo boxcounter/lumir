@@ -38,6 +38,9 @@
   --ok-tint: #e9f4ec;
   --danger: #bf4438;
   --danger-tint: #f9ecea;
+  /* 外部改动标记的行内改动字（change add-external-change-marks-jan01 design §7.2）：原型 color-mix 折算的定值。 */
+  --diff-ins-strong: #c9e4d2;
+  --diff-del-strong: #f0cdc9;
   --code-bg: #f2f1ec;
   --tk-k: #3a5fcd;
   --tk-s: #2c7a4d;
@@ -78,6 +81,8 @@
   --ok-tint: rgba(124, 192, 147, 0.13);
   --danger: #e08a80;
   --danger-tint: rgba(224, 138, 128, 0.13);
+  --diff-ins-strong: rgba(124, 192, 147, 0.26);
+  --diff-del-strong: rgba(224, 138, 128, 0.24);
   --code-bg: rgba(255, 255, 255, 0.05);
   --tk-k: #8ba3ef;
   --tk-s: #7cc093;
@@ -129,6 +134,9 @@
   --ok-tint: transparent;
   --danger: #000000;
   --danger-tint: transparent;
+  /* eink 不用底色区分新旧（design §7.3：四条线索），两档强调底色取透明。 */
+  --diff-ins-strong: transparent;
+  --diff-del-strong: transparent;
   --code-bg: #f0f0f0;
   --tk-k: #000000;
   --tk-s: #000000;
@@ -4554,3 +4562,128 @@ body {
   outline: none;
   outline-offset: 0;
 }
+
+/* ─── 外部改动标记（change add-external-change-marks-jan01；原型 design/prototypes/external-change-diff-jan01.html 方案 A）─── */
+/* 改动条（design §7.1）：CM 顶部 panel，正文滚动时保持可见。 */
+.cm-editor .cm-panels.cm-panels-top:has(> .lumir-chg-bar:only-child) { border-bottom: none; background: var(--content-bg); }
+.lumir-chg-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 0 12px 0 16px;
+  background: var(--accent-tint);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-sans);
+  font-size: var(--fs-ui-s);
+  color: var(--text);
+}
+:root[data-theme="eink"] .lumir-chg-bar { background: var(--content-bg); border-bottom-width: 1.4px; }
+.lumir-chg-bar-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lumir-chg-bar-count { font-weight: var(--fw-semibold); color: var(--text); }
+.lumir-chg-bar-sub { color: var(--text-2); }
+.lumir-chg-bar-actions { display: flex; flex: none; align-items: center; gap: 6px; }
+.lumir-chg-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r5);
+  background: var(--content-bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta);
+  cursor: pointer;
+}
+.lumir-chg-bar-btn:hover { background: var(--sel); }
+.lumir-chg-bar-btn.lumir-chg-seen { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-fill-text); }
+.lumir-chg-bar-btn.lumir-chg-seen:hover { background: var(--accent-fill); }
+
+/* 正文标记（design §7.2）：新加行与整块的底色画在 CM 的底层 layer（文字与选区之下），行盒本身不加背景、
+   不改几何；layer 的矩形已左右外扩 8px（src/change-marks.ts 的 BAND_OUTSET）。 */
+.lumir-chg-layer .lumir-chg-band { border-radius: var(--r4); }
+.lumir-chg-focus-layer .lumir-chg-block-bar { background: var(--ok); border-radius: 2px; pointer-events: none; }
+:root[data-theme="eink"] .lumir-chg-focus-layer .lumir-chg-block-bar { background: #000000; border-radius: 0; width: 4px !important; }
+.lumir-chg-layer .lumir-chg-band-ins,
+.lumir-chg-layer .lumir-chg-band-block { background: var(--ok-tint); }
+.cm-line .lumir-chg-ins-strong { background: var(--diff-ins-strong); border-radius: 2px; }
+/* 删除行：按原文（源码字符）显示；widget 左右外扩 8px 与新加行对齐。 */
+.cm-content .lumir-chg-del-block { margin: 0 -8px; padding: 0 8px; border-radius: var(--r4); background: var(--danger-tint); }
+.lumir-chg-del {
+  position: relative;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  text-decoration: line-through;
+  text-decoration-color: rgb(from var(--danger) r g b / 0.7);
+  user-select: none;
+}
+.lumir-chg-del .lumir-chg-del-strong { background: var(--diff-del-strong); border-radius: 2px; }
+/* 跳转焦点框：2px --accent，外偏移 3px，圆角 --r5（文字之上的 layer，只有描边不遮字）。 */
+.lumir-chg-focus-layer .lumir-chg-focus-ring {
+  box-sizing: border-box;
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: var(--r5);
+  pointer-events: none;
+  animation: lumir-chg-focus-in 0.3s var(--ease-standard);
+}
+@keyframes lumir-chg-focus-in { from { outline-color: transparent; } to { outline-color: var(--accent); } }
+@media (prefers-reduced-motion: reduce) { .lumir-chg-focus-layer .lumir-chg-focus-ring { animation: none; } }
+
+/* eink（design §7.3）：不用颜色，四条线索——行首符号、左边线、字色、行内改动字的画法。无底色、无圆角；
+   左边线用 inset 阴影 / 背景画出，不推动文字。 */
+:root[data-theme="eink"] .lumir-chg-layer .lumir-chg-band { border-radius: 0; background: none; box-shadow: inset 4px 0 0 #000000; }
+:root[data-theme="eink"] .cm-line.lumir-chg-ins { position: relative; }
+:root[data-theme="eink"] .cm-line.lumir-chg-ins::before {
+  content: "+";
+  position: absolute;
+  left: -22px;
+  top: 0;
+  width: 14px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: #000000;
+}
+:root[data-theme="eink"] .cm-line .lumir-chg-ins-strong { background: none; border-radius: 0; font-weight: 650; text-decoration: underline 2.5px #000000; text-underline-offset: 4px; }
+:root[data-theme="eink"] .cm-content .lumir-chg-del-block {
+  border-radius: 0;
+  background: repeating-linear-gradient(to bottom, #6e6e6e 0 4px, transparent 4px 7px) left top / 2px 100% no-repeat;
+}
+:root[data-theme="eink"] .lumir-chg-del { color: #6e6e6e; text-decoration: line-through 1px #6e6e6e; }
+:root[data-theme="eink"] .lumir-chg-del::before {
+  content: "\2212";
+  position: absolute;
+  left: -22px;
+  top: 0;
+  width: 14px;
+  text-align: center;
+  font-family: var(--font-mono);
+  color: #6e6e6e;
+  text-decoration: none;
+}
+:root[data-theme="eink"] .lumir-chg-del .lumir-chg-del-strong { background: none; color: #6e6e6e; text-decoration: line-through 2.5px #000000; }
+
+/* 标签的未看改动圈（design §7.4）：8×8、1.6px --accent 描边、透明填充；与 dirty 实心点（6×6）形状不同。 */
+.tab-unseen {
+  flex: none;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  /* 描边 1.5px（design §7.4 写的是 1.6px）：非 eink 主题不声明 1.4 / 1.6px 这类亚像素线宽（eink 规则⑧，
+     restyle-eink 场景判红），1.5px 在 2x 屏上恰是 3 个设备像素。用 inset 阴影画：border 宽度会被吸附到设备像素。 */
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  background: transparent;
+}
+/* 收缩下限（multi-tabs delta）：每叠加一枚圈 +13px（8 + gap 5）。圈只出现在干净的非前台标签上。 */
+.tab.is-unseen:not(.is-dirty):not(.is-pinned) { min-width: calc(56px + 2.5em); }
+.tab.is-unseen.is-pinned:not(.is-dirty) { min-width: calc(71px + 2.5em); }
+
+/* modeline 右段的「N 处改动」（design §7.4）。 */
+.modeline-changes { flex: none; margin-inline-end: var(--sp-6); color: var(--accent); }
+.modeline-changes[hidden] { display: none; }
