@@ -38,6 +38,9 @@ on:
       # backlog 出口门禁（M692）：判据实现与判据自测自身的改动同样要触发 docs-check。
       - "scripts/backlog-check.mjs"
       - "scripts/backlog-check.test.mjs"
+      # 人工步骤段门禁（change add-preflight-human-steps-jan01）：判据与自测的改动同样要触发。
+      - "scripts/human-steps-check.mjs"
+      - "scripts/human-steps-check.test.mjs"
       # openspec 判据实现：链接可达性、归档对账、归档修链包装器及其中两处 node:test 自测。
       # 只改这些判据实现的 PR 也必须触发本 job，否则判据退化可以无门禁合入（M789）。
       - "scripts/openspec-links.sh"
@@ -89,6 +92,8 @@ on:
       - "scripts/docs-check.sh"
       - "scripts/backlog-check.mjs"
       - "scripts/backlog-check.test.mjs"
+      - "scripts/human-steps-check.mjs"
+      - "scripts/human-steps-check.test.mjs"
       - "scripts/openspec-links.sh"
       - "scripts/openspec-archive-check.mjs"
       - "scripts/openspec-archive-check.test.mjs"

@@ -15,3 +15,11 @@
 - [ ] 2.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
       `docs/process/openspec-workflow.md`「状态分列」）implemented / released / machine PASS /
       native PASS / archived；失败项按「失败与 finding 归类」四类归因，不混算。
+
+## 人工步骤
+
+> 含真机类任务时必填（判据见 `docs/process/openspec-workflow.md`「人工步骤」节）。开工时跑
+> `node scripts/acceptance/preflight-human-steps.mjs --tasks <本文件>`，按读数填写；H 项与「无」二选一，删掉不用的那行。
+
+- [ ] H1 <要人做的一件事>。时点：<开工即申请 | Alex 在场时 | 发布前>。对应 <任务号>
+- 无：<理由，例如「只改脚本与文档，不碰桌面」>

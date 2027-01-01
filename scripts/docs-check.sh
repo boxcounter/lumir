@@ -47,6 +47,9 @@
 #  11. lumir skill 评测的确定性部分（change add-lumir-skill-eval）：题集生成器 `--check`（题集与真源一致、每个
 #      未豁免 capability 3–4 题、手写占比 ≤ 30%、信息卫生）与 `node --test scripts/skill-eval/*.test.mjs`（判分器 / 生成器 /
 #      汇总器 / 编排自测）。真实 provider 的评测不挂这里，也不进 gate / CI（非确定）。
+#  12. 人工步骤段：活跃 change 的 tasks.md 含真机类任务时必须有「## 人工步骤」段，且每项有时点（实现与判据在
+#      scripts/human-steps-check.mjs，口径见 docs/process/openspec-workflow.md「人工步骤」节）；判据自测
+#      `node --test scripts/human-steps-check.test.mjs` 同址同跑。
 # 输出：失败时逐条打印问题（CI 上同时是 ::error:: 注解）并以 1 退出。
 #
 # 注意：OpenSpec 的 **结构 / 制品完整性** 校验不在这里——权威实现是 `openspec validate --all
@@ -232,6 +235,15 @@ else
     echo "::error::lumir skill 评测自测失败（node --test scripts/skill-eval/*.test.mjs）"
     fail=1
   fi
+  # 人工步骤段（第 12 条）与判据自测。
+  if ! node scripts/human-steps-check.mjs; then
+    echo "::error::人工步骤段缺失或格式不对（实现 scripts/human-steps-check.mjs）"
+    fail=1
+  fi
+  if ! node --test scripts/human-steps-check.test.mjs; then
+    echo "::error::人工步骤判据自测失败（node --test scripts/human-steps-check.test.mjs）"
+    fail=1
+  fi
 fi
 
 if [ "$fail" -ne 0 ]; then
@@ -239,4 +251,4 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-echo "docs-check: PASS（ADR ${#files[@]} 份结构合法 + README 索引双向一致 + OpenSpec 相对链接可达（含相对链接判据与归档修链包装器自测）+ 归档对账无静默丢段 + 归档队列齐备 + 验收场景契约与覆盖表一致 + backlog 出口合规（含判据自测）+ 验收套件语法与自测通过 + 视觉 spec Guards 声明可解析（含判据自测）+ lumir Skill 正文与生成输出一致且 capability 全覆盖（含生成器自测））"
+echo "docs-check: PASS（ADR ${#files[@]} 份结构合法 + README 索引双向一致 + OpenSpec 相对链接可达（含相对链接判据与归档修链包装器自测）+ 归档对账无静默丢段 + 归档队列齐备 + 验收场景契约与覆盖表一致 + backlog 出口合规（含判据自测）+ 验收套件语法与自测通过 + 视觉 spec Guards 声明可解析（含判据自测）+ lumir Skill 正文与生成输出一致且 capability 全覆盖（含生成器自测）+ 人工步骤段齐备（含判据自测））"

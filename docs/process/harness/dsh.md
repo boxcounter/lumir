@@ -76,6 +76,24 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
   口径与跑道推导见 [scripts/acceptance/README.md](../../../scripts/acceptance/README.md)「输入投递」节。
   驱动 `bin.mjs info` 报告驱动名与 `dsh --version`，起跑时与清单比对（不一致拒跑）。
 
+## 授权预检的适配（change add-preflight-human-steps-jan01）
+
+开工预检 `scripts/acceptance/preflight-human-steps.mjs` 在 DSH 下由 `scripts/acceptance/drivers/dsh/consent.mjs` 回答「某程序批过没有」。
+主干只认能力端口（`scripts/acceptance/lib/consent-port.mjs`），下面是 DSH 专有的细节。
+
+- **认领条件**：环境里有 `DSH_HOME` 或 `DSH_SESSION_ID`。
+- **读哪个文件**：`<DSH_HOME>/storages/cua_permissions_<hash>.json`（`DSH_HOME` 缺省 `~/.dsh`），恰好一份才读；只读，不写、不改。
+  文件是 DSH 存储单元：`{ unit: { name, version: 1 }, global: { migrated, applications }, tables }`。
+  `applications.<id> = { attributes?: { "cua.id": [...] }, revoked, always?, alwaysDeny?, sessions: { <会话 id>: { identity, decision: allow|deny|ask, revision } } }`。
+  出处：DSH 包内 `dsh-cua/src/permission-store.ts`（zod schema）与 `dsh-storage-json/src/format.ts`（单元头）。
+- **身份规则**：有包标识（`.app` 内程序，读 `Contents/Info.plist` 的 `CFBundleIdentifier`）时 `id = sha256("macos:bundle-id:" + 包标识)`；
+  否则 `id = sha256("macos:executable-path:" + 解析软链后的路径)`。与 DSH 原生侧 `ApplicationAuthorization.swift` 的 `record()` 同一公式，单测钉住两个样本哈希。
+- **分组与判定**：按 `attributes["cua.id"]` 传递连组（与 `dsh-cua/src/application-identity.ts` 的 `matchingApplications` 同逻辑）；
+  组内有 `alwaysDeny` 即「已拒绝」，有 `always` 即「总是允许」，其他会话有 `allow` 即「仅某会话」，都没有即「未批」。
+- **认不出当前会话**：会话决定按协作树根 agent 的会话 id 记（`application-access.ts` 的 `consentSession`），shell 里的 `DSH_SESSION_ID` 是另一种 id。
+  所以适配从不报「本会话允许」，「某会话允许」一律报「仅某会话」。
+- **读不懂即未知**：文件缺失、多于一份、JSON 坏、单元头不对、版本不是 1、结构不认识、算不出身份，一律报「未知」，绝不报「已批」。
+
 ## 升级后必做
 
 **先判入口，再判是否需要独占。** 版本不符说明实测记录到期，不说明工具失效。第 1 项针对原独立驱动，只能在已获准运行它的环境执行。
@@ -93,7 +111,8 @@ DSH 升级（`dsh --version` 变了）后依次做，缺一项都不算升级完
 2. **子代理路由守卫**：升级后拿一个 `minimax-cn` 主会话派一次**不带路由**的子代理，看到「补写路由」的拒绝才算守卫还在
    （守卫依赖 `ctx.subagents.startActivation` 的方法名与 `agentOptions` 的「未传即继承」语义，细节见下文「路由守卫（本机插件）」）。
 3. **其余已知的版本敏感点**：沙箱档位观察（「沙箱档位与提权」节）里与版本相关的结论需要时复测；
-   能力入口的 profile manifest 与 bridge 路径（「computer use 能力入口」节）确认仍成立。
+   能力入口的 profile manifest 与 bridge 路径（「computer use 能力入口」节）确认仍成立；
+   授权预检的适配（「授权预检的适配」节）按新版源码重核存储路径、schema、单元版本与身份公式，不符就改适配与单测，改好之前预检会报「未知」。
 
 ## 可用模型与分档
 

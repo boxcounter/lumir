@@ -22,6 +22,9 @@ node --test \
   scripts/acceptance/drivers/dsh/relay-host.test.mjs \
   scripts/acceptance/drivers/dsh/relay-bin.test.mjs \
   scripts/acceptance/drivers/dsh/relay-proxy.test.mjs \
+  scripts/acceptance/drivers/dsh/consent.test.mjs \
+  scripts/acceptance/preflight-human-steps.test.mjs \
+  scripts/acceptance/stage-test-build.test.mjs \
   scripts/acceptance/lib/display.test.mjs \
   scripts/acceptance/lib/drive.test.mjs \
   scripts/acceptance/lib/env-chmod.test.mjs \

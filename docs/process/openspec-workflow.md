@@ -163,6 +163,29 @@ node scripts/openspec-archive-check.mjs --archived <change-id>
 
 为什么单列一条：验收场景里的闸期望是写死在场景文件里的「当时的产品语义」，改闸语义时它们不会自己跟着变；而这类过期期望产生的红看起来正好像产品缺陷（安全类尤其吓人），归因成本远高于顺手回扫。与「新功能 mission 的 tasks 必须附带新增 / 更新验收场景一项」（AGENTS.md 真机验收套件节）分工：那条管**新增**场景，本条管**回扫既有**场景的过期期望——改闸 / 改语义时两条都要落。
 
+## 人工步骤：含真机类任务的 change 必须在 tasks.md 声明（2027-01-01）
+
+起因：夜间无人值守任务做完代码才去真机验收，测试版换了路径，应用访问授权弹框无人点、超时，场景拖到第二天。要人做的事必须在开工时就列出来。
+
+活跃 change 的 `tasks.md` 若有真机类任务（判据见下），MUST 含一段 `## 人工步骤`，段内每项一行：
+
+    - [ ] H<n> <要人做的一件事>。时点：<开工即申请 | Alex 在场时 | 发布前>。对应 <任务号>
+
+没有要人做的事时写一行 `- 无：<理由>`（例如「只用已批的测试版，预检 0 项」），与 H 项二选一。要操作的程序可在 H 项里写 `程序：<路径>`，开工预检会把它列为检查目标。
+段内容在开工时按预检读数填写：`node scripts/acceptance/preflight-human-steps.mjs --tasks <该 tasks.md>`（用法、状态与退出码见 [scripts/acceptance/README.md](../../scripts/acceptance/README.md)「单机无人值守验收」）。门禁只查段在不在、每项有没有时点，不查对不对。
+
+真机类任务的判据（只看任务行 `- [ ]` / `- [x]`，不看正文与引用块；段内 H 行不计）：
+
+- 含「真机」「computer use」「人工」「人肉」「Alex 在场」「系统设置」「授权框」之一；或
+- 含 `acceptance/run.mjs` 且同行没有 `--check` / `--list`；或
+- 含 `LUMIR_ACCEPTANCE_BUNDLE` 或 `tauri dev`。
+
+只写「新增验收场景」、`run.mjs --check`、`coverage.mjs` 的不算。已归档 change（`openspec/changes/archive/`）不查、不回溯。
+
+机器判据：`scripts/human-steps-check.mjs`（随 `scripts/docs-check.sh` 进本地 `gate.sh quick` 与 CI 的 docs-check.yml），报错形如 `::error file=<tasks.md>::…`；判据自测 `node --test scripts/human-steps-check.test.mjs` 同址同跑。
+
+已知边界：判据按中文关键词命中，换写法会漏；任务行没写关键词、实施中临时起真机的情形拦不住；系统级授权（通知权限、控制 Finder）常在实施中才暴露，预检也看不到——这些靠实施中补写本段。按 12 月归档数据试算，约七成功能 change 会命中，「无：理由」一行即可过。
+
 ## AI agent 的操作指令
 
 1. **起草**：在 `openspec/changes/<change-id>/` 下创建制品。change-id 用 kebab-case 动词短语（如 `add-perf-measurement-methodology`）。复制 `docs/process/templates/` 下的模板。有原型的 change，`design.md` 还须含「视觉保真」一节（见上）。

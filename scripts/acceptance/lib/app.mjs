@@ -18,6 +18,7 @@ import { CuError } from "./cu.mjs";
 import { envHome, envRelPath, exists, InfraError, log, mkdirp, readText, repoRoot, secondVaultDir, sleep, stripAnsi, vaultDir } from "./util.mjs";
 import { StepError } from "./drive.mjs";
 import { generateFixture } from "./generated-fixtures.mjs";
+import { assertStagedFingerprint } from "./test-build.mjs";
 
 /**
  * 验收副本的 bundle id（M622，Alex 2026-10-21 裁决的 B 方案）：构建期用 `tauri build --config`
@@ -1387,6 +1388,10 @@ export async function launchApp({ port = acceptPort(), timeoutMs = 300_000, logF
     // 每次起实例都核一遍身份（M622）：预检已经拦过一次，这里保证「实际被拉起的这份 .app」就是
     // 带验收 id 的那份——不留「预检过了、但环境变量中途指向别的产物」的缝。
     assertAcceptanceBundleIdentity({ appPath });
+    // 测试版固定身份（change add-preflight-human-steps-jan01）：从固定位置 .local/acceptance/test-build/ 起时，
+    // 重算构建指纹与 Lumir.app.fingerprint.json 比对，不一致即 InfraError（起跑预检退出码 2）——防「拷错了 / 之后被替换」。
+    // 不在固定位置的 .app 不受此闸管辖（返回 null）。
+    assertStagedFingerprint(appPath);
     // 隔离前置门（change fix-acceptance-bundle-main-binary-dec20）：先写本次 run 的隔离根，再核
     // 主程序是带隔离入口的真二进制、token 与本次 run 一致——**任何一次 LaunchServices 拉起之前**必须成立，否则判 INVALID
     // 且不发起拉起（拉起之后再查等于已经碰过真实配置）。
