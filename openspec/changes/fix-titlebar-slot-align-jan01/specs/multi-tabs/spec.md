@@ -7,7 +7,7 @@
 pane 化之前的呈现位置与几何逐像素不变**（位于标题栏内）；双 pane 时标题栏的标签区 SHALL
 左右分区为两槽——左槽承载左 pane 的标签条、右槽承载右 pane 的标签条，两槽分界 SHALL
 跟随分隔条（右槽左缘对齐分隔条 hairline，口径见 `ui-design-system` 的「应用骨架布局」），顶部恒为一条横带（MUST NOT 出现第二条横带）。
-双 pane 时标题栏右簇 SHALL 同步退让（产品标识块退 modeline、harness 开关钮隐藏；定义见
+双 pane 时标题栏右簇 SHALL 同步退让（harness 开关钮隐藏；产品标识块在 traffic 区，不退让；定义见
 `ui-design-system` 的「应用骨架布局」），单 pane 全量在场。标签 MUST NOT 出现在其所属 pane
 之外的标签条上。
 
