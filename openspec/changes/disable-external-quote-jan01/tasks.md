@@ -15,6 +15,10 @@
 - [x] 2.3 新真机场景 `scripts/acceptance/scenarios/1380-quote-disabled-external.md`（第二合成 vault 造外部文件，只写不跑，`run.mjs --check` PASS），重新生成 `COVERAGE.md`
 - [x] 2.4 回扫既有场景：`m345-quote-card` / `m687-semantic-selection` / `quick-open` / 230b 不断言「vault 外无钮」，无需改
 
+## 人工步骤
+
+- 无：本分支不起、不操作任何 Lumir 实例；2.3 / 4.3 的真机跑批由编排方合并后统一执行，沿用已批的测试版身份，不声明新程序。开工预检 `node scripts/acceptance/preflight-human-steps.mjs --tasks openspec/changes/disable-external-quote-jan01/tasks.md`（2027-01-01，集成树上补）读数：`PREFLIGHT RESULT 已批 0 · 仅某会话 0 · 未批 0 · 未知 0  退出码 0`
+
 ## 3. AI 入口
 
 - [x] 3.1 AI 入口：本 change 是编辑器选区上的鼠标手势的禁用态，不新增 / 修改 harness 工具、参数或模型可调用能力，按流程豁免；`harness` 已有 skill 索引，不改 `scripts/lumir-skill-capabilities.json` / `scripts/lumir-skill-exempt.json`；跑 `node scripts/gen-lumir-skill.mjs --check`
