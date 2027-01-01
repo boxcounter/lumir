@@ -106,6 +106,16 @@ test("⌘⇧N：新建失败时不抢焦点，错误行上屏，旧对话仍在"
   await expect(page.locator(".lumir-harness")).toContainText("NEWSESS-FAIL");
   await expect(page.locator(".lumir-harness")).toContainText("OLD-Q");
   await expect(page.locator(".lumir-hp-composer .cm-content")).not.toBeFocused();
+
+  // pane 收起时失败：打开 pane 这一步也 MUST NOT 抢焦点（装配层用 openHarnessPane(false)），焦点留在正文。
+  await page.keyboard.press("Meta+Shift+KeyA");
+  await expect(page.locator(".lumir-harness")).toBeHidden();
+  await page.locator(".cm-content").first().click();
+  await page.keyboard.press("Meta+Shift+KeyN");
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  await expect.poll(() => newSessionCalls(page)).toBe(2);
+  await expect(page.locator(".lumir-hp-composer .cm-content")).not.toBeFocused();
+  await expect(page.locator(".cm-content").first()).toBeFocused();
 });
 
 test("⌘⇧N 不再切行号；行号钮仍可切；键位面板里行号开关显示未绑定", async ({ page }) => {
