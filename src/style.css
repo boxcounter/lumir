@@ -425,9 +425,11 @@ body {
   display: flex;
   align-items: center;
   height: var(--layout-titlebar-h);
-  /* 右 padding 归零是有意的（HP1）：分栏态标题栏的弹性区（traffic 之后到窗口右缘）因此与
-     内容区容器同宽，harness 段与文档标签槽按同一份 splitRatio 分宽即与 pane 像素对齐
-     （右缘的余量移到动作钮自身的 margin-right 上，单 pane 逐值不变）。 */
+  /* 右 padding 归零是有意的（HP1）：右槽（harness 段 / 右 pane 标签条）吃满到窗口右缘，
+     与右 pane 同一右缘（右缘的余量移到动作钮自身的 margin-right 上，单 pane 逐值不变）。
+     两槽分界按分隔条的实测位置给定（change fix-titlebar-slot-align-jan01，main.ts 的
+     alignTitlebarSlots）——不再靠「弹性区与内容区同宽 + 同一份比例」推算，那套推算在
+     非 0.5 比例与侧栏收起时会偏。 */
   padding-right: 0;
   background: var(--frame);
   border-bottom: 1px solid var(--border);

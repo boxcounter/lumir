@@ -23,7 +23,7 @@
   width: var(--layout-tb-btn-w);
   height: var(--layout-tb-btn-h);
   /* 右缘余量吃本钮的 margin（标题栏自身的 padding-right 已归零，见 style.css 的
-     .titlebar——分栏态标题栏弹性区因此与内容区容器同宽，harness 段/pane 像素对齐）。 */
+     .titlebar；harness 段与分隔条的对齐由装配层按实测位置定宽，见 main.ts 的 alignTitlebarSlots）。 */
   margin-right: var(--sp-6);
   padding: 0;
   border: none;
@@ -159,8 +159,8 @@
 
 /* ── 标题栏 harness 段（HP1，Alex 点子 1；形态合同见 change design §9 屏 4/7）：会话身份
    （名下拉，浮层只含「新建会话」动作项——节点 1 裁决不列历史）+ 新建会话钮。与编辑器 pane
-   的标签段同构：它是 harness pane 的标题栏槽，宽度由装配层按 pane 比分宽（applySplitRatio
-   把 harness pane 槽与文档标签槽设同一份 splitRatio），段边界与 pane 分隔条像素对齐。
+   的标签段同构：它是 harness pane 的标题栏槽，宽度由装配层给定——左槽按分隔条的实测位置定宽、
+   本段吃满余宽，段左缘因此与 pane 分隔条对齐（src/main.ts 的 alignTitlebarSlots）。
    段随 harness pane 生命周期插入/摘出标题栏（hidden 切换）。 ────────────────────── */
 .lumir-hp-seg {
   display: flex;

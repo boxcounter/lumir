@@ -33,6 +33,9 @@ export interface AppShell {
    *  + 动作钮；整条带拖拽区。harness 段（.lumir-hp-seg）由 harness 面板模块自建，装配层在
    *  harness pane 分栏时插入（同 pane B 标签槽的生命周期）。 */
   titlebar: HTMLElement;
+  /** traffic 灯区（标题栏最左段）：分栏态标题栏两槽的起点——装配层按它的右缘与 pane 分隔条
+   *  的实测位置给左槽定宽（change fix-titlebar-slot-align-jan01）。 */
+  titlebarTraffic: HTMLElement;
   /** 标签栏容器（M149）：条目由 src/main.ts 渲染；无打开文件时 hidden。 */
   tabStrip: HTMLElement;
   /** 产品标识块（M236；HP1 起在 traffic 灯区内）：三段（名 / 分隔符 / 版本号）的容器与各段。
@@ -273,6 +276,7 @@ export function createShell(mount: HTMLElement): AppShell {
   return {
     root,
     titlebar,
+    titlebarTraffic: traffic,
     tabStrip,
     titlebarIdentity: { block: identityBlock, name: identityName, sep: identitySep, version: identityVersion },
     fileTree,

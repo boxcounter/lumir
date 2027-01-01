@@ -5,7 +5,7 @@
 // 元素（attachTo），收起时摘除（面板元素长驻内存，订阅与流式态不随摘出丢失）；dock 列
 // （网格第三列 / .dock-open）随本 change 移除。面板不再有头部栏：会话身份（名下拉）与
 // 新建会话钮上移进标题栏的 harness 段（.lumir-hp-seg，仅 harness 在场时出现，宽度由装配层
-// 按 pane 比分宽、与分隔条像素对齐）；ctx% 读数与常驻警示句随头部栏移除（读数迁入 composer
+// 按分隔条的实测位置给定、左缘与分隔条对齐）；ctx% 读数与常驻警示句随头部栏移除（读数迁入 composer
 // 控制行是后续 mission 的面——M347 已迁入：控制行 = [模型 chip][模式 chip][上下文标签][ctx 读数][展开钮][发送钮]，
 // 超阈值读数高亮 + 警示说明浮层；M370 起读数 = 「XX% · YY%」（+cache hit rate，分隔符小圆点
 // 按 Alex 复裁决改 U+00B7、与 modeline 同款——原话写作 •，以复裁决为准）、ⓘ 钮移除
@@ -410,7 +410,7 @@ export interface HarnessPanelHandle {
   /** 把焦点交给 composer（pane.other 切到 harness pane 时的落点；面板句柄经它聚焦）。 */
   focusComposer(): void;
   /** 标题栏 harness 段（.lumir-hp-seg）：长驻元素，装配层在 harness pane 分栏时插进
-   *  标题栏、按其比分宽设 flexGrow（与 pane 分隔条像素对齐）；hidden 由 attach 状态驱动。 */
+   *  标题栏、按分隔条实测位置定宽（左缘与分隔条对齐，main.ts 的 alignTitlebarSlots）；hidden 由 attach 状态驱动。 */
   titlebarSegment(): HTMLElement;
   /** 装载新 vault 之后由装配层调用（M312）：把面板的会话作用域切到新 vault——丢掉旧 vault 的
    *  渲染面与本地态，并按当前 vault 重拉一次 `harness_state`。同一个 vault 重复调用是空操作。
@@ -5033,7 +5033,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   // ── DOM：标题栏 harness 段（.lumir-hp-seg，HP1，Alex 点子 1）────────────────
   // 面板不再有头部栏：会话身份（名下拉）与新建会话钮上移进标题栏，与编辑器 pane 的标签段
   // 同构。段是长驻元素（hidden 随 attach 状态翻），装配层在 harness pane 分栏时插进标题栏
-  // 并管宽度（flexGrow 与 pane 同一份 splitRatio——段边界与分隔条像素对齐）。
+  // 并管宽度（按分隔条的实测位置定宽——段左缘与分隔条对齐，见 main.ts 的 alignTitlebarSlots）。
   const seg = document.createElement("div");
   seg.className = "lumir-hp-seg";
   // ⌃G 的焦点所在 pane 判据（src/escape-router.ts 的 focusPaneOf）：标题栏上的会话段不在面板子树里，单独标注。
