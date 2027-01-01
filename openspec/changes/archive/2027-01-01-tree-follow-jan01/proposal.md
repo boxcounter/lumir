@@ -81,4 +81,9 @@ A 的缺陷在 chromium 视觉桩上未复现（12 格矩阵全绿，记录见 d
 4. 门禁与真机：见上表。反向必红读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/tree-follow/*revred*.log`（逐条见 tasks 1.3 / 2.5 / 3a / 3b / 3c / 3d）。性能读数见 design §5。远端 CI（2027-01-01 22:3x 用 `gh run list --branch master` 现读）：`d901329d` 的 rust / docs-check / visual / perf 四条均 `completed success`；`8402fbeb` 的 docs-check / visual / perf 均 `success`（未改 rust.yml 路径，rust 不适用）；`8d01e289` 四条均 `success`（如 [rust](https://github.com/boxcounter/lumir/actions/runs/53146497068)、[docs-check](https://github.com/boxcounter/lumir/actions/runs/53146497191)）。
 5. 规格对账：归档前（分支 `chore/archive-jan01-batch`）`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`docs/backlog.md` 归档跟踪队列恰一条本 change 条目。读数见下「归档后」前的提交说明与批次报告。有序链位置：multi-tabs「文件树联动与空态」链的第二环，前一环 `slim-modeline-path-jan01` 已归档（`e2bcd865`，`--archived` PASS）；本 delta 以 slim 的块为底重抄（评审 r1 P1-1），归档前逐行核对 slim 的增改行全部在场、删去行无残留。file-tree 三条只有本 change 改。
 
+**归档后**
+
+- 包装器：`Totals: + 0, ~ 4, - 0, → 0`；`归档后修链 0 处（扫过 5 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 845 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`。
+- 归档提交 `df6b4e6a`；`--archived` 审计：`openspec-archive-check: PASS（openspec/changes/archive/2027-01-01-tree-follow-jan01：4 条 MODIFIED，对比 59 段；人工恢复 0 段，声明认领 0 段）`（2027-01-01）。
+
 机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。
