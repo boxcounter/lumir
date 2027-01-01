@@ -17,6 +17,7 @@ CodeMirror 的 gutter 元素随视口 / 高度变化被复用，`GutterElement.s
   被下一次 `open` 替换）的公共出口，它在最后调 `request.onClose()`，编辑器派发 `setGutterMenuTarget.of(null)`。
 - 替换顺序：新右键时 `open` 先 teardown 旧菜单（清旧标记），返回后编辑器再标新行，所以新标记不会被旧的 `onClose` 清掉。
 - 事务：只带一个 effect，加 `Transaction.addToHistory.of(false)`；不改文档与选区、不带 `scrollIntoView`。
+- 文档变化（评审 r1 P3-1，编排方裁定）：菜单复制的行号在右键时锁定。菜单开着时文档一变化，锁定行号与屏幕内容就对不上，所以菜单直接关闭、标记清除，不让标记跟着内容挪。两层：字段遇 `tr.docChanged` 清空（后台会话只换代 state 时也成立）；编辑器记下菜单所属会话，在前台 updateListener 与后台 `reloadSession` / `applySessionChanges` 三处发现它的文档变了就在微任务里调端口 `close()`（CM 更新过程中不能同步派发事务、移动焦点）。
 - 会话：回调捕获右键时的会话。关闭时它若已退到后台，只换代 `session.state`（与 `reconfigureGutter` 同一分流）；
   已不属于本实例时不动。
 
