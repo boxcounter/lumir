@@ -13,9 +13,10 @@
 | 你尝试编辑 | 拒绝（有标记时只读，见 §2）；基准不动 |
 | 你按 ⌘S | 文档不 dirty，无动作 |
 | 外部改动到达时文档有未保存修改 | 不建立基准，走既有 sticky 提示（只读只在有标记时生效，之前的修改仍可能存在） |
-| 应用自己的改写（改名对账改写引用） | 不算外部改动，MUST NOT 出现在差异里（实现期二选一：同一改动也应用到基准，或改写时清除标记；在 tasks 2.4 定） |
+| 应用自己的改写（改名对账改写引用） | 不算外部改动，MUST NOT 出现在差异里。**tasks 2.4 定：改写时清除标记**（带 `appRewrite` 的事务清基准；clean 会话改名后的磁盘重载走普通 `reloadSession`，同样清除）。不选「同改动应用到基准」：改写点按当前文档算，对基准不一定成立，映射错就造出一处假改动；清除只丢掉还没看的标记，不丢内容 |
 | app 内改名 | 随会话迁移 |
-| 关标签 / 切 vault / 退出 / 外部删除 | 丢弃 |
+| 关标签 / 切 vault / 退出 / 外部删除 | 丢弃（基准在会话 state 的 StateField 里，前三者随 state 丢弃；外部删除显式清除） |
+| 打开别的文件 / 恢复备份 / 放弃我的修改 | 清除（只有外部改动的自动重载保留基准，其余装载一律清） |
 
 接入点是 `src/save-controller.ts` 的外部变更分流：非 dirty 分支调用 `reloadDocument`（现第 1104 行）。
 重载前 `session.state.doc` 就是旧内容，在 `editor.reloadSession` 之前取下。自身写盘的回声已在更早处被识别并丢弃
@@ -38,8 +39,12 @@
 - 算法：`@codemirror/merge` 的 `presentableDiff`（按词边界对齐、丢掉过短的未改段），带 `scanLimit` 与 `timeout`，
   超限时它自己退回快速但粗的算法（同 index.d.ts 的 `DiffConfig`）。
 - 时机：只在外部重载后算一次（有标记时只读，文档不会因按键变化），不在按键路径里。
-- 上限：文档或基准超过 512 KiB 时不建立基准，照旧给「已自动重载」提示。初值是推测；实现期测一次重载后的比较耗时
-  与有标记时的滚动 / 光标移动帧耗时，按读数调整（数值微调属可自决，报告里写读数）。
+- 上限：文档或基准超过 512 KiB（UTF-8 字节）时不建立基准，照旧给「已自动重载」提示。
+- 实测（tasks 1.2，2027-01-01，本机；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/perf/`）：
+  - `Chunk.build`（20 处分散改动 + 删一行）：512 KiB 中位 29.8ms、最大 32ms；1 MB 中位 93ms、最大 179ms。
+  - `scanLimit: 500` 会把 20 处分散改动并成 1 个覆盖全文的差异块（整篇标绿），因此**不设 scanLimit，只留 `timeout: 200`**。
+  - 有标记时滚动 + 光标移动的帧间隔（chromium，512 KiB）：p50 8.3ms、p95 9.9ms、最大 31.7ms。
+  - 结论：上限维持 512 KiB。1 MB 的帧读数未取得（合成 1 MB 文档在 headless 下装载超时），超出上限不建基准，不影响结论。
 - 内存：基准多占一份文本。512 KiB 上限下单标签最多多约 1 MB（UTF-16），不影响常驻内存合同的量级；实现期实测记录。
 
 ## 4. 标记怎么画
@@ -48,12 +53,16 @@
 - 删掉的行：`Decoration.widget`（block）插在原位，按原文显示（见 proposal P1），不进可编辑文本。
 - 落在整块替换渲染里的改动（表格、图片、公式块、mermaid、frontmatter 盒）：以整块为单位标记（块左边线 + 底色），
   不要求块内逐字。删掉的是整块时，删除 widget 里按原文显示该块。
-- 先做探针：`unifiedMergeView` 能否与现有实时预览装饰共存（删除 widget 插在 replace 装饰之间的几何）。
-  共存则直接用它（关掉 `mergeControls`）；不共存则只用 `presentableDiff` 的结果，自己出装饰。两条路都只用公开 API。
+- 探针结论（tasks 1.1）：**不共存，只用 `Chunk.build`（内部即 `presentableDiff`）自出装饰**。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/probe/`（`before.png` / `after.png` / `result.json`）：
+  - 表格：`unifiedMergeView` 的删除 widget 落在表格的 BlockWrapper 里，旧行 `| 甲 | 乙 |` 与被删的图片引用挤成表格 grid 的一列，整块渲染被拆散。
+  - 它给改动行加的 `cm-changedLine` 伸进表格行与公式块后的空行，底色盖住渲染块的一部分。
+  - frontmatter、公式块、mermaid 本身照常渲染；光标逐行下移能穿过，无报错。
+- 实现：`src/change-marks.ts` 的 StateField 持有基准与差异块。删除行用块级 widget 插在对应行首；新加行用 `Decoration.line` 打类名、底色画在 CM 的底层 layer 上（给行盒直接上背景会盖住 drawSelection 画在负 z 层的选区）。表格 / 代码块 / HTML 块（`OPAQUE_BLOCK_NODES`）、多行公式块、frontmatter 按整块标记：整块底色，不插 widget、不逐字。
+- 有标记时只读：三个 `Prec.highest` facet（editable / readOnly / aria-readonly）在基准在场时贡献值，事务层 `changeFilter` 用同一判据（`src/change-filter.ts` 的 `allowMarkedChange`）。基准清除后 facet 不再贡献，会话原本的可编辑性恢复，不需要重配 Compartment。
 
 ## 5. 改动条、跳转与命令
 
-- 改动条在 pane 顶部，正文之上，随正文滚动时保持可见（sticky）。它不是提示条堆叠（`ui-design-system`
+- 改动条在 pane 顶部，正文之上，随正文滚动时保持可见（实现为 CM 顶部 panel，在滚动区之外）。它不是提示条堆叠（`ui-design-system`
   「提示条的纵向堆叠」）里的一员，也不计入瞬态上限。
 - 「上一处 / 下一处」：把光标和视口移到相邻一处改动，循环；被跳到的那处画一圈 2px `--accent` 焦点框（约 0.3s 过渡）。
 - 命令 id：`document.change-prev`、`document.change-next`、`document.changes-seen`，作用域 `global`，

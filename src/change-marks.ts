@@ -16,7 +16,7 @@
 // 因此不可被光标进入、不进复制 / 保存 / 文件内搜索。
 
 import { Chunk } from "@codemirror/merge";
-import { syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
 import type { Extension, Range, Text, Transaction } from "@codemirror/state";
 import { Decoration, EditorView, RectangleMarker, WidgetType, layer, showPanel } from "@codemirror/view";
@@ -33,8 +33,10 @@ import { focusPreservingReadingPosition } from "./scroll-position-view";
  *  读数见 tasks 1.2（证据在 .local/missions/external-change-marks-jan01/perf/）。 */
 export const CHANGE_MARK_LIMIT_BYTES = 512 * 1024;
 
-/** 差异算法的预算：超限时 `@codemirror/merge` 自己退回快速但粗的算法（DiffConfig）。 */
-const DIFF_CONFIG = { scanLimit: 500, timeout: 200 };
+/** 差异算法的预算：只给 `timeout`（超时 `@codemirror/merge` 自己退回快速但粗的算法，DiffConfig）。
+ *  不给 `scanLimit`：实测 512 KiB 文档里 20 处分散改动在 `scanLimit: 500` 下被并成 1 个覆盖全文的差异块
+ *  （整篇标绿），不限时为 21 块、中位 30ms（tasks 1.2 读数）。比较只在外部重载后算一次，不在按键路径里。 */
+const DIFF_CONFIG = { timeout: 200 };
 
 /** 文本的 UTF-8 字节数（不分配缓冲：逐码元累加）。 */
 export function utf8Length(text: string): number {
@@ -108,7 +110,9 @@ function blockRegions(state: EditorState): BlockRegion[] {
   const doc = state.doc;
   const fm = detectFrontmatter(doc);
   if (fm !== null) regions.push({ from: fm.from, to: fm.to });
-  syntaxTree(state).iterate({
+  // 外部重载后语法树可能还没解析到文末：给一次有界的补解析（50ms），超时就用已有的部分树——整块判定对
+  // 未解析段退化成逐行标记，不阻塞重载。
+  (ensureSyntaxTree(state, state.doc.length, 50) ?? syntaxTree(state)).iterate({
     enter(node) {
       // 整块渲染的节点集合与「列表结构穿不进的块」同一份（block-nodes.ts 的单一真源）。
       if (!OPAQUE_BLOCK_NODES.has(node.name)) return undefined;
@@ -143,11 +147,13 @@ interface DeletedLine {
 
 /** 删除行：按原文（源码字符）显示，不经实时预览渲染（proposal P1）。 */
 class DeletionWidget extends WidgetType {
-  constructor(
-    readonly lines: readonly DeletedLine[],
-    readonly focused: boolean,
-  ) {
+  readonly lines: readonly DeletedLine[];
+  readonly focused: boolean;
+  // 不用 TypeScript 参数属性：单测层以 Node 类型剥离直接跑源码，strip-only 不支持它。
+  constructor(lines: readonly DeletedLine[], focused: boolean) {
     super();
+    this.lines = lines;
+    this.focused = focused;
   }
   eq(other: DeletionWidget): boolean {
     if (other.focused !== this.focused || other.lines.length !== this.lines.length) return false;
