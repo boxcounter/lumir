@@ -55,4 +55,9 @@
 4. 门禁与真机：见上表。反向必红见 tasks 3.5 指针。远端 CI（2027-01-01 22:3x 用 `gh run list --branch master` 现读）：`d901329d` 的 rust / docs-check / visual / perf 四条均 `completed success`；`8402fbeb` 的 docs-check / visual / perf 均 `success`（未改 rust.yml 路径，rust 不适用）；`8d01e289` 四条均 `success`（如 [rust](https://github.com/boxcounter/lumir/actions/runs/53146497068)、[docs-check](https://github.com/boxcounter/lumir/actions/runs/53146497191)）。
 5. 规格对账：归档前（分支 `chore/archive-jan01-batch`）`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`docs/backlog.md` 归档跟踪队列恰一条本 change 条目。读数见下「归档后」前的提交说明与批次报告。harness 只 ADDED「新建会话的键盘入口」；keymap-commands「行号开关命令」与 ui-design-system「行号指示钮」只有本 change 改，无有序链依赖。后续 `add-harness-new-session-tip-jan01` 依赖本 change 的命令与默认绑定（非 requirement 基线依赖），排在本 change 之后。
 
+**归档后**
+
+- 包装器：`Totals: + 1, ~ 2, - 0, → 0`；`归档后修链 0 处（扫过 5 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 845 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`。
+- 归档提交 `04d837b0`；`--archived` 审计：`openspec-archive-check: PASS（openspec/changes/archive/2027-01-01-add-harness-new-session-key-jan01：2 条 MODIFIED，对比 49 段；人工恢复 0 段，声明认领 0 段）`（2027-01-01）。
+
 机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。
