@@ -17,6 +17,13 @@
 
 import { t } from "./copy";
 
+/** 菜单作用行的行号格标记（change mark-gutter-menu-line-jan01）：复制菜单开着时，被右键的那一格
+ *  行号元素（`.cm-gutterElement`）带这个 class，菜单关闭即摘除。在场期**严格等于「菜单开着」**：
+ *  装卸的唯一真源是 `src/editor.ts` 的 gutter 状态字段（开菜单成功才装、菜单 teardown 的
+ *  `onClose` 才卸），样式在同文件的 baseTheme。与文件树的 `is-menu-target`（`src/tree-menu.ts`）
+ *  同一语义；不复用 `cm-activeLineGutter`——那是「光标所在行」，右键不改光标。 */
+export const GUTTER_MENU_TARGET_CLASS = "lumir-gutter-menu-target";
+
 /** 行号 gutter 右键的一次菜单请求（装配层注入 `src/editor.ts` 的端口载荷）：行号在右键那一刻
  *  锁定，坐标是菜单的指针锚点。 */
 export interface GutterCopyRequest {
@@ -29,12 +36,19 @@ export interface GutterCopyRequest {
   /** 指针视口坐标（右键的 clientX / clientY）。 */
   x: number;
   y: number;
+  /** 菜单关闭（任一路径：执行项、Esc / ⌃G、点菜单外、焦点移出、被新菜单替换）时调一次：
+   *  编辑器据此摘掉行号格标记。只在 `open` 返回 true（菜单确实打开）后才有意义。 */
+  onClose(): void;
 }
 
 /** 行号 gutter 右键的出口（装配层注入 `src/editor.ts`）：只负责「在指针处请求复制菜单」，
- *  菜单装配、剪贴板与反馈由装配层决定。 */
+ *  菜单装配、剪贴板与反馈由装配层决定。返回菜单是否真的打开了（无路径 ⇒ 空项集 ⇒ 不弹、返回
+ *  false）——编辑器只在 true 时标记行号格，否则标记没有对应的关闭信号、会一直挂着。 */
 export interface GutterCopyPort {
-  open(request: GutterCopyRequest): void;
+  open(request: GutterCopyRequest): boolean;
+  /** 关闭当前菜单（主动关闭：归还焦点）；没开着时空操作。编辑器在菜单所属会话的文档变化时调它
+   *  （change mark-gutter-menu-line-jan01，评审 r1 P3-1：文档变了，锁定的行号与标记的行不再对得上）。 */
+  close(): void;
 }
 
 /** 菜单项的身份：相对路径项 / 绝对路径项（顺序固定，相对在前）。 */

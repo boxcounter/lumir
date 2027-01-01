@@ -1666,6 +1666,7 @@ injectEach((handle) =>
 injectEach((handle) =>
   handle.setGutterCopy({
     open: (request) => openGutterCopyMenu(request),
+    close: () => gutterCopyMenu.close(true),
   }),
 );
 
@@ -1852,12 +1853,12 @@ async function copyPathLine(target: string): Promise<void> {
  * focusout 合同；打开菜单时那次 focusout 由 goto-line 的 shouldKeepOpenOnFocusOut 放行，免得
  * 临时 gutter 随输入条一起被卸掉）。
  */
-function openGutterCopyMenu(request: GutterCopyRequest): void {
+function openGutterCopyMenu(request: GutterCopyRequest): boolean {
   const items = gutterCopyItems(
     { path: request.path, external: request.external, line: request.line, root: loadedRoot },
     vaultAbsolutePath,
   );
-  if (items.length === 0) return;
+  if (items.length === 0) return false;
   const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const fromGotoInput = previous !== null && previous.closest(".lumir-goto") !== null;
   gutterCopyMenu.open({
@@ -1868,7 +1869,10 @@ function openGutterCopyMenu(request: GutterCopyRequest): void {
     onPassiveClose: () => {
       if (fromGotoInput && gotoLine.isOpen()) gotoLine.close(false);
     },
+    // 行号格标记（change mark-gutter-menu-line-jan01）随菜单关闭撤掉：编辑器给的回调。
+    onClose: request.onClose,
   });
+  return true;
 }
 
 /** 菜单主动关闭后把焦点还给右键前的归属；编辑器正文走该 pane 的既有交还入口（M280）。 */

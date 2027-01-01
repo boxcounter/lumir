@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：438
-- 验收项（不同 item 编号）：367
-- 分档：core 39 / full 377 / bundle 10 / evidence 12（full 批 = 全部 438 个，含其余各档）
+- 场景：439
+- 验收项（不同 item 编号）：368
+- 分档：core 39 / full 378 / bundle 10 / evidence 12（full 批 = 全部 439 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -384,4 +384,5 @@
 | 1346 | `1346-cron-script-net-loopback-offline` | 网络档（本机回环）：net_hosts 为空时网络关闭，脚本连不上本机回环桩（tasks 7.1） | full |
 | 1347 | `1347-cron-script-write-outside-vault` | 脚本越界写入 vault 之外：失败行只显示「目标 vault 之外」，状态与界面都没有绝对路径（tasks 7.1） | full |
 | 1348 | `1348-cron-script-write-protect-visible` | 脚本目录写保护：agent 写类工具改不了 .lumir/scripts/（policy_file_protected），读与 vault_list 照常可见（tasks 7.1 / 7.3 / 2.4 / 2.5） | full |
+| 1375 | `1375-gutter-menu-mark` | 行号 gutter 复制菜单开着时作用行换底色，Esc 关闭后恢复（code 模式，像素异色 / 同色） | full |
 | 1385 | `1385-slim-modeline-path-jan01` | modeline 左段只留大纲指示段：不显示文件路径、不显示「（未保存）」，未保存只看标签，当前文件看标签选中态 | full |

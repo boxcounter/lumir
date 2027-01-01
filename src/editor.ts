@@ -48,6 +48,8 @@ import type { ImageLightbox } from "./lightbox";
 import type { TableFullscreen } from "./table-fullscreen";
 import type { GotoLinePromptPort } from "./goto-line";
 import type { GutterCopyPort } from "./gutter-copy";
+import { GUTTER_MENU_TARGET_CLASS } from "./gutter-copy";
+import { gutterMenuTargetField, setGutterMenuTarget } from "./gutter-menu-mark";
 import { detectFrontmatter, firstBodyLineStart, frontmatterBlockField, normalizeFrontmatterCaret } from "./preview/frontmatter";
 import { appRewrite, trustedLoad } from "./editor-annotations";
 import { allowSessionChange } from "./change-filter";
@@ -2470,6 +2472,9 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
    *  `setGutterCopy` 注入菜单装配、剪贴板写入与反馈。**DOM 事件处理器执行时才读**，因此注入
    *  不需要重建；未注入时右键不接管（原生菜单照旧），不假装能开菜单。 */
   let gutterCopy: GutterCopyPort | null = null;
+  /** 本实例弹出的复制菜单所属会话（change mark-gutter-menu-line-jan01）：菜单确实打开时写入、
+   *  菜单任一路径关闭（`onClose`）时清空。该会话的文档一变化就关菜单（`closeGutterMenuOnDocChange`）。 */
+  let gutterMenuSession: EditorSession | null = null;
   /**
    * 剪贴板图片口令（M416，change paste-clipboard-image）：装配层经 `setPasteImagePort` 注入。
    * **DOM 事件处理器执行时才读**（不是装饰层构建期），因此注入不需要重建；未注入时
@@ -2775,6 +2780,16 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       // codeBindingTheme 注释）。
       ".cm-activeLine": { backgroundColor: "var(--hover)" },
       ".cm-activeLineGutter": { backgroundColor: "var(--hover)", color: "var(--text)" },
+      // 行号菜单作用行（change mark-gutter-menu-line-jan01）：复制菜单开着时被右键的那一格。底色取
+      // `--sel-band`（编辑器选区带，既有 token、零新色值），理由逐条：
+      //   · 不取 `--hover`：那是当前行行号（上一条）与指针悬停的底色，右键的往往就是当前行，同值等于
+      //     没有反馈（与文件树菜单作用行「不取 --hover」同一条理由）；
+      //   · 不取 `--sel`：light 下它压 `--frame` 只有 1.12:1、压当前行底色 1.04:1，看不出来；
+      //     `--sel-band` 三主题压承载面 ≥1.57:1、压当前行底色 ≥1.44:1（light / dark / eink，
+      //     数据记在 change design.md），且已有 chrome 消费先例（标签短暂高亮 `.tab.is-flash`）。
+      // 文字取 `--text`：与当前行行号同档。只改颜色，不改盒几何（ui-design-system「状态切换不改变
+      // 盒几何」）。选择器带 `.cm-gutterElement` 多一个类，确定性压过上一条（两者同在一格时）。
+      [`.cm-gutterElement.${GUTTER_MENU_TARGET_CLASS}`]: { backgroundColor: "var(--sel-band)", color: "var(--text)" },
       // 选中底色 / 选中前景（M285 起是 drawSelection 自绘层的落点，**本文件是唯一一处**；
       // M291 起底色改取 `--sel-band`，两处口径变化逐条写在下面）：
       //   · `.cm-selectionBackground` 必须 `!important`：CM 的 base theme 自带一条
@@ -2909,9 +2924,11 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
    *  处理器随 gutter 一起安装 / 卸载，gutter 不在场时它也不存在。右键 MUST NOT 直接写剪贴板——
    *  它只把锁定的源行号、会话路径与指针坐标交给装配层弹菜单。
    *  返回 `true` 让 CM 调 `event.preventDefault()`——原生右键菜单不再弹出；本处理器 MUST NOT
-   *  自己再 `preventDefault`，也 MUST NOT `dispatch` / `focus`：右键只读，不改文档、选区、dirty
-   *  与阅读位置。行号取 `BlockInfo` 对应的源文档逻辑行（与 gutter 显示的数字同源），在右键那一
-   *  刻锁定。
+   *  自己再 `preventDefault`，也 MUST NOT `focus`：右键只读，不改文档、选区、dirty 与阅读位置。
+   *  唯一派发的事务是作用行标记（change mark-gutter-menu-line-jan01，`src/gutter-menu-mark.ts`）：
+   *  只带 `setGutterMenuTarget` effect、不改文档 / 选区、不滚动、不进撤销史；菜单确实打开才标，
+   *  菜单任一路径关闭时经 `onClose` 清掉。行号取 `BlockInfo` 对应的源文档逻辑行（与 gutter 显示
+   *  的数字同源），在右键那一刻锁定。
    *
    *  `active.path` / `active.external` 是路径口径的唯一来源（vault 内 = vault 相对路径，vault 外 =
    *  绝对路径、只读）；处理器在事件发生时读它，不缓存——切标签 / 切 pane 后右键取到的就是当时那一份。 */
@@ -2931,19 +2948,63 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           contextmenu: (editorView, block, event) => {
             if (gutterCopy === null) return false;
             const mouse = event as MouseEvent;
-            gutterCopy.open({
-              path: active.path,
-              external: active.external === true,
+            const session = active;
+            const opened = gutterCopy.open({
+              path: session.path,
+              external: session.external === true,
               line: editorView.state.doc.lineAt(block.from).number,
               x: mouse.clientX,
               y: mouse.clientY,
+              onClose: () => {
+                if (gutterMenuSession === session) gutterMenuSession = null;
+                markGutterMenuTarget(session, null);
+              },
             });
+            // 先开菜单、再标：无路径 ⇒ 不弹菜单 ⇒ 没有关闭信号，此时标了就会一直挂着。
+            // 替换旧菜单时旧菜单的 onClose 已在 open 里先跑完（teardown），新标记不会被它清掉。
+            if (opened) {
+              gutterMenuSession = session;
+              markGutterMenuTarget(session, block.from);
+            }
             return true;
           },
         },
       }),
       highlightActiveLineGutter(),
+      // 作用行标记字段（change mark-gutter-menu-line-jan01）：随 gutter 一起装卸——gutter 不在场时
+      // 没有菜单，也就没有要标的格。字段对象是模块级常量，gutterCompartment 重配时值不丢。
+      gutterMenuTargetField,
     ];
+  }
+
+  /** 给某个会话设置 / 清除行号菜单作用行标记（change mark-gutter-menu-line-jan01）：只带一个
+   *  effect 的事务，不改文档与选区、不滚动、不进撤销史。前台会话经 dispatch 生效（updateListener
+   *  回写 state）；关闭时若该会话已退到后台（菜单开着时切了标签）只换代 state——与 reconfigureGutter
+   *  同一分流。会话已不属于本实例（被迁到别的 pane）时不动它：那一次迁移的 mousedown 已先关了菜单，
+   *  字段随迁移带走的只会是「无标记」。 */
+  function markGutterMenuTarget(session: EditorSession, pos: number | null): void {
+    const spec = { effects: setGutterMenuTarget.of(pos), annotations: Transaction.addToHistory.of(false) };
+    // 清除时字段已空（文档变化那一笔已把它清掉，或 gutter 已卸）就不派发：没有要撤的标记。
+    if (pos === null) {
+      const current = (session === active ? view.state : session.state).field(gutterMenuTargetField, false);
+      if (current === undefined || current.size === 0) return;
+    }
+    if (session === active) {
+      view.dispatch(spec);
+    } else if (sessions.includes(session)) {
+      session.state = session.state.update(spec).state;
+    }
+  }
+
+  /** 菜单所属会话的文档变化了（编辑、外部改盘重载、harness 写入；前台与后台路径都调这里）：
+   *  关掉复制菜单（change mark-gutter-menu-line-jan01，评审 r1 P3-1 的编排方裁定）。标记已由字段
+   *  在同一笔变化里清掉；关菜单放进微任务——调用点可能正处在 CM 的一次更新里，不能同步派发
+   *  事务或移动焦点。 */
+  function closeGutterMenuOnDocChange(session: EditorSession): void {
+    if (gutterMenuSession === null || gutterMenuSession !== session) return;
+    gutterMenuSession = null;
+    const port = gutterCopy;
+    queueMicrotask(() => port?.close());
   }
 
   /** 行号 gutter 的**在场判据的唯一来源**（REVIEW.md「同一语义两处真源」条——别处 MUST NOT
@@ -3019,6 +3080,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         if (update.docChanged) {
           updateDirty(update.state.doc.toString() !== active.cleanDoc);
           docChangedListeners.forEach((listener) => listener());
+          closeGutterMenuOnDocChange(active);
         }
       }),
       // 剪贴板贴图（M416）：装在**基础层**而不是 `sessionState` 的顶层扩展里——它绑实例闭包
@@ -4064,6 +4126,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         // 路径显式选择 deferReady，则在首次成为前台时补齐一次 ready 与篇首视口；外部变更自动
         // 重载、恢复备份和外部只读文档维持既有语义，不在后台发事件。
         session.state = loadedState(session.state, doc, mode, path, editable, session.structuralReadOnly);
+        closeGutterMenuOnDocChange(session);
         setSessionDirty(session, false);
         if (deferReady) pendingReady.set(session, requestId);
         return;
@@ -4123,6 +4186,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       const update = session.state.update({ changes: specs, userEvent: "input.rewrite", annotations: [appRewrite.of(true), Transaction.addToHistory.of(false)] });
       if (!update.docChanged) return false;
       session.state = update.state;
+      closeGutterMenuOnDocChange(session);
       setSessionDirty(session, update.state.doc.toString() !== session.cleanDoc);
       return true;
     },

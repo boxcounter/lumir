@@ -431,23 +431,30 @@ test("点击菜单外 / Tab 焦点移出：被动关闭、不写剪贴板、不�
   await expect(page.locator(".lumir-toast")).toHaveCount(0);
 });
 
-test("行号在右键那一刻锁定：菜单打开期间文档变化 / 指针移动不改它", async ({ page, context }) => {
+test("行号在右键那一刻锁定：菜单打开期间指针移动不改它；文档一变化菜单即关闭、不复制", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openVaultDoc(page, MD_PATH, { line_numbers: "on" });
   await caretAtLine(page, 1);
   await rightClickLine(page, 3);
   await expect(menu(page)).toBeVisible();
 
-  // 文档变化：在最前面插一行，原第 3 行现在成了第 4 行；锁定值仍是右键那一刻的 3。
-  await page.locator(".cm-content").evaluate((el) => {
-    const view = (el as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
-    view.dispatch({ changes: { from: 0, insert: "PREFIX\n" } });
-  });
   // 指针移动（不在菜单项上）：不改锁定行、不关菜单。
   await page.mouse.move(1000, 700);
   await expect(menu(page)).toBeVisible();
   await choose(page, "复制相对路径");
   await expect.poll(() => clipboard(page)).toBe(`${MD_PATH}:3`);
+
+  // 文档变化（change mark-gutter-menu-line-jan01，评审 r1 P3-1 的编排方裁定）：菜单开着时在最前面插一行，
+  // 原第 3 行成了第 4 行——锁定的 `:3` 与屏幕上的内容对不上，因此菜单直接关闭，不再给复制机会。
+  await page.evaluate(() => navigator.clipboard.writeText("SENTINEL-DOC-CHANGE"));
+  await rightClickLine(page, 3);
+  await expect(menu(page)).toBeVisible();
+  await page.locator(".cm-content").evaluate((el) => {
+    const view = (el as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
+    view.dispatch({ changes: { from: 0, insert: "PREFIX\n" } });
+  });
+  await expect(menu(page)).toHaveCount(0);
+  expect(await clipboard(page), "关菜单不写剪贴板").toBe("SENTINEL-DOC-CHANGE");
   expect(await docText(page)).toBe(`PREFIX\n${MD_DOC}`);
 });
 
