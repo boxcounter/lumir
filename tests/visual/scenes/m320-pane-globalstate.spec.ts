@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:pane-layout/pane 容器模型
 // Guards: openspec:ui-design-system/三主题与主题选择
 // Guards: openspec:typography/排版变更后的重测量
@@ -64,7 +65,7 @@ async function boot(page: Page, files: Record<string, string>, first: string): P
   await stubTauri(page, vault(files));
   await page.goto("/");
   await page.locator(`.ft-row[title="${first}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(first);
+  await expectCurrentDoc(page, first);
   await configApplied(page);
   await page.waitForTimeout(80);
 }

@@ -8,7 +8,8 @@ import { stubTauri } from "./tauri-stub";
 // 应用骨架与信息落位（change restyle-ui-tokens-v1，tasks §4.1–§4.3；HP1 起 dock 预留列
 // 移除——harness 面板归位 pane，骨架回到两列，change move-harness-to-pane-chat-frame）：
 // 四区网格（标题栏 42 / 侧栏 236 + 正文 / modeline 25）、
-// masthead 移除后的三处落位（vault 名 → 侧栏头、路径 → modeline 左、行数语法编码 → modeline 右）、
+// masthead 移除后的落位（vault 名 → 侧栏头、行数 → modeline 右；路径曾落 modeline 左，change
+// slim-modeline-path-jan01 起删除，当前文件看选中态标签）、
 // 标签迁入标题栏、产品标识块在 traffic 灯区内（系统按钮旁）。
 //
 // 判据全部是**几何读数与文本**（渲染盒宽高、网格轨道像素值、元素文本），不用「class 存在」。
@@ -99,8 +100,17 @@ test("信息落位：vault 名入侧栏头、路径入 modeline 左、行数语�
   await expect(page.locator(".ft-vault-name")).toHaveText("demo-vault");
   expect(await vaultEntry.getAttribute("aria-haspopup")).toBe("listbox");
 
-  // 文件路径入 modeline 左段（vault 相对路径 = 打开时用的那个名字）
-  await expect(page.locator(".modeline-left .modeline-path")).toHaveText("doc.md");
+  // modeline 左段只留大纲指示段（change slim-modeline-path-jan01，Alex 2027-01-01）：路径段与
+  // 「（未保存）」后缀都已删除。结构判据：左段恰好一个子元素且是 .modeline-section；全 modeline
+  // 不出现文件名文本（反向必红：把路径段加回来，这两条都会红）。
+  expect(
+    await page.locator(".modeline-left").evaluate((el) => [...el.children].map((c) => c.className)),
+  ).toEqual(["modeline-section"]);
+  await expect(page.locator(".modeline")).not.toContainText("doc.md");
+  // 前导「›」随路径段一并删除：它原是「路径 › 标题链」的分隔符。
+  expect(
+    await page.locator(".modeline-section").evaluate((el) => getComputedStyle(el, "::before").content),
+  ).toBe("none");
   // 右段 meta 只显示总行数（派生自 doc.lines，断言与文档行数一致；语法 / 编码已删）
   await expect(page.locator(".modeline-right .modeline-meta")).toHaveText(/^\d+ 行$/);
   await expect(page.locator(".modeline-meta")).toHaveText(new RegExp(`^${DOC.split("\n").length} 行$`));

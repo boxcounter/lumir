@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectActiveDirty, expectCurrentDoc } from "./current-doc";
 // Guards: openspec:keymap-commands/⌘ 与 ⌃ 分离
 // Guards: openspec:keymap-commands/撤销与重做
 // Guards: openspec:keymap-commands/统一键位分发表
@@ -114,7 +115,7 @@ async function openFile(page: Page, files: Record<string, string>, name: string)
   });
   await page.goto("/");
   await page.locator(`.ft-row[title="${name}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(name);
+  await expectCurrentDoc(page, name);
 }
 
 // 撤销 / 重做的判据落在**有路径文档**上：change make-no-tab-empty-workspace-nov28 后
@@ -122,7 +123,6 @@ async function openFile(page: Page, files: Record<string, string>, name: string)
 // 撤销语义本身与文档是否有路径无关。空工作区的呈现与不可输入由
 // tests/visual/scenes/no-tab-empty-workspace-nov28.spec.ts 覆盖。
 
-const unsavedMark = (page: Page) => page.locator(".modeline-path", { hasText: "（未保存）" });
 
 /** dirty 镜像探针（document_set_dirty）：直接读前端给后端的退出守卫镜像，不依赖 modeline 文本。 */
 const dirtyMirror = (page: Page) =>
@@ -267,14 +267,14 @@ test("⌘S 唯一保存：⌃S 不再触发保存（D3）", async ({ page }) => 
   await page.keyboard.type("tail");
   const typed = await readDocument(page);
   expect(typed).not.toBe(original);
-  await expect(unsavedMark(page)).toBeVisible();
+  await expectActiveDirty(page, true);
 
   // ⌃S 解绑（预留给 isearch）：既不得写入磁盘，也不得清 dirty
   await page.keyboard.press("Control+s");
   await page.waitForTimeout(400); // 留一拍；写盘只由 ⌘S 触发，没有别的路径会写这个文件
   expect(await page.evaluate(() => (window as unknown as { __fileText(p: string): string | undefined }).__fileText("save.md"))).toBe(original);
   await expect(page.locator(".lumir-toast", { hasText: /^✓已保存$/ })).toHaveCount(0);
-  await expect(unsavedMark(page)).toBeVisible();
+  await expectActiveDirty(page, true);
 
   // ⌘S 仍是保存键：落盘内容为当前缓冲、dirty 清除。
   // M217 S14：成功类 toast 带 ✓ 前缀（.toast-check span，语义口径——只有「用户动作已成功
@@ -284,7 +284,7 @@ test("⌘S 唯一保存：⌃S 不再触发保存（D3）", async ({ page }) => 
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __fileText(p: string): string | undefined }).__fileText("save.md")))
     .toBe(typed);
-  await expect(unsavedMark(page)).toHaveCount(0);
+  await expectActiveDirty(page, false);
 });
 
 test("作用域：⌘S 是全局键（焦点不在编辑器也生效），editor 作用域的键不越界", async ({ page }) => {
@@ -293,7 +293,7 @@ test("作用域：⌘S 是全局键（焦点不在编辑器也生效），editor
 
   await setCursor(page, original.length);
   await page.keyboard.type("y");
-  await expect(unsavedMark(page)).toBeVisible();
+  await expectActiveDirty(page, true);
   const before = await caret(page);
 
   // 焦点移出编辑器（body）：editor 作用域的 ⌃A 不得接管（拆分前它是编辑器手柄）
@@ -323,17 +323,17 @@ test("撤销不跨文档：切换文件后 ⌘Z 不会把上一个文件的内�
   await setCursor(page, files["a.md"].length);
   await page.keyboard.type("x");
   await page.keyboard.press("Meta+s"); // 落盘并解除 dirty（否则切换被守卫拦下）
-  await expect(unsavedMark(page)).toHaveCount(0);
+  await expectActiveDirty(page, false);
 
   await page.locator('.ft-row[title="b.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("b.md");
+  await expectCurrentDoc(page, "b.md");
   await expect(page.locator(".cm-content")).toContainText("BBB");
 
   // 装载事务不进撤销栈（TrustedLoad）：B 文档里按 ⌘Z 必须什么都不发生
   await page.keyboard.press("Meta+z");
   await page.waitForTimeout(80);
   expect(await readDocument(page)).toBe(files["b.md"]);
-  await expect(unsavedMark(page)).toHaveCount(0);
+  await expectActiveDirty(page, false);
   // 反向也一样：⌘⇧Z 不得把 A 的内容"重做"回来
   await page.keyboard.press("Meta+Shift+z");
   await page.waitForTimeout(80);

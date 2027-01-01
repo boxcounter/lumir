@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, documentWrites, stubTauri, type VaultFixture } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:toc-outline/浮层输入筛选的交互（输入框、焦点与退出）
 // Guards: openspec:keymap-commands/键位配置覆盖（[keys]）
 
@@ -31,7 +32,7 @@ async function openDirty(page: Page): Promise<void> {
   await stubTauri(page, VAULT);
   await page.goto("/");
   await page.locator('.ft-row[title="guard.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("guard.md");
+  await expectCurrentDoc(page, "guard.md");
   await configApplied(page);
   await page.waitForTimeout(80);
   await page.locator(".cm-content").click();

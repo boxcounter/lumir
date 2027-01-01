@@ -4,6 +4,7 @@ import { stubTauri, dirtyReports, documentWrites, fileText } from './tauri-stub'
 import { copyFresh, readDocument } from './parity-checks';
 import { SCROLL_SETTLE_TIMEOUT } from './poll-budgets';
 import { summarize } from '../../../scripts/perf/lib/stats.mjs';
+import { expectActiveDirty } from "./current-doc";
 // Guards: docs/specs/lists.md#L1
 // Guards: docs/specs/lists.md#L3
 // Guards: docs/specs/lists.md#L6
@@ -625,7 +626,7 @@ for (const fixture of listInputCases) {
       expect((await editorSnapshot(page)).doc.split('\n')[6]).toBe('7. a');
     }
     await expect.poll(() => listInputRendering(page, positions)).toEqual(beforeRendering);
-    await expect(page.locator('.modeline-path', { hasText: '（未保存）' })).toBeVisible();
+    await expectActiveDirty(page, true);
 
     await page.keyboard.press('Meta+z');
     await expect.poll(() => editorSnapshot(page)).toEqual({ doc: fixture.before, anchor: targetPosition, head: targetPosition });
@@ -641,16 +642,16 @@ for (const fixture of listInputCases) {
     await expect(page.locator('.lumir-toast', { hasText: /^✓已保存$/ })).toBeVisible();
     await expect.poll(() => fileText(page, 'lists.md')).toBe(fixture.after);
     expect(await documentWrites(page)).toEqual([{ path: 'lists.md', content: fixture.after }]);
-    await expect(page.locator('.modeline-path', { hasText: '（未保存）' })).toHaveCount(0);
+    await expectActiveDirty(page, false);
 
     await page.keyboard.press('Meta+z');
     await expect.poll(() => editorSnapshot(page)).toEqual({ doc: fixture.before, anchor: targetPosition, head: targetPosition });
-    await expect(page.locator('.modeline-path', { hasText: '（未保存）' })).toBeVisible();
+    await expectActiveDirty(page, true);
     await expect.poll(async () => (await dirtyReports(page)).at(-1)).toBe(true);
 
     await page.keyboard.press('Meta+Shift+z');
     await expect.poll(() => editorSnapshot(page)).toEqual({ doc: fixture.after, anchor: afterPosition, head: afterPosition });
-    await expect(page.locator('.modeline-path', { hasText: '（未保存）' })).toHaveCount(0);
+    await expectActiveDirty(page, false);
     await expect.poll(async () => (await dirtyReports(page)).at(-1)).toBe(false);
     await expect.poll(() => listInputRendering(page, positions)).toEqual(beforeRendering);
   });

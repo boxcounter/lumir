@@ -19,8 +19,8 @@ steps:
   - name: 点左 pane 的编辑器建立焦点（clickEditor 取 AX 里第一个 AXTextArea = 左 pane）
     do: clickEditor
     expect:
-      - label: 左 pane 成为活跃 pane（modeline 恢复当前文件；右 pane 空态时是 D207「无当前文件」）
-        ax: { not: "无当前文件" }
+      - label: 左 pane 成为活跃 pane（modeline 右段恢复「N 行」读数；右 pane 空态时读数为空——change slim-modeline-path-jan01 删掉了「无当前文件」）
+        node: { role: AXStaticText, name: '^\d+ 行$', present: true }
 
   - name: 在左 pane 里写一字（dirty —— 只有脏文档 ⌘S 才真写盘并出「已保存」浮条）
     do: type

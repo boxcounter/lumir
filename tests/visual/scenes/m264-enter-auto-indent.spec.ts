@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/Enter 换行与自动缩进
 
 // M272（change enter-auto-indent）的**按键链路**：真 CM view + 真实 DOM KeyboardEvent
@@ -32,7 +33,7 @@ async function openFile(page: Page, name: string, doc: string, config: Record<st
   });
   await page.goto("/");
   await page.locator(`.ft-row[title="${name}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(name);
+  await expectCurrentDoc(page, name);
 }
 
 /** 把光标放到 `needle` 之后并聚焦（editor 作用域的键位要求事件目标在 contentDOM 内）。 */

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, configApplied } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:ui-design-system/eink 降级规则
 // Guards: openspec:ui-design-system/CSS token 引用链的静态防线
 // Guards: docs/specs/design-tokens-v1.md#面族与前景区位（v1.5 增补，2026-09-29）
@@ -82,7 +83,7 @@ async function openDoc(page: Page, theme: Theme): Promise<void> {
   });
   await page.goto("/");
   await page.locator(`.ft-row[title="${DOC}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(DOC);
+  await expectCurrentDoc(page, DOC);
   await configApplied(page);
   await page.waitForTimeout(80);
 }

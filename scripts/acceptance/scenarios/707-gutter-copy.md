@@ -257,8 +257,8 @@ steps:
   - name: 外部只读文件就位
     do: settle
     expect:
-      - label: 外部文件已打开（modeline 路径段是绝对路径；显示层把 / 换成「 / 」）
-        ax: { has: "etc / hosts" }
+      - label: 外部文件已打开，标签悬停提示是完整绝对路径 + 只读原因（change slim-modeline-path-jan01 起 modeline 不再显示路径，这是界面上唯一的路径读数）
+        ax: { has: 'help="/etc/hosts — 文件不在当前 vault，因此只读"' }
       - label: 外部会话不再带「vault 外 · 只读」后缀（标签锁形图标 + 可访问名承担）
         ax: { not: "vault 外 · 只读" }
       - label: 外部文件正文精确来自 /etc/hosts

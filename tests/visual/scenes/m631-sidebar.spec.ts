@@ -11,6 +11,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:ui-design-system/应用骨架布局
 // Guards: openspec:keymap-commands/侧栏开关命令与默认键位
 // Guards: openspec:file-tree/vault 根的新建入口
@@ -35,7 +36,7 @@ async function open(
   });
   await page.goto("/");
   await page.locator('.ft-row[title="doc.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("doc.md");
+  await expectCurrentDoc(page, "doc.md");
   // 等配置装载完成（setSidebarWidth 在配置装配块里，晚于首帧）。
   await configApplied(page);
   await page.waitForTimeout(80);
@@ -345,7 +346,7 @@ test("根菜单新建文件：parentRel 为空串（落 vault 根）且自动打
   await page.keyboard.press("Enter");
   await expect.poll(async () => fsMutations(page)).toEqual([{ cmd: "fs_create_file", path: "root-note.md" }]);
   // 新建文件成功即自动打开（§3.5，不等 watcher 回响）
-  await expect(page.locator(".modeline-path")).toHaveText("root-note.md");
+  await expectCurrentDoc(page, "root-note.md");
 });
 
 test("根菜单新建目录：parentRel 为空串，不自动打开、不新增标签", async ({ page }) => {
@@ -358,7 +359,7 @@ test("根菜单新建目录：parentRel 为空串，不自动打开、不新增�
   await input.fill("notes");
   await page.keyboard.press("Enter");
   await expect.poll(async () => fsMutations(page)).toEqual([{ cmd: "fs_create_dir", path: "notes" }]);
-  await expect(page.locator(".modeline-path"), "新建目录不自动打开").toHaveText("doc.md");
+  await expectCurrentDoc(page, "doc.md"); // 新建目录不自动打开
   expect(await page.locator(".tab").count()).toBe(tabCountBefore);
 });
 

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:ui-design-system/三主题与主题选择
 // Guards: openspec:ui-design-system/eink 降级规则
 // Guards: openspec:keymap-commands/主题切换命令（view.theme-cycle）
@@ -46,7 +47,7 @@ async function openWithTheme(page: Page, file: string, theme?: "light" | "dark" 
   await stubTauri(page, theme === undefined ? VAULT : { ...VAULT, config: { theme } });
   await page.goto("/");
   await page.locator(`.ft-row[title="${file}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(file);
+  await expectCurrentDoc(page, file);
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme ?? "light");
 }
 

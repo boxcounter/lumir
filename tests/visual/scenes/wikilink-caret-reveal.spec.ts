@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { ViteDevServer } from "vite";
 import { startFixtureServer } from "./fixture-server";
 import { fileText, stubTauri, type VaultFixture } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:wikilink-navigation/链接 span 定位与三态显示
 
 type Status = "resolved" | "ambiguous" | "unresolved";
@@ -252,9 +253,9 @@ test("切换标签后返回按当前选区重新判定", async ({ page }) => {
   await select(page, doc.length);
   await expect(page.locator(".cm-lp-wikilink-resolved")).toHaveCount(1);
   await page.locator('.ft-row[title="target.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("target.md");
+  await expectCurrentDoc(page, "target.md");
   await page.locator('.ft-row[title="source.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("source.md");
+  await expectCurrentDoc(page, "source.md");
   await expect(page.locator(".cm-lp-wikilink-resolved")).toHaveCount(1);
   expect((await reading(page)).doc).toBe(doc);
 });
@@ -339,10 +340,10 @@ for (const status of STATUSES) {
     // widget 自己的编辑入口因此 MUST NOT 被调用——记录器为空就是这条合同的正向读数。
     expect(await modifierEvents(page)).toHaveLength(0);
     if (status === "resolved") {
-      await expect(page.locator(".modeline-path")).toHaveText("target.md");
+      await expectCurrentDoc(page, "target.md");
       await expect(page.locator(".tab")).toHaveCount(2);
     } else if (status === "ambiguous") {
-      await expect(page.locator(".modeline-path")).toHaveText("ambiguous.md");
+      await expectCurrentDoc(page, "ambiguous.md");
       await expect(page.locator(".tab")).toHaveCount(2);
     } else {
       await expect(page.locator(".lumir-toast")).toContainText("未创建的链接");
@@ -370,7 +371,7 @@ for (const status of STATUSES) {
     const state = await reading(page);
     expect(state.doc).toBe(doc);
     expect(state.widgets).toBe(1);
-    await expect(page.locator(".modeline-path")).toHaveText("source.md");
+    await expectCurrentDoc(page, "source.md");
     await expect(page.locator(".lumir-toast")).toHaveCount(0);
   });
 
@@ -394,7 +395,7 @@ for (const status of STATUSES) {
         expect(events).toHaveLength(2);
         expect(events[0]).toMatchObject({ phase: "widget", defaultPrevented: false, anchor, head, widgets: 1, focused: true });
         expect(events[1]).toMatchObject({ phase: "window", defaultPrevented: false });
-        await expect(page.locator(".modeline-path")).toHaveText("source.md");
+        await expectCurrentDoc(page, "source.md");
         await expect(page.locator(".lumir-toast")).toHaveCount(0);
       });
     }

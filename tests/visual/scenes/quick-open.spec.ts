@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { externalReads, invokes, stubTauri, type VaultFixture } from "./tauri-stub";
+import { expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:quick-open/快速打开的唤起与输入面
 // Guards: openspec:quick-open/输入解析——路径优先与行号后缀
 // Guards: openspec:quick-open/候选列表与匹配语义
@@ -366,10 +367,10 @@ test("vault 外绝对路径只读打开：标签与 modeline 的只读标记、�
   await vaultTab.locator(".tab-close").click();
   await page.locator(".tab-open").filter({ hasText: "draft.md" }).click();
 
-  // modeline：右段追加「vault 外 · 只读」，左段的路径段是完整绝对路径（辅助面）
+  // modeline 右段不追加「vault 外 · 只读」；当前文件（选中态标签的 data-path）是完整绝对路径
   await expect(page.locator(".modeline-meta")).not.toContainText("vault 外 · 只读");
-  await expect(page.locator(".modeline-path")).toContainText("draft.md");
-  await expect(page.locator(".modeline-path")).toContainText("tmp");
+  await expectCurrentDocContains(page, "draft.md");
+  await expectCurrentDocContains(page, "tmp");
 
   // 结构性只读：视图层拒收输入（contenteditable 摘掉 + state.readOnly），正文逐字节不变
   const facts = await editorFacts(page);

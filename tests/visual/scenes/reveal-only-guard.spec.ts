@@ -25,6 +25,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import { stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/Markdown 结构的显示与按键共用语法树判定
 // Guards: openspec:editor-live-preview/真列表无空格空项的活动呈现
 // Guards: docs/specs/lists.md#S2
@@ -145,7 +146,7 @@ async function open(page: Page, text: string): Promise<void> {
   await stubTauri(page, { entries: [{ path: PATH, kind: "file", size: text.length, mtime_ms: 0 }], files: { [PATH]: text } });
   await page.goto("/");
   await page.locator('.ft-row[title="' + PATH + '"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText(PATH);
+  await expectCurrentDoc(page, PATH);
 }
 
 async function setCaret(page: Page, pos: number): Promise<void> {

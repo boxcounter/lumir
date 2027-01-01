@@ -24,6 +24,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { configApplied, fireMenuCommand, stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/全屏遮罩内的文本可选中可复制
 // Guards: openspec:editor-live-preview/表格放大全屏查看
 // Guards: openspec:editor-live-preview/代码块放大全屏查看
@@ -96,7 +97,7 @@ async function openTableDoc(page: Page, theme: "light" | "dark" | "eink" = "ligh
   // M645 起「配置已施加」的就绪信号是 `configApplied`（旧 `configGets` 计数器已随该
   // change 删除——本场景的 import 是 master 上遗留的一处断链，随 M655 的 rebase 一并修正）。
   await configApplied(page);
-  await expect(page.locator(".modeline-path")).toHaveText(DOC);
+  await expectCurrentDoc(page, DOC);
   await page.waitForTimeout(80);
 }
 
@@ -113,7 +114,7 @@ async function openCodeDoc(page: Page): Promise<void> {
   await page.locator(`.ft-row[title="${DOC}"]`).click();
   await expect(page.locator(".cm-lp-codeblock-slot")).toHaveCount(3);
   await configApplied(page);
-  await expect(page.locator(".modeline-path")).toHaveText(DOC);
+  await expectCurrentDoc(page, DOC);
   await page.waitForTimeout(80);
 }
 
@@ -225,20 +226,20 @@ function textDragPoints(page: Page) {
 }
 
 /**
- * 同页通道探针的对照面：状态栏路径（非可编辑文本，`user-select: auto`，与遮罩开关无关）。
+ * 同页通道探针的对照面：状态栏右段的行数读数（非可编辑文本；change slim-modeline-path-jan01 删掉路径段后改用它，`user-select: auto`，与遮罩开关无关）。
  * 返回同型拖选的两端与中线；对照面取不到就是测试自身坏了，调用方必须判红而不是当「通道不可用」。
  */
 function channelProbeSpan(page: Page) {
   return page.evaluate(() => {
-    const el = document.querySelector(".modeline-path");
-    if (el === null) return { ok: false as const, why: ".modeline-path 不在场" };
+    const el = document.querySelector(".modeline-meta");
+    if (el === null) return { ok: false as const, why: ".modeline-meta 不在场" };
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const node = walker.nextNode();
-    if (node === null) return { ok: false as const, why: ".modeline-path 内没有文本节点" };
+    if (node === null) return { ok: false as const, why: ".modeline-meta 内没有文本节点" };
     const range = document.createRange();
     range.selectNodeContents(node);
     const rect = [...range.getClientRects()].find((item) => item.width >= 4);
-    if (rect === undefined) return { ok: false as const, why: ".modeline-path 内取不到字形盒" };
+    if (rect === undefined) return { ok: false as const, why: ".modeline-meta 内取不到字形盒" };
     return { ok: true as const, x1: rect.left + 1, x2: rect.right - 1, y: rect.top + rect.height / 2 };
   });
 }
@@ -574,7 +575,7 @@ test("M650 拖选在遮罩内建立选区（跨 cell）：锚点在快照内", a
     expect(channelMousedown.filter((entry) => entry.prevented), "对照面的 mousedown 不得被 preventDefault").toEqual([]);
     expect(channelSelectstart, "对照面必须触发 selectstart（否则它不可选，不能当通道判据）").toBeGreaterThanOrEqual(1);
     console.log(
-      `[pointer-selection-channel] unavailable：.modeline-path 同型拖选得到空选区（产品拖选文本长度 ` +
+      `[pointer-selection-channel] unavailable：.modeline-meta 同型拖选得到空选区（产品拖选文本长度 ` +
         `${reading.text.length}）；三条产品不变量照判`,
     );
   }

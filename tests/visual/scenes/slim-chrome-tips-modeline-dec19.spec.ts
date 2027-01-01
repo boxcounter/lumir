@@ -3,6 +3,7 @@ import { COPY } from "../../../src/copy-data";
 import { glyphForCommand } from "../../../src/key-glyphs";
 import { configApplied, stubTauri, SYNTHETIC_PNG_BASE64, type VaultFixture } from "./tauri-stub";
 import { providerEntry } from "./provider-config";
+import { expectCurrentDoc, expectCurrentDocContains, expectNoCurrentDoc } from "./current-doc";
 // Guards: openspec:pane-layout/无标签文档 pane 的空工作区
 // Guards: openspec:first-run-onboarding/首启工作区初始构成
 // Guards: openspec:harness/Harness 空态 tips 与显式新建会话焦点
@@ -101,7 +102,7 @@ async function bootDoc(page: Page, path = "doc.md", extra: Partial<VaultFixture>
   await stubTauri(page, { ...VAULT, ...extra });
   await page.goto("/");
   await page.locator(`.ft-row[title="${path}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(path);
+  await expectCurrentDoc(page, path);
   await configApplied(page);
 }
 
@@ -312,7 +313,7 @@ test("modeline：图片读数仍显示「图片 · 宽×高 · 文件大小」�
   await page.keyboard.type(external);
   await page.keyboard.press("Enter");
   await expect(page.locator(".lumir-qo")).toBeHidden();
-  await expect(page.locator(".modeline-path")).toContainText("slim-chrome-external.md");
+  await expectCurrentDocContains(page, "slim-chrome-external.md");
   await expect(page.locator(".modeline-meta")).not.toContainText("vault 外 · 只读");
   await expect(page.locator(".modeline-meta")).not.toContainText("只读");
   await expect(page.locator(".modeline-meta")).toHaveText(/^\d+ 行$/);
@@ -736,7 +737,7 @@ test("modeline：空工作区启动时无当前文件，行数读数隐藏", asy
   await stubTauri(page, { ...EMPTY_VAULT, config: { language: "zh" } });
   await page.goto("/");
   await expect(page.locator(".pane-empty-workspace")).toBeVisible();
-  await expect(page.locator(".modeline-path")).toHaveText("无当前文件");
+  await expectNoCurrentDoc(page);
   await expect(page.locator(".modeline-meta")).toHaveText("");
 });
 

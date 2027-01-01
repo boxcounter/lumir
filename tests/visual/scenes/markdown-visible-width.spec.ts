@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { configApplied, readingPositionPuts, stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:content-width/Markdown 不折行时的阅读栏可见窗口
 // Guards: openspec:content-width/内容模式决定 pane 宽度策略
 // Guards: openspec:content-width/宽度变化的测量与重排口径
@@ -67,7 +68,7 @@ interface WindowReading {
 
 async function showFile(page: Page, file: string): Promise<void> {
   await page.locator(`.ft-row[title="${file}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(file);
+  await expectCurrentDoc(page, file);
   await page.waitForTimeout(60);
 }
 
@@ -360,7 +361,7 @@ test("content scroll 触发捕获；切标签恢复 inner x；装载恢复纵向
   expect(captured?.x).toBe(expectedX);
   if (MUTATION === "capture") expect(captured?.x).toBe(0);
   await page.locator('.ft-row[title="other.md"]').click({ modifiers: ["Meta"] });
-  await expect(page.locator(".modeline-path")).toHaveText("other.md");
+  await expectCurrentDoc(page, "other.md");
   await showFile(page, "visible.md");
   await expect.poll(() => readWindow(page).then(reading => reading.innerX)).toBe(expectedX);
   if (MUTATION === "restore") expect((await readWindow(page)).innerX).toBe(0);

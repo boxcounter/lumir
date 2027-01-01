@@ -20,6 +20,7 @@ import { GFM } from "@lezer/markdown";
 import { emptyCellLanding } from "../../../src/selection-shape";
 import { gridTablesInRange } from "../../../src/cell-geometry";
 import { stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/选区形状：线性范围与 cell 矩形
 // Guards: openspec:editor-live-preview/cell 矩形选区上的编辑
 // Guards: openspec:editor-live-preview/IME 组合与键入的撤销分组
@@ -31,7 +32,7 @@ async function openDoc(page: Page, doc: string): Promise<void> {
   await stubTauri(page, { root: "/mock/vault", vault_id: "v1", files: { [PATH]: doc }, entries: [{ path: PATH, name: PATH, kind: "file", size: doc.length, mtime_ms: 0 }] });
   await page.goto("/");
   await page.locator('.ft-row[title="' + PATH + '"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText(PATH);
+  await expectCurrentDoc(page, PATH);
   await expect.poll(() => page.evaluate(() => document.querySelectorAll(".cm-lp-table").length)).toBeGreaterThan(0);
 }
 

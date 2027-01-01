@@ -19,6 +19,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { stubTauri, configApplied, externalWrite, fireFsEvent, readingPositionPuts } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/表格放大全屏查看
 // Guards: openspec:multi-tabs/打开文档时恢复上次阅读位置
 // Guards: openspec:fs-io/watch 增量事件流
@@ -86,7 +87,7 @@ async function openScene(page: Page, files: Record<string, string>): Promise<voi
   await page.locator('.ft-row[title="scene.md"]').click();
   await expect(page.locator(".cm-content")).toBeVisible();
   await configApplied(page);
-  await expect(page.locator(".modeline-path")).toHaveText("scene.md");
+  await expectCurrentDoc(page, "scene.md");
   await page.waitForTimeout(120);
   await page.evaluate(() => {
     const el = document.querySelector(".cm-content") as unknown as {
@@ -219,9 +220,9 @@ test("外部重载**后台**标签：不拽走前台视口、不关前台的遮�
 
   // 让 other.md 也有一个（后台）标签与落盘基准：打开它再切回 scene.md
   await page.locator('.ft-row[title="other.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("other.md");
+  await expectCurrentDoc(page, "other.md");
   await page.locator('.ft-row[title="scene.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("scene.md");
+  await expectCurrentDoc(page, "scene.md");
   await page.waitForTimeout(120);
 
   await bringTableIntoView(page, ".cm-lp-table-slot");

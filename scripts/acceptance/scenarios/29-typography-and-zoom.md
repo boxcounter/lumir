@@ -46,8 +46,10 @@ steps:
     expect:
       - label: 标签已关掉（M254 起标签一律入盘；不关掉的话重启会恢复它，下一步的「全新装载」就不成立）
         ax: { not: "/AXRadioButton \\(toc-long\\.md\\)/" }
-      - label: 关掉最后一个标签落在统一空工作区：modeline「无当前文件」
-        ax: { has: "无当前文件" }
+      - label: 关掉最后一个标签落在统一空工作区：modeline 右段没有「N 行」读数
+        node: { role: AXStaticText, name: '^\d+ 行$', present: false }
+      - label: 正锚点：modeline 在 AX 树里（行号指示钮在场），上面的「没有 N 行」因此有读数
+        ax: { has: "/AXButton \\(行号：(on|off)（点击切换）\\)/" }
       - label: 空工作区标题在场（正观测：不是还停在一份文档上）
         ax: { has: "使用小贴士" }
 

@@ -11,6 +11,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/列表内容起点输入的跨层一致性
 // Guards: docs/specs/lists.md#L6 — 列表项内容起点输入的跨层一致性（M830）
 
@@ -18,7 +19,7 @@ async function open(page: Page, text: string) {
   await stubTauri(page, { entries: [{ path: "guard.md", kind: "file", size: text.length, mtime_ms: 0 }], files: { "guard.md": text } });
   await page.goto("/");
   await page.locator('.ft-row[title="guard.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("guard.md");
+  await expectCurrentDoc(page, "guard.md");
 }
 
 /** 重放 999r P2 的 WKWebView 组合删空事务序（含 WebKit 吞前缀的默认动作），返回读数。 */

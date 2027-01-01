@@ -7,6 +7,7 @@
 // 两支（chromium + 真机同款 UA 的 WebKit）同判；真机终审归验收场景 992。
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/IME 组合与键入的撤销分组
 
 const PATH = "ime-undo-multiline.md";
@@ -16,7 +17,7 @@ async function openDoc(page: Page): Promise<void> {
   await stubTauri(page, { root: "/mock/vault", vault_id: "v1", files: { [PATH]: PDOC }, entries: [{ path: PATH, name: PATH, kind: "file", size: PDOC.length, mtime_ms: 0 }] });
   await page.goto("/");
   await page.locator('.ft-row[title="' + PATH + '"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText(PATH);
+  await expectCurrentDoc(page, PATH);
 }
 
 test("多行线性选区上开始组合再取消：文档与选区回到组合前（跨行选区被恢复，不是被删掉）", async ({ page }) => {

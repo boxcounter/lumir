@@ -19,6 +19,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { stubTauri, configApplied } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/表格放大全屏查看
 // Guards: openspec:editor-live-preview/全屏查看的快照与性能边界
 // Guards: openspec:keymap-commands/表格全屏查看命令——table.toggle-fullscreen
@@ -54,7 +55,7 @@ async function openDoc(page: Page, options: { theme?: "light" | "dark" | "eink" 
   await expect(page.locator(".cm-lp-table")).toHaveCount(2);
   // [keys] 覆盖在 config_get 之后才挂上分发器（m132 的时序口径）：等它到位再按键。
   await configApplied(page);
-  await expect(page.locator(".modeline-path")).toHaveText(DOC);
+  await expectCurrentDoc(page, DOC);
   await page.waitForTimeout(80);
 }
 
@@ -289,7 +290,7 @@ test("5.6c 每次打开的初始滚动位置为原点（另一张 × 同一张�
   await page.goto("/");
   await page.locator(`.ft-row[title="${DOC}"]`).click();
   await configApplied(page);
-  await expect(page.locator(".modeline-path")).toHaveText(DOC);
+  await expectCurrentDoc(page, DOC);
   await page.waitForTimeout(80);
 
   const openAt = async (needle: string) => {

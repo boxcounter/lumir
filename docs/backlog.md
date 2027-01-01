@@ -8,7 +8,7 @@
 - ★ `#fix` **超限轮 usage 读数**（Alex 2026-10-25 裁）→ 下一动作：错误路径拿得到 usage 时同样 `record_usage` 并 emit `usage`；补一条超限轮读数用例（`src-tauri/src/harness/turn.rs` 成功分支之外）。
 - ★ `#probe` **摘录卡插入后的键盘注入**（Alex 2026-10-25 裁，见 `docs/specs/standing-decisions.md`）→ 下一动作：对序列化与对话记录场景（83/85）用 `channel: cgevent` 对照 AXPress 插卡后的素材注入；按探针结果判断，不预设产品缺陷。
 - ★ `#probe` **vault 切换 perf 端点**（Alex 2026-10-25 裁：用相对回归，见 `docs/specs/standing-decisions.md`）→ 下一动作：按 M283 草案 §6.4（`openspec/changes/archive/2026-09-28-vault-switch-restore-perf/design.md`）加 `vault-switch` 端点（≈2500 项合成 vault + 40 标签会话，记总时长与三段 `phaseMs`），判据沿用 `docs/specs/perf-measurement.md`「相对回归门禁」的既有口径（当次 median vs 滚动基线 median + 逐指标容忍线），不设绝对阈值。
-- ★ `#hygiene` **菜单、重命名与行号基线复核**（Alex 2026-10-25 裁）→ 下一动作：先查文件/目录菜单圆角、重命名文字、行号与文末标记的差异原因；正常容差通过但零容差两次检出 4 张差异，见 `.local/missions/cleanup-dec25/README.md`。确认应有表现并按基线审阅规则过目后再更新。
+- ★ `#hygiene` **菜单、重命名与行号基线复核**（Alex 2026-10-25 裁）→ 下一动作：先查文件/目录菜单圆角、重命名文字、行号与文末标记的差异原因；正常容差通过但零容差两次检出 4 张差异，见 `.local/missions/cleanup-dec25/README.md`。确认应有表现并按基线审阅规则过目后再更新。新现场（2027-01-01）：master 全量零容差核对判 46 张过期（`.local/missions/jan01/modeline-slim/stale-master.log`），其中空白行标记与退出确认两组 9 张的 modeline 仍是 12-19 精简前的样子，一直靠容差没红；change `slim-modeline-path-jan01` 已随本批更新这 9 张（读数 `.local/reviews/jan01-modeline-slim/extra-9/README.md`），其余全量扫描未做。
 - `#fix` **harness usage 六键无消费点**（M533，low）→ 下一动作：核对 `currentUsageReadings` 下游后裁掉六键（`cacheTurn` / `cacheNote` / `cacheWrite` / `cacheWriteSession` / `cachedTokens` / `cachedTokensSession`）与映射、`last*` 转存；Rust 载荷与 JSONL 留存不动。
 - `#fix` **孪生探测助手收敛**（M546 后，low）→ 下一动作：抽共享模块（`probeErrorCode` / 批量存在探测 / 失败重试口径），`reading-position.ts` / `vault-switcher.ts` 改 import；finding `20261016-worker-readpos-improve-reading-position-vault-switcher`。
 - `#fix` **登录 shell PATH 解析失败静默回退**（M466，low）→ 下一动作：回落时发一条 `log_event`（解析超时 / 标记缺失 / 旗标不支持分类）并扩 `src-tauri/src/logging.rs` 白名单，别只留「继承 PATH」的静默降级。
@@ -47,7 +47,7 @@
 - **两份验收工具提案已撤回**（2026-12-31，Alex 采纳）：`repair-session-consent-dec28`（实现随会话入口删除，未回应不等于拒绝已由宿主本身成立）、`protect-driver-profile-dec26`（独立驱动无授权亦无需求，配置保护代码保留）移到 `openspec/changes/archive/` 下两个带 `2026-12-31-withdrawn-` 前缀的目录；承接：change `relay-session-cua-dec29`。下一动作：要恢复独立驱动先取得「另起进程自动放行应用控制」的授权。
 - **describe-config 面板**：Alex 裁「中期另立项」；照 `describe-bindings` 做「每键生效值 / 出厂值 / 改法」，config 参考文档已由 M247 落地 `docs/specs/config-reference.md`。
 - **`vault-open-ignore-set` 未完成项**（M327）：7.2 / 9.3①②⑤ 真机反向验证、10.4 visual 门禁、8.3 残余档复采；下一动作：并成一个小验收 mission。
-- **UX 重做批（攒批）**：demo 探针栏去留、宽表横向溢出裁切是否预期、Emacs 档 3 与全产品键位、会话名钮可发现性；下一动作：随 UX 重做会话一起做。
+- **UX 重做批（攒批）**：宽表横向溢出裁切是否预期、Emacs 档 3 与全产品键位、会话名钮可发现性；下一动作：随 UX 重做会话一起做。
 - **dogfood 性能专项（攒批）**：`open-1mb-file` 端点仍是占位口径、vault 打开 / 切换仍同步；下一动作：专项立项时拍板。（内存一项已由 change `trim-resident-memory-jan01` 处理，见下条。）
 - **常驻内存可省项候选**（合同值已由 ADR 0019 裁为 phys_footprint 合计 <150MB，与门禁同数；拆账见 `docs/specs/perf-measurement.md` §4「2026-12-31 拆账结论」）：代码大纲的 8 个 lezer 解析器懒加载（footprint 约 −6MB）、代码块着色 legacy-modes 懒加载（约 −3MB）。出口：本机读数逼近 150MB 或做内存专项时立项。
 - **输入法组合结束后的分片耗时是否迁入性能测量**（Alex 2026-12-11 裁决暂缓）：`tests/visual/scenes/editing-oracle.spec.ts` 现要求本地解析分片扣除 dispatch 后最大耗时 <30ms，整链 dispatch 至多一次；旧整回调 60ms 不再适用。出口：负载复核后仍持续误报，或需在 CI 执行墙钟预算时再议。

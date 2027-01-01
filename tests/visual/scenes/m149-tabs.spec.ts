@@ -9,6 +9,7 @@ import {
   stubTauri,
   type VaultFixture,
 } from "./tauri-stub";
+import { expectCurrentDoc, expectNoCurrentDoc } from "./current-doc";
 // Guards: openspec:multi-tabs/单 EditorView + 每标签留存 EditorState
 // Guards: openspec:multi-tabs/标签栏的显示与形态
 // Guards: openspec:multi-tabs/打开语义
@@ -328,7 +329,7 @@ test("⌘W 关当前标签：干净标签直接关，dirty 标签先给三个出
   await confirm.getByRole("button", { name: "放弃修改并关闭" }).click();
   await expect(page.locator(".tab")).toHaveCount(0);
   await expect(page.locator(".tabstrip")).toBeHidden();
-  await expect(page.locator(".modeline-path")).toHaveText("无当前文件");
+  await expectNoCurrentDoc(page);
   // 空态的标题栏：标签区隐藏后是 traffic 灯区（含产品标识块——HP1 移位进 traffic，见
   // titlebar-identity.spec.ts）+ harness 段槽位（hidden 长驻）+ 动作钮槽位（M303 起填入
   // 第一颗钮：harness 面板 toggle）。可见子元素因此是 traffic 与 toggle 两个（seg hidden）。
@@ -475,7 +476,7 @@ test("零标签时 ⌘W 无操作：空工作区不是标签（reviewer r1 P2-1 
   expect(await readDocument(page)).toBe(before);
   await expect(page.locator(".tabstrip")).toBeHidden();
   await expect(surface).toBeVisible();
-  await expect(page.locator(".modeline-path")).toHaveText("无当前文件");
+  await expectNoCurrentDoc(page);
   await expect(page.locator(".lumir-toast")).toHaveCount(0);
 
   // 再按一次同样无操作（防「第一次把空态换掉、第二次才稳定」的假绿）。
@@ -490,7 +491,7 @@ test("零标签时 ⌘W 无操作：空工作区不是标签（reviewer r1 P2-1 
   await page.locator('.ft-row[title="alpha.md"]').click();
   await expect(surface).toBeHidden();
   await expect(page.locator(".tab")).toHaveCount(1);
-  await expect(page.locator(".modeline-path")).toHaveText("alpha.md");
+  await expectCurrentDoc(page, "alpha.md");
 });
 
 // ---------------------------------------------------------------------------

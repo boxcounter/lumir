@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { SYNTHETIC_PNG_BASE64, attachmentReads, dirtyReports, documentWrites, stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:attachment-display/独立查看 vault 图片文件
 // Guards: openspec:attachment-display/图片单击放大查看（lightbox）
 // Guards: openspec:attachment-display/解析或读取失败的占位
@@ -95,7 +96,7 @@ test("点开图片：查看面在场、<img> 已解码、标签标题正确、mo
 
   // modeline 右段（D5）：标签 + 宽×高 + 文件大小（69 字节的合成 1×1 PNG）
   await expect(page.locator(".modeline-meta")).toHaveText("图片 · 1×1 · 69 B");
-  await expect(page.locator(".modeline-path")).toHaveText(IMAGE);
+  await expectCurrentDoc(page, IMAGE);
 
   // 无 D25、无失败占位、无破图、无对话框
   await expect(page.locator("body")).not.toContainText("暂不支持预览");

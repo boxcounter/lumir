@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { DEMO_VAULT, externalWrite, fileText, fireFsEvent, stubTauri } from "./tauri-stub";
+import { expectActiveDirty } from "./current-doc";
 // Guards: openspec:fs-io/文档保存与冲突恢复
 // Guards: openspec:fs-io/崩溃备份与恢复入口
 // Guards: openspec:fs-io/保存应答的归属与迟到响应
@@ -101,7 +102,7 @@ async function openAndEdit(page: Page, typed = "ZZZ") {
   await expect(content).toContainText("Demo Vault");
   await content.click();
   await page.keyboard.type(typed);
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   return content;
 }
 
@@ -128,7 +129,7 @@ test("崩溃备份：停止输入满 debounce 才写，连续输入期间不写�
   // 备份 ≠ 保存：vault 内文件逐字节未变、没有发过任何写入、dirty 未清除。
   expect(await fileText(page, "README.md")).toBe(README_ORIGINAL);
   expect(await saveCalls(page)).toBe(0);
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   await expect(content).toContainText("MORE");
 });
 
@@ -150,7 +151,7 @@ test("未解决冲突时不再有任何自动写盘：dirty 内容只进崩溃�
   await page.waitForTimeout(3000);
   expect(await saveCalls(page)).toBe(afterManualSave);
   expect(await fileText(page, "README.md")).toBe("# External version\n");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
 
   // dirty 内容按自己的 debounce 进崩溃备份（进程崩溃仍有内容可恢复），且基准 revision 是
   // 「最后一次与编辑器同步的磁盘版本」（外部修改前的那个），不是外部修改后的版本——
@@ -172,7 +173,7 @@ test("外部修改待决（dirty）：等过 debounce 也无保存尝试，磁�
   await page.waitForTimeout(3000);
   expect(await saveCalls(page)).toBe(0);
   expect(await fileText(page, "README.md")).toBe("# External version\n");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   await expect.poll(async () => backupContent(page, "README.md") ?? "").toContain("ZZZ");
   expect(await backupBaseRevision(page, "README.md")).toBe(fixtureRevision(README_ORIGINAL));
 });
@@ -198,7 +199,7 @@ test("强制覆盖保存成功：备份随保存成功清除；此后再输入�
 
   await expect.poll(() => fileText(page, "README.md")).toContain("ZZZ");
   await expect.poll(async () => (await recoveryStore(page))).toEqual({});
-  await expect(page.locator(".modeline-path")).not.toContainText("未保存");
+  await expectActiveDirty(page, false);
 
   // 此后再输入：vault 内文件只在用户按 ⌘S 时才更新，定时写入只剩崩溃备份。
   const writesAfterForce = await saveCalls(page);
@@ -209,7 +210,7 @@ test("强制覆盖保存成功：备份随保存成功清除；此后再输入�
     .toContain("TAIL");
   expect(await saveCalls(page)).toBe(writesAfterForce);
   expect(await fileText(page, "README.md")).not.toContain("TAIL");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
 });
 
 test("撤销回到已保存基线：该路径的崩溃备份同步清除", async ({ page }) => {
@@ -226,7 +227,7 @@ test("撤销回到已保存基线：该路径的崩溃备份同步清除", async
   // 否则下次启动会追问「要不要恢复一份用户已经撤销掉的内容」。
   await content.click();
   await page.keyboard.press("Meta+z");
-  await expect(page.locator(".modeline-path")).not.toContainText("未保存");
+  await expectActiveDirty(page, false);
   await expect.poll(async () => (await recoveryStore(page))).toEqual({});
   expect(await fileText(page, "README.md")).toBe(README_ORIGINAL);
 });
@@ -242,7 +243,7 @@ test("自身写盘回声（D2）：保存后立刻再键入，回声到达时不
 
   // 回声到达前继续键入（M266 实测的 177ms 窗口）：缓冲区重新 dirty。
   await page.keyboard.type("LATE");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
 
   // 注入那次保存产生的 fs 事件：磁盘 revision 与会话已知基准一致 ⇒ 判为自身写盘回声。
   // 负向判据的正对照在同文件的「外部修改待决」一组：同一条 fireFsEvent 通道在磁盘真有
@@ -250,7 +251,7 @@ test("自身写盘回声（D2）：保存后立刻再键入，回声到达时不
   await fireFsEvent(page, [{ kind: "modified", path: "README.md", entry_kind: "file" }]);
 
   await expect(page.locator(".lumir-toast", { hasText: "检测到外部修改" })).toHaveCount(0);
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   await expect(content).toContainText("LATE");
   expect(await fileText(page, "README.md")).toBe(savedText);
 });
@@ -277,7 +278,7 @@ test("启动发现残留崩溃备份：给出恢复入口，恢复后内容进�
   // 恢复的内容进编辑器缓冲且是未保存状态——仍走保存链路，不静默改写磁盘。
   const content = page.locator(".cm-content");
   await expect(content).toContainText("恢复的内容");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
 
   // 等过多个备份窗口也不落盘（写盘只由 ⌘S 触发，自动保存已移除）。
   await page.waitForTimeout(2600);
@@ -311,7 +312,7 @@ test("备份后磁盘被外部修改：恢复按 CAS 报冲突，不静默覆盖
     .click();
   await expect(page.locator(".lumir-toast", { hasText: "已恢复未保存内容" })).toBeVisible();
   await expect(content).toContainText("恢复的内容");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
 
   // 恢复时 MUST NOT 把磁盘当前 revision 吸为新基准。本 change 之后没有任何自动写盘，
   // 所以冲突不会被「自动替用户撞出来」：先等过多个备份窗口证明磁盘纹丝不动、内存内容仍在，

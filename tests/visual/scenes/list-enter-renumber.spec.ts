@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: docs/specs/lists.md#L9
 
 // 有序列表 Enter 自动编号重排后的后代缩进同步——**键位链路**层
@@ -46,7 +47,7 @@ async function openFile(page: Page, name: string, text: string): Promise<void> {
   });
   await page.goto("/");
   await page.locator(`.ft-row[title="${name}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(name);
+  await expectCurrentDoc(page, name);
 }
 
 /** 把光标放到 token 所在行行尾，并把焦点交给编辑器（editor 作用域绑定要求事件目标在它里面）。 */

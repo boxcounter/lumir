@@ -10,6 +10,7 @@ import {
 } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 import { expectScreenshot } from "./expect-screenshot";
+import { expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:activatable-elements/链接菜单
 // Guards: openspec:activatable-elements/主动作与手势表
 // Guards: openspec:activatable-elements/可激活元素的外观如实
@@ -374,7 +375,7 @@ test("vault 外只读文档：内部链接无手形（类别标识仍在），�
   await page.locator(".lumir-qo-input").fill(EXTERNAL_PATH);
   await page.keyboard.press("Enter");
   await expect(page.locator(".lumir-qo")).toBeHidden();
-  await expect(page.locator(".modeline-path")).toContainText("外部文档.md");
+  await expectCurrentDocContains(page, "外部文档.md");
 
   const cursorOf = (sel: string, text: string): Promise<string> =>
     page.locator(sel, { hasText: text }).first().evaluate((el) => getComputedStyle(el).cursor);

@@ -18,6 +18,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/有序列表 Enter 的结构连续性与稳定终态
 // Guards: openspec:editor-live-preview/真列表无空格空项的活动呈现
 // Guards: docs/specs/lists.md#S1 — 真列表无空格空项的活动呈现（显露）
@@ -34,7 +35,7 @@ async function openDoc(page: Page, text: string): Promise<void> {
   });
   await page.goto("/");
   await page.locator(`.ft-row[title="${PATH}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(PATH);
+  await expectCurrentDoc(page, PATH);
 }
 
 async function setCaret(page: Page, pos: number): Promise<void> {

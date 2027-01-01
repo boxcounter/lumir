@@ -3,6 +3,7 @@ import type { ViteDevServer } from "vite";
 import { startFixtureServer } from "./fixture-server";
 import { fileText, stubTauri, type VaultFixture } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc, expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:wikilink-suggestion/行内 `[[` 候选的触发与关闭
 // Guards: openspec:wikilink-suggestion/候选来源、匹配与稳定分层
 // Guards: openspec:wikilink-suggestion/接受候选与 Rust 唯一往返证书
@@ -59,7 +60,7 @@ async function openDoc(page: Page, doc: string, paths: readonly string[] = ["not
   await page.goto("/");
   await page.locator('.ft-row[title="source.md"]').click();
   await expect(page.locator(".cm-content")).toBeVisible();
-  await expect(page.locator(".modeline-path")).toHaveText("source.md");
+  await expectCurrentDoc(page, "source.md");
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await select(page, doc.length);
 }
@@ -180,7 +181,7 @@ test("触发、过滤、方向键 / ⌃NP 与 Enter：完整路径、焦点和 c
   expect(await caret(page)).toBe("[[notes/Alpha.md]]".length);
   expect(await focused(page)).toBe(true);
   expect(await fileText(page, "source.md")).toBe(doc);
-  await expect(page.locator(".modeline-path")).toContainText("source.md");
+  await expectCurrentDocContains(page, "source.md");
 });
 
 test("鼠标 mousedown 接受不抢焦点；再次打开后点击外部只关闭", async ({ page }) => {
@@ -197,7 +198,7 @@ test("鼠标 mousedown 接受不抢焦点；再次打开后点击外部只关闭
   await page.keyboard.type("x");
   await expect(page.locator(OVERLAY)).toBeVisible();
   const beforeOutside = await readDocument(page);
-  await page.locator(".modeline-path").click();
+  await page.locator(".modeline-meta").click();
   await expect(page.locator(OVERLAY)).toHaveCount(0);
   expect(await readDocument(page)).toBe(beforeOutside);
   expect(await fileText(page, "source.md")).toBe(doc);
@@ -217,7 +218,7 @@ test("Escape、失焦和退格关闭路径均零额外写入；Tab 保留列表�
   expect(await readDocument(page)).toBe("- first\n  - [[alp");
   await expect(page.locator(OVERLAY)).toBeVisible();
 
-  await page.locator(".modeline-path").click();
+  await page.locator(".modeline-meta").click();
   await expect(page.locator(OVERLAY)).toHaveCount(0);
   const blurred = await readDocument(page);
   await page.locator(".cm-content").click();
@@ -355,7 +356,7 @@ test("切标签关闭候选，源文档与磁盘均不变", async ({ page }) => 
   await expect(page.locator(OVERLAY)).toBeVisible();
   await page.locator('.ft-row[title="notes"]').click();
   await page.locator('.ft-row[title="notes/Alpha.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText(/notes\s*\/\s*Alpha\.md/);
+  await expectCurrentDoc(page, "notes/Alpha.md");
   await expect(page.locator(OVERLAY)).toHaveCount(0);
   expect(await fileText(page, "source.md")).toBe(doc);
 });
@@ -371,7 +372,7 @@ test("切 vault 关闭候选，不携带旧查询或浮层", async ({ page }) =>
   await stubTauri(page, initial);
   await page.goto("/");
   await page.locator('.ft-row[title="source.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("source.md");
+  await expectCurrentDoc(page, "source.md");
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await select(page, doc.length);
   await expect(page.locator(OVERLAY)).toBeVisible();

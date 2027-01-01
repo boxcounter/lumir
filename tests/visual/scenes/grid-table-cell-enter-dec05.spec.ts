@@ -11,6 +11,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/Enter 换行与自动缩进
 
 const PATH = "grid-table-cell-enter-dec05.md";
@@ -23,7 +24,7 @@ async function openDoc(page: Page, text: string, config: { auto_indent?: boolean
   });
   await page.goto("/");
   await page.locator(`.ft-row[title="${PATH}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(PATH);
+  await expectCurrentDoc(page, PATH);
 }
 
 async function setSelection(page: Page, anchor: number, head = anchor): Promise<void> {
@@ -67,7 +68,7 @@ test("Enter：表头 → 第一数据行 → 第二数据行 → 末行原位；
   await expect.poll(() => readDocument(page)).toBe(TABLE);
   await expect.poll(() => caret(page)).toBe(at(TABLE, "c2"));
   await expect.poll(() => page.locator(".cm-lp-table").count()).toBe(1);
-  await expect(page.locator(".modeline-path")).toHaveText(PATH);
+  await expectCurrentDoc(page, PATH);
 
   await page.keyboard.press("Enter");
   await expect.poll(() => caret(page)).toBe(at(TABLE, "d2"));

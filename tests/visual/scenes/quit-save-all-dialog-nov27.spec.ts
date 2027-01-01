@@ -17,6 +17,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { DEMO_VAULT, fireQuitBlocked, stubTauri, type VaultFixture } from "./tauri-stub";
+import { expectActiveDirty, expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:multi-tabs/退出前的保存全部确认
 // Guards: openspec:multi-tabs/保存全部（document.save-all）
 
@@ -120,7 +121,7 @@ async function openDirtyDoc(page: Page): Promise<void> {
   await expect(content).toContainText("QDLG-ALPHA");
   await content.click();
   await page.keyboard.type("QDLG-DIRTY");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
 }
 
 /** 第二份 dirty：点树行在活跃 pane 里开新标签（树入口 intent = new），再键入一个标记。 */
@@ -130,8 +131,8 @@ async function openSecondDirtyDoc(page: Page): Promise<void> {
   await expect(content).toContainText("QDLG-BETA");
   await content.click();
   await page.keyboard.type("QDLG-SECOND");
-  await expect(page.locator(".modeline-path")).toContainText("quit-note-2.md");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectCurrentDocContains(page, "quit-note-2.md");
+  await expectActiveDirty(page, true);
 }
 
 /** 进入第二确认；arm 间隔（500ms）是产品对同位置双击的防线，测试也必须等过它。 */
@@ -254,7 +255,7 @@ test("Tab / Shift+Tab 在弹框内循环（三条动作），Escape 等同取消
   ).toBe(true);
   // 内容仍在：取消不保存也不丢弃。
   await expect(page.locator(".cm-content")).toContainText("QDLG-DIRTY");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
 });
 
 test("点「取消」只关闭弹框；连续 quit_blocked 不叠弹", async ({ page }) => {
@@ -344,7 +345,7 @@ test("第二确认：Tab 圈定在可见动作内，Escape 完整取消并保留
   expect(await page.evaluate(() => document.getElementById("app")?.inert)).toBe(false);
   // 前台仍是第二份，未保存内容没有随取消消失。
   await expect(page.locator(".cm-content")).toContainText("QDLG-SECOND");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   expect(await fileText(page, "quit-note.md")).toBe(DOC);
   expect(await fileText(page, "quit-note-2.md")).toBe(DOC2);
 });
@@ -423,7 +424,7 @@ test("显式 discard 被后端拒绝：弹框留场、错误可见、恢复备�
   await page.waitForTimeout(200);
   expect(await discardCalls(page)).toBe(1);
   await expect(page.locator(".cm-content")).toContainText("QDLG-DIRTY");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
 });
 
 test("有文档保存在写盘时最终确认被拒绝：failed(busy)、焦点回 Cancel、零 discard", async ({ page }) => {
@@ -485,7 +486,7 @@ test("保存失败：弹框留场、错误可见、不退出、不自动重试",
   await expect(page.locator(".lumir-quit-overlay")).toBeVisible();
   await expect(page.locator(".lumir-quit-btn-primary")).toBeEnabled();
   await expect(page.locator(".lumir-quit-btn-secondary")).toBeEnabled();
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   await expect(page.locator(".cm-content")).toContainText("QDLG-DIRTY");
   expect(await quitCalls(page)).toBe(0);
 

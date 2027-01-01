@@ -15,6 +15,7 @@ import type { Page } from "@playwright/test";
 import { configApplied, stubTauri } from "./tauri-stub";
 import { expectScreenshot } from "./expect-screenshot";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:typography/编辑器排版的 token 层与其配置来源
 // Guards: openspec:typography/字号步进的运行期口径
 // Guards: openspec:typography/排版变更后的重测量
@@ -77,7 +78,7 @@ async function open(page: Page, options: { config?: TypographyConfig; text?: str
   });
   await page.goto("/");
   await page.locator('.ft-row[title="doc.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("doc.md");
+  await expectCurrentDoc(page, "doc.md");
   await expect(page.locator(".cm-lp-list-marker").first()).toBeVisible();
   // 等配置装载完成（applyTypography 在配置装配块里，晚于首帧）
   await configApplied(page);

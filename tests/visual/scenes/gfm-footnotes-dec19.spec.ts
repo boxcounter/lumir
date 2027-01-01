@@ -7,6 +7,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { configApplied, logEvents, stubTauri, type VaultFixture } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { currentDocPath, expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/GFM 脚注的识别与渲染
 // Guards: openspec:keymap-commands/链接跟随的脚注分支
 // Guards: openspec:activatable-elements/脚注的激活与外观
@@ -39,7 +40,7 @@ async function openDoc(page: Page, name: string, doc: string): Promise<void> {
   await page.goto("/");
   await page.locator('.ft-row[title="' + name + '"]').click();
   await configApplied(page);
-  await expect(page.locator(".modeline-path")).toHaveText(name);
+  await expectCurrentDoc(page, name);
 }
 
 const openFootnoteDoc = (page: Page): Promise<void> => openDoc(page, "footnotes.md", DOC);
@@ -84,7 +85,7 @@ async function sideEffects(page: Page): Promise<{ doc: string; tabs: number; pat
   return {
     doc: await readDocument(page),
     tabs: await page.locator(".tab").count(),
-    path: (await page.locator(".modeline-path").innerText()).trim(),
+    path: await currentDocPath(page),
     linkOpen: (await logEvents(page, "link_open")).length,
   };
 }

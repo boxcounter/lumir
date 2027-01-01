@@ -45,6 +45,7 @@ import {
   pickOne,
   rngInt,
 } from "../../unit/editing-oracle-model";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/折叠光标的字素步长前删
 // Guards: openspec:editor-live-preview/跨渲染隐藏区的非空选区编辑
 // Guards: openspec:editor-live-preview/IME 组合与键入的撤销分组
@@ -76,7 +77,7 @@ async function openBody(page: Page, path: string, doc: string): Promise<void> {
   await stubTauri(page, vaultWith(path, doc));
   await page.goto("/");
   await page.locator(`.ft-row[title="${path}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(path);
+  await expectCurrentDoc(page, path);
 }
 
 /** 正文 + 图片落盘桩：init script 必须排在 stubTauri 之后（后注册的包装器包住它的 invoke）。 */
@@ -85,7 +86,7 @@ async function openBodyWithWrites(page: Page, path: string, doc: string): Promis
   await stubPasteWrites(page);
   await page.goto("/");
   await page.locator(`.ft-row[title="${path}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(path);
+  await expectCurrentDoc(page, path);
 }
 
 async function bodyState(page: Page): Promise<EditorReading> {
@@ -1429,7 +1430,7 @@ pageTest("只读会话不拦截：HTML-only + 非空选区文档与选区都不�
   });
   await page.goto("/");
   await page.locator('.ft-row[title="e.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("e.md");
+  await expectCurrentDoc(page, "e.md");
   // 走真实入口打开 vault 外文件：⌘P → 绝对路径 → Enter（quick-open 的只读通道）。
   await page.keyboard.press("Meta+p");
   await expect(page.locator(".lumir-qo-input")).toBeFocused();
@@ -1488,7 +1489,7 @@ async function openTwoFiles(page: Page): Promise<void> {
   await stubPasteWrites(page);
   await page.goto("/");
   await page.locator('.ft-row[title="a.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("a.md");
+  await expectCurrentDoc(page, "a.md");
 }
 
 for (const outcome of ["失败", "成功"] as const) for (const route of ["换到另一文件", "A→B→A"] as const) {
@@ -1499,10 +1500,10 @@ for (const outcome of ["失败", "成功"] as const) for (const route of ["换�
     await dispatchPaste(page, bodySelector, { image: { type: "image/png", bytes: PNG_BYTES } });
     await pending.evaluate((p) => p.writing);
     await page.locator('.ft-row[title="b.md"]').click();
-    await expect(page.locator(".modeline-path")).toHaveText("b.md");
+    await expectCurrentDoc(page, "b.md");
     if (route === "A→B→A") {
       await page.locator('.ft-row[title="a.md"]').click();
-      await expect(page.locator(".modeline-path")).toHaveText("a.md");
+      await expectCurrentDoc(page, "a.md");
     }
     const before = (await bodyState(page)).doc;
     await pending.evaluate((p) => p.release());

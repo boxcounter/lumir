@@ -785,19 +785,9 @@ body {
 .modeline-version {
   white-space: pre;
 }
-/* 路径段（定稿 index.html:582-592、:1225）：裸 span = 常规字重 + --text-3，分隔符
-   「 / 」带空格（装配层写入时替换）。600/--text-2 档（.modeline b）定稿留给强调位，
-   屏 1 路径不用它。 */
-.modeline-path {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--text-3);
-  font-weight: var(--fw-regular);
-}
-/* 当前位置指示段（M148 轻量大纲，M211 从已删除的标题区迁来）：文件名之后的当前标题链，兼作浮层
-   入口。不加常驻占地——它就在 modeline 行内，与路径一起参与 flex 收缩（两者都省略号收尾）。 */
+/* 当前位置指示段（M148 轻量大纲，M211 从已删除的标题区迁来）：当前标题链，兼作浮层入口。
+   change slim-modeline-path-jan01 起它是左段唯一的内容（路径段已删），前导「›」随之删除——
+   它原是「路径 › 标题链」的分隔符，前面没有东西后留着像残缺。省略号收尾。 */
 .modeline-section {
   flex: 0 1 auto;
   min-width: 0;
@@ -810,11 +800,6 @@ body {
   font: inherit;
   color: inherit;
   cursor: pointer;
-}
-.modeline-section::before {
-  content: "›";
-  margin-right: var(--sp-3);
-  color: var(--text-3);
 }
 .modeline-section:hover {
   color: var(--accent);

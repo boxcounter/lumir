@@ -26,6 +26,7 @@ import {
   randomBodyOp,
 } from "../../unit/editing-oracle-model";
 import type { BodyOp } from "../../unit/editing-oracle-model";
+import { expectActiveDirty, expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/编辑状态迁移矩阵与独立对照模型
 // Guards: openspec:editor-live-preview/跨 replace 装饰的跨行删除
 // Guards: openspec:editor-live-preview/IME 组合与键入的撤销分组
@@ -61,7 +62,7 @@ async function openBody(page: Page, path: string, doc: string): Promise<void> {
   await stubTauri(page, vaultWith(path, doc));
   await page.goto("/");
   await page.locator(`.ft-row[title="${path}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(path);
+  await expectCurrentDoc(page, path);
 }
 
 interface EditorReading {
@@ -1386,7 +1387,7 @@ test("保存：⌘S 后磁盘全文 = 模型终态；保存前盘上仍是旧文
 
   await page.keyboard.press("Meta+s");
   await expect.poll(async () => fileText(page, "oracle.md")).toBe(model.doc);
-  await expect(page.locator(".modeline-path")).not.toContainText("（未保存）");
+  await expectActiveDirty(page, false);
 });
 
 test("witness 260 整链：⌘A 重写 + 三次 Enter + 第二段 + ⌘S（逐步对拍模型）", async ({ page }) => {
@@ -1725,5 +1726,5 @@ test("跨 replace 边界删除后 ⌘S：盘上全文 = 源文档的精确合并
   await expect.poll(async () => (await bodyState(page)).doc).toBe("alpha- item\n");
   await page.keyboard.press("Meta+s");
   await expect.poll(async () => fileText(page, "oracle.md")).toBe("alpha- item\n");
-  await expect(page.locator(".modeline-path")).not.toContainText("（未保存）");
+  await expectActiveDirty(page, false);
 });

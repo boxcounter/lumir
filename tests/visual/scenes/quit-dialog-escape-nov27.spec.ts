@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_VAULT, fireQuitBlocked, stubTauri, type VaultFixture } from "./tauri-stub";
+import { expectActiveDirty } from "./current-doc";
 // Guards: openspec:multi-tabs/退出前的保存全部确认
 // Guards: openspec:keymap-commands/Escape 的顶层关闭语义与窗口隔离
 
@@ -25,7 +26,7 @@ async function openDirty(page: import("@playwright/test").Page): Promise<void> {
   await expect(content).toContainText("QESC-ALPHA");
   await content.click();
   await page.keyboard.type("QESC-DIRTY");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
 }
 
 test("退出确认：打开后主按钮持焦，Escape 关闭弹框且应用不退（Chromium / WebKit 同判）", async ({ page }, info) => {
@@ -50,7 +51,7 @@ test("退出确认：打开后主按钮持焦，Escape 关闭弹框且应用不�
   await page.keyboard.press("Escape");
   await expect(overlay).toBeHidden();
   await expect(page.locator(".cm-content")).toContainText("QESC-DIRTY");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   expect(focusState.inert).toBe(true);
 });
 
@@ -87,5 +88,5 @@ test("第二确认：Cancel 持焦，Escape 完整取消且未保存内容仍在
   await page.keyboard.press("Escape");
   await expect(page.locator(".lumir-quit-overlay")).toBeHidden();
   await expect(page.locator(".cm-content")).toContainText("QESC-DIRTY");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
 });

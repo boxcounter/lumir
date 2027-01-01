@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { configApplied, fileText, stubTauri, type VaultFixture } from "./tauri-stub";
+import { expectNoCurrentDoc } from "./current-doc";
 // Guards: openspec:multi-tabs/标签的关闭操作
 // Guards: openspec:file-tree/在树中定位路径
 // Guards: openspec:vault-workspace/外部文件所属 vault 的解析与切换
@@ -907,7 +908,7 @@ test("Close All Tabs：全 clean——本 pane 全部标签关闭、回到空态
 
   await expect(page.locator(".tab")).toHaveCount(0);
   await expect(page.locator(".tabstrip")).toBeHidden();
-  await expect(page.locator(".modeline-path")).toHaveText("无当前文件");
+  await expectNoCurrentDoc(page);
   await expect(page.locator(".ft-row.is-current")).toHaveCount(0);
   // 空工作区：焦点交给静态 region，不落正文、不落 body（菜单关闭后键盘仍可用）
   await expectEmptyWorkspaceActive(page);
@@ -1073,7 +1074,7 @@ test("Close All Tabs：vault 外只读与图片会话沿用既有 closeTab 语�
   await expect(page.locator(".tab")).toHaveCount(0);
   // 只读 / 图片会话恒无未保存内容：MUST NOT 弹 D92 的确认
   await expect(page.locator(".lumir-toast", { hasText: "关闭后修改将丢失" })).toHaveCount(0);
-  await expect(page.locator(".modeline-path")).toHaveText("无当前文件");
+  await expectNoCurrentDoc(page);
 });
 
 test("Close All Tabs：作用域是右键所在 pane 的标签条——另一个 pane 的标签不动", async ({ page }) => {

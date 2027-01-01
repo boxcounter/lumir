@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { stubTauri } from "./tauri-stub";
 import { BASE_ENTRIES, BASE_FILES, base64Of, openDocument } from "./activatable-support";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/图片引用的原文与图片并显
 // Guards: openspec:attachment-display/图片显示宽度的时序无关性
 
@@ -99,9 +100,9 @@ test("图片行测量后变矮（按缓存预留、终态更矮或失败）：�
   const shrunk = { ...IMAGES, "assets/medium.svg": svg(320, 12, "#dfe8f5"), "assets/wide.svg": "not an image", "assets/percent.svg": svg(40, 8, "#eee") };
   await page.evaluate((v) => (window as any).__setBackendVault(v), fixtureOf(doc, shrunk, "light"));
   await page.locator('.ft-row[title="note.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("note.md");
+  await expectCurrentDoc(page, "note.md");
   await page.locator('.ft-row[title="doc.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("doc.md");
+  await expectCurrentDoc(page, "doc.md");
   await expect(page.locator(".cm-lp-image-error")).toHaveCount(4);
   await expect(page.locator(".cm-lp-image-status")).toHaveCount(0);
   await settle(page);

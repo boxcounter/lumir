@@ -4,6 +4,7 @@ import type { VaultFixture } from "./tauri-stub";
 import { expectScreenshot } from "./expect-screenshot";
 import { SCROLL_SETTLE_TIMEOUT } from "./poll-budgets";
 import { GOTO_LINE_LABEL, GOTO_LINE_PLACEHOLDER, gotoLineTotalText } from "../../../src/goto-line";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:keymap-commands/跳转到指定行与行号可见面（editor.goto-line）
 // Guards: openspec:keymap-commands/行号开关命令（view.toggle-line-numbers）
 // Guards: openspec:ui-design-system/行号指示钮
@@ -170,7 +171,7 @@ async function openFile(
   if (attachment !== undefined) await stubAttachment(page, attachment);
   await page.goto("/");
   await page.locator(`.ft-row[title="${name}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(name);
+  await expectCurrentDoc(page, name);
 }
 
 /** 把附件字节接上（桩自 M629 起的缺省应答是合成 PNG；本场景要的是这一段 SVG 文本）。 */
@@ -341,11 +342,11 @@ test("输入条：越界钳到末行、空输入停在当前行、取消路径�
   await expect(gotoBox(page)).toBeHidden();
   expect(await caretLine(page)).toBe(caretBefore);
 
-  // 点浮层之外（modeline 的路径段，非编辑器、非可聚焦元素）→ 收起且不跳转、光标不变。
+  // 点浮层之外（modeline 右段的行数读数，非编辑器、非可聚焦元素）→ 收起且不跳转、光标不变。
   await page.keyboard.press("Alt+g");
   await page.keyboard.type("30");
   await expect(gotoBox(page)).toBeVisible();
-  await page.locator(".modeline-path").click();
+  await page.locator(".modeline-meta").click();
   await expect(gotoBox(page)).toBeHidden();
   expect(await caretLine(page)).toBe(caretBefore);
   expect(await docText(page)).toBe(docBefore);
@@ -368,9 +369,9 @@ test("输入条：[keys] 重绑 ⌃J 生效；切标签收起且不跳转", asyn
   // 开第二个标签（b.md，⌘-点击新开；普通点击会就地替换 a.md），再切回 a.md：
   // ⌘1 / ⌘2 的落点是标签序号。
   await page.locator('.ft-row[title="b.md"]').click({ modifiers: ["Meta"] });
-  await expect(page.locator(".modeline-path")).toHaveText("b.md");
+  await expectCurrentDoc(page, "b.md");
   await page.keyboard.press("Meta+1");
-  await expect(page.locator(".modeline-path")).toHaveText("a.md");
+  await expectCurrentDoc(page, "a.md");
 
   // 切标签期间输入条收起、**不跳转**。
   await focusLine(page, 7);
@@ -379,10 +380,10 @@ test("输入条：[keys] 重绑 ⌃J 生效；切标签收起且不跳转", asyn
   await expect(gotoBox(page)).toBeVisible();
   await page.keyboard.press("Meta+2");
   await expect(gotoBox(page)).toBeHidden();
-  await expect(page.locator(".modeline-path")).toHaveText("b.md");
+  await expectCurrentDoc(page, "b.md");
   expect(await caretLine(page)).not.toBe(40);
   await page.keyboard.press("Meta+1");
-  await expect(page.locator(".modeline-path")).toHaveText("a.md");
+  await expectCurrentDoc(page, "a.md");
   expect(await caretLine(page)).toBe(7); // 被取消的落点没有留在会话上
 });
 
@@ -491,10 +492,10 @@ test("md 行号 gutter（默认 off）：打开时不在场、⌥G 临时装上�
     await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
   }
 
-  // ⑥ focusout 到浮层之外（点 modeline 的路径段）也卸除
+  // ⑥ focusout 到浮层之外（点 modeline 右段的行数读数）也卸除
   await page.keyboard.press("Alt+g");
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
-  await page.locator(".modeline-path").click();
+  await page.locator(".modeline-meta").click();
   await expect(gotoBox(page)).toBeHidden();
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
 });
@@ -515,7 +516,7 @@ test("⌘⇧N 与 modeline 钮：md / code 同步切换、属性与钮文本同�
 
   // ② 同一个开关对 code 同样生效（切到 code 标签，gutter 从第一帧起就在）
   await page.locator('.ft-row[title="code.ts"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("code.ts");
+  await expectCurrentDoc(page, "code.ts");
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
   expect((await readGutter(page)).numbers.map((n) => Number(n.text))).toEqual([1, 2, 3]);
 
@@ -551,7 +552,7 @@ test("on 档：md 与 code 的 gutter 都常驻，输入条开 / 关不改变在
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
 
   await page.locator('.ft-row[title="code.ts"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("code.ts");
+  await expectCurrentDoc(page, "code.ts");
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
 });
 
@@ -571,7 +572,7 @@ test("off 档：⌥G 临时带出 gutter（md / code 一致），收起即卸除
 
   // code 同一口径：临时 gutter 出现、Escape 收起即卸除
   await page.locator('.ft-row[title="code.ts"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("code.ts");
+  await expectCurrentDoc(page, "code.ts");
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
   await page.locator(".cm-content").click();
   await page.keyboard.press("Alt+g");
@@ -782,17 +783,17 @@ test("后台标签同步：切走再切回时后台会话已是新态（不是�
   await openFile(page, { "a.md": GUTTER_DOC, "b.md": "# Beta\n\nBeta 正文。\n" }, "a.md");
   // 第二个标签（b.md，⌘-点击新开）留在后台，再回 a.md
   await page.locator('.ft-row[title="b.md"]').click({ modifiers: ["Meta"] });
-  await expect(page.locator(".modeline-path")).toHaveText("b.md");
+  await expectCurrentDoc(page, "b.md");
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
   await page.keyboard.press("Meta+1");
-  await expect(page.locator(".modeline-path")).toHaveText("a.md");
+  await expectCurrentDoc(page, "a.md");
 
   await page.locator(".cm-content").click();
   await page.keyboard.press("Meta+Shift+N");
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
   // 切回后台标签：它经 `session.state.update` 重配过，切回即新态
   await page.keyboard.press("Meta+2");
-  await expect(page.locator(".modeline-path")).toHaveText("b.md");
+  await expectCurrentDoc(page, "b.md");
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
 });
 

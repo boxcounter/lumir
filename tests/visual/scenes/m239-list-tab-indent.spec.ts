@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:keymap-commands/列表行缩进键与有序编号重排（TAB / SHIFT+TAB）
 
 // M239 列表行 TAB / SHIFT+TAB 的**按键链路**（change list-tab-indent；行模型见 change
@@ -63,7 +64,7 @@ async function openFile(page: Page, files: Record<string, string>, name: string)
   });
   await page.goto("/");
   await page.locator(`.ft-row[title="${name}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(name);
+  await expectCurrentDoc(page, name);
 }
 
 /** 落光标（并把焦点交给编辑器 contentDOM——editor 作用域的绑定要求事件目标在它里面）。 */
@@ -367,7 +368,7 @@ test("反向对照：经 `[keys]` 解绑 `Tab` 后同一个键不再缩进（证
   });
   await page.goto("/");
   await page.locator('.ft-row[title="doc.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("doc.md");
+  await expectCurrentDoc(page, "doc.md");
   await setCursor(page, BULLET.indexOf("bravo") + "bravo".length);
   await expect.poll(() => activeElementClass(page)).toContain("cm-content");
 

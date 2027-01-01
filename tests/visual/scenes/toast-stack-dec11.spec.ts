@@ -9,6 +9,7 @@ import {
   type VaultListRow,
 } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
+import { expectActiveDirty, expectCurrentDoc, expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:ui-design-system/提示条的纵向堆叠、同文本合并与瞬态数量上限
 // Guards: openspec:ui-design-system/提示条的读屏语义
 
@@ -70,7 +71,7 @@ async function bootCode(page: Page, theme: "light" | "eink" = "light", extra: Re
   await stubTauri(page, { ...VAULT, config: { line_numbers: "on" }, ...extra });
   await page.goto("/");
   await page.locator('.ft-row[title="' + CODE_A + '"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText(CODE_A);
+  await expectCurrentDoc(page, CODE_A);
   await configApplied(page);
   if (theme === "eink") await page.evaluate(() => { document.documentElement.dataset.theme = "eink"; });
 }
@@ -96,11 +97,11 @@ async function copyLine(page: Page, line: number, pane = 0): Promise<void> {
 /** 三条不同的常驻提示：外部修改（带动作）→ 保存冲突（带动作）→ 外部删除（无动作）。 */
 async function makeThreeSticky(page: Page): Promise<void> {
   await page.locator('.ft-row[title="README.md"]').click();
-  await expect(page.locator(".modeline-path")).toContainText("README.md");
+  await expectCurrentDocContains(page, "README.md");
   const content = page.locator(".cm-content");
   await content.click();
   await page.keyboard.type("ZZZ");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   await externalWrite(page, "README.md", "# External version\n");
   await fireFsEvent(page, [{ kind: "modified", path: "README.md", entry_kind: "file" }]);
   await expect(page.locator(".lumir-toast")).toHaveCount(1);
@@ -287,7 +288,7 @@ test("分栏：每个 pane 各自一个堆叠，提示条落在发起它的 pane
   await page.keyboard.press("F2");
   await expect(page.locator(".editor-pane")).toHaveCount(2);
   await page.locator('.ft-row[title="' + CODE_B + '"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText(CODE_B);
+  await expectCurrentDoc(page, CODE_B);
   await expect(page.locator(".editor-pane .lumir-toast-stack")).toHaveCount(2);
   for (const pane of [0, 1]) {
     await expect(page.locator(".editor-pane").nth(pane).locator(".cm-lineNumbers")).toBeVisible();
@@ -352,7 +353,7 @@ test("无动作的常驻提示重复出现合并为 ×2；带动作的常驻提�
   await stubTauri(page, VAULT);
   await page.goto("/");
   await page.locator('.ft-row[title="' + CODE_A + '"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText(CODE_A);
+  await expectCurrentDoc(page, CODE_A);
   await externalDelete(page, CODE_A);
   await fireFsEvent(page, [{ kind: "deleted", path: CODE_A, entry_kind: null }]);
   await expect(page.locator(".lumir-toast[data-sticky-text]")).toHaveCount(1);
@@ -495,7 +496,7 @@ test("harness pane 与 doc pane 各自一个堆叠，提示条落在发起它的
   });
   await page.goto("/");
   await page.locator('.ft-row[title="' + CODE_A + '"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText(CODE_A);
+  await expectCurrentDoc(page, CODE_A);
   await configApplied(page);
   await page.locator(".lumir-hp-toggle").click();
   await expect(page.locator(".lumir-harness")).toBeVisible();

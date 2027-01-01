@@ -3,6 +3,7 @@ import { expectScreenshot } from "./expect-screenshot";
 import { COMMAND_IDS, KEYLESS_COMMAND_IDS } from "../../../src/keys";
 import { configApplied, fireMenuCommand, stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:keymap-commands/键位查看面板（app.describe-bindings）
 // Guards: openspec:keymap-commands/键位面板的查找：文本查询、按键捕获与详情
 // Guards: openspec:keymap-commands/键位面板的非自指入口
@@ -35,7 +36,7 @@ async function openVault(
   });
   await page.goto("/");
   await page.locator('.ft-row[title="keys.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("keys.md");
+  await expectCurrentDoc(page, "keys.md");
   await configApplied(page);
   await page.waitForTimeout(80);
 }

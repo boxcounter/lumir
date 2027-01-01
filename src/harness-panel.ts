@@ -5184,7 +5184,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const ctl = document.createElement("div");
   ctl.className = "lumir-hp-ctl";
 
-  // 合并选择器 chip（M373，harness-selector-merge；原型 design/prototypes/harness-selector-merge）：
+  // 合并选择器 chip（M373，harness-selector-merge；原型 design/prototypes/harness-selector-merge，已删，见 git 历史）：
   // 可见文本 = 「model · effort」双读数（U+00B7 分隔，Alex 裁决「不需要显示 provider，只需要
   // model · effort」）；provider 不进 chip 读数，只在浮层里选。形态逐值沿用现行 chip 配方
   // （无边框小标签、24px 高、r5、fs-label-s、text-2、hover 给底、chevron ▾；max-width 96px →

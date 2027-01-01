@@ -3,6 +3,7 @@ import { stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 import { SCROLL_SETTLE_TIMEOUT } from "./poll-budgets";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:keymap-commands/Emacs 编辑键（档 1 与档 2）
 // Guards: openspec:keymap-commands/kill 与 yank（单槽）
 // Guards: openspec:keymap-commands/shift-extend 扩选
@@ -71,7 +72,7 @@ async function openFile(
   });
   await page.goto("/");
   await page.locator(`.ft-row[title="${name}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(name);
+  await expectCurrentDoc(page, name);
 }
 
 const pipeCount = (text: string): number => (text.match(/\|/g) ?? []).length;

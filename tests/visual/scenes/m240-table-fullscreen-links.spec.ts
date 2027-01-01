@@ -14,6 +14,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { stubTauri, configApplied, openedPaths, openedUrls, noteResolves, type VaultFixture } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/表格放大全屏查看
 // Guards: openspec:activatable-elements/链接菜单
 // Guards: openspec:activatable-elements/主动作与手势表
@@ -114,7 +115,7 @@ async function openLinksDoc(page: Page): Promise<void> {
   await page.locator('.ft-row[title="' + LINKS_DOC + '"]').click();
   await expect(page.locator(".cm-lp-table")).toHaveCount(2);
   await configApplied(page);
-  await expect(page.locator(".modeline-path")).toHaveText(LINKS_DOC);
+  await expectCurrentDoc(page, LINKS_DOC);
   // 异步渲染件都到位后再开遮罩（克隆取打开那一刻的 DOM）：wikilink 已解析、图片已载入。
   await expect(page.locator(".cm-lp-wikilink-resolved")).toHaveCount(1);
   await expect(page.locator(".cm-lp-image img")).toHaveCount(1);
