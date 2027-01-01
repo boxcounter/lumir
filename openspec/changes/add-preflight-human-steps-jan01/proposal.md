@@ -60,4 +60,20 @@ DSH 专有细节（读哪个文件、身份公式、分组规则）只写进 `do
 
 ## 节点 2：归档记录
 
-未归档。待非作者评审。
+机器 + 独立评审放行（openspec-workflow「节点 2」五要件）。
+
+**归档前（五要件）**
+
+1. 方案已批准：Alex 2027-01-01「3项都做」（对象：方案原型 `.local/reviews/preflight-human-steps-jan01/index.html` 的三项）。
+2. 独立 reviewer：非作者 reviewer 三轮：r1、r2 changes-requested → r3 clean / merge，绑定 tip fe768395（主仓 `.local/reviews/add-preflight-human-steps-jan01-r1.md` … `-r3.md`）。
+3. tasks：全部勾选。
+4. 门禁与真机：见下表 machine PASS / native PASS。
+5. 规格对账：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`validate --all --strict` PASS；归档跟踪队列恰一条（docs-check）。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是 | 合并提交 5b1eb7a6（分支 tip fe768395） |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | fe768395 quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（主仓 `.local/missions/preflight-human-steps-jan01/gate-quick-r3.log`）；合并后 master quick 同结果、退出码 0（`gate-quick-master-merged.log`）；远端 docs-check success（run 53079899837） |
+| native PASS | 不适用 | 只改验收工具与文档门禁，不碰桌面；真实授权存储只读冒烟见 `real-store-smoke.txt` |
+| archived | 否 | 待归档（归档后补提交与 `--archived` 读数） |

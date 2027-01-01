@@ -25,4 +25,4 @@
 
 - [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（36 passed；另见 gate quick 的 openspec-validate）
 - [x] 5.2 `scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（gate-quick.log；首跑因 tests/visual 依赖未装 `16/16 PASS（SKIP 1，沿用 0）`，装依赖后重跑，旧日志 gate-quick-r1-visual-deps-missing.log）；`scripts/gate.sh all`：`GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）` 退出码 0（gate-all.log）
-- [ ] 5.3 节点 2 记录按 proposal 五态表填写
+- [x] 5.3 节点 2 记录按 proposal 五态表填写（见 proposal「节点 2：归档记录」）

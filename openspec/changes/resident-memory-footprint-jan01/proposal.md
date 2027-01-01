@@ -49,12 +49,22 @@ RSS 合计做门禁有两个问题，都有实测（证据目录 `.local/reports
 | 本 change | footprint 合计（门禁） | 131.08MB（样本 131.08 / 126.03 / 118.89 / 118.88 / 118.88） |
 | 本 change | RSS 合计（诊断） | 236.69MB |
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
+
+机器 + 独立评审放行（openspec-workflow「节点 2」五要件）。
+
+**归档前（五要件）**
+
+1. 方案已批准：Alex 2027-01-01「同意换footprint，门禁设置为150M」。
+2. 独立 reviewer：非作者 reviewer 两轮：r1 changes-requested → r2 clean / merge，绑定 tip f53ad916（主仓 `.local/reviews/resident-memory-footprint-jan01-r1.md`、`-r2.md`）。
+3. tasks：全部勾选。
+4. 门禁与真机：见下表 machine PASS / native PASS。
+5. 规格对账：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`validate --all --strict` PASS；归档跟踪队列恰一条（docs-check）。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 待合并 |
+| implemented | 是 | 合并提交 8d50ad09（分支 tip f53ad916） |
 | released | 否 | 本批不打包 |
-| machine PASS | 是（待独立评审） | gate quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0；gate all `GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）` 退出码 0；日志 `.local/reports/resident-memory-footprint-jan01/`（主仓，git 外） |
+| machine PASS | 是 | gate all at 49a9b9c9：`GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）` 退出码 0（主仓 `.local/reports/resident-memory-footprint-jan01/gate-all.log`）；f53ad916 quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（`gate-quick-r2b.log`）；远端 perf success，CI runner 上 footprint 可用，读数 max 82.68MB < 150（run 53078070687），docs-check success（run 53078070744） |
 | native PASS | 不适用 | 测量脚本口径修订，无真机行为项 |
-| archived | 否 | 待归档 |
+| archived | 否 | 待归档（归档后补提交与 `--archived` 读数） |

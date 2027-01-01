@@ -45,12 +45,22 @@ Alex 2026-12-31 委托本专项：「修好是定位到根因，根据根因来�
 | master 7b4927d3 | 260–273MB | 145MB |
 | 本 change | 226–227MB | 127MB |
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
+
+机器 + 独立评审放行（openspec-workflow「节点 2」五要件）。
+
+**归档前（五要件）**
+
+1. 方案已批准：Alex 2026-12-31「修好是定位到根因，根据根因来设计解决方案……有优化的空间，那我们就优化」；「开始吧，按这个计划做」。
+2. 独立 reviewer：非作者 reviewer 四轮：r1 changes-requested → r2、r3、r4 均 clean / merge，末轮绑定 tip fb54b8a9（主仓 `.local/reviews/trim-resident-memory-jan01-r1.md` … `-r4.md`）。
+3. tasks：全部勾选。
+4. 门禁与真机：见下表 machine PASS / native PASS。
+5. 规格对账：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`validate --all --strict` PASS；归档跟踪队列恰一条（docs-check）。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 待提交 |
+| implemented | 是 | 合并提交 b4e5c669（分支 tip fb54b8a9） |
 | released | 否 | 本批不打包 |
-| machine PASS | 否 | 待 gate all |
-| native PASS | 否 | 待真机 |
-| archived | 否 | 待归档 |
+| machine PASS | 是 | gate all at f65312ab：`GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）` 退出码 0（主仓 `.local/reports/resident-memory-dec31/gate-all-br3.log`）；fb54b8a9 quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（`gate-quick-fb54b8a9.log`）；远端 docs-check / visual / perf 均 success（runs 53026544855 / 53026544873 / 53026544882） |
+| native PASS | 是 | 真机：公式渲染、首启面，2027-01-01 08:58 PASS（主仓 `.local/acceptance/2027-01-01-trim-resident-memory/status.txt`） |
+| archived | 否 | 待归档（归档后补提交与 `--archived` 读数） |

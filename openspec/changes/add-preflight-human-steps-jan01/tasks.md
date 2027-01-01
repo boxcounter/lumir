@@ -31,7 +31,7 @@
 - [x] 5.2 `bash scripts/gate.sh quick` 全绿（GATE RESULT 原文见证据目录 gate-quick.log）
 - [x] 5.3 新增断言逐条反向必红（变异 ⇒ 红，恢复 ⇒ 绿），读数见证据目录 revred-*.log
 - [x] 5.4 真实授权存储只读冒烟一次，输出去用户名后落证据目录
-- [ ] 5.5 节点 2：非作者评审后归档
+- [x] 5.5 节点 2：非作者评审 r3 clean / merge（tip fe768395），记录见 proposal「节点 2：归档记录」
 
 ## 人工步骤
 

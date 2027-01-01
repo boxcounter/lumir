@@ -60,4 +60,6 @@
 - 左栏拖拽（场景 159）→ 下一动作：Alex 手拖复验根落点（M538）。
 - **跨面粘回文本后的撤销观察** → 下一动作：单独核对 `145-harness-composer-kill-yank` 关联的 `mod+z` 观察是否仍适用于当前输入框；跨面粘回的通过记录不代替撤销判定。
 ## 归档跟踪队列
-- **`trim-resident-memory-jan01`**（14/14，5.3 真机 2027-01-01 PASS）：五要件待非作者复核后归档。
+- **`trim-resident-memory-jan01`**：五要件齐，归档中。
+- **`resident-memory-footprint-jan01`**：五要件齐，归档中。
+- **`add-preflight-human-steps-jan01`**：五要件齐，归档中。
