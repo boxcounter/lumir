@@ -37,6 +37,10 @@
 
 - [x] 4.1 `scripts/lumir-skill-capabilities.json` 的 file-tree 条目补「打开文件时左栏自动跟随」，重新生成 lumir skill
 
+## 人工步骤
+
+- 无：本 change 不起、不操作任何 Lumir 实例；场景 1350 的真机跑批由编排方合并后统一做，只用已批的测试版。开工预检（`node scripts/acceptance/preflight-human-steps.mjs --tasks openspec/changes/tree-follow-jan01/tasks.md`，2027-01-01 12:05）读数：`PREFLIGHT RESULT 已批 0 · 仅某会话 0 · 未批 0 · 未知 0  退出码 0`
+
 ## 5. 验证
 
 - [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
