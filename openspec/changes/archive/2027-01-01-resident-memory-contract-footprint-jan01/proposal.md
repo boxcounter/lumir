@@ -10,11 +10,11 @@ Alex 2027-01-01 原话：「好，目标改成Footprint 150MB」。
 
 适用范围：ADR 0002 §6 的常驻内存合同值由「<200MB（未写口径，历史按 RSS 合计测量）」改为「phys_footprint 合计 <150MB」，与现行 CI 门禁（footprint 合计 150MB，change `resident-memory-footprint-jan01` 已归档）合为一个数、一把尺子。其余三项合同值（冷启动 <300ms、keypress-to-paint <16ms、打开 1MB Markdown <100ms）不动。
 
-落地形式：按 [ADR 生命周期流程](../../../docs/process/adr-lifecycle.md)「改变 Decision 仍须另立 supersede ADR」，新立 [ADR 0019](../../../docs/adr/0019-resident-memory-footprint-contract.md)，只取代 ADR 0002 §6 的常驻内存一项；ADR 0002 保持 accepted，§6 该条就地加注（先例：同节 2026-10-03 ADR 0008 加注）。
+落地形式：按 [ADR 生命周期流程](../../../../docs/process/adr-lifecycle.md)「改变 Decision 仍须另立 supersede ADR」，新立 [ADR 0019](../../../../docs/adr/0019-resident-memory-footprint-contract.md)，只取代 ADR 0002 §6 的常驻内存一项；ADR 0002 保持 accepted，§6 该条就地加注（先例：同节 2026-10-03 ADR 0008 加注）。
 
 ## Why
 
-- **200MB 没有可靠依据**：2026-09-05 的「约 110MB 校准值」是空白页读数。那次 perf 构建没带 `custom-protocol`，窗口没加载页面（[perf-measurement 方法学](../../../docs/specs/perf-measurement.md) §4「2026-12-31 拆账结论」）。
+- **200MB 没有可靠依据**：2026-09-05 的「约 110MB 校准值」是空白页读数。那次 perf 构建没带 `custom-protocol`，窗口没加载页面（[perf-measurement 方法学](../../../../docs/specs/perf-measurement.md) §4「2026-12-31 拆账结论」）。
 - **合同与门禁是两把尺子**：合同按 RSS 口径写 200MB，门禁按 phys_footprint 判 150MB。RSS 同版本跨次差 10–13MB，footprint ≤1MB。
 - **读数**：本机 master footprint 合计 max 约 127–131MB；CI runner（`macos-15`）82.68MB（perf run 53078070687）。
 
