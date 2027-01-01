@@ -38,6 +38,9 @@ export interface GutterCopyMenuRequest {
   restoreFocus(): void;
   /** 被动关闭（点击菜单外 / 焦点离开）后的收尾；被动关闭本身 MUST NOT 抢焦点。 */
   onPassiveClose?(): void;
+  /** 任一关闭路径都调一次（含被下一次 `open` 替换）：在 teardown 里、先于焦点归还 / 被动收尾。
+   *  调用方用它撤掉「菜单开着」期间的外部标记（行号格底色，change mark-gutter-menu-line-jan01）。 */
+  onClose?(): void;
 }
 
 export interface GutterCopyMenuHandle {
@@ -145,12 +148,15 @@ class GutterCopyMenu implements GutterCopyMenuHandle {
     document.removeEventListener("mousedown", this.onDocMouseDown, true);
     unregisterEscapeLayer(GUTTER_COPY_MENU_LAYER_ID);
     const menu = this.menu;
+    const request = this.request;
     this.menu = null;
     this.items = [];
     this.request = null;
     this.cursor = 0;
     // 先摘掉再 remove：移除持焦元素会触发 focusout，此时 this.menu 已空，不会重入 close。
     menu?.remove();
+    // 关闭信号的唯一出口：执行项 / Esc / ⌃G / 点菜单外 / 焦点移出 / 被新菜单替换都经 teardown。
+    request?.onClose?.();
   }
 
   /** 执行项：先主动关闭（归还焦点）再执行动作——剪贴板写入与 toast 落在已归还焦点之后。 */
