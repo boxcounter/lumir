@@ -40,22 +40,22 @@ Alex 反馈（2027-01-01）：行号 gutter 右键弹出复制菜单后，gutter
 
 ## 节点 2：归档记录
 
-### 归档前（2027-01-01，worker 自填部分；评审与真机由编排方补）
-
-1. **方案已批准**：节点 1 见文首评审记录（Alex 2027-01-01「开工，全部都可以安排了」，本项为裁决表 F 项）。实施期无扩 scope。
-2. **独立 reviewer**：待编排方派发。
-3. **tasks**：除 4.2（整档视觉门禁，见下）、4.6（真机，合并后跑批）、4.7（本记录）外全勾。
-4. **门禁与证据**：
-   - 定点视觉（评审 r1 返修后，rebase 到 master `35b895e2` 之上，提交 `5cc90397`）：新 spec + gutter-copy-path-line / gutter-copy-focus-return-dec20 / toast-stack-dec11 / popup-nav-matrix，两引擎，parallel `324 passed`、serial `34 passed`，跑道汇总 exit 0；日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/gutter-mark-r2-specs.log`。（早先的 `gutter-mark-specs.log` 含修复前 webkit 的 5 条失败，已不作证据。）
-   - 整档 `scripts/gate.sh visual` 跑两次，结果相同：`GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，退出码 1。唯一红项两次都是 `tests/visual/scenes/lists.spec.ts:300`「100k密集项完整回调预算与最终标记」30s 超时（不开行号、不碰 gutter）。其余 2495 + 1241 条全绿。归类：**环境 INVALID（负载敏感），待归因**；master 上同一用例对照 1 红 2 绿（见下）。日志 `gutter-mark-visual-regression-r1.log` / `-r4.log`、`gutter-mark-lists-master-cmp.log`（同目录）。
-   - 反向必红 7/7（r1 四条 + r2 三条）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/gutter-mark-MUTATIONS.md`。
-   - 视觉基线：无 PNG 变化。改前 / 改后截图：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-gutter-mark/{before,after}/`；Alex 13:10「行号底色可以」。
-5. **规格对账**：`validate --all --strict` 与 `openspec-archive-check` 门禁模式 PASS（随 gate 的 docs-check / openspec-validate 两项 PASS）。归档队列条目待 tasks 全勾后由编排方落。
+口径见 `docs/process/openspec-workflow.md`「状态分列」「失败与 finding 归类」「证据可复核性」。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支） | `73f55756`、`d7d89183`（分支 feat/gutter-menu-line-mark-jan01） |
+| implemented | 是 | 合并提交 `2fc6b98d`（分支 `feat/gutter-menu-line-mark-jan01` @ `785f5933`）；合并后集成修改 `94af53f3`（见要件 4） |
 | released | 否 | 本批不打包 |
-| machine PASS | 部分 | 整档 `GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）` exit 1（唯一红项与本改动无关、按环境类待归因）；本 change 的新 spec 两引擎全绿 |
-| native PASS | 否 | 场景 1375 待合并后跑批 |
-| archived | 否 | 待归档 |
+| machine PASS | 是（含一项环境类放行） | 合并树整档 `scripts/gate.sh visual`：`94af53f3`（本批第一批合入后的集成树）上 `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/visual-r2.log`；最终合并树 `5ac21f72`（第二批合入后）上 `GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，退出码 1，唯一红项是 `tests/visual/scenes/lists.spec.ts`「100k密集项完整回调预算与最终标记」30.0s 超时（不属本批改动面），负载降到 1 分钟 < 4 后单跑 3 次全过（29.1s / 28.5s / 29.1s），编排方按**环境 INVALID（负载敏感）**放行，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/SUMMARY.md`、`visual-r3.log`、`100k-reruns.log`（同目录）；同树 `gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0（`m8-quick.log`）。该用例已按 Alex 2027-01-01 22:35「挪到性能档」另行处理。分支期两次整档 18/19（`gutter-mark-visual-regression-r1.log` / `-r4.log`，同一 100k 用例）只作过程记录 |
+| native PASS | 是 | 打包测试版 `com.lumir.app.acceptance`（构建自 master `8d01e289`，`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/test-build/Lumir.app.fingerprint.json` 的 `commit` 字段；2027-01-01 21:37–22:25 跑批）；逐个读过 `status.txt`：1375 PASS；本 change 同时触及的 707、722、50b 也为 PASS；目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-jan01/<场景 id>/status.txt`，汇总 `summary.md` / `results.json`。707 的首跑 FAIL：50 与 707 首跑（21:52、21:55）FAIL、复跑（21:58、21:59）PASS，归类**环境 INVALID**：首跑时前台被 DeepSeek Harness 抢走（首跑 click 自报 `frontmost=DeepSeek Harness`，出处为编排方会话里的 run 输出）；首跑现场已被复跑覆盖，归因依据是 `run.log` 的 FAIL 行与编排方判定，不计产品 FAIL |
+| archived | 是 | 见下「归档后」 |
+
+**归档前（五要件）**
+
+1. 方案已批准：Alex 2027-01-01 对齐会话裁决表 F 项，原话「开工，全部都可以安排了」（文首评审记录；`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/brief.md`）。视觉过目：Alex 13:10「行号底色可以」（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-gutter-mark/README.md`「Alex 裁决」段）。实施期「文档变化即关菜单」由编排方按评审 r1 P3-1 裁定，属已批行为（标记在场期 = 菜单开着）的收口，未扩范围。
+2. 独立评审：r2（tip `868dfe3e`）clean / merge（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-gutter-mark/review-r2.md`）；r2 之后分支多一个提交 `785f5933`（只改视觉 spec 一行断言，即 r2 P3-6 的建议），r3 增量复审 `868dfe3e..785f5933` verdict **clean**、合并建议 **merge**，**评审 tip `785f5933`** = 合并的分支 tip（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-gutter-mark/review-r3.md`）。
+3. tasks：全部勾选。
+4. 门禁与真机：见上表。合并后 master 上 `tests/visual/scenes/gutter-menu-mark-jan01.spec.ts` 另有两处集成修改，由编排方在合并树上做、不在 r3 增量内：合入 `56a6e1b6` / `2fc6b98d` 时把观测点从 `.modeline-path` 换成 `tests/visual/scenes/current-doc.ts`（r2 P3-4 指出的冲突），`94af53f3` 把「点菜单外正文」分支的 dirty 比较改为按值；两处随整档门禁一起验过（`94af53f3` 上 19/19），改后反向必红 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/gutter-dirty-reverse-red.log`（`2 failed`，serial exit=1）、恢复判绿 `gutter-dirty-restore-green.log`（`2 passed`，exit=0），汇总 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/SUMMARY.md`。反向必红 M1–M8：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/gutter-mark-MUTATIONS.md`、`gutter-mark-mutations-r3.log`。未覆盖项照实写：tasks 4.3 说真机场景 1375 的反向必红随合并后跑批做，但跑批目录里只有正向 PASS，未找到反向读数；本 change 的新断言在单测与视觉层已逐条反向必红，真机层只算正向证据。远端 CI（2027-01-01 22:3x 用 `gh run list --branch master` 现读）：`d901329d` 的 rust / docs-check / visual / perf 四条均 `completed success`；`8402fbeb` 的 docs-check / visual / perf 均 `success`（未改 rust.yml 路径，rust 不适用）；`8d01e289` 四条均 `success`（如 [rust](https://github.com/boxcounter/lumir/actions/runs/53146497068)、[docs-check](https://github.com/boxcounter/lumir/actions/runs/53146497191)）。
+5. 规格对账：归档前（分支 `chore/archive-jan01-batch`）`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`docs/backlog.md` 归档跟踪队列恰一条本 change 条目。读数见下「归档后」前的提交说明与批次报告。有序链位置：keymap-commands「行号 gutter 的右键复制」链的第二环，前一环 `slim-modeline-path-jan01` 已归档（`e2bcd865`，`--archived` PASS）；本 delta 以 slim 的块为底重抄，归档前逐行核对 slim 的增改行在本 delta 全部在场、删去行无残留。
+
+机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。
