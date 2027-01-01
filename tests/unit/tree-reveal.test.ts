@@ -820,6 +820,26 @@ test("树点击发起的打开（评审 r2 N-1）：跟随只补齐（nearest）
   assert.deepEqual(r.rowOf("top.md").scrollCalls.at(-1), { block: "center" });
 });
 
+test("点已在前台的文件清掉点击记录（评审 r3 R-3、r4 S-1）：随后关完所有标签、2 秒内再打开同一文件，照旧居中", async () => {
+  const r = rig([entry("top.md", "file"), entry("z.md", "file")]);
+  r.tree.followActive("z.md");
+  await flush();
+  // 点的是已在前台的 z.md：同步点回来的是同一前台，不跟随——这条点击记录不会再被消费
+  r.rowOf("z.md").fire("click", {});
+  r.tree.followActive("z.md");
+  await flush();
+  // 关完所有标签：前台变空。followActive(undefined) 不消费点击记录，残留的记录只能靠上一步清掉
+  r.tree.followActive(undefined);
+  await flush();
+  // 2 秒内（同一拍）经快速打开等非树入口再打开 z.md：不是树点击发起的，必须居中
+  const before = r.rowOf("z.md").scrollCalls.length;
+  r.tree.followActive("z.md");
+  for (let i = 0; i < 3; i++) await flush();
+  const calls = r.rowOf("z.md").scrollCalls;
+  assert.equal(calls.length, before + 1, "再打开时跟随一次（否则下面读到的是旧的滚动记录）");
+  assert.deepEqual(calls.at(-1), { block: "center" });
+});
+
 test("菜单定位截走在途跟随后（评审 r2 N-3），watch 补跟随不把当前行抢回前台", async () => {
   let release: (() => void) | undefined;
   const r = rig(
