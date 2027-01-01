@@ -346,6 +346,14 @@ export interface FileTree {
   /** 打开 vault 成功：全量装载条目。 */
   setVault(root: string, entries: FsEntry[]): void;
   setCurrentPath(path: string | undefined): void;
+  /**
+   * 前台文档同步（change tree-follow-jan01，装配层 `syncActiveDocument` 每拍调用）：先按
+   * `setCurrentPath` 写当前行；**仅当前台路径与上一次跟随过的不同时**再自动跟随——展开全部祖先、
+   * 把该行滚进视口（`block: "nearest"`），实现即 `revealPath` 的同一份定位（惰性祖先按需取数）。
+   * 同一前台重复同步（pin / dirty / 关后台标签）MUST NOT 再滚动，用户手动折叠或滚走之后不被拽回。
+   * 不在模型里的路径（vault 外只读、已删除）只写当前行、不展开不滚动。
+   */
+  followActive(path: string | undefined): void;
   /** 把一个 vault 相对路径在树里**显现出来**（M300，标签右键菜单的定位项）：展开它的全部祖先、
    *  把该行滚进视口、并标成当前行。路径不在模型里时是空动作（不展开、不改当前行、不滚动）；
    *  展开是异步的（惰性祖先要按需取回一层），因此本方法立即返回，落地由树自己收口。 */
@@ -1231,6 +1239,14 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
     });
   }
 
+  /** 上一次自动跟随过的前台路径（change tree-follow-jan01）：只在前台路径**变化**时跟随一次。
+   *  换树（`setVault` / `showEmpty`）时复位，新 vault 的第一个前台文档因此照常跟随。 */
+  let followedPath: string | undefined;
+
+  /** 跟随代际号：惰性祖先要等按需取数，前台连换两次时只让最后一次落地（旧的那次在 await 之后
+   *  发现过期即返回：不展开、不改当前行、不滚动）。 */
+  let followSeq = 0;
+
   /** 目录定位的高亮行与计时器（M553）：同一时刻至多一行带高亮（与 is-menu-target /
    *  is-drop-target 的「至多一行」同形态），在场期由 `REVEALED_MS` 定义。 */
   let revealedRow: HTMLElement | null = null;
@@ -1305,9 +1321,9 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
     return nodes.has(path) ? chain : undefined;
   }
 
-  async function reveal(path: string): Promise<void> {
+  async function reveal(path: string, stillWanted: () => boolean = () => true): Promise<void> {
     const chain = await ancestorChain(path);
-    if (chain === undefined) return;
+    if (chain === undefined || !stillWanted()) return;
     for (const ancestor of chain) {
       if (!expanded.has(ancestor.entry.path)) expandNode(ancestor);
     }
@@ -1361,6 +1377,19 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       syncCurrent();
     },
 
+    followActive(path) {
+      currentPath = path;
+      syncCurrent();
+      if (path === followedPath) return;
+      followedPath = path;
+      if (path === undefined) return;
+      // 跟随 = 同一份定位（`reveal`）：惰性祖先照常按需取回一层再展开（Alex 2027-01-01 裁决：
+      // 「去掉例外，全部跟随」）。不在模型里的路径（vault 外只读、已删除、hidden 档）由 reveal
+      // 判不可达，空动作。
+      const seq = (followSeq += 1);
+      void reveal(path, () => seq === followSeq && currentPath === path);
+    },
+
     revealPath(path) {
       revealPath(path);
     },
@@ -1395,6 +1424,9 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       // 否则慢的惰性取数返回后会在新 vault 里闪一个同名目录。
       revealSeq += 1;
       clearRevealed();
+      // 自动跟随同样换代：新树从零跟随，在途的跟随（等惰性取数的）作废。
+      followedPath = undefined;
+      followSeq += 1;
       renderAll(entries);
       mount.replaceChildren(rootEl);
     },
@@ -1565,6 +1597,8 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       clearDropTarget();
       revealSeq += 1;
       clearRevealed();
+      followedPath = undefined;
+      followSeq += 1;
       const empty = document.createElement("div");
       empty.className = "ft-empty";
       if (notice) {

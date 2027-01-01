@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 // Guards: openspec:vault-workspace/外部文件所属 vault 的解析与切换
 // Guards: openspec:file-tree/在树中定位路径
+// Guards: openspec:multi-tabs/文件树联动与空态
 
 // 左栏跟随（change tree-follow-jan01）。
 //
@@ -10,6 +11,10 @@ import { stubTauri, type VaultFixture } from "./tauri-stub";
 //   装载延迟）的组合，切换收尾后 MUST 同时成立：目标行在场、是**唯一**的当前行、完整落在左栏
 //   可视区内、目标文件是前台标签。复现记录（修前这 12 格在 chromium 全绿，缺陷未在桩上复现）
 //   见 openspec/changes/tree-follow-jan01/design.md §1。
+//
+// 二、打开文件时左栏自动跟随（需求 E）：前台文档变化时展开全部祖先、把该行滚进左栏视口、标成唯一
+//   当前行；惰性目录下的文件同样跟随（Alex 2027-01-01 裁决「去掉例外，全部跟随」）；同一前台的
+//   重复同步 MUST NOT 把用户手动折叠的目录拽回展开。
 
 const ROOT_A = "/Users/alex/demo-vault";
 const ROOT_B = "/Users/alex/follow-vault-b";
@@ -126,3 +131,115 @@ for (const opts of A_MATRIX) {
     expect(await rowLanding(page, target)).toEqual({ present: true, current: [target], inView: true });
   });
 }
+
+
+// ---------------------------------------------------------------------------
+// 二、自动跟随
+// ---------------------------------------------------------------------------
+
+const DOC = "# Doc\n\nFOLLOW-DOC\n";
+
+/** 单 vault：60 个根级目录把 `zz/` 挤到首屏外；`zz/sub/deep.md` 两层深；`lz` 是惰性目录。 */
+function followSingleVault(): VaultFixture {
+  const entries: Entry[] = [];
+  for (let i = 0; i < 60; i++) entries.push({ path: `d${String(i).padStart(2, "0")}`, kind: "dir", size: 0, mtime_ms: 0 });
+  entries.push(
+    { path: "lz", kind: "dir", size: 0, mtime_ms: 0, lazy: true },
+    { path: "zz", kind: "dir", size: 0, mtime_ms: 0 },
+    { path: "zz/sub", kind: "dir", size: 0, mtime_ms: 0 },
+    { path: "zz/sub/deep.md", kind: "file", size: DOC.length, mtime_ms: 0 },
+    { path: "a.md", kind: "file", size: DOC.length, mtime_ms: 0 },
+  );
+  return {
+    root: ROOT_A,
+    vault_id: "va",
+    entries,
+    files: { "zz/sub/deep.md": DOC, "a.md": DOC, "lz/inner/hidden.md": DOC },
+    directoryEntries: {
+      lz: [{ path: "lz/inner", kind: "dir", size: 0, mtime_ms: 0, lazy: true }],
+      "lz/inner": [{ path: "lz/inner/hidden.md", kind: "file", size: DOC.length, mtime_ms: 0, lazy: true }],
+    },
+    links: {},
+  } as VaultFixture;
+}
+
+async function quickOpen(page: Page, path: string): Promise<void> {
+  await expect(page.locator(".ft-row").first()).toBeVisible();
+  await page.keyboard.press("Meta+p");
+  await expect(page.locator(".lumir-qo")).toBeVisible();
+  await page.locator(".lumir-qo-input").fill(path);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".lumir-qo")).toBeHidden();
+}
+
+const LANDED = (path: string) => ({ present: true, current: [path], inView: true });
+
+/** 惰性文件的存在探测（`fs_paths_exist`）：通用桩不认这条命令，照 quick-open.spec.ts 的先例在页面里
+ *  包一层 invoke，只回答 `present` 里的路径。 */
+async function stubPathsExist(page: Page, present: string[]): Promise<void> {
+  await page.evaluate((present) => {
+    const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (...args: any[]) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const inner = internals.invoke.bind(internals);
+    internals.invoke = async (cmd: string, args?: { paths?: string[] }, ...rest: unknown[]) => {
+      if (cmd !== "fs_paths_exist") return inner(cmd, args, ...rest);
+      return (args?.paths ?? []).filter((path) => present.includes(path));
+    };
+  }, present);
+}
+
+test("自动跟随：打开折叠目录里、首屏外的文件 ⇒ 祖先展开、行进视口、唯一当前行", async ({ page }) => {
+  await stubTauri(page, followSingleVault());
+  await page.goto("/");
+  await expect(page.locator('.ft-item[data-path="zz/sub/deep.md"]')).toHaveCount(0);
+  await quickOpen(page, "zz/sub/deep.md");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("deep.md");
+  await expect.poll(() => rowLanding(page, "zz/sub/deep.md")).toEqual(LANDED("zz/sub/deep.md"));
+});
+
+test("自动跟随：切换标签 ⇒ 左栏跟到新前台（被滚走 / 被折叠的也拉回来）", async ({ page }) => {
+  await stubTauri(page, followSingleVault());
+  await page.goto("/");
+  await quickOpen(page, "zz/sub/deep.md");
+  await expect.poll(() => rowLanding(page, "zz/sub/deep.md")).toEqual(LANDED("zz/sub/deep.md"));
+  // 第二个标签：根级 a.md（排在全部目录之后，首屏外）；⌘-点击不可达（行在首屏外），走快速打开
+  await quickOpen(page, "a.md");
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await expect.poll(() => rowLanding(page, "a.md")).toEqual(LANDED("a.md"));
+  // 用户把 zz 折起来、把左栏滚回顶部，再切回 deep.md 的标签
+  await page.locator('.ft-item[data-path="zz"] > .ft-row').click();
+  await expect(page.locator('.ft-item[data-path="zz/sub/deep.md"] > .ft-row')).toBeHidden();
+  await page.locator(".tree-pane").evaluate((el) => (el.scrollTop = 0));
+  await page.locator(".tab-open", { hasText: "deep.md" }).click();
+  await expect.poll(() => rowLanding(page, "zz/sub/deep.md")).toEqual(LANDED("zz/sub/deep.md"));
+});
+
+test("自动跟随：惰性目录下的文件同样跟随（按需取数后展开）", async ({ page }) => {
+  await stubTauri(page, followSingleVault());
+  await page.goto("/");
+  await stubPathsExist(page, ["lz/inner/hidden.md"]);
+  await quickOpen(page, "lz/inner/hidden.md");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("hidden.md");
+  await expect.poll(() => rowLanding(page, "lz/inner/hidden.md")).toEqual(LANDED("lz/inner/hidden.md"));
+  const invokes = await page.evaluate(() => (window as unknown as { __invokes: string[] }).__invokes);
+  expect(invokes.filter((c) => c === "fs_scan_dir").length, "惰性两层各取一次").toBeGreaterThanOrEqual(2);
+});
+
+test("自动跟随：同一前台的重复同步不把手动折叠拽回（只在前台变化时跟随）", async ({ page }) => {
+  await stubTauri(page, followSingleVault());
+  await page.goto("/");
+  await quickOpen(page, "zz/sub/deep.md");
+  await expect.poll(() => rowLanding(page, "zz/sub/deep.md")).toEqual(LANDED("zz/sub/deep.md"));
+  await page.locator('.ft-item[data-path="zz"] > .ft-row').click();
+  const row = page.locator('.ft-item[data-path="zz/sub/deep.md"] > .ft-row');
+  await expect(row).toBeHidden();
+  // 同一前台再经同步点一次：Pin / Unpin（右键菜单）只改 pin 状态并触发 syncActiveDocument
+  for (const label of ["Pin Tab", "Unpin Tab"]) {
+    await page.locator(".tab", { hasText: "deep.md" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: label, exact: true }).click();
+  }
+  // 编辑也会经同步点（dirty 镜像）
+  await page.locator(".cm-content").click();
+  await page.keyboard.type("x");
+  await page.waitForTimeout(300);
+  await expect(row).toBeHidden();
+});

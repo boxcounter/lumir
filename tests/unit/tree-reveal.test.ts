@@ -601,3 +601,122 @@ test("换 vault 时旧高亮随树作废", async () => {
     mock.timers.reset();
   }
 });
+
+// ---------------------------------------------------------------------------
+// 自动跟随（change tree-follow-jan01，`FileTree.followActive`）：前台文档变化时展开祖先 + 当前行 +
+// 滚进视口；同一前台重复同步不再滚；惰性祖先下的文件同样跟随（按需取数后展开；Alex 2027-01-01
+// 裁决「去掉例外，全部跟随」）。
+// ---------------------------------------------------------------------------
+
+/** 生成器：深度 0..3 的目标路径 × 惰性祖先位置（无 / 第 k 层）。惰性祖先的子孙不进枚举，
+ *  只在 onExpandLazyDir 里给出（与真后端同形）；被调用即记账——跟随时逐层按需取回。 */
+function followCase(depth: number, lazyAt: number | null) {
+  const dirs = Array.from({ length: depth }, (_, i) => Array.from({ length: i + 1 }, (_, j) => `d${j}`).join("/"));
+  const target = [...(depth > 0 ? [dirs[depth - 1]] : []), "t.md"].join("/");
+  const chain = [...dirs.map((p) => entry(p, "dir")), entry(target, "file")];
+  const eager: FsEntry[] = [entry("top.md", "file")];
+  const lazyChildren = new Map<string, FsEntry[]>();
+  chain.forEach((e, i) => {
+    if (lazyAt === null || i < lazyAt) eager.push(e);
+    else if (i === lazyAt) eager.push({ ...e, lazy: true });
+    else lazyChildren.set(chain[i - 1].path, [{ ...e, lazy: true }]);
+  });
+  const fetched: string[] = [];
+  const onExpandLazyDir = (path: string) => {
+    fetched.push(path);
+    return Promise.resolve(lazyChildren.get(path) ?? []);
+  };
+  return { target, ancestors: dirs, eager, fetched, onExpandLazyDir };
+}
+
+for (const depth of [0, 1, 2, 3]) {
+  for (const lazyAt of [null, ...Array.from({ length: depth }, (_, i) => i)]) {
+    test(`自动跟随不变量：depth=${depth} 惰性祖先=${lazyAt ?? "无"}`, async () => {
+      const c = followCase(depth, lazyAt);
+      const r = rig(c.eager, { onExpandLazyDir: c.onExpandLazyDir });
+      const before = r.visible();
+      r.tree.followActive(c.target);
+      for (let i = 0; i < 6; i++) await flush(); // 惰性祖先逐层取数，每层至少让出一拍
+      // 惰性与否同一条不变量：全部祖先展开、目标唯一当前行、只对目标滚一次 nearest
+      if (depth > 0) assert.notDeepEqual(r.visible(), before, "树形状变了（祖先被展开）");
+      for (const dir of c.ancestors) assert.ok(r.visible().includes(dir), `${dir} 在场`);
+      assert.ok(r.visible().includes(c.target), "目标行在场（祖先已展开）");
+      assert.deepEqual(r.current(), [c.target]);
+      assert.deepEqual(r.scrolled(), [{ path: c.target, options: { block: "nearest" } }]);
+      // 惰性祖先下的文件也跟随（Alex 2027-01-01 裁决）：从惰性那层起逐层按需取回，一层一次
+      const expectFetched = lazyAt === null ? [] : c.ancestors.slice(lazyAt);
+      assert.deepEqual(c.fetched, expectFetched, "惰性祖先逐层取数、每层恰一次；无惰性祖先不取数");
+    });
+  }
+}
+
+test("自动跟随只在前台路径变化时发生：同一前台重复同步不滚、不把手动折叠展开回来", async () => {
+  const c = followCase(2, null);
+  const r = rig(c.eager);
+  r.tree.followActive(c.target);
+  await flush();
+  assert.equal(r.scrolled().length, 1);
+  // 用户手动折叠最外层祖先
+  const caretRow = r.rowOf("d0");
+  caretRow.fire("click");
+  assert.equal(r.visible().includes(c.target), false, "折叠生效");
+  // 同一前台的再次同步（pin / dirty / 关后台标签都会走 syncActiveDocument）
+  r.tree.followActive(c.target);
+  await flush();
+  assert.equal(r.visible().includes(c.target), false, "MUST NOT 被拽回展开");
+  assert.equal(r.scrolled().length, 1, "MUST NOT 再滚动");
+  // 正向对照：前台换走再换回 ⇒ 是一次前台变化，照常跟随
+  r.tree.followActive("top.md");
+  await flush();
+  r.tree.followActive(c.target);
+  await flush();
+  assert.ok(r.visible().includes(c.target));
+  assert.deepEqual(r.current(), [c.target]);
+});
+
+test("自动跟随：路径不在模型里（vault 外只读 / 已删除）时不展开、不滚动，当前行清空", async () => {
+  const c = followCase(2, null);
+  const r = rig(c.eager);
+  r.tree.followActive("top.md");
+  await flush();
+  assert.deepEqual(r.current(), ["top.md"]);
+  const before = r.visible();
+  const scrolls = r.scrolled().length;
+  r.tree.followActive("/Users/alex/elsewhere/x.md");
+  await flush();
+  assert.deepEqual(r.visible(), before);
+  assert.equal(r.scrolled().length, scrolls);
+  assert.deepEqual(r.current(), []);
+});
+
+test("自动跟随：换 vault 后同一相对路径照常跟随（跟随记录随 setVault 复位）", async () => {
+  const c = followCase(1, null);
+  const r = rig(c.eager);
+  r.tree.followActive(c.target);
+  await flush();
+  r.tree.setVault("/vault2", c.eager);
+  r.tree.followActive(c.target);
+  await flush();
+  assert.ok(r.visible().includes(c.target), "新树里祖先被展开");
+  assert.deepEqual(r.current(), [c.target]);
+});
+
+test("自动跟随：惰性取数在途时前台又换走，旧跟随落地时不展开、不抢当前行", async () => {
+  let release: (() => void) | undefined;
+  const c = followCase(1, 0);
+  const slow = (path: string) => {
+    c.fetched.push(path);
+    return new Promise<FsEntry[]>((resolve) => {
+      release = () => resolve([{ ...entry("d0/t.md", "file"), lazy: true }]);
+    });
+  };
+  const r = rig(c.eager, { onExpandLazyDir: slow });
+  r.tree.followActive(c.target);
+  await flush();
+  r.tree.followActive("top.md");
+  await flush();
+  release?.();
+  for (let i = 0; i < 4; i++) await flush();
+  assert.deepEqual(r.current(), ["top.md"], "当前行留在新前台");
+  assert.equal(r.visible().includes("d0/t.md"), false, "过期的跟随不展开惰性祖先");
+});

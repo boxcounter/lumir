@@ -3410,7 +3410,8 @@ function syncActiveDocument({ passiveOverlayClose = false }: DocumentSwitchOptio
   toc.refresh();
   // 大纲浮层打开期间活跃 pane / 前台文档变化 ⇒ 内容源即时换源（M317 2.1；未打开时 no-op）。
   toc.sourceChanged();
-  tree.setCurrentPath(session.path);
+  // 当前行 + 前台变化时的自动跟随（change tree-follow-jan01；判据与惰性例外都在 tree.ts）。
+  tree.followActive(session.path);
   // 标签账本与各 pane 会话表对齐（M317 标签级接线）：这是「标签集合 / 归属变化」的唯一同步点，
   // 开 / 关 / 移动标签与实例内部建会话都汇到这里。
   reconcilePaneLedger();
