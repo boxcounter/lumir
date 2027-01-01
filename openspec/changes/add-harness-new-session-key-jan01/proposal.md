@@ -35,12 +35,24 @@
 - 测试：单测 `tests/unit/keys.test.ts`；视觉新场景 `harness-new-session-key-jan01.spec.ts`，改 `m281-goto-line` / `code-pane-workspace` / `slim-chrome-tips-modeline-dec19` / `m133-describe-bindings`；真机场景新增 1370、改 722
 - 视觉：无像素变化（键位面板行数 +1 只在交互态，未进整页基线）
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」「失败与 finding 归类」「证据可复核性」。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支） | 分支 `feat/harness-new-session-key-jan01`，见完工报告 |
+| implemented | 是 | 合并提交 `7b486d63`（分支 `feat/harness-new-session-key-jan01` @ `9c6d988b`） |
 | released | 否 | 本批不打包 |
-| machine PASS | 见 tasks 3.x | `GATE RESULT` 原文见完工报告 |
-| native PASS | 否：待 lead 合并后统一真机跑批 | 场景 1370、722 |
-| archived | 否：待归档 | — |
+| machine PASS | 是（含一项环境类放行） | 合并树整档 `scripts/gate.sh visual`：`94af53f3`（本批第一批合入后的集成树）上 `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/visual-r2.log`；最终合并树 `5ac21f72`（第二批合入后）上 `GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，退出码 1，唯一红项是 `tests/visual/scenes/lists.spec.ts`「100k密集项完整回调预算与最终标记」30.0s 超时（不属本批改动面），负载降到 1 分钟 < 4 后单跑 3 次全过（29.1s / 28.5s / 29.1s），编排方按**环境 INVALID（负载敏感）**放行，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/SUMMARY.md`、`visual-r3.log`、`100k-reruns.log`（同目录）；同树 `gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0（`m8-quick.log`）。该用例已按 Alex 2027-01-01 22:35「挪到性能档」另行处理。分支期：`9c6d988b` 上 `gate.sh quick` `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/new-session-key/gate-quick.log`）；分支整档 visual 只在 r1 前的 `5e312bf3` 上跑过，不作最终证据（评审 r2 P3-1 要求的新 tip 整档由上述集成树读数满足） |
+| native PASS | 是 | 打包测试版 `com.lumir.app.acceptance`（构建自 master `8d01e289`，`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/test-build/Lumir.app.fingerprint.json` 的 `commit` 字段；2027-01-01 21:37–22:25 跑批）；逐个读过 `status.txt`：1370 PASS、722 PASS（722 改为经 `[keys]` 把 ⌘⇧N 绑回行号开关）；目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-jan01/<场景 id>/status.txt`，汇总 `summary.md` / `results.json` |
+| archived | 是 | 见下「归档后」 |
+
+**归档前（五要件）**
+
+1. 方案已批准：Alex 2027-01-01 对齐会话裁决表 D 项，原话「开工，全部都可以安排了」（文首节点 1；`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/brief.md`）。无像素变化，不涉审美过目。未扩范围。
+2. 独立评审：r2（**评审 tip `9c6d988b`** = 合并的分支 tip）verdict **nits**（无 P1 / P2）、合并建议 **merge**；唯一 P3-1（新 tip 上重跑整档 visual）由集成树读数满足（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-new-session-key/review-r2.md`，r1 在同目录）。
+3. tasks：全部勾选。
+4. 门禁与真机：见上表。反向必红见 tasks 3.5 指针。远端 CI（2027-01-01 22:3x 用 `gh run list --branch master` 现读）：`d901329d` 的 rust / docs-check / visual / perf 四条均 `completed success`；`8402fbeb` 的 docs-check / visual / perf 均 `success`（未改 rust.yml 路径，rust 不适用）；`8d01e289` 四条均 `success`（如 [rust](https://github.com/boxcounter/lumir/actions/runs/53146497068)、[docs-check](https://github.com/boxcounter/lumir/actions/runs/53146497191)）。
+5. 规格对账：归档前（分支 `chore/archive-jan01-batch`）`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`docs/backlog.md` 归档跟踪队列恰一条本 change 条目。读数见下「归档后」前的提交说明与批次报告。harness 只 ADDED「新建会话的键盘入口」；keymap-commands「行号开关命令」与 ui-design-system「行号指示钮」只有本 change 改，无有序链依赖。后续 `add-harness-new-session-tip-jan01` 依赖本 change 的命令与默认绑定（非 requirement 基线依赖），排在本 change 之后。
+
+机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。

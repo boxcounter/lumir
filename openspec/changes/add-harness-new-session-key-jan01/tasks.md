@@ -21,6 +21,6 @@
 - [x] 3.2 单测：`tests/unit/keys.test.ts` 改写（⌘⇧N 归新命令、三来源、行号开关默认不绑键、[keys] 绑回 ⌘⇧N / 解绑）
 - [x] 3.3 视觉场景：新增 `tests/visual/scenes/harness-new-session-key-jan01.spec.ts`（pane 未开先开 / composer 持焦保留 / 与 ＋ 钮同一路径 / 失败不抢焦点 / ⌘⇧N 不切行号、面板未绑定）；行号相关场景改经 `[keys]` 绑定测试键，键位面板全局组计数 43 → 44
 - [x] 3.4 真机验收场景：新增 1370（⌘⇧N 新建会话，pane 未开先开、composer 焦点、默认不切行号）；722 改为经 `[keys]` 把 ⌘⇧N 绑回行号开关后沿用原步骤；`node scripts/acceptance/run.mjs --check` 通过。真机跑批由 lead 合并后统一执行
-- [x] 3.5 新增 / 修改的断言做反向必红（读数见完工报告）
-- [x] 3.6 `scripts/gate.sh visual` 全绿（`GATE RESULT` 原文见完工报告）
-- [ ] 3.7 节点 2 记录按五态表填写（归档时执行）
+- [x] 3.5 新增 / 修改的断言做反向必红：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/new-session-key/mutation-{route,open-steals-focus,panel-glyph,keys-rebound}.log`（均绑 HEAD `9c6d988b`、exit 1、恢复后未恢复文件数 0）；评审补做 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-new-session-key/mutation-rv*.log`
+- [x] 3.6 `scripts/gate.sh visual` 全绿：分支整档只在 r1 前的 `5e312bf3` 上跑过；最终证据取集成树 `94af53f3`（含本 change 合入 `7b486d63`）上 `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/visual-r2.log`），读数全文见 `proposal.md` 节点 2
+- [x] 3.7 节点 2 记录按五态表填写（归档时执行）
