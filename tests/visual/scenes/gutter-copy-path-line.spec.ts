@@ -257,7 +257,8 @@ test("md：右键先出菜单不写剪贴板、两项顺序固定；首末行可
   await expect.poll(() => clipboard(page)).toBe(`${MD_ABS}:${MD_LINES.length}`);
   await expect(page.locator(".lumir-toast").filter({ hasText: `已复制 ${MD_ABS}:${MD_LINES.length}` })).toHaveCount(1);
   expect(await editorFacts(page)).toEqual(scrolled);
-  await expectCurrentDoc(page, MD_PATH); // 无 dirty 后缀
+  await expectCurrentDoc(page, MD_PATH);
+  await expectActiveDirty(page, false); // 右键复制不改文档：标签无 dirty 点
   const prevented = await contextMenuDefaultPrevented(page);
   expect(prevented).toEqual([true, true]);
 });

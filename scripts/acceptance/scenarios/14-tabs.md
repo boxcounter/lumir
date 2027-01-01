@@ -188,6 +188,8 @@ steps:
         ax: { count: { pattern: "关闭 ", exact: 0 } }
       - label: 无当前文件：modeline 右段没有「N 行」读数（change slim-modeline-path-jan01 起不再写「无当前文件」）
         node: { role: AXStaticText, name: '^\d+ 行$', present: false }
+      - label: 正锚点：modeline 在 AX 树里（行号指示钮在场），上面的「没有 N 行」因此有读数
+        ax: { has: "/AXButton \\(行号：(on|off)（点击切换）\\)/" }
 
   - name: 空态之后还能继续开（空文档会话被复用成新标签）
     do: open

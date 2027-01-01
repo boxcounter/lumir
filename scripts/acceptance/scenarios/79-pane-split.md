@@ -32,6 +32,8 @@ steps:
         ax: { has: "分隔条" }
       - label: 新 pane 成为活跃 pane——空 pane 无前台文件 ⇒ modeline 右段没有「N 行」读数
         node: { role: AXStaticText, name: '^\d+ 行$', present: false }
+      - label: 正锚点：modeline 在 AX 树里（行号指示钮在场），上面的「没有 N 行」因此有读数
+        ax: { has: "/AXButton \\(行号：(on|off)（点击切换）\\)/" }
       - label: 空 pane 显示同一组共享 tips
         ax: { has: "使用小贴士" }
       - label: 不再有打开 / 新建按钮
@@ -57,6 +59,8 @@ steps:
     expect:
       - label: 又回到空 pane
         node: { role: AXStaticText, name: '^\d+ 行$', present: false }
+      - label: 正锚点：modeline 在 AX 树里（行号指示钮在场），上面的「没有 N 行」因此有读数
+        ax: { has: "/AXButton \\(行号：(on|off)（点击切换）\\)/" }
       - label: 标签数不变
         ax: { count: { pattern: "关闭 ", exact: 1 } }
 
@@ -69,6 +73,8 @@ steps:
         ax: { has: "分隔条" }
       - label: 活跃 pane 不变（仍是空 pane）
         node: { role: AXStaticText, name: '^\d+ 行$', present: false }
+      - label: 正锚点：modeline 在 AX 树里（行号指示钮在场），上面的「没有 N 行」因此有读数
+        ax: { has: "/AXButton \\(行号：(on|off)（点击切换）\\)/" }
       - label: 标签数不变
         ax: { count: { pattern: "关闭 ", exact: 1 } }
 

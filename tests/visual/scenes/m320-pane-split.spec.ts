@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
-import { expectCurrentDoc } from "./current-doc";
+import { expectCurrentDoc, expectNoCurrentDoc, readCurrentTab } from "./current-doc";
 // Guards: openspec:pane-layout/pane 容器模型
 // Guards: openspec:pane-layout/pane 命令族——分栏 / 收起 / 切换活跃
 // Guards: openspec:pane-layout/无标签文档 pane 的空工作区
@@ -178,4 +178,25 @@ test("空右 pane 形态 + 收拢复原单 pane（整页 + 标题栏元素级基
   await expect(page.locator(".modeline-version")).toBeHidden();
   await expectCurrentDoc(page, "alpha.md");
   await expect(page.locator(".cm-content")).toContainText("Alpha 的第一段");
+});
+
+// 「当前文件」helper 在双 pane 下的反向必红（change slim-modeline-path-jan01 评审 r1 P2-1）：分栏后
+// 右 pane 空着且活跃，全页只剩左 pane 的一个选中态标签（alpha.md）。helper 必须按活跃 pane 判
+// ——读到的是「活跃 pane 没有前台文档」，MUST NOT 把非活跃的左 pane 的 alpha.md 当成当前文件。
+test("双 pane：右 pane 空且活跃时，当前文件读不到 alpha.md（helper 反向必红）", async ({ page }) => {
+  await boot(page);
+  await page.keyboard.press("F2");
+  await expect(page.locator(".editor-pane")).toHaveCount(2);
+  // 前提：左 pane 的 alpha.md 标签仍是选中态、且全页只有这一个选中态标签（旧判据会在这里假绿）。
+  await expect(page.locator(".tab.is-active")).toHaveCount(1);
+  await expect(page.locator(".tab.is-active")).toHaveAttribute("data-path", "alpha.md");
+  // 活跃 pane 是空的：树无高亮、modeline 右段读数清空。
+  await expectNoCurrentDoc(page);
+  const reading = await readCurrentTab(page);
+  expect(reading.ok, `右 pane 空且活跃时必须读不到当前文件，实测 ${JSON.stringify(reading)}`).toBe(false);
+  // 同一状态下 expectCurrentDoc("alpha.md") 必须判红（短超时，期望它抛出）。
+  await expect(expectCurrentDoc(page, "alpha.md", { timeout: 1500 })).rejects.toThrow(/树高亮 0 行/);
+  // 正向对照：切回左 pane（焦点进左 pane 正文即活跃）后能读到 alpha.md。
+  await page.locator(".editor-pane").nth(0).locator(".cm-content").click();
+  await expectCurrentDoc(page, "alpha.md");
 });

@@ -304,6 +304,8 @@ steps:
         node: { role: AXRadioButton, name: "tabs-long\\.md", present: false }
       - label: 回到空态：modeline 右段没有「N 行」读数
         node: { role: AXStaticText, name: '^\d+ 行$', present: false }
+      - label: 正锚点：modeline 在 AX 树里（行号指示钮在场），上面的「没有 N 行」因此有读数
+        ax: { has: "/AXButton \\(行号：(on|off)（点击切换）\\)/" }
       - label: 焦点交给空工作区静态 region（不掉回 body / 正文）
         ax: { focused: { role: "AXGroup", name: "使用小贴士" } }
       - label: 放弃 ≠ 写盘：tabs-b 仍是冲突时写下的那一版（sha256 + mtime 与外部版本基线逐值相同）
