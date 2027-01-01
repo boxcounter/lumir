@@ -15,7 +15,7 @@
 
 ## 3. 读数
 
-- [ ] 3.1 本机 gate all 的 resident-memory：footprint 合计 max 与 RSS 诊断 max
+- [x] 3.1 本机 gate all（提交 `perf(memory): 常驻内存门禁改用 phys_footprint 合计` 之上）的 resident-memory：footprint 合计 131.08 / 126.03 / 118.89 / 118.88 / 118.88MB，max 131.08MB < 150 通过；RSS 诊断合计 236.69MB max；4 个被归因进程（主进程 + GPU / WebContent / Networking）均取到 footprint；attempt 1 clean（perf-memory.log、gate-all-resident-memory.json、gate-all-gate-status.json）
 
 ## 4. AI 入口
 
@@ -23,6 +23,6 @@
 
 ## 5. 验证
 
-- [ ] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 5.2 `scripts/gate.sh quick` 与 `scripts/gate.sh all`：GATE RESULT 原文与退出码
+- [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（36 passed；另见 gate quick 的 openspec-validate）
+- [x] 5.2 `scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（gate-quick.log；首跑因 tests/visual 依赖未装 `16/16 PASS（SKIP 1，沿用 0）`，装依赖后重跑，旧日志 gate-quick-r1-visual-deps-missing.log）；`scripts/gate.sh all`：`GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）` 退出码 0（gate-all.log）
 - [ ] 5.3 节点 2 记录按 proposal 五态表填写

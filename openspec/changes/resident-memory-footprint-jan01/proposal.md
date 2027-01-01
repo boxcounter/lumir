@@ -46,7 +46,8 @@ RSS 合计做门禁有两个问题，都有实测（证据目录 `.local/reports
 |---|---|---|
 | master（修前口径） | RSS 合计 | 226–229MB（既有证据） |
 | master（修前口径） | footprint 合计 | 127–128MB（既有探针） |
-| 本 change | footprint 合计（门禁） | 见 tasks 3.1 |
+| 本 change | footprint 合计（门禁） | 131.08MB（样本 131.08 / 126.03 / 118.89 / 118.88 / 118.88） |
+| 本 change | RSS 合计（诊断） | 236.69MB |
 
 ## 节点 2：归档记录（实现完成后填写）
 
@@ -54,6 +55,6 @@ RSS 合计做门禁有两个问题，都有实测（证据目录 `.local/reports
 |---|---|---|
 | implemented | 否 | 待合并 |
 | released | 否 | 本批不打包 |
-| machine PASS | 否 | 见 tasks 5.x，待评审 |
+| machine PASS | 是（待独立评审） | gate quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0；gate all `GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）` 退出码 0；日志 `.local/reports/resident-memory-footprint-jan01/`（主仓，git 外） |
 | native PASS | 不适用 | 测量脚本口径修订，无真机行为项 |
 | archived | 否 | 待归档 |

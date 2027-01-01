@@ -207,7 +207,7 @@
 - **口径修订（2027-01-01，change `resident-memory-footprint-jan01`，Alex 原话「同意换footprint，门禁设置为150M」）**：
   - **依据**：同一版本 RSS 合计跨次差 10–13MB，phys_footprint 合计跨次差 ≤1MB；RSS 把共享页面按进程各算一次，合计系统性偏高。证据 `.local/reports/resident-memory-dec31/`。
   - **取数**：`footprint -f bytes --noCategories -p <pid> -p <pid> …` 一次取全部被归因进程，逐进程段头的 `Footprint: N B` 即 phys_footprint；本机实测 4 个 pid 约 56ms。`footprint` 对找不到的 pid 只在 stderr 提示、其余照常输出（全部找不到时退出码 66），所以逐 pid 核对，缺一个即判不可测。
-  - **修前修后读数**（本机，同一夹具，master 拆账修复后）：RSS 合计 max 约 226–229MB，footprint 合计 max 约 127–128MB（5 样本中第 1 个最高、之后回落）；本 change 的 gate all 读数见该 change 的 tasks。
+  - **修前修后读数**（本机，同一夹具，master 拆账修复后）：RSS 合计 max 约 226–229MB，footprint 合计 max 约 127–128MB（5 样本中第 1 个最高、之后回落）；修订后本机 gate all 读数：footprint 合计 max 131.08MB（门禁），同轮 RSS 合计 max 236.69MB（诊断）。
   - **阈值**：150MB，相对 128MB 留约 17% 余量。ADR 0002 §6 的 200MB 合同值不动，artifact 的 `contract` 字段仍记 200。
   - **性质**：测量方法学修订，不占 ADR 0002 一次性校准额度；不改归因、外来 helper 判别与污染护栏。
 - **2026-12-31 拆账结论（change `trim-resident-memory-jan01`，证据 `.local/reports/resident-memory-dec31/`）**：
