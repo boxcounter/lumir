@@ -12411,7 +12411,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   }
 
   /** 子任务批准卡的文案重取（与主对话待决卡的 `relabelApproval` 同口径）：标题 / 副句 / 发起者 /
-   *  原因框读屏名 / 两个按钮。判定依据、用途、diff 不在这里动；原因框里的输入保留。 */
+   *  判定依据 / 删除后果说明 / 原因框读屏名 / 两个按钮。用途与 diff 是数据，不动；原因框里的输入保留。 */
   function relabelTaskApprovalCard(card: HTMLElement): void {
     const { ask, sub } = approvalAskOf(card.dataset.tool ?? "", card.dataset.hasDiff === "true");
     const title = card.querySelector<HTMLElement>(".lumir-tp-ask-title");
@@ -12425,6 +12425,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (from !== null) {
       from.textContent = t("D517", { agent: card.dataset.agent ?? "", description: card.dataset.description ?? "" });
     }
+    // 判定依据行与删除类的后果说明同属 chrome 文案（主对话卡的 `relabelApproval` 同样重取）。
+    // 依据要从请求里取：按卡 id 从 `taskApprovals` 取回，不在卡上另存一份。
+    const request = taskApprovals.get(card.dataset.approval ?? "")?.request;
+    const basisText = request === undefined ? null : approvalReasonText(request.reason);
+    const basis = card.querySelector<HTMLElement>(".lumir-hp-approval-basis");
+    if (basis !== null && basisText !== null) basis.textContent = basisText;
+    const note = card.querySelector<HTMLElement>(".lumir-hp-approval-note");
+    if (note !== null && card.dataset.tool === "vault_delete") note.textContent = t("D435");
     card.querySelector<HTMLElement>(".lumir-hp-reason")?.setAttribute("aria-label", t("D338"));
     const approve = card.querySelector<HTMLElement>("button[data-act=approve]");
     if (approve !== null) approve.textContent = t("D336");

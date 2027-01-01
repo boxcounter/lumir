@@ -8,10 +8,12 @@ import { standardProviders } from "./provider-config";
 // 界面语言钉成 zh 后它仍读 "Select a path to mention"；Skill 候选同形。ui-language 的不变量是
 // 「挂载后无法重写的语言相关文本 MUST NOT 存在」——本场景按不变量判，不只判这两个案例：
 //   - 属性测试：en 启动 → 布置扫描覆盖的状态 → 切到 zh → 扫面板与浮层里全部读屏名 / 悬停
-//     提示 / 占位与每个文本节点（含混排元素里的文本节点），任何一处**包含**某条「两列不同、未锁列」
-//     文案的 en 列即红（子串匹配，拼接串如「名字 · 状态」也能扫到）。
+//     提示 / 占位与每个文本节点（含混排元素里的文本节点），按两档匹配「两列不同、未锁列」文案的
+//     en 列即红：长句（≥2 词且 ≥8 字母）按子串匹配，拼接串如「名字 · 状态」也能扫到；短串（如
+//     Reject / Stop / Background）按整值匹配，不会误中数据里恰好含这个词的句子。
 //     覆盖的状态（只声明这些；扫描绿不等于其他状态也无残留）：两个候选浮层、一轮进行中 + 计划
-//     （任务控制区）、后台子任务行 + 子任务批准卡、对话流里的在跑子任务指针行、composer 草稿里的
+//     （任务控制区）、后台子任务行 + 子任务批准卡（写类带 diff、删除类带判定依据与后果说明）、
+//     对话流里的在跑子任务指针行、composer 草稿里的
 //     引用卡与图片卡、消息复制钮；
 //   - 案例回归：两个 listbox 的读屏名逐字等于当前语言列（旧场景用 /路径|path/，en 也能过）。
 // 显式排除（待 Alex 裁定）：已显示在对话记录里的状态标注——已转向、未完成、压缩标记与其摘要、
@@ -118,22 +120,24 @@ async function clearComposer(page: Page): Promise<void> {
   await page.keyboard.press("Backspace");
 }
 
-/** 「两列不同、未锁列」文案的 en 列，编成子串匹配的正则（`{param}` 处放宽为任意串）。
- *  子串匹配：拼接串（如「名字 · 状态」）与混排文本里的 en 列同样能扫到。 */
+/** 「两列不同、未锁列」文案的 en 列，编成两档正则（`{param}` 处放宽为任意串）：
+ *  - 长句（≥2 词且 ≥8 字母）按子串匹配：拼接串（如「名字 · 状态」）与混排文本里的 en 列同样能扫到；
+ *  - 短串按整值 `^…$` 匹配：单词级文案（Reject / Stop）做子串会误中数据与其他文案，整值不会。
+ *  排除口径：锁列条目、两列同形条目、待 Alex 裁定的条目（PENDING_RULING）。 */
 function staleEnPatterns(): Array<{ key: string; re: RegExp }> {
   const out: Array<{ key: string; re: RegExp }> = [];
   for (const [key, entry] of Object.entries(COPY)) {
     if (entry.lock !== undefined || entry.zh === entry.en || PENDING_RULING.has(key)) continue;
-    // 子串匹配下单词级的短串（如 "Image"、"Stop"）会误中数据与其他文案：只收至少两个词、
-    // 至少 8 个字母的可读句；短串由各自的逐字案例断言兜住。
     const fixed = entry.en.replace(/\{[^}]+\}/g, " ").trim();
     const letters = fixed.replace(/[^A-Za-z]/g, "");
-    if (letters.length < 8 || !/[A-Za-z]\s+[A-Za-z]/.test(fixed)) continue;
+    // 纯占位 / 纯符号的条目（如 "{count}"、"·"）没有可辨认的英文，两档都不收。
+    if (letters.length === 0) continue;
+    const long = letters.length >= 8 && /[A-Za-z]\s+[A-Za-z]/.test(fixed);
     const body = entry.en
       .split(/\{[^}]+\}/)
       .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
       .join("[\\s\\S]*");
-    out.push({ key, re: new RegExp(body) });
+    out.push({ key, re: new RegExp(long ? body : `^${body}$`) });
   }
   return out;
 }
@@ -197,8 +201,13 @@ test("en 启动后切到 zh：harness 面板与候选浮层不残留任何 en �
   await expect(page.locator(".lumir-hp-task-sub")).toHaveText(COPY["D1324"].en.replace("{agent}", "research"));
   await fire({ type: "approval_request", id: "call_sub_1", tool: "vault_patch", diff: "--- a/x.md\n+++ b/x.md\n@@ -1 +1 @@\n-a\n+b", source: { kind: "subrun", run_id: "r1", agent: "research", description: "sub write" } });
   await expect(page.locator(".lumir-tp-ask")).toBeVisible();
+  // 同一子任务的删除类请求：带判定依据（reason）与后果说明（D435）。
+  await fire({ type: "approval_request", id: "call_sub_2", tool: "vault_delete", reason: { kind: "web_access_policy", approval: "ask" }, source: { kind: "subrun", run_id: "r1", agent: "research", description: "sub write" } });
+  await expect(page.locator(".lumir-tp-ask")).toHaveCount(2);
+  await expect(page.locator(".lumir-tp-ask .lumir-hp-approval-note")).toHaveText(COPY["D435"].en);
+  await expect(page.locator(".lumir-tp-ask .lumir-hp-approval-basis")).toHaveText(COPY["D1013"].en);
   await expect(page.locator(".lumir-tp-flag").first()).toHaveText(COPY["D489"].en);
-  await page.locator(".lumir-tp-ask .lumir-hp-reason").fill("keep this reason");
+  await page.locator(".lumir-tp-ask .lumir-hp-reason").first().fill("keep this reason");
   await composer(page).click();
   await page.keyboard.type("/acc");
   await expect(skillMenu(page)).toBeVisible();
@@ -232,7 +241,10 @@ test("en 启动后切到 zh：harness 面板与候选浮层不残留任何 en �
   expect(strings.some((s) => s.value === COPY["D1324"].zh.replace("{agent}", "research")), "扫描面含对话流指针行").toBe(true);
   expect(strings.some((s) => s.value === COPY["D517"].zh.replace("{agent}", "research").replace("{description}", "sub write")), "扫描面含批准卡发起者").toBe(true);
   // 批准卡不重建：原因框里的输入保留。
-  await expect(page.locator(".lumir-tp-ask .lumir-hp-reason")).toHaveValue("keep this reason");
+  expect(strings.some((s) => s.value === COPY["D337"].zh), "扫描面含子任务批准卡拒绝钮").toBe(true);
+  expect(strings.some((s) => s.value === COPY["D435"].zh), "扫描面含删除类后果说明").toBe(true);
+  expect(strings.some((s) => s.value === COPY["D1013"].zh), "扫描面含判定依据行").toBe(true);
+  await expect(page.locator(".lumir-tp-ask .lumir-hp-reason").first()).toHaveValue("keep this reason");
   const patterns = staleEnPatterns();
   const stale = strings.flatMap((s) =>
     patterns.filter((p) => p.re.test(s.value)).map((p) => `${s.where} = ${JSON.stringify(s.value)} (${p.key}.en)`),
