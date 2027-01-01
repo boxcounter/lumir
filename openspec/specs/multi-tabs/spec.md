@@ -174,7 +174,7 @@ MUST NOT 把待写的定时器带到新文档上（否则会把 A 的备份挂�
 ### Requirement: 文件树联动与空态
 
 文件树的高亮 SHALL 跟随**活跃 pane 的前台**标签的文件；没有打开任何文件（包括关掉最后一个
-标签）时 SHALL 清空高亮，modeline 的文件名 SHALL 显示「无当前文件」。活跃 pane 切换或
+标签）时 SHALL 清空高亮，modeline MUST NOT 显示文件名或「无当前文件」之类的占位字样（change `slim-modeline-path-jan01`）。活跃 pane 切换或
 活跃 pane 内切换标签时，高亮 SHALL 在同一帧内移到新目标的行上，原行不再高亮。
 `syncActiveDocument` 是「活跃 pane 的前台标签 ⇄ chrome」的唯一同步点，MUST NOT 存在第二个
 同步通道。
@@ -193,7 +193,7 @@ MUST NOT 把待写的定时器带到新文档上（否则会把 A 的备份挂�
 #### Scenario: 活跃 pane 切换时高亮同帧换源
 
 - **WHEN** 双 pane（A 前台 `a.md`、B 前台 `b.md`），焦点从 A 的 contentDOM 移到 B 的 contentDOM
-- **THEN** 文件树高亮同帧从 `a.md` 的行移到 `b.md` 的行，modeline 同帧切到 `b.md`
+- **THEN** 文件树高亮同帧从 `a.md` 的行移到 `b.md` 的行，modeline 右段读数同帧换成 `b.md` 的
 
 #### Scenario: 定位到非前台标签的文件时高亮跟随被定位的那一行
 
@@ -203,7 +203,7 @@ MUST NOT 把待写的定时器带到新文档上（否则会把 A 的备份挂�
 #### Scenario: 关掉最后一个标签回空态
 
 - **WHEN** 依次关闭活跃 pane 的所有标签
-- **THEN** 标签区隐藏（单 pane）、modeline 显示「无当前文件」、文件树无高亮；此后单击树里的
+- **THEN** 标签区隐藏（单 pane）、modeline 右段读数清空、文件树无高亮；此后单击树里的
   文件开一个标签（开在活跃 pane）
 
 ### Requirement: 打开文档时恢复上次阅读位置
@@ -488,7 +488,7 @@ Right / Close All Tabs）SHALL 逐个提交关闭：同一时刻 MUST NOT 出现
 Close Tabs to the Right / Close All Tabs 均为空动作。
 
 Close All Tabs 把可关的未 pin 标签全部关完之后，该 pane 若已无带路径标签，前台 SHALL 回到空工作区
-（modeline「无当前文件」、单 pane 时标签区隐藏；空工作区的正文不是焦点落点）；若该 pane 还留有
+（文件树无高亮、modeline 右段读数清空、单 pane 时标签区隐藏；空工作区的正文不是焦点落点）；若该 pane 还留有
 pin 标签，这些 pin 标签 SHALL 原样保留（pin 顺序不变），前台落到其中之一（按既有 close 交接规则），
 MUST NOT 进入空工作区。
 
@@ -546,7 +546,7 @@ vault 外只读会话与图片会话沿用 `closeTab` 的既有语义（恒无�
 #### Scenario: 关闭全部标签（全 clean）
 
 - **WHEN** 某 pane 有三个干净且未 pin 的标签，右键其中任意一条并选 Close All Tabs
-- **THEN** 三条全部关闭（包括右键那一条），该 pane 回到空工作区：modeline 显示「无当前文件」、
+- **THEN** 三条全部关闭（包括右键那一条），该 pane 回到空工作区：文件树无高亮、modeline 右段读数清空、
   单 pane 时标签区隐藏、标题栏与正文区的位置不因关完标签而移动；焦点落在该 pane 的静态 region，
   MUST NOT 落在正文或 `body`
 
@@ -643,7 +643,7 @@ vault 外只读标签（`session.external`）的可见标记 SHALL 是一枚小�
 （如「· 只读」）：图标取既有细线 SVG 工艺（10×10、`currentColor`、1.3px 描边），带 `aria-hidden`，
 排在文件名之前；可见标签文字 SHALL 只有文件名。只读语义对读屏用户 SHALL 由按钮的可访问名承担
 （`{名称}（vault 外只读）`），MUST NOT 依赖图标传达——图形不会自动进入可访问名。判据 SHALL 是
-`session.external`：vault 内标签 MUST NOT 出现该图标。图标 MUST NOT 引入新 token / 色值 / 字号
+`session.external`：vault 内标签 MUST NOT 出现该图标。vault 外只读文件的完整绝对路径 SHALL 由该标签的悬停提示给出，这是界面上唯一的路径读数（change `slim-modeline-path-jan01` 删掉了 modeline 的路径段）。图标 MUST NOT 引入新 token / 色值 / 字号
 （颜色取既有 `--text-2`，三主题由 token 体系覆盖）。
 
 #### Scenario: 只读标签的可见标记
@@ -961,7 +961,7 @@ MUST 拒绝退出并返回稳定错误码。普通退出守卫 MUST NOT 因本�
 #### Scenario: 关闭最后一个标签后不产生可保存内容
 
 - **WHEN** 单 pane 的最后一个干净标签被关闭
-- **THEN** 前台回到空工作区：modeline 显示「无当前文件」，`⌘S` 无提示、无写入；编辑器不是焦点
+- **THEN** 前台回到空工作区：文件树无高亮、modeline 右段读数清空，`⌘S` 无提示、无写入；编辑器不是焦点
   落点，也不存在随后的「未命名文档 dirty」状态
 
 ### Requirement: 标签的紧凑静止态与空间不足时的自适应收缩

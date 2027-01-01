@@ -47,7 +47,7 @@ pane 的分栏与收起 SHALL 只经 `pane.split` / `pane.close` / `harness.togg
 （文件树、modeline、浮层、搜索框、键位面板、harness 面板输入框）MUST NOT 改变活跃 pane。
 只有一个 pane 时活跃 pane SHALL 恒为该 pane。
 
-编辑器命令、modeline（当前文件 / 位置 / 行数）、文件树高亮、toc 浮层内容源的跟随对象
+编辑器命令、modeline（位置 / 行数）、文件树高亮、toc 浮层内容源的跟随对象
 SHALL 一律是活跃 pane 的前台标签；活跃 pane 切换后这些跟随面 SHALL 在同一帧内换源。
 
 #### Scenario: 焦点在 pane B 时命令打到 B
@@ -59,7 +59,7 @@ SHALL 一律是活跃 pane 的前台标签；活跃 pane 切换后这些跟随�
 
 - **WHEN** 焦点在 pane B 的 contentDOM，随后点进文件树或打开大纲浮层（焦点离开内容区），
   再按经 `[keys]` 绑定到某编辑动作的键
-- **THEN** 活跃 pane 仍是 B：modeline 仍显示 B 的前台文档、树高亮仍跟随 B、toc 内容源仍是
+- **THEN** 活跃 pane 仍是 B：modeline 读数仍来自 B 的前台文档、树高亮仍跟随 B、toc 内容源仍是
   B 的文档；MUST NOT 因为焦点在 chrome 而把跟随面漂到 pane A
 
 #### Scenario: 活跃 pane 切换后跟随面同帧换源
@@ -92,7 +92,7 @@ SHALL 一律是活跃 pane 的前台标签；活跃 pane 切换后这些跟随�
 - **WHEN** 双 pane（A | B），活跃 pane 是 A；点击 B 标签条上某条标签的关闭钮
 - **THEN** B 先成为活跃 pane，再按既有关闭口径关闭该标签（脏标签先经关标签确认，MUST NOT
   跳过确认）；关闭后跟随面（modeline / 文件树高亮 / toc 内容源）显示 B 的前台标签，B 变空时
-  显示「无当前文件」
+  文件树无高亮、modeline 右段读数清空
 
 ### Requirement: 会话所有权——移动标签，非复制
 
@@ -246,7 +246,7 @@ SHALL 呈**空工作区**，MUST NOT 呈一份可编辑文档：
 #### Scenario: 关闭最后一个标签回到空工作区
 
 - **WHEN** 单 pane 打开着一份文档，执行 `⌘W`（或点该标签的关闭钮），且它没有未保存修改
-- **THEN** 标签区隐藏、modeline 显示「无当前文件」；该 pane 显示同一组四条 tips，无按钮、无通用
+- **THEN** 标签区隐藏、文件树无高亮、modeline 右段读数清空；该 pane 显示同一组四条 tips，无按钮、无通用
   提示、无行号 gutter、没有插入光标；焦点落在命名 region 而不是正文或 `body`；按任意字符键与
   `⌘S` 都不产生内容、dirty 或提示
 

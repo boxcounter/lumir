@@ -1484,7 +1484,7 @@ IME 确认拍（WebKit end-first）SHALL 走 `src/ime-keys.ts` 的共享确认�
 菜单项 SHALL 按会话类型给出：
 
 - **vault 内文档**有两项，顺序固定：「复制相对路径」输出 `{rel}:{line}`，`rel` 是会话的 `path`
-  原样（vault 相对路径，与 modeline 路径段 / 快速打开 / harness 路径链接同一份语义）；「复制绝对路径」
+  原样（vault 相对路径，与标签悬停提示 / 快速打开 / harness 路径链接同一份语义）；「复制绝对路径」
   输出 `{abs}:{line}`，`abs` SHALL 由文件树「复制完整路径」已有的唯一拼法（`vaultAbsolutePath`）
   从当前 vault 根与 `rel` 得到，MUST NOT 另拼一份。
 - **vault 外只读文档**的会话 `path` 已是绝对路径，菜单 SHALL 只有「复制绝对路径」一项，输出
