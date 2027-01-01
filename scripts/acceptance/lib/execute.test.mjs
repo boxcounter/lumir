@@ -6629,7 +6629,11 @@ function originFixtureImage() {
   return b64;
 }
 
-test("pixel.origin=editor 运行层：同一组偏移带原点落在编辑器内的黑块、不带原点落在窗口左上的白底（删「采样点加原点」即红）", async () => {
+// 只在 macOS 上跑：造图（PNG→JPEG）和被测的 pixel.mjs 解码都要 macOS 自带的 /usr/bin/sips。
+// 远端 CI 是 Linux，没有 sips；这条防线由本地 `scripts/gate.sh quick` / docs-check 在 macOS 上守。
+const SIPS_SKIP = process.platform !== "darwin" && "需要 macOS 自带的 /usr/bin/sips（造图与 pixel.mjs 解码都依赖它）";
+
+test("pixel.origin=editor 运行层：同一组偏移带原点落在编辑器内的黑块、不带原点落在窗口左上的白底（删「采样点加原点」即红）", { skip: SIPS_SKIP }, async () => {
   const root = tmpRoot("pixel-origin-runtime");
   const text = originFixtureDump();
   const image = originFixtureImage();
