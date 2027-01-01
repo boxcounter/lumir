@@ -35,26 +35,43 @@ test("同事务路径：⌘⇧→ 落到行尾管道之后，同一事务里归�
   assert.equal(pendingNormalization(again), null);
 });
 
+/** 解析预算落空的注入（与 link-suggest / quote-prefix-reveal-dec14 同一写法）：`fn` 执行期间每读一次 `Date.now`
+ *  墙钟快进 1s，CodeMirror 的每个解析时限（含事务内 `LanguageState.apply` 的 20ms）都只够推进一步。 */
+function starved<T>(fn: () => T): T {
+  const realNow = Date.now;
+  let t = realNow();
+  Date.now = () => (t += 1000);
+  try {
+    return fn();
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 test("同事务归一过的编辑仍可一次撤销", () => {
   let st = fresh();
   const para = DOC.indexOf("段落");
   // 同事务归一在 transactionFilter 里读被测事务的新 state（tr.state）：`LanguageState.apply` 的增量重解析只有
   // 20ms 墙钟预算，机器繁忙 / 整文件 stall clock 时预算落空，filter 看到半截树 → 不归一（评审 r1 实测 5/5 红）。
-  // 树是在被测事务内部读的，事务前补 completeTree 没有用（事务改了文档、treeLen 归零重来），所以这里只把
-  // **解析预算**钉住：事务期间把 Date.now 换成不前进的时钟（work 的 deadline 判据只读 Date.now，永不触发，
-  // 解析只受 CPU 限制），结束后恢复原时钟。不写任何 history annotation，撤销分组保持原样（本用例只有一次
-  // 文档变更，undoDepth 仍为 1）。
-  const realNow = Date.now;
-  const frozen = realNow();
-  Date.now = () => frozen;
-  try {
-    st = st.update({ changes: { from: para, insert: "Z" }, selection: { anchor: HE, head: EOL }, userEvent: "input.type" }).state;
-    assert.deepEqual(sel(st), TARGET);
-    assert.equal(undoDepth(st), 1);
-    undo({ state: st, dispatch: (tr) => { st = tr.state; } });
-  } finally {
-    Date.now = realNow;
-  }
+  // 树是在被测事务内部读的：事务前补 completeTree 没用（事务改了文档、treeLen 归零重来），事务后补也没用
+  // （选区在 filter 里已按半截树定下，completeTree 只刷新事务之后的快照；2027-01-01 实测仍得 8..13）。
+  // 所以只把**解析预算**钉住：事务期间把 Date.now 换成不前进的时钟（work 的 deadline 判据只读 Date.now，永不
+  // 触发，解析只受 CPU 限制），结束后恢复。不写任何 history annotation，撤销分组保持原样（本用例只有一次文档
+  // 变更，undoDepth 仍为 1）。
+  // 外层 starved：每次都在「20ms 预算打空」下跑，冻时钟若被删就确定判红，不靠机器负载碰运气。
+  starved(() => {
+    const starvedNow = Date.now;
+    const frozen = starvedNow();
+    Date.now = () => frozen;
+    try {
+      st = st.update({ changes: { from: para, insert: "Z" }, selection: { anchor: HE, head: EOL }, userEvent: "input.type" }).state;
+      assert.deepEqual(sel(st), TARGET);
+      assert.equal(undoDepth(st), 1);
+      undo({ state: st, dispatch: (tr) => { st = tr.state; } });
+    } finally {
+      Date.now = starvedNow;
+    }
+  });
   assert.equal(st.doc.toString(), DOC);
 });
 
@@ -208,4 +225,3 @@ test("空 cell 的编辑位置（反向必红）：去掉关联改写后，slot 
   const got = caret(plain.update({ selection: EditorSelection.create([EditorSelection.cursor(end, 1)]) }).state);
   assert.notDeepEqual(got, { head: end, empty: true, assoc: -1 });
 });
-
