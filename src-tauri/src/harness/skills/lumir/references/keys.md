@@ -56,6 +56,7 @@
 | `editor.widget-scroll-left` | （无默认键位） | 块滚动到左侧 |
 | `editor.widget-scroll-right` | （无默认键位） | 块滚动到右侧 |
 | `editor.yank` | `Ctrl-y` | 粘贴（yank） |
+| `harness.new-session` | `Cmd-Shift-N` | 新建 Harness 会话 |
 | `harness.sessions` | `Cmd-Shift-H` | 展开或收起 Harness 会话列表 |
 | `harness.toggle` | `Cmd-Shift-A` | 打开或收起 Harness 面板 |
 | `link.actions` | `Alt-Enter` | 链接操作菜单 |
@@ -80,6 +81,6 @@
 | `view.text-scale-up` | `Cmd-=` `Cmd-+` | 放大文字 |
 | `view.theme-cycle` | `Cmd-Shift-T` | 切换主题 |
 | `view.toggle-code-block-wrap` | （无默认键位） | 切换代码块折行 |
-| `view.toggle-line-numbers` | `Cmd-Shift-N` | 切换行号显示 |
+| `view.toggle-line-numbers` | （无默认键位） | 切换行号显示 |
 | `view.toggle-line-wrap` | （无默认键位） | 切换折行 |
 | `view.toggle-sidebar` | `Cmd-b` | 收起或展开左栏 |

@@ -17,6 +17,9 @@
 #     **后台标签**（⌘2 / ⌘1）验「切走再切回已是新态」，不花一次分栏的坐标成本。
 #   - 指示钮的点击用 AXButton 定位（它的可见文本是 `on` / `off` 读数）；按钮本身在 AX 里可读，
 #     与 gutter 不同——因此「点它」这条路能在真机走通。
+#   - **⌘⇧N 是经 [keys] 绑回的**（change add-harness-new-session-key-jan01）：行号开关默认不绑键、
+#     ⌘⇧N 默认归新建 harness 会话；本场景 config.keys 把 ⌘⇧N 绑回行号开关，后续步骤照旧——这同时
+#     是「可经 [keys] 自绑（含绑回 ⌘⇧N）」的真机正向覆盖。默认 ⌘⇧N 不切行号由场景 1370 判。
 #   - 剪贴板哨兵：负向断言前先写一个哨兵串，右键后断言剪贴板**仍含哨兵**（`clipboard.not` 判
 #     不含 `{path}:1`，`has` 判哨兵仍在）——只判「不含路径」会在剪贴板不可读时假绿。
 #   - **⌥G 的焦点前置**：它是 `editor` 作用域命令；`do: open` 打开已存在的标签时焦点留在 chrome
@@ -30,12 +33,13 @@
 id: "722-line-numbers-toggle"
 item: 722
 tier: full
-title: 行号全局开关真机链路——默认 off 两模式都无 gutter（右键 oracle 拿不到）、⌘⇧N 与 modeline 指示钮同源切换、on 档两模式可复制、off + ⌥G 的临时 gutter 可复制、切换持久化与重启、后台标签切回已是新态、on → ⌥G → 切 off 的交叉态
+title: 行号全局开关真机链路——默认 off 两模式都无 gutter（右键 oracle 拿不到）、[keys] 绑回的 ⌘⇧N 与 modeline 指示钮同源切换、on 档两模式可复制、off + ⌥G 的临时 gutter 可复制、切换持久化与重启、后台标签切回已是新态、on → ⌥G → 切 off 的交叉态
 fixtures: ["gutter 空格 中文.md", "block-copy.txt"]
 open: "gutter 空格 中文.md"
 marker: "GUTTER-707-MARKER"
 config:
   lineNumbers: off
+  keys: { "Cmd-Shift-N": "view.toggle-line-numbers" }
 steps:
   - name: 起点：md 文档已打开、默认 off、gutter 不在场
     do: settle
@@ -414,5 +418,5 @@ Alex 2026-11-23 裁决：行号不再区分 md / code，合并为一个全局二
   由 chromium 场景以 `failures.config_set_ui_value` 注入覆盖。
 - **行号的视觉形态**（三主题、等宽、窄窗不溢出、几何逐值不变）归 chromium 视觉层，本场景只看
   剪贴板 oracle 与配置文件。
-- **⌘⇧N 的系统级占用**已在实现期实机复核（`defaults export com.apple.symbolichotkeys`：key code 45
-  只有条目 19、修饰键 = ⌘⌥ 且 disabled），结论写进表条目 D973；本场景不是这条核实的重复判据。
+- **⌘⇧N 的系统级占用**的复核结论写在新建会话绑定的来由（表条目 D1600）里；本场景经 `[keys]` 把
+  ⌘⇧N 绑回行号开关，不是那条核实的重复判据。

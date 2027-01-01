@@ -91,7 +91,7 @@ token 形态注意：含 Alt 的组合按物理键 `KeyboardEvent.code` 判定�
 | `ui.content_width` | number | `760` | 闭区间 `[760, 1200]`，区间外回落 `760` + warning | 启动时装配一次；运行期由设置“阅读”或 modeline“栏宽”原生滑块实时预览，**松手回写本键一次**；pane 容量钳制不回写 | `config.rs:435`、`:2152-2161` |
 | `ui.harness_content_width` | number \| null | 缺省（跟随） | 缺省或 `null` = 跟随 `ui.content_width`；整数取闭区间 `[760, 1200]`，区间外回落为跟随 + warning | 启动时装配一次；运行期由设置“阅读”或 modeline“栏宽”浮层的「Agent 单独设置」复选框与 Agent 滑块写入：勾选写一次当前编辑器栏宽，滑块**松手回写一次**，取消勾选写 `null` | `config.rs:456`、`:2845-2851` |
 | `ui.sidebar_width` | number | `236` | 闭区间 `[180, 480]`，区间外回落 `236` + warning | 启动时装配一次；运行期由左栏分隔条拖拽推进，**松手回写本键**；窗口过窄时的「按窗口四成再钳」是显示口径（前端做、不落盘） | `config.rs:441`、`:2166-2175` |
-| `ui.line_numbers` | string 枚举 | `"off"` | `"on"` \| `"off"`，档外回落 `"off"` + warning | 启动装载施加一次（写 `documentElement.dataset.lineNumbers`，md 与只读 code 共用）；运行期由 `view.toggle-line-numbers`（⌘⇧N）/ modeline 行号钮切换，**切换即回写本键** | `config.rs` 的 `LineNumbers` / `UiConfig::line_numbers` / `validate` |
+| `ui.line_numbers` | string 枚举 | `"off"` | `"on"` \| `"off"`，档外回落 `"off"` + warning | 启动装载施加一次（写 `documentElement.dataset.lineNumbers`，md 与只读 code 共用）；运行期由 `view.toggle-line-numbers`（默认不绑键，可经 `[keys]` 自绑）/ modeline 行号钮切换，**切换即回写本键** | `config.rs` 的 `LineNumbers` / `UiConfig::line_numbers` / `validate` |
 | `ui.language` | string 枚举 | `"en"` | `"en"` \| `"zh"`，档外回落 `"en"` + warning | 启动装载施加一次（写 `documentElement.lang`，文档与预览装饰按它取值）；运行期由 `view.language-cycle` / modeline 语言钮切换，**切换即回写本键** | `config.rs:454`、`:2195-2208` |
 
 `ui.language` 是**界面文案的语言档**（change ui-language-i18n，M282；默认 `en`，Alex 2026-09-27 节点 1 裁决）。
@@ -109,7 +109,7 @@ token 形态注意：含 Alt 的组合按物理键 `KeyboardEvent.code` 判定�
 `fix-no-tab-empty-state-nov27`）：单 pane 未命名 scratch / 分栏空 pane 即使 `"on"` 也不显示行号，`⌥G` 的
 临时档同样受约束；该 pane 打开带路径文档后按当前档恢复。判据是 per-pane 的 `hasTabs`，与开关值合成在
 `src/line-numbers.ts` 的同一个纯函数里，不是第二份配置状态。
-它与 `ui.theme` 同路：启动真源 + 运行期切换（`view.toggle-line-numbers`（⌘⇧N）/ modeline 行号钮），
+它与 `ui.theme` 同路：启动真源 + 运行期切换（`view.toggle-line-numbers`（默认不绑键）/ modeline 行号钮），
 **切换即回写本键**；写失败只 toast + 诊断日志，运行期不回滚（重启回到配置文件值）。
 已退场的 `ui.markdown_line_numbers` **不参与生效值**：携带非 `null` 值时只产生一条「该键已退场」的启动
 warning，显式 `null` 与键缺席同义、不告警（AGENTS.md「变更默认直接切断」：不迁移、不双读）。

@@ -398,6 +398,10 @@ export interface HarnessPanelHandle {
    *  与点击会话段同一条 toggle 路径；展开后焦点进当前项（浮层既有的打开即持焦合同）。
    *  pane 未打开时由装配层先打开再调用。 */
   toggleSessions(): void;
+  /** 新建会话（harness.new-session 命令，change add-harness-new-session-key-jan01）：与标题栏 harness 段
+   *  「新会话」钮**同一个函数**（startNewSession），成功后的焦点 / composer 保留 / 原会话转后台口径全在
+   *  那里。pane 未打开时由装配层先打开再调用。 */
+  startNewSession(): void;
   /** 面板是否已挂进 harness pane（= pane 在场）。 */
   isOpen(): boolean;
   /** 重新读一次 `config_get` 里的 provider / configured 读数（设置面板关闭后由装配层调用，
@@ -14255,7 +14259,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     flushDraft();
   });
 
-  // ── 新建会话（harness 段 ＋钮与会话浮层动作项共用一条路径；两个入口一个语义）──
+  // ── 新建会话（harness 段 ＋钮与 harness.new-session 命令（⌘⇧N）共用一条路径；两个入口一个语义）──
   function startNewSession(): void {
     // 发起时定格：记录只清这个 vault，DOM 复位只在视图仍是发起视图时执行（design §7 / §14.3b）。
     const actionVault = currentVault;
@@ -15030,6 +15034,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       if (sessPop.hidden) setSessPop(true);
       else closeSessPop();
     },
+    // ⌘⇧N 与 ＋ 钮是同一个函数（change add-harness-new-session-key-jan01），MUST NOT 另写一份新建逻辑。
+    startNewSession: () => startNewSession(),
     isOpen: () => mountEl !== null,
     attachTo,
     focusComposer() {

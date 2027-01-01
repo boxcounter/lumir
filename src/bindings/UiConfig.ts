@@ -47,7 +47,7 @@ sidebar_width: number,
  * 默认 `off`。**md 与只读 code 共用这一个开关**：`"on"` 时两种模式的 gutter 都常驻、
  * `"off"` 时都没有（`⌥G` 的跳转输入条仍会临时带出 gutter，那是编辑器内核的在场面，
  * 不是本键的第三档）。与 `theme` 同路：**启动真源**，运行期由
- * `view.toggle-line-numbers`（⌘⇧N）与 modeline 行号钮切换，**切换即经
+ * `view.toggle-line-numbers`（默认不绑键）与 modeline 行号钮切换，**切换即经
  * `config_set_ui_value` 回写本字段**。取值由 `LineNumbers` 闭集合校验。
  */
 line_numbers: LineNumbers, 

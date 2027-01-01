@@ -287,7 +287,8 @@ test("modeline：无语言钮、meta 只显示总行数；右段顺序固定；5
   }
   await page.locator(".modeline-line-numbers").click();
   await expect(page.locator(".modeline-line-numbers")).toHaveText("on");
-  await page.keyboard.press("Meta+Shift+N");
+  // 行号开关默认不绑键（change add-harness-new-session-key-jan01）：钮是默认入口，再点一次切回。
+  await page.locator(".modeline-line-numbers").click();
   await expect(page.locator(".modeline-line-numbers")).toHaveText("off");
 });
 

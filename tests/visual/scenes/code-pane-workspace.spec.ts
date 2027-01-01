@@ -94,7 +94,8 @@ async function boot(page: Page, first = "long-line.ts", config?: NonNullable<Vau
     entries: ENTRIES,
     files: FILES,
     externalFiles: { [EXTERNAL_PATH]: "export const external = true;\n" },
-    config: { keys: { F2: "pane.split", "Control-j": "view.toggle-line-wrap" }, ...config },
+    // F7 → 行号开关：该命令默认不绑键（change add-harness-new-session-key-jan01），本文件经 [keys] 绑定。
+    config: { keys: { F2: "pane.split", "Control-j": "view.toggle-line-wrap", F7: "view.toggle-line-numbers" }, ...config },
   });
   await page.goto("/");
   await showFile(page, first);
@@ -326,7 +327,7 @@ test("行号、折行、字号与窄窗组合保持工作区几何、长行可�
   const stateBefore = await editorState(page);
   const off = await geometry(page);
   expectWorkspaceGeometry(off);
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press("F7");
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
   const on = await geometry(page);
   expectWorkspaceGeometry(on);
@@ -354,7 +355,7 @@ test("行号、折行、字号与窄窗组合保持工作区几何、长行可�
 
   await page.locator(".cm-scroller").evaluate((scroller) => { scroller.scrollLeft = 0; });
   await page.setViewportSize({ width: 820, height: 700 });
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press("F7");
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
   const narrow = await geometry(page);
   expectWorkspaceGeometry(narrow);
