@@ -3883,7 +3883,7 @@ export async function runScenario(ctx, scenario) {
         const problems = [];
         for (const { key, points } of groups) {
           const samples = points.map(sample);
-          for (const s of samples) readings.push(`${key}: ${s.as} @窗口(${s.pt.x},${s.pt.y}) → ${formatColor(s.color)}`);
+          for (const s of samples) readings.push(`${key}: ${s.as} @窗口(${Math.round(s.pt.x)},${Math.round(s.pt.y)}) → ${formatColor(s.color)}`);
           const head = samples[0];
           for (const other of samples.slice(1)) {
             const diff = colorDiff(head.color, other.color);
