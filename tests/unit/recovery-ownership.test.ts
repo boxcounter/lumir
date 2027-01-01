@@ -583,3 +583,46 @@ test("打开后复查：本次打开产生的文档已脏则停止，提示挂�
   assert.equal(rig.prompts().length, 1);
   rig.controller.noteVaultReset();
 });
+
+// change add-external-change-marks-jan01（评审 F4）：有改动标记时恢复备份。替身按真编辑器的只读语义建模——
+// 会话有基准时 dispatch 被拒（change-filter 的 allowMarkedChange 不放行 backupRestore）；clearChangeMarks 撤基准。
+test("恢复：有改动标记时先清标记再写入；写入真的落地才改基准并报「已恢复」", async () => {
+  const rig = createOwnershipRig([{ path: "a.md", token: "old", content: "备份正文", base: "r0" }]);
+  rig.editor.open("a.md", "外部改过的正文");
+  rig.controller.noteOpened("a.md", "r1");
+  const marked = new Set<string>(["a.md"]);
+  rig.editor.clearedMarks.length = 0;
+  const view = (rig.editor.handle as unknown as { view: { dispatch(tr: unknown): void } }).view;
+  const inner = view.dispatch.bind(view);
+  view.dispatch = (tr: unknown) => {
+    if (marked.has(rig.editor.handle.activeSession().path ?? "")) return; // 只读兜底拒收
+    inner(tr);
+  };
+  const clear = rig.editor.handle.clearChangeMarks.bind(rig.editor.handle);
+  rig.editor.handle.clearChangeMarks = (session) => {
+    marked.delete(session.path ?? "");
+    clear(session);
+  };
+  await rig.controller.checkRecovery();
+  click(rig.prompts()[0]!, 0);
+  await flush();
+  assert.deepEqual(rig.editor.clearedMarks, ["a.md"], "恢复是显式动作：先清标记（design §1）");
+  assert.equal(rig.editor.handle.sessionForPath("a.md")!.state.doc.toString(), "备份正文");
+  assert.equal(rig.toasts.texts().at(-1), t("D60"));
+  rig.controller.noteVaultReset();
+});
+
+test("恢复：写入被拒时不改基准、不报「已恢复」", async () => {
+  const rig = createOwnershipRig([{ path: "a.md", token: "old", content: "备份正文", base: "r0" }]);
+  rig.editor.open("a.md", "原文");
+  rig.controller.noteOpened("a.md", "r1");
+  const view = (rig.editor.handle as unknown as { view: { dispatch(tr: unknown): void } }).view;
+  view.dispatch = () => {}; // 任何一层兜底拒收
+  await rig.controller.checkRecovery();
+  click(rig.prompts()[0]!, 0);
+  await flush();
+  assert.ok(!rig.toasts.texts().includes(t("D60")), "写入没落地 MUST NOT 报成功");
+  rig.backend.handle("document_save", () => ({ revision: "r2" }));
+  assert.equal(rig.editor.handle.sessionForPath("a.md")!.state.doc.toString(), "原文");
+  rig.controller.noteVaultReset();
+});

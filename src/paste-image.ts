@@ -95,6 +95,15 @@ export function imagePasteItemIndex(
   items: ArrayLike<{ kind: string; type: string }>,
 ): number | null {
   if (session.mode !== "md" || !session.editable) return null;
+  return firstImageIndexOrNull(items);
+}
+
+/** 剪贴板里有没有图片文件项（不看会话）：有改动标记时用来判「这是一次图片粘贴、要拒收并提示」。 */
+export function hasImagePasteItem(items: ArrayLike<{ kind: string; type: string }>): boolean {
+  return firstImageIndexOrNull(items) !== null;
+}
+
+function firstImageIndexOrNull(items: ArrayLike<{ kind: string; type: string }>): number | null {
   const index = firstImageFileIndex(items);
   return index < 0 ? null : index;
 }

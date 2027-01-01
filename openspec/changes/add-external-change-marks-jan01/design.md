@@ -43,7 +43,8 @@
 - 实测（tasks 1.2，2027-01-01，本机；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/perf/`）：
   - `Chunk.build`（20 处分散改动 + 删一行）：512 KiB 中位 29.8ms、最大 32ms；1 MB 中位 93ms、最大 179ms。
   - `scanLimit: 500` 会把 20 处分散改动并成 1 个覆盖全文的差异块（整篇标绿），因此**不设 scanLimit，只留 `timeout: 200`**。
-  - 有标记时滚动 + 光标移动的帧间隔（chromium，512 KiB）：p50 8.3ms、p95 9.9ms、最大 31.7ms。
+  - 有标记时滚动 + 光标移动的帧间隔（chromium）：479 KiB fixture p50 8.3ms、p95 9.9ms、最大 31.7ms；**恰好 512 KiB**（UTF-8 524288 字节，22 处改动）p50 8.3ms、p95 10.2ms、最大 15.9ms，148 帧里超过 16.7ms 的 0 帧；「下一处」一次点击的同步耗时 p50 2.4ms、最大 3.3ms（跳转只换焦点、复用整块区域，评审 F8）。
+  - **最坏值**：一次外部重载在主线程同步执行一次比较，最多约 200ms（`timeout: 200`，超时后退回快速但粗的算法），再加整块判定的有界补解析约 50ms（`ensureSyntaxTree(…, 50)`），合计约 250ms。它只发生在外部重载那一刻，不在按键路径上；有标记期间只读，没有按键编辑。
   - 结论：上限维持 512 KiB。1 MB 的帧读数未取得（合成 1 MB 文档在 headless 下装载超时），超出上限不建基准，不影响结论。
 - 内存：基准多占一份文本。512 KiB 上限下单标签最多多约 1 MB（UTF-16），不影响常驻内存合同的量级；实现期实测记录。
 
@@ -115,7 +116,8 @@ Alex 2027-01-01 选定方案 A，并要求改进 eink；第二版 eink 经 Alex 
 
 ### 7.4 标签与 modeline
 
-- 空心圈：8×8，1.6px `--accent` 描边，透明填充，排在文件名之前（pin 图标之后）；eink 下为黑描边。
+- 空心圈：8×8，1.5px `--accent` 描边，透明填充，排在文件名之前（pin 图标之后）；eink 下为黑描边。
+  线宽由原型的 1.6px 改为 1.5px：`docs/specs/design-tokens-v1.md` 的 eink 规则⑧ 把 1.4 / 1.6px 这类亚像素线宽留给 eink 强调档，非 eink 主题不得声明（restyle-eink 场景机器判定）；1.5px 在 2x 屏上恰是 3 个设备像素，观感与 1.6px 无差。描边用 inset 阴影画，不占布局。
 - 与 dirty 实心点（6×6 `--pending`）形状不同，不靠颜色区分。
 - modeline 右段：「N 处改动」，字色 `--accent`，排在模式名之前。
 

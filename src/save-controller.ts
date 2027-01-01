@@ -1371,8 +1371,10 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       return false;
     }
     if (session === undefined || saveBaseline(path) === null) return false;
-    revisions.set(path, entry.base_revision ?? UNKNOWN_BASE_REVISION);
-    restoredRecords.set(path, { token, epoch: epochOf(path) });
+    // 有改动标记时只读（change add-external-change-marks-jan01 design §1「恢复备份 → 清除」）：恢复是用户的
+    // 显式动作，先清掉基准（只读随之解除）再写入。不清则恢复事务被只读兜底拒掉，而下面照旧改 CAS 基准
+    // 并报「已恢复」——文档没恢复、基准却被换成备份的旧值（评审 F4）。
+    editor.clearChangeMarks(session);
     if (session !== editor.activeSession()) editor.activateSession(session);
     const target = editor.view.state;
     editor.view.dispatch({
@@ -1380,6 +1382,13 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       // 事务层兜底按 annotation 点名豁免（change propose-table-selection-shape-dec09 tasks 6.1d）。
       annotations: backupRestore.of(true),
     });
+    // 写入没落地（任何一层只读兜底拒收）就不改基准、不报成功：成功提示只描述真实发生的事。
+    if (editor.view.state.doc.toString() !== entry.content) {
+      toast(t("D1548"), [], false, "error");
+      return false;
+    }
+    revisions.set(path, entry.base_revision ?? UNKNOWN_BASE_REVISION);
+    restoredRecords.set(path, { token, epoch: epochOf(path) });
     toast(t("D60"), [], false, "success");
     return true;
   }

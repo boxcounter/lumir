@@ -9,6 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { configApplied, externalWrite, fireFsEvent, stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 
 /** 证据落主仓的 .local（git 外）。worktree 检出位于 `<主仓>/.agents/worktrees/<名>/`：worktree 内的 .local
  *  随 worktree 清理而失效（REVIEW.md「证据只在终端跑过」条），因此按路径形态回到主仓根。 */
@@ -103,7 +104,7 @@ async function openScene(page: Page, theme: "light" | "dark" | "eink"): Promise<
   await page.goto("/");
   await page.locator('.ft-row[title="design.md"]').click({ modifiers: ["Meta"] });
   await page.locator('.ft-row[title="proposal.md"]').click({ modifiers: ["Meta"] });
-  await expect(page.locator(".modeline-path")).toHaveText("proposal.md");
+  await expectCurrentDoc(page, "proposal.md");
   await configApplied(page);
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme);
   await page.evaluate(() => {
@@ -310,7 +311,7 @@ test("外部改动标记：连续改动只比首尾 / 只读 / 跳转循环 / �
   await externalEdit(page, "design.md", "# 设计\n\n正文改了。\n");
   await expect(page.locator(".tab[data-path='design.md'] .tab-unseen")).toHaveCount(1);
   await page.locator(".tab[data-path='design.md']").click();
-  await expect(page.locator(".modeline-path")).toHaveText("design.md");
+  await expectCurrentDoc(page, "design.md");
   await expect(page.locator(".tab-unseen")).toHaveCount(0);
   await expect(page.locator(".lumir-chg-bar-count")).toHaveText("1 处改动");
 });
@@ -343,4 +344,72 @@ test("外部改动标记：标记不进复制与文件内搜索；收缩下限 +
     return { min: Number.parseFloat(cs.minWidth), em: Number.parseFloat(cs.fontSize) };
   });
   expect(min.min).toBeCloseTo(56 + 2.5 * min.em, 1);
+});
+
+/** 记录 fs_write_attachment 调用（合成回执，不写任何文件）：有标记时图片粘贴 MUST NOT 落盘（评审 F3）。 */
+async function recordAttachmentWrites(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, any>;
+    w.__ecmWrites = [];
+    const tryWrap = () => {
+      const internals = w.__TAURI_INTERNALS__;
+      if (internals === undefined || internals.__ecmWrapped) return;
+      const invoke = internals.invoke as (cmd: string, args: any) => any;
+      internals.invoke = async (cmd: string, args: any) => {
+        if (cmd === "fs_write_attachment") {
+          w.__ecmWrites.push(args);
+          return { path: "pasted-0123456789abcdef.webp", name: "pasted-0123456789abcdef.webp", fresh: true };
+        }
+        if (cmd === "attachment_semantic_name") return { status: "skipped", path: "", new_name: null, undo_token: null, renamed_refs: [] };
+        return invoke(cmd, args);
+      };
+      internals.__ecmWrapped = true;
+    };
+    tryWrap();
+    document.addEventListener("DOMContentLoaded", tryWrap);
+  });
+}
+
+async function pasteImage(page: Page): Promise<boolean> {
+  return page.locator(".cm-content").evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], "clip.png", { type: "image/png" }));
+    const event = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
+    el.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+}
+
+test("外部改动标记：有标记时图片粘贴不落盘、给只读提示；看过了之后照常落盘；拖入与替换钮同被拒", async ({ page }) => {
+  await recordAttachmentWrites(page);
+  await openScene(page, "light");
+  await externalEdit(page, "proposal.md", V3);
+  await page.evaluate(() => window.__ecm!.focus());
+  expect(await pasteImage(page), "图片粘贴被消费（不落到默认文本粘贴）").toBe(true);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as any).__ecmWrites.length), "有标记时 MUST NOT 调 fs_write_attachment").toBe(0);
+  expect(await docText(page)).toBe(V3);
+  await expect(page.locator(".lumir-toast", { hasText: "有改动标记时只读" })).toHaveCount(1);
+  // 拖入文本：文档不变
+  await page.locator(".cm-content").evaluate((el) => {
+    const view = (el as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
+    const c = view.coordsAtPos(5);
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "拖入的字");
+    el.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true, clientX: c.left + 1, clientY: (c.top + c.bottom) / 2 }));
+  });
+  expect(await docText(page), "有标记时拖入 MUST NOT 改文档").toBe(V3);
+  // 文件内替换：替换钮禁用
+  await page.keyboard.press("Meta+f");
+  await page.keyboard.type("标签");
+  await page.waitForTimeout(150);
+  const replaceButtons = page.locator(".lumir-search-button").filter({ hasText: /替换/ });
+  expect(await replaceButtons.count()).toBeGreaterThan(0);
+  for (const button of await replaceButtons.all()) await expect(button).toBeDisabled();
+  await page.keyboard.press("Escape");
+  // 看过了：图片粘贴恢复落盘（反证：上面的 0 次不是因为桩没接上）
+  await page.locator(".lumir-chg-seen").click();
+  await page.evaluate(() => window.__ecm!.focus());
+  await pasteImage(page);
+  await expect.poll(() => page.evaluate(() => (window as any).__ecmWrites.length)).toBe(1);
 });

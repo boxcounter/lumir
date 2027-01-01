@@ -20,6 +20,7 @@ import {
   hasChangeBaseline,
   setChangeBaseline,
   utf8Length,
+  wholeLineChange,
   withinChangeMarkLimit,
 } from "../../src/change-marks.ts";
 import { allowMarkedChange } from "../../src/change-filter.ts";
@@ -157,4 +158,37 @@ test("上限：UTF-8 字节计，512 KiB 之内建基准，之外不建", () => 
   assert.equal(withinChangeMarkLimit("a".repeat(CHANGE_MARK_LIMIT_BYTES + 1)), false);
   assert.equal(withinChangeMarkLimit("改".repeat(Math.floor(CHANGE_MARK_LIMIT_BYTES / 3) + 1)), false, "按字节而不是码元计");
   assert.ok(Text.of([""]).length === 0);
+});
+
+// 评审 F5：纯新加 / 纯删除的行不按「行内改动」加深。
+test("整行判定：改动之外只剩标点 / 空白 / 列表记号 ⇒ 整行；还剩字 ⇒ 行内", () => {
+  const line = "- 筛选状态随 vault 保存，重开后还在。";
+  // Chunk.build 把句末「。」与记号对齐成公共部分的形态
+  assert.equal(wholeLineChange(line, [[2, line.length - 1]]), true, "只剩「- 」与「。」");
+  assert.equal(wholeLineChange("1. 新的一行，", [[3, 7]]), true, "只剩编号与标点");
+  assert.equal(wholeLineChange("> 引用里的新行", [[2, 8]]), true);
+  assert.equal(wholeLineChange("现在只能靠搜索文件名，而文件名常常不带主题。", [[10, 21]]), false, "前半句是旧字：行内改动");
+  assert.equal(wholeLineChange("abc", []), false, "没有改动区间不是整行改动");
+  // 属性：任意行、把全部字母 / 数字 / 汉字都划进改动区间 ⇒ 整行；留下任意一个 ⇒ 行内
+  const samples: Array<[string, number]> = [["- 侧栏顶部加一个标签筛选框，可以输入。", 0], ["1) item two", 3], ["  * 深层列表项：值 42。", 0], ["纯文字没有标点", 0]];
+  for (const [text, skip] of samples) {
+    const ranges: [number, number][] = [];
+    for (let i = skip; i < text.length; i++) if (/[\p{L}\p{N}]/u.test(text[i])) ranges.push([i, i + 1]);
+    assert.equal(wholeLineChange(text, ranges), true, text);
+    for (let k = 0; k < ranges.length; k++) {
+      assert.equal(wholeLineChange(text, ranges.filter((_, j) => j !== k)), false, `${text} 留下第 ${k} 个字`);
+    }
+  }
+});
+
+test("整行判定接线：相邻两行并进一块时，纯新加的行没有加深装饰", () => {
+  const A = "# 题\n\n- 甲乙丙丁。\n";
+  const B = "# 题\n\n- 甲乙丙丁戊。\n- 全新的一行内容。\n";
+  const s = externalReload(fresh(A), B);
+  const doc = s.doc.toString();
+  const marks: string[] = [];
+  s.field(changeMarksField).decorations.between(0, s.doc.length, (from, to, d) => {
+    if ((d.spec as { class?: string }).class === "lumir-chg-ins-strong") marks.push(doc.slice(from, to));
+  });
+  assert.ok(!marks.some((m) => m.includes("全新")), `纯新加行不加深：${JSON.stringify(marks)}`);
 });

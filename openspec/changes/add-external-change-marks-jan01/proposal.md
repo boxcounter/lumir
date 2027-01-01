@@ -67,6 +67,7 @@ harness 的批准卡和工具卡里有 diff，但那只覆盖 harness 自己的�
 ## Impact
 
 - 影响的 specs：新增 `external-change-marks`；`multi-tabs` 1 条 MODIFIED；`ui-design-system` 的「应用骨架布局」1 条 MODIFIED（实现期补：modeline 右段多一段改动处数，原条款逐项列出右段成员）。
+- **有序 change 链（归档顺序）**：「应用骨架布局」这一条另有两个在途 change 也 MODIFIED——`slim-modeline-path-jan01`（删 modeline 路径段）与 `fix-titlebar-slot-align-jan01`（标题栏两槽对齐）。后者的 delta 已以前者的正文为基线，链序是 `slim-modeline-path-jan01` → `fix-titlebar-slot-align-jan01` → 本 change。本 change 的该条 delta 以前两环依次归档后的 living 正文为基线整条重写，MUST 排在这两环之后归档（`docs/process/openspec-workflow.md`「有序 change 链」）；每一环归档后先取得 `--archived` PASS 再归档下一环。
 - 影响的代码 / 系统：外部重载路径（`src/save-controller.ts`）、编辑器装饰层（md 与 code 两种模式）、标签条、
   modeline、命令表与键位面板、文案表、design tokens（新增两档改动强调色）。新依赖 `@codemirror/merge`
   （CodeMirror 官方包，MIT）：只用它的公开 API，符合 ADR 0002 的「官方发布版与公开扩展 API」条。

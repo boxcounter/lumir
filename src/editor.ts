@@ -144,6 +144,7 @@ import { fsFileMtime } from "./ipc";
 import {
   attachmentDirOf,
   imagePasteItemIndex,
+  hasImagePasteItem,
   paragraphContext,
   pastedImageInsertion,
   semanticNameTask,
@@ -3137,6 +3138,17 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       // 走 DOM 事件层而不是 keymap 的 ⌘V：⌘V 还有菜单路径（M131 菜单命令事件），事件层两条都罩。
       EditorView.domEventHandlers({
         paste: (event, view) => {
+          // 有改动标记时只读（change add-external-change-marks-jan01 design §2）：图片粘贴 MUST 在落盘之前拒收。
+          // 图片通道的判据只看会话的 editable，而改动标记的只读走 facet、不改 editable——不在这里先挡，
+          // `fs_write_attachment` 会先把图片写进 vault，插入事务再被事务层兜底拒掉，留下孤儿附件（评审 F3）。
+          // 只读提示由 contentDOM 的 paste 探针给出（同一句、每段一次）。
+          if (hasChangeBaseline(view.state)) {
+            const items = event.clipboardData?.items;
+            if (items !== undefined && items !== null && hasImagePasteItem(items)) {
+              event.preventDefault();
+              return true;
+            }
+          }
           if (pasteImagePort !== null) {
             const items = event.clipboardData?.items;
             if (items !== undefined && items !== null) {
@@ -3226,6 +3238,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       const pasteDoc = view.state.doc;
       const pasteRange = view.state.selection.main;
       const namingEnabled = port.semanticNaming?.() ?? false;
+      // 第二道：落盘前再判一次只读（改动标记在场 / 会话已不可编辑）——任何绕过 paste 处理器的调用也不落盘。
+      if (view.state.readOnly) return;
       const written = await writePastedImage(port, attachmentDirOf(notePath), blob);
       // 落盘期间前台会话可能已换（切标签 / 关标签）：换过就不插——插进别的文档比不插更糟。
       // 图片本身已落盘（内容寻址，重贴即去重命中），不构成「半截状态」。

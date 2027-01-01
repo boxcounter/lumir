@@ -66,6 +66,8 @@ export const clearChangeBaseline = StateEffect.define<null>();
 const setChangeFocus = StateEffect.define<number | null>();
 
 export interface ChangeMarksValue {
+  /** 整块区域（按当前文档算一次；跳转只换焦点时复用，不重走语法树与公式扫描，评审 F8）。 */
+  readonly regions: readonly BlockRegion[];
   /** 比较基准；null = 没有标记。 */
   readonly baseline: Text | null;
   /** 基准与当前文档之间的差异块（按当前文档位置升序）。 */
@@ -86,6 +88,7 @@ export interface Band {
 }
 
 const EMPTY: ChangeMarksValue = {
+  regions: [],
   baseline: null,
   chunks: [],
   focus: null,
@@ -194,16 +197,35 @@ const insertLine = Decoration.line({ class: "lumir-chg-ins" });
 const insertLineFocused = Decoration.line({ class: "lumir-chg-ins lumir-chg-focus" });
 const insertStrong = Decoration.mark({ class: "lumir-chg-ins-strong" });
 
-/** 行首非文字前缀的长度（空白、列表 / 引用记号、编号标点）：「整行都变了」的判定从第一个字母 / 数字 / 汉字算起。
- *  不判它是不是合法的 Markdown 记号——那是 lists.ts 的 markerTextAt 的职责；这里只为视觉上的「整行新」留余量。 */
-function leadingMarkupLength(text: string): number {
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+/**
+ * 一行算不算「整行都变了」（评审 F5）：行内改动区间之外剩下的字里**没有字母 / 数字 / 汉字**——只剩空白、标点、
+ * 列表 / 引用记号（`- `、`1. `、`>`）或编号。这样的行不按「行内改动」加深：加深只表达「一行里改了哪几个字」
+ * （spec「正文内改动标记」）。`Chunk.build` 会把相邻两行并进一个差异块，把句末「。」或列表记号对齐成公共部分，
+ * 逐字看是「只改了一部分」，读者看到的却是整行新 / 整行删。
+ *
+ * 判据只看字符类别，不判 Markdown 结构（列表 marker 的单一真源在 lists.ts）。纯函数，单测直接跑。
+ * `ranges` 是相对行首的 [起, 止)。
+ */
+export function wholeLineChange(text: string, ranges: readonly (readonly [number, number])[]): boolean {
+  if (ranges.length === 0) return false;
+  const changed = new Uint8Array(text.length);
+  for (const [from, to] of ranges) for (let i = Math.max(0, from); i < Math.min(text.length, to); i++) changed[i] = 1;
+  for (let i = enumerationPrefixLength(text); i < text.length; i++) {
+    if (changed[i] === 0 && WORD_CHAR.test(text[i])) return false;
+  }
+  return true;
+}
+
+/** 行首有序列表编号的长度（`  12. ` / `3) `）：编号是数字，但它属于记号不属于正文，不算「剩下的字」。 */
+function enumerationPrefixLength(text: string): number {
   let i = 0;
-  while (i < text.length && !/[\p{L}\p{N}]/u.test(text[i])) i++;
-  // 有序列表的编号（如 `12. `）：数字后紧跟标点 + 空白时一并算进前缀。
+  while (i < text.length && (text[i] === " " || text[i] === "\t")) i++;
   let j = i;
   while (j < text.length && text.charCodeAt(j) >= 48 && text.charCodeAt(j) <= 57) j++;
   if (j > i && j + 1 < text.length && (text[j] === "." || text[j] === ")") && text[j + 1] === " ") return j + 2;
-  return i;
+  return 0;
 }
 
 /** 一段文字范围按行切开，行内改动字按行裁剪。 */
@@ -219,10 +241,8 @@ function deletedLines(doc: Text, from: number, to: number, changes: readonly (re
       const e = Math.min(cTo, line.to);
       if (e > s) strong.push([s - line.from, e - line.from]);
     }
-    // 整行都变了就不再加深：加深只表达「一行里改了哪几个字」（spec「行内改动」）。
-    const bodyStart = leadingMarkupLength(line.text);
-    const whole = strong.length === 1 && strong[0][0] <= bodyStart && strong[0][1] >= line.text.length;
-    lines.push({ text: line.text, strong: whole ? [] : strong });
+    // 整行都变了就不再加深（见 wholeLineChange）。
+    lines.push({ text: line.text, strong: wholeLineChange(line.text, strong) ? [] : strong });
   }
   return lines;
 }
@@ -232,9 +252,9 @@ function buildDecorations(
   baseline: Text,
   chunks: readonly Chunk[],
   focus: number | null,
-): { decorations: DecorationSet; bands: Band[] } {
+  regions: readonly BlockRegion[] = blockRegions(state),
+): { decorations: DecorationSet; bands: Band[]; regions: readonly BlockRegion[] } {
   const doc = state.doc;
-  const regions = blockRegions(state);
   const decos: Range<Decoration>[] = [];
   const bands: Band[] = [];
   const markedRegions = new Set<BlockRegion>();
@@ -285,10 +305,9 @@ function buildDecorations(
           const to = Math.min(e, line.to);
           if (to > from) parts.push([from, to]);
         }
-        // 整行（行首的列表 / 引用记号之后）都是新字就不再加深（同 deletedLines）：加深只表达「一行里改了哪几个字」。
-        const bodyStart = line.from + leadingMarkupLength(line.text);
-        const whole = parts.length === 1 && parts[0][0] <= bodyStart && parts[0][1] >= line.to;
-        if (!whole) for (const [from, to] of parts) decos.push(insertStrong.range(from, to));
+        // 整行都是新字就不再加深（见 wholeLineChange）。
+        const relative = parts.map(([from, to]) => [from - line.from, to - line.from] as const);
+        if (!wholeLineChange(line.text, relative)) for (const [from, to] of parts) decos.push(insertStrong.range(from, to));
       }
     }
     if (hasA && region === undefined) {
@@ -310,7 +329,7 @@ function buildDecorations(
       decos.push(Decoration.widget({ widget: new DeletionWidget(lines, focused), block: true, side }).range(pos));
     }
   });
-  return { decorations: Decoration.set(decos, true), bands };
+  return { decorations: Decoration.set(decos, true), bands, regions };
 }
 
 function withChunks(state: EditorState, baseline: Text): ChangeMarksValue {
@@ -430,7 +449,8 @@ export const changeMarksField = StateField.define<ChangeMarksValue>({
     let focus: number | null | undefined;
     for (const effect of tr.effects) if (effect.is(setChangeFocus)) focus = effect.value;
     if (focus !== undefined && focus !== next.focus && next.chunks.length > 0) {
-      return { ...next, focus, ...buildDecorations(tr.state, next.baseline, next.chunks, focus) };
+      // 跳转只换焦点：文档没变，整块区域复用上一次的（评审 F8：不重走语法树与公式扫描）。
+      return { ...next, focus, ...buildDecorations(tr.state, next.baseline, next.chunks, focus, next.regions) };
     }
     return next;
   },
