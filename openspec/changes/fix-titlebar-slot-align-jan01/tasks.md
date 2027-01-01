@@ -22,8 +22,8 @@
 
 ## 5. 验证
 
-- [ ] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`
-- [ ] 5.2 `scripts/gate.sh visual`
+- [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`：36 passed, 0 failed
+- [x] 5.2 `scripts/gate.sh visual`（提交 3f97914a）：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0（`gate-visual.log`）；既有基线零更新
 - [ ] 5.3 真机：场景 1355（lead 合并后统一跑）
 
 ## 6. 验收场景

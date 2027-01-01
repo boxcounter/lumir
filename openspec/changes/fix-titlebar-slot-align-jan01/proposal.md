@@ -54,6 +54,6 @@ Alex 2027-01-01 对齐会话逐条确认本批事项后说：「开工，全部�
 |---|---|---|
 | implemented | 否 | 待合并 |
 | released | 否 | 本批不打包 |
-| machine PASS | 待填 | 见 tasks 5.x |
+| machine PASS | 是 | 3f97914a：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/tab-align/gate-visual.log` |
 | native PASS | 否 | 场景 1355 待 lead 合并后统一跑 |
 | archived | 否 | 待归档 |
