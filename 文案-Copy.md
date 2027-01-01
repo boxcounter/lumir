@@ -1545,7 +1545,6 @@
 - change quick-open-file-oct23（M655）D570–D584 按路径快速打开：输入框读屏名 / 占位 / 空查询用法行 / 找不到 / 目录 / 命中总数 / 超上限提示 / modeline 只读段 / 标签页的只读图标与读屏名 / vault 外不支持的文件类 / 打开失败指路 / 未装载 vault + ⌘P 绑定来由 + 外部只读的编辑尝试提示（接 M653 的 D569 末位；D584 由 r1 评审补取；D578 的可见文字后缀已由 M660 #7 换成锁形图标并退场）
 - M662 D585–D587 quote 链路一致性修复：引用路径的格式不支持措辞（D436 的剪贴板措辞在引用语境下不成立）/ 未引用留痕 / 引用卡片的含图派生读数（接 D584 末位；survey 报告 `.local/reports/quote-image-pipeline-oct24.md`，Alex 2026-10-24 反馈 #2 / #3）
 - M686 D588 引用路径解码失败的文案：`attachment_decode_failed` 在引用语境读「无法解码这张图片」（粘贴语境仍读 D438，D438 只补指针）——本批只取这一号（接 D587 末位；change fix-quote-decode-error-copy-oct24，来源是 change svg-image-quote-oct24 的 design §D6 / tasks 6.2 登记的缺口）
-- change disable-external-quote-jan01 D1615–D1616 vault 外只读会话的摘录钮禁用态：悬停提示 / 读屏名（本批号段 D1615–D1624 由编排方分配，余号未用；条目放在 D370–D374 摘录卡片族之后）
 - M700 D589–D592 quick-open 结果区与 Enter 同源：直接打开行（vault 内）/ 直接打开行（vault 外只读）/ 落点行标记 / 折叠多命中的两段式提示（接 D588 末位；change quick-open-file-oct23 归档前就地修订，survey 报告 `.local/reviews/quick-open-direct-path-mismatch-oct24.md`）
 - M851 D882 空 vault 首入态的可见新建入口「新建笔记」：正文空态引导的按钮，复用 vault 根的既有新建命令（与 D129「新建文件…」同一链路），无扩展名输入默认落 `.md`（接 D881 末位；M852 的错误文案从 D883 起取号）
 - M858 D886–D898 错误文案覆盖收口：设置面板其余十条字段错误（patch / 未知字段 / 外部冲突 / provider 与命名目标完整性）+ `config_parse_failed` 的字段错误档 + 两条流式事件字面量码（内部错误 / 空响应）（接 D885 末位；M852 finding 的两条收口，`FIELD_ERROR_COPY` 只登记参数面不同的两栖 code）
@@ -1686,3 +1685,4 @@
 - change add-hourly-approval-card-schedule-dec23 D1479 小时级调度摘要英文单数（接 D1476 末位；D1477–D1478 由已归档的 add-cron-cross-vault-run-dec21 占用）
 - change add-cron-script-executor-dec22 D1490–D1547 脚本任务批准卡、宽预览与行内摘要（D1480–D1489 留给并行 worker）
 - change preserve-vault-handoff-dec25 D1548–D1555 恢复与切库交接反馈
+- change disable-external-quote-jan01 D1615–D1616 vault 外只读会话的摘录钮禁用态：悬停提示 / 读屏名（号段 D1615–D1624 由 2027-01-01 批次编排方分配给本 change，不接 D1555 末位；D1617–D1624 未用；表格条目放在 D370–D374 摘录卡片族之后）

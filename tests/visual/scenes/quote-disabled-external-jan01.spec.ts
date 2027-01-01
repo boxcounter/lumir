@@ -101,7 +101,8 @@ test("vault 外只读会话：选中文字后钮照样浮现，aria-disabled + �
   await expectScreenshot(btn, "quote-disabled-external-button-light.png");
 });
 
-test("vault 外只读会话：点击与键盘 Enter 都不产出卡片、不打开 harness 面板、不改文档", async ({ page }) => {
+/** 外部只读会话 + 选区 + 禁用钮在场：三条触发路径用例的共同前置。 */
+async function disabledButton(page: Page) {
   await stubTauri(page, vault());
   await openInside(page);
   await openExternal(page);
@@ -109,32 +110,41 @@ test("vault 外只读会话：点击与键盘 Enter 都不产出卡片、不打�
   const btn = page.locator(".editor-pane > .quote-gesture-btn");
   await expect(btn).toBeVisible();
   await expect(btn).toHaveAttribute("aria-disabled", "true");
+  return btn;
+}
 
-  // 真实指针点击：Playwright 的 actionability 把 aria-disabled 当「未启用」拒点，这里 force 跳过
-  // 这道检查——鼠标事件照样落到钮上（WKWebView 里用户的点击也会送达），被测的是处理器的守卫。
-  await btn.click({ force: true });
+/** 触发之后的共同判据：不开面板、不产卡、文档逐字节不变。 */
+async function expectNoQuote(page: Page): Promise<void> {
   await page.waitForTimeout(150);
   await expect(page.locator(".lumir-harness")).toHaveCount(0);
   await expect(page.locator(".lumir-hp-qcard")).toHaveCount(0);
-
-  // 键盘可达：钮可以持焦（aria-disabled 不移出 tab 序），Enter 同样不产出卡片。
-  await selectText(page, EXTERNAL_QUOTED);
-  await expect(btn).toBeVisible();
-  await btn.focus();
-  await expect(btn).toBeFocused();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Space");
-  await page.waitForTimeout(150);
-  await expect(page.locator(".lumir-harness")).toHaveCount(0);
-  await expect(page.locator(".lumir-hp-qcard")).toHaveCount(0);
-
   const text = await page.evaluate(() => {
     const view = (document.querySelector(".cm-content") as unknown as { cmTile: { root: { view: any } } }).cmTile.root
       .view;
     return view.state.doc.toString();
   });
   expect(text).toBe(EXTERNAL_DOC);
+}
+
+test("vault 外只读会话：指针点击禁用钮不产出卡片、不打开 harness 面板、不改文档", async ({ page }) => {
+  const btn = await disabledButton(page);
+  // Playwright 的 actionability 把 aria-disabled 当「未启用」拒点，这里 force 跳过这道检查——
+  // 鼠标事件照样落到钮上（WKWebView 里用户的点击也会送达），被测的是处理器的守卫。
+  await btn.click({ force: true });
+  await expectNoQuote(page);
 });
+
+// 键盘两条各自独立（评审 r1 P3-1）：Enter 在 keydown、Space 在 keyup 合成 click，两条路径各做反向必红。
+for (const key of ["Enter", "Space"] as const) {
+  test(`vault 外只读会话：键盘聚焦禁用钮按 ${key} 不产出卡片、不打开 harness 面板、不改文档`, async ({ page }) => {
+    const btn = await disabledButton(page);
+    // 键盘可达：aria-disabled 不把钮移出焦点序（原生 disabled 会）。
+    await btn.focus();
+    await expect(btn).toBeFocused();
+    await page.keyboard.press(key);
+    await expectNoQuote(page);
+  });
+}
 
 test("负向对照：切回 vault 内文档，钮回到可用态并照常入卡", async ({ page }) => {
   await stubTauri(page, vault());

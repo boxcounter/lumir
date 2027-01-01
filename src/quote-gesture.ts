@@ -511,13 +511,16 @@ export function createQuoteGesture(deps: QuoteGestureDeps): QuoteGesture {
     } catch {
       return null;
     }
-    // vault 外只读会话：钮照常浮现但处于禁用态，不记录 last——点击本来就不产出卡片，
-    // 不留一份可能被后续路径误用的「最后选区」。
-    if (external) {
-      last = null;
-    } else {
-      last = { path: deps.activePath()!, from, to };
-    }
+    // 「不产出卡片」有三层防线，各自挂在不同的输入上（change disable-external-quote-jan01）：
+    //   ① 禁用守卫：click 处理器首行 `if (disabled) return`；disabled 只由 activeExternal() 决定，
+    //      也是界面上禁用态（aria-disabled / 变灰 / 原因）的同一个真源；
+    //   ② 不记 last：这里只在 activePath() 有值时记录最后选区——装配层对 vault 外会话恒给
+    //      undefined（src/main.ts），于是外部会话的 last 为 null、click 在第二行返回；
+    //   ③ 路径比对：click 时 activePath() 必须等于 last.path（切走标签 / pane 的过期手势）。
+    // ② ③ 都依赖装配层的 activePath 契约，① 不依赖它：装配层若漏挡外部会话，只剩 ① 拦住，
+    // 单测「装配层漏挡时禁用守卫仍独立拦住」钉的就是这一点（删 ① 即红）。
+    const path = deps.activePath();
+    last = path === undefined ? null : { path, from, to };
     setDisabled(external);
     // 含 cell 矩形 / 整行吸附的形状：选区末端取 head 格的盒子（ADR 0009，tasks 3.4）——head 落在隐藏
     // 管道符旁的零宽位时，折叠 DOM range 的矩形会退化，钮会飘到别处。
@@ -591,7 +594,8 @@ export function createQuoteGesture(deps: QuoteGestureDeps): QuoteGesture {
   button.addEventListener("mousedown", (event) => event.preventDefault());
 
   button.addEventListener("click", () => {
-    // 禁用态（vault 外只读会话）：点击 / Enter / Space 都不产出卡片、不打开面板。
+    // 防线 ①（三层关系见 currentSelectionRect 的注释）：禁用态（vault 外只读会话）下点击 /
+    // Enter / Space 都不产出卡片、不打开面板。
     if (disabled) return;
     if (last === null) return;
     // 记录的是「最近活跃编辑器 pane 的选区」：用户如果已经切走前台标签 / 切走活跃 pane，

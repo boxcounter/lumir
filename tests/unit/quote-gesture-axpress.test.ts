@@ -358,7 +358,7 @@ test("消息钮：真实拖拽中立即消失、抬起后选区仍有效则重�
 // 编辑器侧（createQuoteGesture）—— 同构同病（tower 补充），同一契约
 // ---------------------------------------------------------------------------
 
-function editorDeps(options: { external?: () => boolean } = {}) {
+function editorDeps(options: { external?: () => boolean; leakPath?: boolean } = {}) {
   const cmDoc = EditorState.create({ doc: "# 标题\nalpha beta gamma" }).doc;
   const contentDOM = new FakeEl("div", "cm-content");
   const textNode = new FakeEl("span", "", TEXT_NODE);
@@ -382,7 +382,8 @@ function editorDeps(options: { external?: () => boolean } = {}) {
     activeView: () => view as never,
     activeMount: () => mount as unknown as HTMLElement,
     // vault 外只读会话的装配口径与 src/main.ts 同：activePath 恒 undefined、activeExternal 为真。
-    activePath: () => (options.external?.() === true ? undefined : "/note.md"),
+    // leakPath：模拟装配层漏挡——外部会话也给出路径（防线 ② ③ 因此失效，只剩 ①）。
+    activePath: () => (options.external?.() === true && options.leakPath !== true ? undefined : "/note.md"),
     activeExternal: () => options.external?.() === true,
     sessionForPath: (path: string) => (path === "/note.md" ? (session as never) : undefined),
     viewOfSession: () => view as never,
@@ -482,5 +483,17 @@ test("禁用态随前台会话翻转：vault 内会话的钮回到可用态（�
   assert.equal(button.getAttribute("title"), null);
   button.dispatch("click", { target: button, isTrusted: true });
   assert.equal(fx.inserted.length, 1, "可用态的 click 照常产出卡片");
+  fx.gesture.dispose();
+});
+
+test("装配层漏挡时禁用守卫仍独立拦住：外部会话给出路径（last 已记录、路径比对通过），click 仍不产卡", () => {
+  // 三层防线（src/quote-gesture.ts currentSelectionRect 的注释）：② 不记 last 与 ③ 路径比对都依赖
+  // 装配层对外部会话给 activePath = undefined；这里让它漏给路径，② ③ 全部放行，只剩 ① 禁用守卫。
+  // 反向必红：只删 `if (disabled) return` 一行，本条即红（其余用例不红）。
+  const fx = editorDeps({ external: () => true, leakPath: true });
+  const button = editorDragReveal(fx);
+  assert.equal(button.getAttribute("aria-disabled"), "true", "前置：禁用态在场");
+  button.dispatch("click", { target: button, isTrusted: true });
+  assert.equal(fx.inserted.length, 0, "禁用守卫 MUST 独立拦住 click（不依赖装配层的 activePath 契约）");
   fx.gesture.dispose();
 });
