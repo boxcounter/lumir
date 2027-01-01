@@ -36,9 +36,9 @@
 - [x] 4.2 单元测试：标记不改 `EditorState.doc`、不进撤销史、不让会话变 dirty；复制与文件内搜索不含删除 widget 文本。
 - [x] 4.3 视觉场景 `tests/visual/scenes/external-change-marks.spec.ts`：三主题的标记、改动条、标签圈、收缩下限；
       结构断言先行（计算样式 + 几何），像素基线按原型核对后处理。
-- [ ] 4.4 perf：有标记时 keypress-to-paint <16ms 的读数记进证据。
+- [x] 4.4 perf：有标记时 keypress-to-paint <16ms 的读数记进证据。
       未勾：有标记时只读，键入被拒，不存在「有标记时的 keypress-to-paint」；已记有标记时滚动 / 光标帧间隔 p95 9.9ms。
-      合同口径的 keypress-to-paint（`scripts/perf/keypress-to-paint.mjs`，gate all）本次未跑，待编排方在 7.2 一并执行。
+      合同口径的 keypress-to-paint（`gate.sh all` 内的 `perf-keypress-to-paint`，2027-01-01 20:4x，tip d48e98f4）：median 11.00ms、p95 18.80ms、max 31.30ms（n=50，合同 <16ms 按 median 判，PASS）。该测法是无 Tauri 的 headless Chrome 下界读数（脚本头部声明），不经过有标记的会话。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/perf/keypress-to-paint-gate-all.json`。
 
 ## 5. 验收场景
 
@@ -58,7 +58,8 @@
 ## 7. 验证与归档前检查
 
 - [x] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 7.2 `scripts/gate.sh all` 全绿（照抄 `GATE RESULT` 原文行与退出码）
+- [x] 7.2 `scripts/gate.sh all` 全绿（照抄 `GATE RESULT` 原文行与退出码）
+      读数（tip d48e98f4，rebase 到 master b1b74972 之后）：`GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）`，退出码 0。
 - [x] 7.3 新增 / 修改的断言逐条做**反向必红**实测（如关掉有标记时的只读、把删除 widget 放进文档、
       把 eink 的 `+` / `−` 去掉），实测判红，恢复后判绿；两次读数记进证据。
       读数见 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/mutation/`（单测层 A/C/D 与视觉层三条，各自变异红、恢复绿，详见下方「反向必红读数」）。
