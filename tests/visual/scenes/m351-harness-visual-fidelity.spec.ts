@@ -11,8 +11,8 @@ import { providerEntry, standardProviders } from "./provider-config";
 const PROVIDERS = standardProviders();
 
 // M351（change harness-pane-visual-fidelity）：harness pane 视觉保真还原的结构断言与
-// 元素级基线。原型 = 已退役的 design/prototypes/phase2-harness-chat（design/prototypes/ 整目录
-// 已于 2027-01-01 删除，原型见 git 历史；提取细节见 change
+// 元素级基线。原型 = 已退役的 design/prototypes/phase2-harness-chat（已删，见 git 历史；
+// 该目录只留在途 change 的原型；提取细节见 change
 // design §2 视觉保真节）。四面：
 //
 //   1. **消息区**：who/when meta 行（角色 + 相对时间，live 上屏打戳）；用户气泡挂 body

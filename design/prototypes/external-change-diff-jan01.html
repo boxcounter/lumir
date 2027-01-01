@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang='zh-CN'>
+<head>
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0'>
+<title>Lumir — 外部改动标记原型（A / B / C）</title>
+<style>
+/* tokens 取自 src/style.css 现行值；原型自包含。内容全为合成示例。 */
+:root { --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', 'PingFang SC', 'Hiragino Sans GB', sans-serif; --font-mono: ui-monospace, 'SF Mono', Menlo, monospace; }
+:root, :root[data-theme='light'] { --frame:#f4f4f1; --agent-bg:#f7f7f4; --content-bg:#fdfdfc; --border:#e3e2dd; --border-soft:#edece7; --text:#21201a; --text-2:#6e6c61; --text-3:#a9a79b; --sel:#e8e7e1; --hover:rgba(0,0,0,0.038); --accent:#3a5fcd; --accent-fill:#3a5fcd; --accent-fill-text:#fff; --accent-tint:#eef1fb; --pending:#a06e0f; --ok:#2c7a4d; --ok-tint:#e9f4ec; --danger:#bf4438; --danger-tint:#f9ecea; --shadow-pop:0 1px 2px rgba(0,0,0,0.05); --shadow-raise:0 4px 16px rgba(0,0,0,0.1); }
+:root[data-theme='dark'] { --frame:#1a1b1d; --agent-bg:#1e1f21; --content-bg:#222326; --border:rgba(255,255,255,0.095); --border-soft:rgba(255,255,255,0.055); --text:#e3e2db; --text-2:#9b9a91; --text-3:#62615b; --sel:rgba(255,255,255,0.075); --hover:rgba(255,255,255,0.05); --accent:#8ba3ef; --accent-fill:#647ecf; --accent-fill-text:#fff; --accent-tint:rgba(128,152,232,0.15); --pending:#d9a75c; --ok:#7cc093; --ok-tint:rgba(124,192,147,0.13); --danger:#e08a80; --danger-tint:rgba(224,138,128,0.13); --shadow-pop:none; --shadow-raise:0 4px 16px rgba(0,0,0,0.5); }
+:root[data-theme='eink'] { --frame:#fff; --agent-bg:#fff; --content-bg:#fff; --border:#000; --border-soft:#b9b9b9; --text:#000; --text-2:#3d3d3d; --text-3:#6e6e6e; --sel:#b9b9b9; --hover:rgba(0,0,0,0.06); --accent:#000; --accent-fill:#000; --accent-fill-text:#fff; --accent-tint:transparent; --pending:#000; --ok:#000; --ok-tint:transparent; --danger:#000; --danger-tint:transparent; --shadow-pop:none; --shadow-raise:none; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--font-sans); color: var(--text); background: var(--frame); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+.win { position: fixed; inset: 0; display: grid; grid-template-columns: 236px minmax(0,1fr); grid-template-rows: 42px minmax(0,1fr) 25px; }
+.titlebar { grid-column: 1 / -1; display: flex; align-items: center; padding: 0 14px; gap: 8px; font-size: 12.5px; color: var(--text-2); }
+.tl { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .tl.m { background: #febc2e; } .tl.x { background: #28c840; }
+:root[data-theme='eink'] .tl { background: #fff; border: 1px solid #000; }
+.titlebar .tt { flex: 1; text-align: center; margin-right: 60px; }
+.side { padding: 4px 8px; font-size: 12.5px; overflow: hidden; }
+.tr { height: 25px; display: flex; align-items: center; gap: 6px; border-radius: 5px; color: var(--text-2); white-space: nowrap; }
+.tr.on { background: var(--sel); color: var(--text); }
+.tr .ic { width: 12px; color: var(--text-3); font-size: 10px; text-align: center; }
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.tabstrip { display: flex; gap: 4px; padding: 0 8px 6px; flex: none; }
+.tab { display: flex; align-items: center; gap: 5px; height: 29px; padding: 0 8px 0 12px; border: 1px solid transparent; border-radius: 7px; font-size: 12.5px; color: var(--text-2); }
+.tab:hover { background: var(--hover); }
+.tab.is-active { background: var(--content-bg); color: var(--text); border-color: var(--border); box-shadow: var(--shadow-pop); font-weight: 500; }
+.tab .x { width: 16px; text-align: center; color: var(--text-3); font-size: 12px; }
+.dot-dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--pending); flex: none; }
+.dot-seen { width: 8px; height: 8px; border-radius: 50%; border: 1.6px solid var(--accent); flex: none; }
+.pane { flex: 1; min-height: 0; margin: 0 8px 8px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--content-bg); overflow: auto; position: relative; }
+.modeline { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 14px; font-size: 11.5px; color: var(--text-2); border-top: 1px solid var(--border-soft); }
+.sp { flex: 1; }
+.ml-chg { color: var(--accent); }
+.notice { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px 0 16px; background: var(--accent-tint); border-bottom: 1px solid var(--border); font-size: 12.5px; color: var(--text); }
+:root[data-theme='eink'] .notice { background: #fff; border-bottom: 1.4px solid #000; }
+.notice .sub { color: var(--text-2); }
+.nbtn { height: 24px; padding: 0 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--content-bg); font-size: 12px; color: var(--text); }
+.nbtn:hover { background: var(--sel); }
+.nbtn.pri { background: var(--accent-fill); color: var(--accent-fill-text); border-color: var(--accent-fill); }
+.doc { max-width: 760px; margin: 0 auto; padding: 26px 44px 160px; font-size: 15px; line-height: 1.7; }
+.ln { position: relative; padding: 0 8px; margin: 0 -8px; border-radius: 4px; min-height: 1.7em; }
+.ln-h1 { font-size: 21px; font-weight: 680; line-height: 1.28; margin-top: 4px; margin-bottom: 10px; padding-top: 2px; padding-bottom: 2px; }
+.ln-h2 { font-size: 18px; font-weight: 650; line-height: 1.4; margin-top: 18px; margin-bottom: 4px; padding-top: 2px; padding-bottom: 2px; }
+.ln-li { padding-left: 28px; }
+.ln-li::before { content: '•'; position: absolute; left: 12px; color: var(--text-3); }
+mark { color: inherit; border-radius: 2px; padding: 0 1px; }
+/* A：正文内标记 */
+.a-ins { background: var(--ok-tint); }
+.a-ins mark { background: color-mix(in srgb, var(--ok) 26%, transparent); }
+.a-del { background: var(--danger-tint); color: var(--text-2); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 70%, transparent); }
+.a-del mark { background: color-mix(in srgb, var(--danger) 24%, transparent); }
+/* eink：无色可用，新旧靠四条独立线索区分——行首符号（+ / −）、左边线（实线粗黑 / 虚线细灰）、
+   字色（黑 / 灰）、改动字的画法（粗下划线 / 粗删除线）。任一条单独看都能分出新旧。 */
+:root[data-theme='eink'] .a-ins, :root[data-theme='eink'] .a-del { border-radius: 0; }
+:root[data-theme='eink'] .a-ins { background: none; box-shadow: inset 4px 0 0 #000; }
+:root[data-theme='eink'] .a-ins mark { background: none; text-decoration: underline 2.5px #000; text-underline-offset: 4px; font-weight: 650; }
+:root[data-theme='eink'] .a-del { box-shadow: none; background: repeating-linear-gradient(to bottom, #6e6e6e 0 4px, transparent 4px 7px) left top / 2px 100% no-repeat; color: #6e6e6e; text-decoration: line-through 1px #6e6e6e; }
+:root[data-theme='eink'] .a-del mark { background: none; color: #6e6e6e; text-decoration: line-through 2.5px #000; }
+:root[data-theme='eink'] .a-ins::after, :root[data-theme='eink'] .a-del::after { position: absolute; left: -22px; top: 0; width: 14px; text-align: center; font-family: var(--font-mono); text-decoration: none; }
+:root[data-theme='eink'] .a-ins::after { content: '+'; font-weight: 700; color: #000; }
+:root[data-theme='eink'] .a-del::after { content: '−'; color: #6e6e6e; }
+.chunk { border-radius: 5px; transition: outline-color 0.3s; outline: 2px solid transparent; outline-offset: 3px; }
+.chunk.is-focus { outline-color: var(--accent); }
+/* C：只标位置 */
+.c-chg::before { content: ''; position: absolute; left: -12px; top: 3px; bottom: 3px; width: 3px; border-radius: 2px; background: var(--accent); }
+.ln-li.c-chg::before { content: ''; }
+.ln-li.c-chg::after { content: '•'; position: absolute; left: 12px; color: var(--text-3); }
+.c-delmark { position: relative; height: 0; }
+.c-delmark::before { content: ''; position: absolute; left: -14px; top: -5px; border: 5px solid transparent; border-left: 7px solid var(--danger); }
+/* B：单独对比视图 */
+.cmp { font-size: 14px; line-height: 1.6; }
+.cmp-head { position: sticky; top: 38px; z-index: 2; display: grid; grid-template-columns: 1fr 1fr; background: var(--content-bg); border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--text-2); }
+.cmp-head div { padding: 6px 18px; }
+.cmp-head div + div, .row > div + div { border-left: 1px solid var(--border); }
+.row { display: grid; grid-template-columns: 1fr 1fr; }
+.row > div { padding: 0 18px; min-width: 0; }
+.row .ln { margin: 0 -10px; }
+.row .ln-h1 { font-size: 18px; margin-bottom: 4px; } .row .ln-h2 { font-size: 15.5px; margin-top: 8px; }
+.b-ins { background: var(--ok-tint); } .b-ins mark { background: color-mix(in srgb, var(--ok) 26%, transparent); }
+.b-del { background: var(--danger-tint); } .b-del mark { background: color-mix(in srgb, var(--danger) 24%, transparent); }
+:root[data-theme='eink'] .b-ins { box-shadow: inset 3px 0 0 #000; } :root[data-theme='eink'] .b-ins mark { background: none; text-decoration: underline 2px; }
+:root[data-theme='eink'] .b-del { box-shadow: inset 3px 0 0 #6e6e6e; color: #6e6e6e; } :root[data-theme='eink'] .b-del mark { background: none; font-weight: 650; }
+.b-empty { height: 100%; min-height: 1.6em; margin: 0 -10px; background: repeating-linear-gradient(45deg, transparent 0 6px, var(--border-soft) 6px 7px); }
+.fold { text-align: center; font-size: 11.5px; color: var(--text-3); padding: 4px 0; background: var(--agent-bg); border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); }
+.cmp-pad { height: 160px; }
+/* 控制面板（硬规则：全部选项点击可达；panel=0 供截图隐藏） */
+.cpanel { position: fixed; right: 18px; bottom: 36px; width: 318px; z-index: 10; background: var(--agent-bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-raise); padding: 12px 14px; font-size: 12px; }
+.cpanel[hidden] { display: none; }
+.cpanel h2 { font-size: 12px; font-weight: 650; margin-bottom: 6px; }
+.cp-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 7px; }
+.cp-label { flex: none; width: 42px; color: var(--text-3); font-size: 11.5px; line-height: 22px; }
+.cp-btns { display: flex; flex-wrap: wrap; gap: 4px; }
+.cp-btn { height: 22px; padding: 0 7px; border: 1px solid var(--border); border-radius: 4px; font-size: 11.5px; color: var(--text-2); }
+.cp-btn:hover { background: var(--hover); color: var(--text); }
+.cp-btn.is-on { background: var(--accent-tint); color: var(--accent); border-color: var(--accent); }
+:root[data-theme='eink'] .cp-btn.is-on { background: #000; color: #fff; }
+.cp-state { margin-top: 10px; padding: 6px 8px; border-radius: 5px; background: var(--content-bg); border: 1px solid var(--border-soft); line-height: 1.55; }
+.cp-note { margin-top: 8px; font-size: 11.5px; color: var(--text-2); line-height: 1.55; }
+.cp-toggle { position: fixed; right: 18px; bottom: 36px; z-index: 11; }
+</style>
+</head>
+<body>
+<div id='app'></div>
+<script>
+const SAME_TAIL = ['## 验收', '- 选中一个标签，列表只剩带该标签的笔记。', '- 清空筛选，列表回到全部笔记。', '- 笔记的 tags 改了，列表随之更新。', '- 没有任何标签时，筛选框显示「还没有标签」。'];
+const P3 = ['# 为笔记列表加标签筛选', '## 为什么', '笔记多了以后，很难找到同一主题的笔记。', '现在只能靠搜索文件名，而文件名常常不带主题。', '## 改什么', '- 侧栏顶部加一个标签筛选框，可以输入，也可以选择。', '- 选中标签后，列表只显示带这个标签的笔记。', '- 标签来自 frontmatter 的 tags 字段，也认正文里的 #标签。', '- 筛选状态随 vault 保存，重开后还在。', '## 不做', '- 不改搜索的行为。', '- 不做标签的重命名与合并。', '## 影响', '- 侧栏多一行控件，高度增加 28px。', '- 已有笔记不需要改动。', '- 打开 vault 时要多扫一遍正文，预计多 40ms。'].concat(SAME_TAIL);
+const V = {
+  'proposal.md': {
+    v1: ['# 为笔记列表加标签筛选', '## 为什么', '笔记多了以后，很难找到同一主题的笔记。', '现在只能靠搜索文件名。', '## 改什么', '- 侧栏顶部加一个标签下拉框。', '- 选中标签后，列表只显示带这个标签的笔记。', '- 标签来自 frontmatter 的 tags 字段。', '## 不做', '- 不支持多个标签同时筛选。', '- 不改搜索的行为。', '- 不做标签的重命名与合并。', '## 影响', '- 侧栏多一行控件，高度增加 28px。', '- 已有笔记不需要改动。'].concat(SAME_TAIL),
+    v3: P3,
+    v4: P3.map(l => l.startsWith('- 打开 vault') ? '- 打开 vault 时要多扫一遍正文，实测多 35ms（1 万篇笔记）。' : l),
+  },
+  'design.md': {
+    v1: ['# 标签筛选 · 设计', '## 数据来源', '- 启动时从 frontmatter 读出全部标签。', '- 标签按出现次数排序。', '## 界面', '- 筛选框放在文件树上方。', '- 选中后框内显示标签名和清除钮。'],
+    v2: ['# 标签筛选 · 设计', '## 数据来源', '- 启动时从 frontmatter 和正文读出全部标签。', '- 标签按出现次数排序。', '- 正文标签只认行首或空格后的 #。', '## 界面', '- 筛选框放在文件树上方。', '- 选中后框内显示标签名和清除钮。'],
+  },
+  'tasks.md': {
+    v1: ['# 任务', '- [ ] 1.1 读出 frontmatter 标签', '- [ ] 1.2 侧栏加下拉框', '- [ ] 1.3 列表按标签过滤'],
+    v2: ['# 任务', '- [ ] 1.1 读出 frontmatter 与正文标签', '- [ ] 1.2 侧栏加筛选框', '- [ ] 1.3 列表按标签过滤', '- [ ] 1.4 筛选状态随 vault 保存'],
+  },
+  'draft.md': { v1: ['# 草稿', '今天想到的几个点：', '- 标签颜色要不要可以自定义？'] },
+};
+const TABS = ['proposal.md', 'design.md', 'tasks.md', 'draft.md'];
+const KEY = { 'proposal.md': 'p', 'design.md': 'd', 'tasks.md': 't' };
+const OTHERS = { d: ['v1', 'v2'], t: ['v1', 'v2'] };
+const STAGES = [
+  { id: 's0', label: '① 你在看', f: { p: ['v1', 'v1'], d: ['v1', 'v1'], t: ['v1', 'v1'] }, note: '你在 Lumir 里读 proposal.md。你眼前这一版，就是「基准」：以后的改动都拿它来比。' },
+  { id: 's1', label: '② agent 改了两次', f: Object.assign({ p: ['v1', 'v3'] }, OTHERS), note: '你去和 agent 讨论，它连改了两次。基准还是你离开时那一版，所以两次改动合在一起显示。design.md、tasks.md 也被改了，标签上出现空心圈。' },
+  { id: 's2', label: '③ 点了「看过了」', f: Object.assign({ p: ['v3', 'v3'] }, OTHERS), note: '你点了「看过了」。基准换成现在这一版，所以标记全部消失。另外两个标签你还没看，圈还在。' },
+  { id: 's3', label: '④ agent 又改一次', f: Object.assign({ p: ['v3', 'v4'] }, OTHERS), note: 'agent 又改了一行。基准已经是 ③ 那一版，所以只标这一处新改动。你看过的那些不再标。' },
+  { id: 's4', label: '⑤ 再点「看过了」', f: Object.assign({ p: ['v4', 'v4'] }, OTHERS), note: '基准又换成最新这一版。' },
+];
+const VLABEL = { v1: 'v1（你离开时）', v2: 'v2', v3: 'v3（改了两次后）', v4: 'v4（又改一次后）' };
+const OPTS = [['a', 'A 正文内标记'], ['b', 'B 单独对比'], ['c', 'C 只标位置']];
+const THEMES = [['light', '浅色'], ['dark', '深色'], ['eink', 'eink']];
+const q = new URLSearchParams(location.search);
+const panelOff = q.get('panel') === '0';
+const state = {
+  opt: ['a', 'b', 'c'].includes(q.get('opt')) ? q.get('opt') : 'a',
+  stage: STAGES.some(s => s.id === q.get('stage')) ? q.get('stage') : 's1',
+  theme: ['light', 'dark', 'eink'].includes(q.get('theme')) ? q.get('theme') : 'light',
+  bview: q.get('bview') === 'body' ? 'body' : 'cmp',
+  tab: TABS.includes(q.get('tab')) ? q.get('tab') : 'proposal.md',
+  focus: -1,
+};
+let visited = new Set([state.tab]);
+let overrides = {};
+const stageOf = () => STAGES.find(s => s.id === state.stage);
+function versions(file) {
+  const k = KEY[file];
+  if (!k) return ['v1', 'v1'];
+  const pair = stageOf().f[k].slice();
+  if (overrides[file]) pair[0] = pair[1];
+  return pair;
+}
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function parse(line) {
+  if (line.startsWith('# ')) return { tag: 'h1', s: line.slice(2) };
+  if (line.startsWith('## ')) return { tag: 'h2', s: line.slice(3) };
+  if (line.startsWith('- ')) return { tag: 'li', s: line.slice(2).replace('[ ] ', '☐ ') };
+  return { tag: 'p', s: line };
+}
+function diffLines(a, b) {
+  const n = a.length, m = b.length;
+  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const ops = []; let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { ops.push({ t: 'eq', s: b[j] }); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push({ t: 'del', s: a[i] }); i++; }
+    else { ops.push({ t: 'ins', s: b[j] }); j++; }
+  }
+  while (i < n) ops.push({ t: 'del', s: a[i++] });
+  while (j < m) ops.push({ t: 'ins', s: b[j++] });
+  const items = []; let cur = null;
+  for (const op of ops) {
+    if (op.t === 'eq') { cur = null; items.push({ eq: op.s }); continue; }
+    if (!cur) { cur = { dels: [], inss: [] }; items.push({ chunk: cur }); }
+    (op.t === 'del' ? cur.dels : cur.inss).push(op.s);
+  }
+  let k = 0; for (const it of items) if (it.chunk) it.k = k++;
+  return { items, n: k };
+}
+function intra(a, b) {
+  const A = parse(a), B = parse(b);
+  if (A.tag !== B.tag) return [null, null];
+  const x = A.s, y = B.s; let p = 0;
+  while (p < x.length && p < y.length && x[p] === y[p]) p++;
+  let s = 0;
+  while (s < x.length - p && s < y.length - p && x[x.length - 1 - s] === y[y.length - 1 - s]) s++;
+  const ra = [p, x.length - s], rb = [p, y.length - s];
+  return [ra[1] > ra[0] ? ra : null, rb[1] > rb[0] ? rb : null];
+}
+function line(l, cls, range) {
+  const P = parse(l); const c = P.s;
+  const html = range ? esc(c.slice(0, range[0])) + '<mark>' + esc(c.slice(range[0], range[1])) + '</mark>' + esc(c.slice(range[1])) : esc(c);
+  return `<div class='ln ln-${P.tag} ${cls || ''}'>${html || '&nbsp;'}</div>`;
+}
+function chunkOpen(k, title) { return `<div class='chunk${k === state.focus ? ' is-focus' : ''}' data-chunk='${k}' title='${title || ''}'>`; }
+function renderA(d) {
+  let out = '';
+  for (const it of d.items) {
+    if (it.eq !== undefined) { out += line(it.eq); continue; }
+    const { dels, inss } = it.chunk; const pairs = Math.min(dels.length, inss.length);
+    out += chunkOpen(it.k);
+    for (let i = 0; i < pairs; i++) {
+      const [ra, rb] = intra(dels[i], inss[i]);
+      if (ra) out += line(dels[i], 'a-del', ra);
+      out += line(inss[i], 'a-ins', rb);
+    }
+    for (const l of dels.slice(pairs)) out += line(l, 'a-del');
+    for (const l of inss.slice(pairs)) out += line(l, 'a-ins');
+    out += '</div>';
+  }
+  return `<div class='doc'>${out}</div>`;
+}
+function renderC(d) {
+  let out = '';
+  for (const it of d.items) {
+    if (it.eq !== undefined) { out += line(it.eq); continue; }
+    const { dels, inss } = it.chunk; const gone = dels.length - inss.length;
+    out += chunkOpen(it.k, gone > 0 ? '这里删掉了 ' + gone + ' 行' : '这里改过');
+    if (gone > 0) out += `<div class='c-delmark' title='这里删掉了 ${gone} 行'></div>`;
+    for (const l of inss) out += line(l, 'c-chg');
+    out += '</div>';
+  }
+  return `<div class='doc'>${out}</div>`;
+}
+function renderPlain(lines) { return `<div class='doc'>${lines.map(l => line(l)).join('')}</div>`; }
+function renderB(d) {
+  let out = ''; let run = [];
+  const row = (l, r) => `<div class='row'><div>${l}</div><div>${r}</div></div>`;
+  const flush = () => {
+    const eqRow = l => row(line(l), line(l));
+    if (run.length > 5) out += run.slice(0, 2).map(eqRow).join('') + `<div class='fold'>⋯ ${run.length - 4} 行没改 ⋯</div>` + run.slice(-2).map(eqRow).join('');
+    else out += run.map(eqRow).join('');
+    run = [];
+  };
+  for (const it of d.items) {
+    if (it.eq !== undefined) { run.push(it.eq); continue; }
+    flush();
+    const { dels, inss } = it.chunk; const pairs = Math.min(dels.length, inss.length);
+    out += chunkOpen(it.k);
+    for (let i = 0; i < pairs; i++) { const [ra, rb] = intra(dels[i], inss[i]); out += row(line(dels[i], 'b-del', ra), line(inss[i], 'b-ins', rb)); }
+    for (const l of dels.slice(pairs)) out += row(line(l, 'b-del'), `<div class='b-empty'></div>`);
+    for (const l of inss.slice(pairs)) out += row(`<div class='b-empty'></div>`, line(l, 'b-ins'));
+    out += '</div>';
+  }
+  flush();
+  return `<div class='cmp'><div class='cmp-head'><div>你离开时看到的</div><div>现在</div></div>${out}<div class='cmp-pad'></div></div>`;
+}
+function notice(n) {
+  if (n === 0) return '';
+  const nav = `<button class='nbtn' data-act='prev'>↑ 上一处</button><button class='nbtn' data-act='next'>↓ 下一处</button>`;
+  const seen = `<button class='nbtn pri' data-act='seen'>看过了</button>`;
+  let btns = nav + seen;
+  if (state.opt === 'b') btns = state.bview === 'cmp' ? `<button class='nbtn' data-act='bbody'>回到正文</button>` + nav + seen : `<button class='nbtn' data-act='bcmp'>打开对比</button>` + seen;
+  return `<div class='notice'><span><b>${n} 处改动</b><span class='sub'> · 对比的是你上次看到的那一版</span></span><span class='sp'></span>${btns}</div>`;
+}
+function tabHTML(f) {
+  const [b, c] = versions(f);
+  const unseen = KEY[f] && b !== c && !visited.has(f);
+  const dirty = f === 'draft.md';
+  const title = unseen ? '有没看过的改动' : dirty ? '未保存' : '';
+  return `<button class='tab${f === state.tab ? ' is-active' : ''}' data-act='tab:${f}' title='${title}'>${unseen ? `<span class='dot-seen'></span>` : ''}${dirty ? `<span class='dot-dirty'></span>` : ''}<span>${f}</span><span class='x'>×</span></button>`;
+}
+function sideHTML() {
+  const r = (txt, depth, on, ic) => `<div class='tr${on ? ' on' : ''}' style='padding-left:${8 + 14 * depth}px'><span class='ic'>${ic || ''}</span>${txt}</div>`;
+  return r('openspec', 0, false, '▾') + r('changes', 1, false, '▾') + r('add-tag-filter', 2, false, '▾') +
+    ['proposal.md', 'design.md', 'tasks.md'].map(f => r(f, 3, f === state.tab)).join('') + r('notes', 0, false, '▾') + r('draft.md', 1, state.tab === 'draft.md') + r('README.md', 0, false);
+}
+function btn(act, label, on) { return `<button class='cp-btn${on ? ' is-on' : ''}' data-act='${act}'>${label}</button>`; }
+function panelHTML() {
+  const st = stageOf(); const [b, c] = versions(state.tab);
+  const stateLine = KEY[state.tab] ? `当前标签 ${state.tab}<br>基准（对比起点）：<b>${VLABEL[b]}</b><br>磁盘上现在：<b>${VLABEL[c]}</b>` : `${state.tab} 没有外部改动`;
+  return `<div class='cpanel' ${panelOff ? 'hidden' : ''}><h2>外部改动标记 · 原型</h2>` +
+    `<div class='cp-row'><span class='cp-label'>方案</span><span class='cp-btns'>${OPTS.map(([v, l]) => btn('opt:' + v, l, state.opt === v)).join('')}</span></div>` +
+    `<div class='cp-row'><span class='cp-label'>时间线</span><span class='cp-btns'>${STAGES.map(s => btn('stage:' + s.id, s.label, state.stage === s.id)).join('')}</span></div>` +
+    `<div class='cp-row'><span class='cp-label'>B 视图</span><span class='cp-btns'>${btn('bview:body', '正文', state.bview === 'body')}${btn('bview:cmp', '对比', state.bview === 'cmp')}</span></div>` +
+    `<div class='cp-row'><span class='cp-label'>主题</span><span class='cp-btns'>${THEMES.map(([v, l]) => btn('theme:' + v, l, state.theme === v)).join('')}</span></div>` +
+    `<div class='cp-state'>${stateLine}</div><div class='cp-note'>${st.note}</div>` +
+    `<div class='cp-note'>空心圈 = 有没看的改动；实心黄点 = 未保存（draft.md）。内容全为合成示例。选项写回 URL，可刷新复现。</div></div>`;
+}
+function render() {
+  document.documentElement.dataset.theme = state.theme;
+  const [b, c] = versions(state.tab);
+  const d = diffLines(V[state.tab][b], V[state.tab][c]);
+  let body;
+  if (d.n === 0) body = renderPlain(V[state.tab][c]);
+  else if (state.opt === 'a') body = renderA(d);
+  else if (state.opt === 'c') body = renderC(d);
+  else body = state.bview === 'cmp' ? renderB(d) : renderPlain(V[state.tab][c]);
+  document.getElementById('app').innerHTML =
+    `<div class='win'><div class='titlebar'><span class='tl'></span><span class='tl m'></span><span class='tl x'></span><span class='tt'>${state.tab} — demo-vault</span></div>` +
+    `<div class='side'>${sideHTML()}</div>` +
+    `<div class='main'><div class='tabstrip'>${TABS.map(tabHTML).join('')}</div><div class='pane' id='pane'>${notice(d.n)}${body}</div></div>` +
+    `<div class='modeline'><span>${state.tab}</span><span class='sp'></span>${d.n ? `<span class='ml-chg'>${d.n} 处改动</span>` : ''}<span>Markdown</span></div></div>` + panelHTML();
+  state.n = d.n;
+  const p = new URLSearchParams({ opt: state.opt, stage: state.stage, theme: state.theme, bview: state.bview, tab: state.tab });
+  if (panelOff) p.set('panel', '0');
+  history.replaceState(null, '', '?' + p.toString());
+}
+function goto(k) {
+  state.focus = k; render();
+  const el = document.querySelector(`[data-chunk='${k}']`);
+  const pane = document.getElementById('pane');
+  if (el && pane) { const top = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - pane.clientHeight / 3; pane.scrollTo({ top: Math.max(0, top), behavior: 'smooth' }); }
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const [act, val] = el.dataset.act.split(':');
+  if (act === 'opt') { state.opt = val; state.focus = -1; }
+  else if (act === 'theme') state.theme = val;
+  else if (act === 'bview') state.bview = val;
+  else if (act === 'bcmp') state.bview = 'cmp';
+  else if (act === 'bbody') state.bview = 'body';
+  else if (act === 'stage') { state.stage = val; visited = new Set([state.tab]); overrides = {}; state.focus = -1; }
+  else if (act === 'tab') { state.tab = val; visited.add(val); state.focus = -1; }
+  else if (act === 'seen') {
+    const next = { s1: 's2', s3: 's4' }[state.stage];
+    if (state.tab === 'proposal.md' && next) state.stage = next; else overrides[state.tab] = true;
+    state.focus = -1;
+  }
+  else if (act === 'next' || act === 'prev') { const n = state.n; if (!n) return; goto(act === 'next' ? (state.focus + 1) % n : (state.focus - 1 + n) % n); return; }
+  render();
+});
+render();
+</script>
+</body>
+</html>
