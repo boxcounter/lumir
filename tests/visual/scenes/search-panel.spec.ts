@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:in-file-search/搜索入口与键位归属
 // Guards: openspec:in-file-search/搜索能力集与匹配口径
 
@@ -25,7 +26,7 @@ test("搜索面板：命中态与零命中态的元素级基线", async ({ page 
   });
   await page.goto("/");
   await page.locator('.ft-row[title="doc.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("doc.md");
+  await expectCurrentDoc(page, "doc.md");
 
   await page.keyboard.press("Meta+f");
   const panel = page.locator(".lumir-search");

@@ -45,6 +45,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { stubTauri, configApplied, readingPositionPuts } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/表格放大全屏查看
 // Guards: openspec:editor-live-preview/代码块放大全屏查看
 // Guards: openspec:keymap-commands/浮层的统一导航合同（Emacs 键位、关闭、焦点与组合期）
@@ -123,7 +124,7 @@ async function openDoc(page: Page, doc: string): Promise<void> {
   await expect(page.locator(".cm-content")).toBeVisible();
   // [keys] 覆盖要等 config_get 回来之后才挂上分发器（m132 的时序口径）。
   await configApplied(page);
-  await expect(page.locator(".modeline-path")).toHaveText("scene.md");
+  await expectCurrentDoc(page, "scene.md");
   await page.waitForTimeout(120);
   await page.evaluate(() => {
     const el = document.querySelector(".cm-content") as unknown as { cmTile: { root: { view: CmView } } };

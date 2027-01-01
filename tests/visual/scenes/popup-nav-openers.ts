@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { DEMO_VAULT, configApplied, fireQuitBlocked, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
+import { expectActiveDirty } from "./current-doc";
 
 // 浮层统一导航合同的矩阵场景的「开场函数」（change propose-popup-nav-contract-dec11；探针
 // .local/probes/menu-nav-dec11/probe.spec.ts 的产品化）。
@@ -517,7 +518,7 @@ export const OPENERS: Record<string, Opener> = {
       await boot(page);
       await focusEditor(page);
       await page.keyboard.type("POPNAV-DIRTY");
-      await expect(page.locator(".modeline-path")).toContainText("未保存");
+      await expectActiveDirty(page, true);
     },
     open: async (page) => {
       await fireQuitBlocked(page);

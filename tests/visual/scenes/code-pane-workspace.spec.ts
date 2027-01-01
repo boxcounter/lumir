@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:content-width/内容模式决定 pane 宽度策略
 // Guards: openspec:content-width/code 不消费阅读栏拖拽结果
 // Guards: openspec:content-width/宽度变化的测量与重排口径
@@ -103,7 +104,7 @@ async function boot(page: Page, first = "long-line.ts", config?: NonNullable<Vau
 
 async function showFile(page: Page, name: string): Promise<void> {
   await page.locator(`.ft-row[title="${name}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(name);
+  await expectCurrentDoc(page, name);
   await page.waitForTimeout(60);
 }
 

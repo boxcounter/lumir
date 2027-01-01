@@ -5,7 +5,7 @@
 //   - md / code 两模式首行 / 末行、路径含空格 / 中文、vault 外绝对路径，逐字输出与成功 toast；
 //   - 键盘合同（首项游标、↑↓ ≡ ⌃N/⌃P、Enter 执行、Esc / ⌃G 关闭）与点击项执行、点击菜单外 / Tab 被动关闭；
 //   - 剪贴板拒绝时走失败 toast 且不显示成功；打开 / 取消菜单不写剪贴板、无反馈；
-//   - 零副作用：文档、选区、dirty（modeline 路径段）、滚动位置逐值不变；右键不产生撤销步；
+//   - 零副作用：文档、选区、dirty（选中态标签的 dirty 点）、滚动位置逐值不变；右键不产生撤销步；
 //   - `contextmenu` 的默认行为被消费（window 冒泡段读到 defaultPrevented = true）；
 //   - `off` + `⌥G` 的临时 gutter 也能开菜单：输入条 / gutter 保持在场，关闭后焦点回输入条；
 //   - 开关关闭且输入条未打开时没有本手势；无标签 pane 没有 gutter、也没有菜单。
@@ -15,6 +15,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
+import { expectActiveDirty, expectCurrentDoc, expectCurrentDocContains, expectNoCurrentDoc } from "./current-doc";
 // Guards: openspec:keymap-commands/行号 gutter 的右键复制（`{path}:{line}`，随行号开关在场）
 // Guards: openspec:keymap-commands/行号开关命令（view.toggle-line-numbers）
 
@@ -82,7 +83,7 @@ async function openVaultDoc(page: Page, path: string, config: VaultFixture["conf
   await stubTauri(page, { ...VAULT, config });
   await page.goto("/");
   await page.locator(`.ft-row[title="${path}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(path);
+  await expectCurrentDoc(page, path);
   await configApplied(page);
 }
 
@@ -256,7 +257,7 @@ test("md：右键先出菜单不写剪贴板、两项顺序固定；首末行可
   await expect.poll(() => clipboard(page)).toBe(`${MD_ABS}:${MD_LINES.length}`);
   await expect(page.locator(".lumir-toast").filter({ hasText: `已复制 ${MD_ABS}:${MD_LINES.length}` })).toHaveCount(1);
   expect(await editorFacts(page)).toEqual(scrolled);
-  await expect(page.locator(".modeline-path")).toHaveText(MD_PATH); // 无 dirty 后缀
+  await expectCurrentDoc(page, MD_PATH); // 无 dirty 后缀
   const prevented = await contextMenuDefaultPrevented(page);
   expect(prevented).toEqual([true, true]);
 });
@@ -297,7 +298,7 @@ test("vault 外只读：菜单只有「复制绝对路径」一项（无置灰�
   await page.locator(".lumir-qo-input").fill(EXTERNAL_PATH);
   await page.keyboard.press("Enter");
   await expect(page.locator(".lumir-qo")).toBeHidden();
-  await expect(page.locator(".modeline-path")).toContainText("外部 笔记.md");
+  await expectCurrentDocContains(page, "外部 笔记.md");
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
   const before = await editorFacts(page);
 
@@ -497,23 +498,23 @@ test("code dirty：右键菜单打开与选择不改文档与 dirty；随后一�
   await openVaultDoc(page, CODE_PATH, { line_numbers: "on" });
   await caretAtLine(page, 1);
   await page.keyboard.type("DIRTY");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   const dirtyDoc = await docText(page);
   expect(dirtyDoc).not.toBe(CODE_DOC);
 
   await rightClickLine(page, 1);
   await expectMenu(page, ["复制相对路径", "复制绝对路径"]);
   expect(await docText(page)).toBe(dirtyDoc);
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   await choose(page, "复制相对路径");
   await expect.poll(() => clipboard(page)).toBe(`${CODE_PATH}:1`);
   expect(await docText(page)).toBe(dirtyDoc);
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
 
   // 右键不制造历史步：一次撤销回到键入前（若菜单操作派发过事务，这里会先撤掉它）。
   await page.keyboard.press("Meta+z");
   await expect.poll(() => docText(page)).toBe(CODE_DOC);
-  await expect(page.locator(".modeline-path")).not.toContainText("未保存");
+  await expectActiveDirty(page, false);
 });
 
 test("非首屏滚动快照：右键 / 取消不改视口；切走再切回恢复同一顶行", async ({ page, context }) => {
@@ -545,9 +546,9 @@ test("非首屏滚动快照：右键 / 取消不改视口；切走再切回恢�
 
   // 切走再切回：⌘-点击新开标签，普通点击会就地替换当前标签。
   await page.locator(`.ft-row[title="${CODE_PATH}"]`).click({ modifiers: ["Meta"] });
-  await expect(page.locator(".modeline-path")).toHaveText(CODE_PATH);
+  await expectCurrentDoc(page, CODE_PATH);
   await page.locator(".tab-open").filter({ hasText: MD_PATH }).click();
-  await expect(page.locator(".modeline-path")).toHaveText(MD_PATH);
+  await expectCurrentDoc(page, MD_PATH);
 
   const beforeIndex = MD_LINES.indexOf(clicked.topBefore);
   await expect
@@ -615,7 +616,7 @@ test("off 档（默认）+ ⌥G 临时 gutter：菜单打开 / 键盘选择 / Es
 
   // 只读 code 文件重复同一动作（off 档：临时 gutter 也随 ↵ 输入条带出）。
   await page.locator(`.ft-row[title="${CODE_PATH}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(CODE_PATH);
+  await expectCurrentDoc(page, CODE_PATH);
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
   await page.locator(".cm-content").click();
   await expect.poll(() => editorHasFocus(page)).toBe(true);
@@ -644,7 +645,7 @@ test("关闭最后标签：无标签 pane 不显示 gutter，原位置右键不�
   await page.locator(".tab-close").click();
   await expect(page.locator(".tab-open")).toHaveCount(0);
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
-  await expect(page.locator(".modeline-path")).toHaveText("无当前文件");
+  await expectNoCurrentDoc(page);
   await page.evaluate(() => navigator.clipboard.writeText("SENTINEL-NO-PATH"));
 
   const warnings: string[] = [];
@@ -662,7 +663,7 @@ test("关闭最后标签：无标签 pane 不显示 gutter，原位置右键不�
 
   // 有带路径标签进入后，同一开关按配置恢复（同帧同步点在 renderAllTabStrips）。
   await page.locator(`.ft-row[title="${MD_PATH}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(MD_PATH);
+  await expectCurrentDoc(page, MD_PATH);
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
   await rightClickLine(page, 1);
   await expectMenu(page, ["复制相对路径", "复制绝对路径"]);

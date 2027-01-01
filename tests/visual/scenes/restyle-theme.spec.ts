@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:ui-design-system/三主题与主题选择
 // Guards: openspec:ui-design-system/设计 token 层
 // Guards: openspec:ui-design-system/应用骨架布局
@@ -41,7 +42,7 @@ async function openWithTheme(page: Page, theme?: "light" | "dark" | "eink"): Pro
   await stubTauri(page, theme === undefined ? VAULT : { ...VAULT, config: { theme } });
   await page.goto("/");
   await page.locator('.ft-row[title="doc.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("doc.md");
+  await expectCurrentDoc(page, "doc.md");
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme ?? "light");
 }
 
@@ -144,7 +145,7 @@ test("判据②③：masthead 不存在，modeline 存在且含文件路径（�
   await expect(page.locator(".masthead-vault, .masthead-file, .masthead-section")).toHaveCount(0);
   // ③ 迁移后的三个承载点各自在场（vault 名 → 侧栏头 / 路径 → modeline / 行数语法编码 → modeline 右）
   await expect(page.locator(".ft-vault-name")).toHaveText("demo-vault");
-  await expect(page.locator(".modeline-path")).toHaveText("doc.md");
+  await expectCurrentDoc(page, "doc.md");
   // 右段只显示总行数：行数派生自 doc.lines，不写死具体数字（写死会让本判据在文档改动时
   // 空转，且它守的是**派生接线**不是某个数字；语法 / 编码已删）
   await expect(page.locator(".modeline-meta")).toHaveText(/^\d+ 行$/);

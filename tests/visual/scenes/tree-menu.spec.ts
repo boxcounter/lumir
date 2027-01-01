@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { DEMO_VAULT, externalWrite, fileText, fireFsEvent, fsMutations, stubTauri } from "./tauri-stub";
+import { expectActiveDirty } from "./current-doc";
 // Guards: openspec:file-tree/条目右键菜单
 // Guards: openspec:file-tree/条目内联重命名
 // Guards: openspec:file-tree/复制完整路径
@@ -247,7 +248,7 @@ test("改名 dirty 文档：备份资源随路径迁移（旧键作废、新键�
   await page.locator('.ft-row[title="README.md"]').click();
   await page.locator(".cm-content").click();
   await page.keyboard.type("ZZQ");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   // 前提：备份确实按旧路径落盘（等它自己的 debounce 到期）。
   await expect
     .poll(async () => Object.keys(await recoveryStore(page)), { timeout: 6000 })
@@ -267,7 +268,7 @@ test("改名 dirty 文档：备份资源随路径迁移（旧键作废、新键�
   await page.locator(".cm-content").click();
   await page.keyboard.press("Meta+s");
   await expect.poll(() => fileText(page, "RENAMED.md")).toContain("ZZQ");
-  await expect(page.locator(".modeline-path")).not.toContainText("未保存");
+  await expectActiveDirty(page, false);
   await expect(page.locator(".lumir-toast", { hasText: "尚未可保存" })).toHaveCount(0);
   // 保存成功 ⇒ 备份清空（新键那份也随 dirty 转 clean 作废）
   await expect.poll(async () => recoveryStore(page)).toEqual({});

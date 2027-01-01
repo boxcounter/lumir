@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { configApplied, fileText, stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:content-width/宽度配置项与校验
 // Guards: openspec:content-width/宽度持久化与写入纪律
 // Guards: openspec:content-width/宽度变化的测量与重排口径
@@ -25,7 +26,7 @@ async function open(page: Page, options: { width?: number; failures?: Record<str
   });
   await page.goto("/");
   await page.locator('.ft-row[title="doc.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("doc.md");
+  await expectCurrentDoc(page, "doc.md");
   await configApplied(page);
   if (options.split) {
     await page.keyboard.press("F2");

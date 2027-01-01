@@ -38,10 +38,10 @@ steps:
     expect:
       - label: vault 名在侧栏头（旧 masthead 的落点 1）
         ax: { has: "/AXPopUpButton \\(vault：lumir-m102-acceptance（点击查看全部 vault）\\)/" }
-      - label: 当前文件路径在 modeline（旧 masthead 的落点 2；当前真机 AX 把左右两段报成**两个独立**节点，故按解析后的节点判，不再判合并形态）
-        node: { role: AXStaticText, name: '^keys\.md$', present: true }
-      - label: 左右两段同属 modeline——路径节点与右段节点是同一父节点下的相邻同级（dump 里缩进相同且紧邻）
-        ax: { has: '/^([ \t]*)- \[\d+\] AXStaticText = "keys\.md"[^\n]*\n\1- \[\d+\] AXStaticText = "\d+ 行"/' }
+      - label: modeline 不再显示文件路径（change slim-modeline-path-jan01）：全树没有文本恰为 keys.md 的 AXStaticText（标签是 AXRadioButton、树行是 AXButton，编辑器内部文本不计）
+        node: { role: AXStaticText, name: '^keys\.md$', present: false }
+      - label: 当前文件由标签选中态表达（标签 AXRadioButton 的 Value 为 true）
+        ax: { has: '/AXRadioButton \(keys\.md\) Value: true/' }
       - label: modeline 右段的「总行数」在场（语法 / 编码已删；图片读数保留）
         ax: { has: "/\\d+ 行/" }
       - shot: eink-骨架与信息落位
@@ -53,10 +53,8 @@ steps:
         ax: { not: "/AXStaticText = \"lumir-m102-acceptance keys\\.md\"/" }
       - label: 旧 masthead 的独有文案「未打开 vault」不存在（该串在本 change 后从 src/ 完全删除）
         ax: { not: "未打开 vault" }
-      - label: 正观测：路径节点在场（与上面那条「vault 名 + 路径」的旧合并形态互斥）
-        node: { role: AXStaticText, name: '^keys\.md$', present: true }
-      - label: 正观测：路径节点与 modeline 右段是同一父节点下的相邻同级（合并回一行时这条与上一条会同时响）
-        ax: { has: '/^([ \t]*)- \[\d+\] AXStaticText = "keys\.md"[^\n]*\n\1- \[\d+\] AXStaticText = "\d+ 行"/' }
+      - label: 正观测：modeline 右段的「N 行」节点在场（负向断言有读数：modeline 在 AX 树里）
+        node: { role: AXStaticText, name: '^\d+ 行$', present: true }
       - shot: masthead-不在场
 
   - name: 整轮前后验收 vault 文件哈希不变（ADR 0003 §3）
@@ -77,7 +75,7 @@ steps:
 1. **`ui.theme` 配置通道的落盘与启动**：主题经隔离 `config.json` 的 `[ui]` 表进来（front-matter 的
    `config: { theme: "eink" }` 走套件既有的 `writeConfig` 通道，与 `font_size` / `[keys]` 同形），
    应用带着它起得来、把文档渲染出来。
-2. **骨架与信息落位的真机形态**：侧栏头（vault 名）、modeline 左（文件路径）、modeline 右
+2. **骨架与信息落位的真机形态**：侧栏头（vault 名）、modeline 左（文件路径，2027-01-01 起删除）、modeline 右
    （语法 · 行数 · 编码）三点在真实 AX 树里各自在场。
 3. **masthead 移除**：旧标题区那一行的 AX 指纹不再出现。
 4. **不写源文件**：整轮下来验收 vault 的文件字节与 mtime 不变（ADR 0003 §3）。
@@ -102,6 +100,8 @@ steps:
 见 `.local/acceptance/2026-09-21/27-document-end-marker/ax/`）。迁移后 vault 名进了侧栏头的
 按钮、文件路径进了 modeline——**「vault 名与路径合并成一条静态文本」这条形态只可能由旧 masthead
 产生**，因此它是可判定的移除指纹。
+
+**change slim-modeline-path-jan01（2027-01-01）起 modeline 左段不再有文件路径**：路径节点的正观测改成负观测（全树没有文本恰为 `keys.md` 的 `AXStaticText`），当前文件改由标签 `AXRadioButton (keys.md) Value: true` 判，「modeline 在场」由右段「N 行」节点正观测兜底（负向断言因此有读数）。下面一段是改前的 AX 形态记录，留作历史。
 
 **modeline 的 AX 形态（2026-12-06 真机实测，写在这里供后来者省一轮）**：`.modeline-left`（路径）与
 `.modeline-right`（语法 · 行数 · 编码）**不合并**——WKWebView 逐个报 `AXStaticText`，两者是

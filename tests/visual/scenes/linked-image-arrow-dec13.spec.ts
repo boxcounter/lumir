@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { attachmentReads, openedUrls, stubTauri } from "./tauri-stub";
 import { BASE_ENTRIES, BASE_FILES, base64Of, openDocument } from "./activatable-support";
 import { expectScreenshot } from "./expect-screenshot";
+import { expectCurrentDoc, expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:editor-live-preview/标准 Markdown 链接的形态分类与 live preview 渲染
 // Guards: openspec:attachment-display/图片显示宽度的时序无关性
 // Guards: openspec:activatable-elements/可激活元素的外观如实
@@ -94,7 +95,7 @@ test("渲染态：小徽章 / 中等 / 满栏宽 / 固有尺寸不确定四种�
   await openScene(page, { "plain.md": PLAIN_DOC, "linked.md": LINKED_DOC }, "plain.md", 4);
   const plain = await readings(page);
   await page.locator('.ft-row[title="linked.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("linked.md");
+  await expectCurrentDoc(page, "linked.md");
   await expect(page.locator(".cm-lp-image img")).toHaveCount(4);
   await settle(page);
   const got = await readings(page);
@@ -120,7 +121,7 @@ test("首开与重开收敛到同一宽度；栏宽变化时满栏宽的图跟�
   await openScene(page, { "linked.md": LINKED_DOC, "other.md": "# 另一篇\n\n正文。\n" }, "linked.md", 4);
   const first = await readings(page);
   await page.locator('.ft-row[title="other.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("other.md");
+  await expectCurrentDoc(page, "other.md");
   await page.locator('.ft-row[title="linked.md"]').click();
   await expect(page.locator(".cm-lp-image img")).toHaveCount(4);
   await settle(page);
@@ -312,7 +313,7 @@ test("不可激活的外层链接（vault 外文档）：图片保留放大光�
   await expect(page.locator(".lumir-qo-input")).toBeFocused();
   await page.locator(".lumir-qo-input").fill(EXT_PATH);
   await page.keyboard.press("Enter");
-  await expect(page.locator(".modeline-path")).toContainText("外部文档.md");
+  await expectCurrentDocContains(page, "外部文档.md");
   await expect(page.locator(".cm-lp-image img")).toHaveCount(3);
   await settle(page);
   const got = await readings(page);

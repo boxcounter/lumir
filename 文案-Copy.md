@@ -230,9 +230,8 @@
 | D387 | 对话工具清单折叠摘要 | 作者 | {count} 个工具调用 · 全部完成 | {count} tool calls · all done | M351（Alex 2026-10-06 裁决还原原型屏 4 清单形态）：轮次结束后，含两行及以上的工具清单折叠为一行摘要钮（原型屏 6 形态），点击展开回看全部步骤行、再点收回；单行清单保持展开、不出现本行。{count} = 本轮工具调用次数（data-count 留存，语言切换经 relabel 重渲——meta chrome 同 who/when 口径）。 |
 | D203 | 块类型词（复制触发钮与 toast 复用同一份） | 作者 | 表格 | table | D153 / D154 的 `{块类型}` 取值只有这一份词表，MUST NOT 在触发钮或 toast 里另写字面量（M277 的既有口径）。 |
 | D204 | 块类型词（复制触发钮与 toast 复用同一份） | 作者 | 代码块 | code block | D153 / D154 的 `{块类型}` 取值只有这一份词表，MUST NOT 在触发钮或 toast 里另写字面量（M277 的既有口径）。 |
-| D205 | 装配层（打开提示 / modeline 两段） | 作者 | 正在打开：{path} | Opening: {path} | modeline 是长驻 chrome，切换语言后由 `applyLanguage` 的重绘注册重跑写入点（`src/main.ts` 的 `syncDirtyIndicator` / `syncModelineMeta`）。行数走 `Intl.NumberFormat`，en 列另有单数档。 |
-| D206 | 装配层（打开提示 / modeline 两段） | 作者 | 当前有未保存修改 | There are unsaved changes | modeline 是长驻 chrome，切换语言后由 `applyLanguage` 的重绘注册重跑写入点（`src/main.ts` 的 `syncDirtyIndicator` / `syncModelineMeta`）。行数走 `Intl.NumberFormat`，en 列另有单数档。 |
-| D207 | 装配层（打开提示 / modeline 两段） | 作者 | 无当前文件 | No file open | modeline 是长驻 chrome，切换语言后由 `applyLanguage` 的重绘注册重跑写入点（`src/main.ts` 的 `syncDirtyIndicator` / `syncModelineMeta`）。行数走 `Intl.NumberFormat`，en 列另有单数档。 |
+| D205 | 装配层（打开提示 / modeline 两段） | 作者 | 正在打开：{path} | Opening: {path} | modeline 是长驻 chrome，切换语言后由 `applyLanguage` 的重绘注册重跑写入点（`src/main.ts` 的 `syncModelineMeta`；change slim-modeline-path-jan01 删掉了 modeline 左段路径段与 D207）。行数走 `Intl.NumberFormat`，en 列另有单数档。 |
+| D206 | 装配层（打开提示 / modeline 两段） | 作者 | 当前有未保存修改 | There are unsaved changes | modeline 是长驻 chrome，切换语言后由 `applyLanguage` 的重绘注册重跑写入点（`src/main.ts` 的 `syncModelineMeta`；change slim-modeline-path-jan01 删掉了 modeline 左段路径段与 D207）。行数走 `Intl.NumberFormat`，en 列另有单数档。 |
 | D208 | 装配层（modeline 总行数 / 图片读数除外） | 作者 | {lines} 行 | {lines} lines | change slim-chrome-tips-modeline-dec19 原地改写：只含总行数（语法 / 编码已删，编号保留）；行数走 Intl.NumberFormat，en 列另有单数档。图片读数走 D546 / D547，不经此键。 |
 | D209 | 保存守卫的动作名 | 作者 | 切换文件 | switch files | 插进 D230 / D231 的 `{action}`；动作名本身也是文案，因此随语言切（MUST NOT 传一个中文词进去）。 |
 | D210 | 预览装饰（表格单元格 / wikilink） | 作者 | 空单元格 | Empty cell | widget 的文本在 `toDOM()` 里生成，语言切换经 `editor.refreshPreview()` 重建（design §5.2）；`Markdown 表格 N` / `Markdown 代码块 N` 是容器标签的**唯一**生成处（遮罩复用同一份）。 |
@@ -1553,7 +1552,7 @@
 - change fix-quick-open-select-all-directory-children-nov21 D943–D945 快速打开目录语境：直接子级文件数 / 超过渲染上限 / 没有直接子级文件三条提示（接 D942 末位；与 D574 的「不能打开目录」分工：那條是 Enter 揭示的终态原因，这三条是输入期间说明候选为什么收窄）
 - change close-all-tabs-nov21 D946 标签右键菜单的「关闭全部标签」：关闭范围 = 右键所在 pane 的标签条，逐个复用 D92 的 sticky 确认，取消即停手（接 D945 末位；与 D149–D151 同一条上屏列锁定 en 口径）
 - change add-pinned-tabs-dec19 D1354–D1357 标签 pin：菜单两项（上屏列锁定 en）/ 命令标签 / 读屏名后缀（接 D1353 末位）
-- change gutter-copy-path-line-nov21 D947 行号 gutter 右键复制成功 toast：`{target}` 是逐字写入剪贴板的 `{path}:{line}`，失败复用 D155、无路径 reason 用 D207（接 D946 末位）
+- change gutter-copy-path-line-nov21 D947 行号 gutter 右键复制成功 toast：`{target}` 是逐字写入剪贴板的 `{path}:{line}`，失败复用 D155（接 D946 末位；原「无路径 reason 用 D207」随 change slim-modeline-path-jan01 删除 D207 失效）
 - change add-url-paste-title-nov21 D948–D949 粘贴 URL 取标题失败：`url_title_failed` / `url_title_client_failed` 的双语完整性条目，失败保留原始 URL、不上屏（接 D947 末位）
 - change add-quick-open-directory-stable-nov25 D989–D991 显式目录读取分态：pending / 不存在或不是目录 / 不可读（接 D988 末位；空目录复用更新后的 D945）
 - change add-cron-hourly-schedule-dec21 D1467–D1470 小时级调度摘要 / 今日 token 用量 / 补跑标记 / 单次用量（接 D1453 末位；其后的号段由并行在途的 add-reviewer-selector-dec22 占用，本批顺延到 D1467 起；改号经过由 git history 承担）

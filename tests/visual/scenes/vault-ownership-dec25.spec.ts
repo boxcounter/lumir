@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+import { expectActiveDirty } from "./current-doc";
 // Guards: openspec:vault-workspace/切换提交与放弃的适用范围
 // Guards: openspec:fs-io/恢复记录与异步读写归属
 
@@ -390,7 +391,7 @@ test("对照：恢复期间无输入，备份正文进缓冲且仍 dirty，待�
   await start(page, { seed: SEED_A });
   await restorePrompt(page).getByRole("button", { name: "恢复内容" }).click();
   await expect(page.locator(".cm-content")).toContainText("recovered-A");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   const record = (await pendingOf(page, ID_A))[0];
   expect(record).toBeDefined();
   if (LEGACY) return;
@@ -462,7 +463,7 @@ test("对照：无编辑时点「丢弃备份」清掉那条记录且不改动�
   await restorePrompt(page).getByRole("button", { name: "丢弃备份" }).click();
   await expect.poll(async () => (await pendingOf(page, ID_A)).length).toBe(0);
   await expect(page.locator(".cm-content")).toContainText("Result from A");
-  await expect(page.locator(".modeline-path")).not.toContainText("未保存");
+  await expectActiveDirty(page, false);
 });
 
 // ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { stubTauri, configApplied } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/代码块放大全屏查看
 // Guards: openspec:editor-live-preview/全屏内容的重建与性能边界
 // Guards: openspec:editor-live-preview/全屏浮层窄内容的水平居中
@@ -75,7 +76,7 @@ async function openDoc(
   await page.locator(`.ft-row[title="${DOC}"]`).click();
   await expect(page.locator(".cm-lp-codeblock-slot")).toHaveCount(options.slots ?? 3);
   await configApplied(page);
-  await expect(page.locator(".modeline-path")).toHaveText(DOC);
+  await expectCurrentDoc(page, DOC);
   await page.waitForTimeout(80);
 }
 
@@ -524,7 +525,7 @@ test("5.7 入口边界：正文段落与 code 模式文件都没有入口（负�
 
   // 负向②：code 模式（非 md 文件）没有任何入口与容器。
   await page.locator('.ft-row[title="notes.txt"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("notes.txt");
+  await expectCurrentDoc(page, "notes.txt");
   expect(await page.locator(".lumir-codeblock-slot").count()).toBe(0);
   expect(await page.locator(".lumir-codeblock-fs-trigger").count()).toBe(0);
   await caretAt(page, "plain text", 1);

@@ -12,6 +12,7 @@ import {
   type VaultFixture,
   type VaultListRow,
 } from "./tauri-stub";
+import { expectActiveDirty, expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:fs-io/文档保存与冲突恢复
 // Guards: openspec:fs-io/保存应答的归属与迟到响应
 // Guards: openspec:fs-io/崩溃备份与恢复入口
@@ -160,7 +161,7 @@ async function openDoc(page: Page, title: string): Promise<void> {
     await page.locator(`.ft-row[title="${part}"]`).click();
   }
   await page.locator(`.ft-row[title="${title}"]`).click();
-  await expect(page.locator(".modeline-path")).toContainText(parts.at(-1)!);
+  await expectCurrentDocContains(page, parts.at(-1)!);
 }
 
 /** 把焦点放到正文编辑器（只在每段连续输入的开头点一次——重复点击会把光标挪到元素中心）。 */
@@ -255,7 +256,7 @@ test("保存中继续编辑：延迟写只算快照，dirty / 选区 / history �
   await openDoc(page, "README.md");
   await focusDoc(page);
   await typeInDoc(page, "ONE");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
 
   await faultPolicy(page, "document_save", "hold");
   await page.keyboard.press("Meta+s");
@@ -280,7 +281,7 @@ test("保存中继续编辑：延迟写只算快照，dirty / 选区 / history �
 
   await releaseFault(page, "document_save");
   await expect(page.locator(".lumir-toast", { hasText: "仍有未保存修改" })).toBeVisible();
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   await expect(page.locator(".editor-pane .cm-content[data-language]")).toContainText("ONETWO");
 
   // 选区与 history 未被重载吞掉：追加的字符落在原光标处，⌘Z 只撤掉它这一段
@@ -302,7 +303,7 @@ test("保存中继续编辑：延迟写只算快照，dirty / 选区 / history �
   expect(writes[0]!.content).not.toContain("TWO");
   expect(writes[1]!.content).toContain("ONETWO");
   expect(writes[1]!.content).not.toContain("TAIL");
-  await expect(page.locator(".modeline-path")).not.toContainText("未保存");
+  await expectActiveDirty(page, false);
   await expect(page.locator(".lumir-quit-overlay")).toBeHidden();
   expect(await fileText(page, "README.md")).toContain("ONETWO");
   expect(await dirtyReports(page)).toContain(false);
@@ -324,7 +325,7 @@ test("写失败（磁盘满）：如实提示、内容与 history 保留、重�
   });
   await page.keyboard.press("Meta+s");
   await expect(page.locator(".lumir-toast", { hasText: "保存失败" })).toContainText("无法写入文档");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   await expect(page.locator(".editor-pane .cm-content[data-language]")).toContainText("KEEP1");
   expect(await documentWrites(page)).toEqual([]); // 正观测：一次写都没到后端
 
@@ -342,7 +343,7 @@ test("写失败（磁盘满）：如实提示、内容与 history 保留、重�
   await faultPolicy(page, "document_save", "pass");
   await page.keyboard.press("Meta+s");
   await expect(page.locator(".lumir-toast", { hasText: "已保存" })).toBeVisible();
-  await expect(page.locator(".modeline-path")).not.toContainText("未保存");
+  await expectActiveDirty(page, false);
   expect(await fileText(page, "README.md")).toContain("KEEP1KEEP2");
 });
 
@@ -369,7 +370,7 @@ test("保存中外部改写：CAS 冲突、第三方内容不被覆盖；在途�
   const conflict = page.locator(".lumir-toast", { hasText: "保存冲突" });
   await expect(conflict).toBeVisible();
   expect(await fileText(page, "README.md")).toBe("# EXTERNAL\n");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   await expect(page.locator(".editor-pane .cm-content[data-language]")).toContainText("LOCAL");
 
   // 用户显式选择覆盖：内容落盘、dirty 清除（逃生口可用）。第二笔写不再挂起。
@@ -377,7 +378,7 @@ test("保存中外部改写：CAS 冲突、第三方内容不被覆盖；在途�
   await conflict.getByRole("button", { name: "强制覆盖保存" }).click();
   await page.locator(".lumir-toast", { hasText: "将覆盖磁盘上较新的内容" }).getByRole("button", { name: "覆盖保存" }).click();
   await expect.poll(() => fileText(page, "README.md"), { timeout: 5000 }).toContain("LOCAL");
-  await expect(page.locator(".modeline-path")).not.toContainText("未保存");
+  await expectActiveDirty(page, false);
 });
 
 test("保存中切文档 + 乱序返回：后发的保存先完成，结果仍各归各的文档", async ({ page }) => {
@@ -422,8 +423,8 @@ test("保存中切文档 + 乱序返回：后发的保存先完成，结果仍�
 
   expect((await fileText(page, "README.md")) ?? "").toContain("R-EDIT");
   expect((await fileText(page, "docs/guide.md")) ?? "").toContain("G-EDIT");
-  await expect(page.locator(".modeline-path")).toContainText("guide.md");
-  await expect(page.locator(".modeline-path")).not.toContainText("未保存");
+  await expectCurrentDocContains(page, "guide.md");
+  await expectActiveDirty(page, false);
 });
 
 // ---------------------------------------------------------------------------
@@ -581,13 +582,13 @@ test("崩溃备份：恢复内容进缓冲且保持 dirty，保存按备份基�
 
   // 内容进了缓冲，但仍是未保存状态（不得静默覆盖磁盘）。
   await expect(page.locator(".editor-pane .cm-content[data-language]")).toContainText("RECOVERED");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   expect(await fileText(page, "README.md")).toBe(README_ORIGINAL);
 
   // 保存用备份记录的基准：桩的 CAS 校验通过才可能走到「已保存」。
   await page.keyboard.press("Meta+s");
   await expect(page.locator(".lumir-toast", { hasText: "已保存" })).toBeVisible();
-  await expect(page.locator(".modeline-path")).not.toContainText("未保存");
+  await expectActiveDirty(page, false);
   expect(await fileText(page, "README.md")).toContain("RECOVERED");
   const backups = await page.evaluate(
     () => (window as unknown as Record<string, any>).__backups as Record<string, unknown>,

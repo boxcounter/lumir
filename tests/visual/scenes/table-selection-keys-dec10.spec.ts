@@ -6,6 +6,7 @@
 // 真机终审归验收场景 266 / 266p（第 8 组）。
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: adr:0009
 // Guards: openspec:editor-live-preview/选区形状：线性范围与 cell 矩形
 // Guards: openspec:editor-live-preview/cell 矩形选区上的编辑
@@ -19,7 +20,7 @@ async function openDoc(page: Page, doc: string): Promise<void> {
   await stubTauri(page, { root: "/mock/vault", vault_id: "v1", files: { [PATH]: doc }, entries: [{ path: PATH, name: PATH, kind: "file", size: doc.length, mtime_ms: 0 }] });
   await page.goto("/");
   await page.locator('.ft-row[title="' + PATH + '"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText(PATH);
+  await expectCurrentDoc(page, PATH);
   await expect.poll(() => page.evaluate(() => document.querySelectorAll(".cm-lp-table").length)).toBeGreaterThan(0);
 }
 
@@ -527,7 +528,7 @@ test.describe("cell 矩形上的编辑入口（tasks 6.1 / 6.1a / 6.6）", () =>
     await stubTauri(page, { root: "/mock/vault", vault_id: "v1", files: { [PATH]: "x\n" }, entries: [{ path: PATH, name: PATH, kind: "file", size: 2, mtime_ms: 0 }], externalFiles: { [EXT]: T4b } });
     await page.goto("/");
     await page.locator('.ft-row[title="' + PATH + '"]').click();
-    await expect(page.locator(".modeline-path")).toHaveText(PATH);
+    await expectCurrentDoc(page, PATH);
     await page.locator(".cm-content").click();
     await page.keyboard.press("Meta+p");
     await expect(page.locator(".lumir-qo")).toBeVisible();

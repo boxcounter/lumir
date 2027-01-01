@@ -9,6 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, configApplied } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 import { countMeasure, measureCalls, readWrap } from "./table-fullscreen-wrap-readings";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/表格放大全屏查看
 // Guards: openspec:keymap-commands/表格全屏折行命令——table.toggle-fullscreen-wrap
 // Guards: openspec:keymap-commands/表格全屏查看命令——table.toggle-fullscreen
@@ -74,7 +75,7 @@ async function openDoc(page: Page, options: { theme?: "light" | "dark" | "eink";
   await page.locator(`.ft-row[title="${DOC_PATH}"]`).click();
   await expect(page.locator(".cm-lp-table")).toHaveCount(4);
   await configApplied(page);
-  await expect(page.locator(".modeline-path")).toHaveText(DOC_PATH);
+  await expectCurrentDoc(page, DOC_PATH);
   await page.waitForTimeout(80);
 }
 

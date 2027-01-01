@@ -38,6 +38,7 @@
 // 能抓住；抗锯齿 / 子像素取整的抖动在 0.1px 量级，不会误报。
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, fileText, type VaultFixture } from "./tauri-stub";
+import { expectActiveDirty, expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/光标与焦点切换时的行盒稳定
 // Guards: openspec:editor-live-preview/块边界纵向几何的源码同步稳定性
 // Guards: openspec:editor-live-preview/空行渲染不变量
@@ -66,7 +67,7 @@ async function openDoc(page: Page, path: string, doc: string, theme?: "light" | 
   await stubTauri(page, theme === undefined ? vault : { ...vault, config: { theme } });
   await page.goto("/");
   await page.locator(`.ft-row[title="${path}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(path);
+  await expectCurrentDoc(page, path);
   await page.waitForTimeout(200);
 }
 
@@ -368,7 +369,7 @@ test("光标进入任意行：非显露行几何逐像素不动，显露行只�
     expect(state.doc, `${probe.label}：光标移动改变了文档字节`).toBe(doc0.doc);
     expect(state.doc).toBe(MIXED_DOC);
     expect(await fileText(page, path), `${probe.label}：光标移动触发了落盘`).toBe(MIXED_DOC);
-    await expect(page.locator(".modeline-path")).not.toContainText("（未保存）");
+    await expectActiveDirty(page, false);
   }
 });
 
@@ -458,7 +459,7 @@ test("编辑后光标 / 选区 / 焦点循环：一次 undo 回到编辑前（�
   await page.waitForTimeout(620);
   expect((await bodyState(page)).doc).toBe(doc);
   expect(await fileText(page, "history.md")).toBe(doc);
-  await expect(page.locator(".modeline-path")).not.toContainText("（未保存）");
+  await expectActiveDirty(page, false);
 });
 
 // ---------------------------------------------------------------------------
@@ -564,7 +565,7 @@ async function runEditCaseBody(page: Page, path: string, c: EditCase): Promise<v
   if (c.save) {
     await page.keyboard.press("Meta+s");
     await expect.poll(async () => fileText(page, path), { message: `${c.name}：⌘S 落盘与文档不一致` }).toBe(c.expectedDoc);
-    await expect(page.locator(".modeline-path")).not.toContainText("（未保存）");
+    await expectActiveDirty(page, false);
   }
 }
 
@@ -790,7 +791,7 @@ for (const c of SELECTION_DELETE_CASES) {
     if (c.save === true) {
       await page.keyboard.press("Meta+s");
       await expect.poll(async () => fileText(page, c.path), { message: `${c.name}：⌘S 落盘与文档不一致` }).toBe(c.expectedDoc);
-      await expect(page.locator(".modeline-path")).not.toContainText("（未保存）");
+      await expectActiveDirty(page, false);
     }
   });
 }

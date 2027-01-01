@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_VAULT, fileText, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+import { expectActiveDirty } from "./current-doc";
 // Guards: openspec:multi-tabs/每标签的文档访问历史
 // Guards: openspec:keymap-commands/链接跟随——⌘⏎ 与 ⌘-Click 同一命令
 // Guards: openspec:multi-tabs/打开语义
@@ -171,7 +172,7 @@ test("dirty：普通点击退回新标签并原样保留原会话；wikilink 普
   await page.locator(".tab", { hasText: "nav-a.md" }).click();
   await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
   await expect(page.locator(".cm-content")).toContainText("QNAV-DIRTY");
-  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  await expectActiveDirty(page, true);
   expect(await fileText(page, "nav-a.md")).toBe(DOC_A);
 
   // 撤销回 clean。B 已开在另一标签：wikilink 普通点击只激活它，不新开、不重复。

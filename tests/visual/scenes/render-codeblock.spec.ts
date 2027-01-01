@@ -7,6 +7,7 @@ import { HighlightStyle } from "@codemirror/language";
 import { highlightTree } from "@lezer/highlight";
 import { highlightCode, LANGUAGES, TOKEN_GROUPS, tokenClassOf } from "../../../src/preview/code";
 import type { CodeLanguage } from "../../../src/preview/attachments";
+import { expectCurrentDoc, expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:editor-live-preview/Markdown 渲染保真（分隔线 / 围栏代码着色 / 引用内列表）
 // Guards: openspec:editor-live-preview/JSON 键名与值分色
 // Guards: openspec:editor-live-preview/YAML 代码块的键名配色
@@ -565,7 +566,7 @@ async function openWrap(page: Page, editorConfig?: Record<string, unknown>): Pro
   if (editorConfig !== undefined) await patchEditorConfig(page, editorConfig);
   await page.goto("/");
   await page.locator('.ft-row[title="wrap.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("wrap.md");
+  await expectCurrentDoc(page, "wrap.md");
   await configApplied(page);
   await page.waitForTimeout(80);
 }
@@ -907,7 +908,7 @@ async function openWrapMode(page: Page, theme: "light" | "eink", blockWrap: bool
   await page.goto("/");
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme);
   await page.locator('.ft-row[title="wrap.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("wrap.md");
+  await expectCurrentDoc(page, "wrap.md");
   // 正观测：三个代码块（两处围栏 + 引用块内嵌套那处）都已被装饰层发现——`codeBlocksIn` 是
   // 视口有界的，装饰没到位时下面的读数会落到别的元素上，先把它挡掉（REVIEW.md 「读不到当成空」条）。
   await expect(page.locator(".cm-lp-codeblock-slot")).toHaveCount(3);
@@ -1111,7 +1112,7 @@ test("容器不改变纵向节奏；滚到右端不露白底（底板取自 --bg
   //     联合给出；**渲染结果**另有 `wrap-codeblock-scrolled-to-end.png` 这张整页基线钉着
   //     （滚到最右的现场，基线零 diff 即渲染未变）。
   await page.locator('.ft-row[title="wrap.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("wrap.md");
+  await expectCurrentDoc(page, "wrap.md");
   await scrollToLine(page, CODE_NEEDLE);
   const box = await codeContainer(page);
   const underlay = await page.locator(".cm-lp-codeblock-scroll", { hasText: CODE_NEEDLE }).first().evaluate((el) => ({
@@ -1198,7 +1199,7 @@ test("应用级口径（D1）：翻转作用于全部会话，新标签页取当
   });
   await page.goto("/");
   await page.locator('.ft-row[title="wrap.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("wrap.md");
+  await expectCurrentDoc(page, "wrap.md");
   await configApplied(page);
   await page.waitForTimeout(80);
 
@@ -1224,7 +1225,7 @@ test("应用级口径（D1）：翻转作用于全部会话，新标签页取当
   await expect(page.locator(".tab")).toHaveCount(1);
   // ⌘-点击新开标签（change improve-file-open-harness-affordance-nov26 起普通点击会就地替换 A）。
   await page.locator('.ft-row[title="wrap2.md"]').click({ modifiers: ["Meta"] });
-  await expect(page.locator(".modeline-path")).toHaveText("wrap2.md");
+  await expectCurrentDoc(page, "wrap2.md");
   await expect(page.locator(".tab")).toHaveCount(2);
 
   // 新标签页取**当前应用态**（D1：不是配置默认）
@@ -1236,7 +1237,7 @@ test("应用级口径（D1）：翻转作用于全部会话，新标签页取当
   // dirty 不会再被定时器清掉，modeline 因此带「（未保存）」后缀。断言的对象是「切回来的是 A」，
   // 路径段是判据（`wrap2.md` 不含子串 `wrap.md`，区分度不受影响）。
   await page.locator(".tab").first().click();
-  await expect(page.locator(".modeline-path")).toContainText("wrap.md");
+  await expectCurrentDocContains(page, "wrap.md");
   await scrollToLine(page, CODE_NEEDLE);
   expect(await codeWhiteSpace(), "切标签 MUST NOT 改变折行口径").toBe("break-spaces");
 });

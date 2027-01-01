@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:activatable-elements/链接菜单
 // Guards: openspec:keymap-commands/链接菜单命令——link.actions
 // Guards: docs/specs/selector-contract.md#C8 — 打开与关闭不改变阅读位置
@@ -40,7 +41,7 @@ async function open(page: Page): Promise<void> {
   await page.goto("/");
   await page.locator('.ft-row[title="scene.md"]').click();
   await expect(page.locator(".cm-content")).toBeVisible();
-  await expect(page.locator(".modeline-path")).toHaveText("scene.md");
+  await expectCurrentDoc(page, "scene.md");
   await page.waitForTimeout(150);
 }
 

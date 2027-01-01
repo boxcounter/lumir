@@ -49,6 +49,7 @@ import {
 import type { EditContext, TransitionExpectation } from "../../unit/editing-oracle-model";
 import { FIXTURES, buildMatrix } from "../../unit/editor-transition-matrix";
 import type { ContextFixture, MatrixCase, MatrixCell } from "../../unit/editor-transition-matrix";
+import { expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:editor-live-preview/编辑状态迁移矩阵与独立对照模型
 
 const MATRIX = buildMatrix();
@@ -91,7 +92,7 @@ async function openDoc(page: Page, fixture: ContextFixture): Promise<void> {
   await stubTauri(page, vaultWith(fixture.doc));
   await page.goto("/");
   await page.locator(`.ft-row[title="${PATH}"]`).click();
-  await expect(page.locator(".modeline-path")).toContainText(PATH);
+  await expectCurrentDocContains(page, PATH);
   // `__pristine` 必须在 live preview 落地**之后**捕获：modeline 一出现只代表会话装载，
   // mode 扩展（live preview 装饰）可能还在下一拍重配；提前捕获会让每格复位回一个没有
   // 装饰层的 state，装饰在场断言因此恒红（这不是产品缺陷，是适配器抓早了）。
@@ -630,7 +631,7 @@ for (const context of ["plain", "table-cell"] as const) {
     await expect(page.locator(".lumir-qo-input")).toBeFocused();
     await page.locator(".lumir-qo-input").fill(external);
     await page.keyboard.press("Enter");
-    await expect(page.locator(".modeline-path")).toContainText(`external-${context}-`);
+    await expectCurrentDocContains(page, `external-${context}-`);
     await page.locator(".cm-content").evaluate((el) => {
       const view = (el as unknown as { cmTile: { root: { view: { state: unknown } } } }).cmTile.root.view;
       (view as unknown as { __pristine: unknown }).__pristine = view.state;
@@ -664,7 +665,7 @@ test("状态迁移矩阵 / readOnly 混合文档：列表 / 表格 / wikilink �
   await expect(page.locator(".lumir-qo-input")).toBeFocused();
   await page.locator(".lumir-qo-input").fill(external);
   await page.keyboard.press("Enter");
-  await expect(page.locator(".modeline-path")).toContainText("external-mixed-");
+  await expectCurrentDocContains(page, "external-mixed-");
   await page.locator(".cm-content").evaluate((el) => {
     const view = (el as unknown as { cmTile: { root: { view: { state: unknown } } } }).cmTile.root.view;
     (view as unknown as { __pristine: unknown }).__pristine = view.state;

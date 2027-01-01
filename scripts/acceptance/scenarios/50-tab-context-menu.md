@@ -302,8 +302,8 @@ steps:
         ax: { count: { pattern: "关闭 ", exact: 0 } }
       - label: Close All 之后 tabs-long 的标签节点已不在（不留同名残留；名字不锚 D90 后缀，干净残留也判红）
         node: { role: AXRadioButton, name: "tabs-long\\.md", present: false }
-      - label: 回到空态：modeline 无当前文件
-        ax: { has: "无当前文件" }
+      - label: 回到空态：modeline 右段没有「N 行」读数
+        node: { role: AXStaticText, name: '^\d+ 行$', present: false }
       - label: 焦点交给空工作区静态 region（不掉回 body / 正文）
         ax: { focused: { role: "AXGroup", name: "使用小贴士" } }
       - label: 放弃 ≠ 写盘：tabs-b 仍是冲突时写下的那一版（sha256 + mtime 与外部版本基线逐值相同）

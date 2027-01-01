@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:keymap-commands/shift-extend 扩选
 // Guards: openspec:keymap-commands/列表行缩进键与有序编号重排（TAB / SHIFT+TAB）
 // Guards: openspec:harness/composer 竖直移动的同列位口径
@@ -39,7 +40,7 @@ async function openDoc(page: Page, files: Record<string, string>, name: string):
   });
   await page.goto("/");
   await page.locator(`.ft-row[title="${name}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(name);
+  await expectCurrentDoc(page, name);
   await expect(page.locator(".cm-content")).toBeVisible();
 }
 

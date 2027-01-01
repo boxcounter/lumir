@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { test as baseTest } from "@playwright/test";
 import { documentWrites, fireFsEvent, fsMutations, guardPageChannel, stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:first-run-onboarding/首启判定与作用域
 // Guards: openspec:first-run-onboarding/首启工作区初始构成
 // Guards: openspec:multi-tabs/无 Tab 空工作区与 dirty 判定
@@ -328,7 +329,7 @@ pageTest("老用户空 vault：共享 tips 无按钮；vault 右键新建默认 
   await expect.poll(async () => fsMutations(page)).toEqual([{ cmd: "fs_create_file", path: "note.md" }]);
 
   // 新建成功即自动打开；空态覆盖层随之撤下。
-  await expect(page.locator(".modeline-path")).toHaveText("note.md");
+  await expectCurrentDoc(page, "note.md");
   await expect(page.locator(".tab-name")).toHaveText("note.md");
   await expect(surface).toBeHidden();
   // watcher 回响把真实条目收敛进树（桩只让 fixture 世界前进、事件由场景显式发，与

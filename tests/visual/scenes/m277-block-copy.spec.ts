@@ -17,6 +17,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { readFileSync } from "node:fs";
 import { stubTauri, configApplied } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/块级复制触发钮（表格与代码块）
 // Guards: openspec:editor-live-preview/块级复制的内容与反馈
 // Guards: openspec:keymap-commands/块级复制命令——block.copy
@@ -64,7 +65,7 @@ async function openDoc(page: Page, context: { grantPermissions(p: string[]): Pro
   await expect(page.locator(".cm-lp-table")).toHaveCount(1);
   await expect(page.locator(COPY_TRIGGER)).toHaveCount(3);
   await configApplied(page);
-  await expect(page.locator(".modeline-path")).toHaveText(DOC);
+  await expectCurrentDoc(page, DOC);
   await page.waitForTimeout(80);
 }
 

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, dirtyReports, documentWrites, fileText, stubTauri } from "./tauri-stub";
 import { expectScreenshot } from "./expect-screenshot";
+import { expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:editor-live-preview/光标所在纯空白行的空白字符标记
 // Guards: openspec:editor-live-preview/单内核双模式与可编辑性落地
 
@@ -297,7 +298,7 @@ test("只读会话（vault 外 external）：md 与 code 两模式同样显示�
     await expect(page.locator(".lumir-qo-input")).toBeFocused();
     await page.locator(".lumir-qo-input").fill(external);
     await page.keyboard.press("Enter");
-    await expect(page.locator(".modeline-path")).toContainText(path.basename(external));
+    await expectCurrentDocContains(page, path.basename(external));
     await expect.poll(async () =>
       page.locator(".cm-content").evaluate((el) => {
         const view = (el as unknown as { cmTile?: { root?: { view?: { state?: { doc?: { length?: number } } } } } })

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:activatable-elements/链接菜单
 // Guards: openspec:keymap-commands/链接菜单命令——link.actions
 
@@ -42,7 +43,7 @@ async function boot(page: Page): Promise<void> {
   await stubTauri(page, VAULT);
   await page.goto("/");
   await page.locator('.ft-row[title="doc.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("doc.md");
+  await expectCurrentDoc(page, "doc.md");
   await configApplied(page);
   await expect(page.locator(".cm-lp-link").first()).toBeVisible();
 }
@@ -53,7 +54,7 @@ async function openInBothPanes(page: Page): Promise<void> {
   await page.keyboard.press("F2");
   await expect(page.locator(".editor-pane")).toHaveCount(2);
   await page.locator('.ft-row[title="other.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("other.md");
+  await expectCurrentDoc(page, "other.md");
   for (const i of [0, 1]) {
     await expect(page.locator(".editor-pane").nth(i).locator(".cm-lp-link", { hasText: "甲链接" }), "pane " + i + " 应各自渲染一条「甲链接」").toBeVisible();
   }

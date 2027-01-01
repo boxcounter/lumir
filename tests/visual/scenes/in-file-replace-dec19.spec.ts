@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:in-file-search/替换入口与键位
 // Guards: openspec:in-file-search/替换的执行语义
 // Guards: openspec:in-file-search/面板关闭与焦点归还
@@ -18,7 +19,7 @@ async function boot(page: Page, doc = DOC, file = "doc.md"): Promise<void> {
   });
   await page.goto("/");
   await page.locator(`.ft-row[title="${file}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(file);
+  await expectCurrentDoc(page, file);
 }
 
 async function editorDoc(page: Page): Promise<string> {

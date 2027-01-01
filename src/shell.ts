@@ -62,8 +62,6 @@ export interface AppShell {
   modelineCron: HTMLButtonElement;
   /** modeline 容器：它同时是大纲浮层的定位块（见 src/toc.ts 的 mount）。 */
   modeline: HTMLElement;
-  /** modeline 左段的当前文件路径（含 dirty 后缀），由装配层写入。 */
-  modelinePath: HTMLElement;
   /** modeline 的当前位置指示段（M148 大纲入口，内容由 src/toc.ts 维护；无内容时隐藏）。 */
   modelineSection: HTMLButtonElement;
   /** modeline 右段（文本文档的总行数 / 图片读数），由装配层写入。 */
@@ -191,11 +189,11 @@ export function createShell(mount: HTMLElement): AppShell {
   // 读屏名的运行期可重跑写入点（M282 / M285 的口径）：语言切换后重跑，取新语言的文案。
   onRelabel(() => sidebarDivider.setAttribute("aria-label", SIDEBAR_DIVIDER_LABEL()));
 
-  // modeline（M211 新增）：左「文件路径 › 大纲指示段」/ 右「总行数或图片读数 (+ 版本号 + 栏宽 + 行号 + 主题)」。
+  // modeline（M211 新增）：左「大纲指示段」/ 右「总行数或图片读数 (+ 版本号 + 栏宽 + 行号 + 主题)」。
+  // change slim-modeline-path-jan01（Alex 2027-01-01）：左段的文件路径段与它的「（未保存）」后缀
+  // 已删除——当前文件看标签选中态 / 文件树高亮，未保存看标签上的 dirty 点，完整路径在标签的悬停提示里。
   const modeline = document.createElement("footer");
   modeline.className = "modeline";
-  const modelinePath = document.createElement("span");
-  modelinePath.className = "modeline-path";
   // 当前位置指示段（M148）：大纲入口与当前标题路径的落点，隐藏态由 src/toc.ts 维护。
   const modelineSection = document.createElement("button");
   modelineSection.type = "button";
@@ -203,7 +201,7 @@ export function createShell(mount: HTMLElement): AppShell {
   modelineSection.hidden = true;
   const left = document.createElement("div");
   left.className = "modeline-left";
-  left.append(modelinePath, modelineSection);
+  left.append(modelineSection);
   const modelineMeta = document.createElement("span");
   modelineMeta.className = "modeline-meta";
   // 版本号段（M236，D2 备选）：窄窗退让时标题栏版本号的落点，内容与显隐由
@@ -286,7 +284,6 @@ export function createShell(mount: HTMLElement): AppShell {
     modelineContentWidth,
     modelineCron,
     modeline,
-    modelinePath,
     modelineSection,
     modelineMeta,
     modelineVersion,

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:ui-design-system/应用骨架布局
 // Guards: openspec:keymap-commands/行号开关命令（view.toggle-line-numbers）
 // Guards: openspec:content-width/设置与 modeline 调宽入口
@@ -20,7 +21,7 @@ import { stubTauri } from "./tauri-stub";
 
 const DOC = "# Alpha\n\n正文一段。\n\n## Beta\n\n正文二段。";
 
-test("modeline 条带：路径、meta 与各指示控件逐字钉住 + 元素级基线", async ({ page }) => {
+test("modeline 条带：大纲指示段、meta 与各指示控件逐字钉住 + 元素级基线", async ({ page }) => {
   await stubTauri(page, {
     entries: [{ path: "doc.md", kind: "file", size: DOC.length, mtime_ms: 0 }],
     files: { "doc.md": DOC },
@@ -28,8 +29,10 @@ test("modeline 条带：路径、meta 与各指示控件逐字钉住 + 元素级
   await page.goto("/");
   await page.locator('.ft-row[title="doc.md"]').click();
 
-  // 左段：路径 + 大纲指示段（光标落在首个标题上 → 指示段 = 该标题）
-  await expect(page.locator(".modeline-path")).toHaveText("doc.md");
+  // 左段：只有大纲指示段（change slim-modeline-path-jan01 删掉了路径段与段首「›」；光标落在
+  // 首个标题上 → 指示段 = 该标题）。当前文件由选中态标签表达。
+  await expectCurrentDoc(page, "doc.md");
+  await expect(page.locator(".modeline-left")).toHaveText("Alpha");
   await expect(page.locator(".modeline-section")).toHaveText("Alpha");
   // 右段：总行数 + 栏宽入口 + 行号指示钮 + 主题指示钮（语法 / 编码 / 语言钮已删）。
   await expect(page.locator(".modeline-meta")).toHaveText("7 行");

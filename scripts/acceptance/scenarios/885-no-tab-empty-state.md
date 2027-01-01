@@ -46,8 +46,8 @@ steps:
         ax: { not: "/AXButton[^\\n]*新建笔记/" }
       - label: 通用快速打开提示不回流
         ax: { not: "快速打开文件" }
-      - label: modeline 显示无当前文件
-        ax: { has: "无当前文件" }
+      - label: 无当前文件：modeline 右段没有「N 行」读数（不再有「无当前文件」字样）
+        node: { role: AXStaticText, name: '^\d+ 行$', present: false }
       - label: 焦点落在命名静态 region（不是正文 / body / 伪按钮）
         ax: { focused: { role: "AXGroup", name: "使用小贴士" } }
       - shot: 02-空工作区

@@ -16,6 +16,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 
 /** 220 行合成长文：足够把视口用滚轮滚到两屏（1600px）之外，光标仍留在篇首。 */
 const LONG_PATH = "滚动 长文.md";
@@ -32,7 +33,7 @@ async function openLongDoc(page: Page): Promise<void> {
   await stubTauri(page, { ...VAULT, config: { line_numbers: "on" } });
   await page.goto("/");
   await page.locator(`.ft-row[title="${LONG_PATH}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(LONG_PATH);
+  await expectCurrentDoc(page, LONG_PATH);
   await configApplied(page);
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
 }

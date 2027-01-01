@@ -19,7 +19,7 @@ steps:
       - label: 单 pane 没有分隔条（D368 的读屏名只在分栏态出现——这是「在不在分栏」的唯一结构证据）
         ax: { not: "分隔条" }
       - label: modeline 有当前文件
-        ax: { not: "无当前文件" }
+        node: { role: AXStaticText, name: '^\d+ 行$', present: true }
       - label: 一个标签（一个关闭钮）
         ax: { count: { pattern: "关闭 ", exact: 1 } }
 
@@ -30,8 +30,8 @@ steps:
       - shot: 分栏
       - label: 分隔条出现（分栏成立）
         ax: { has: "分隔条" }
-      - label: 新 pane 成为活跃 pane——空 pane 无前台文件 ⇒ modeline 回「无当前文件」（原文案 D207）
-        ax: { has: "无当前文件" }
+      - label: 新 pane 成为活跃 pane——空 pane 无前台文件 ⇒ modeline 右段没有「N 行」读数
+        node: { role: AXStaticText, name: '^\d+ 行$', present: false }
       - label: 空 pane 显示同一组共享 tips
         ax: { has: "使用小贴士" }
       - label: 不再有打开 / 新建按钮
@@ -47,7 +47,7 @@ steps:
     expect:
       - shot: 切回左 pane
       - label: 活跃 pane 换回有文件的那一个（modeline 重新有当前文件）
-        ax: { not: "无当前文件" }
+        node: { role: AXStaticText, name: '^\d+ 行$', present: true }
       - label: 分隔条仍在（切活跃不收起 pane）
         ax: { has: "分隔条" }
 
@@ -56,7 +56,7 @@ steps:
     key: "alt+o"
     expect:
       - label: 又回到空 pane
-        ax: { has: "无当前文件" }
+        node: { role: AXStaticText, name: '^\d+ 行$', present: false }
       - label: 标签数不变
         ax: { count: { pattern: "关闭 ", exact: 1 } }
 
@@ -68,7 +68,7 @@ steps:
       - label: 仍是分栏（分隔条在），且没有第三 pane 的结构
         ax: { has: "分隔条" }
       - label: 活跃 pane 不变（仍是空 pane）
-        ax: { has: "无当前文件" }
+        node: { role: AXStaticText, name: '^\d+ 行$', present: false }
       - label: 标签数不变
         ax: { count: { pattern: "关闭 ", exact: 1 } }
 
@@ -86,8 +86,8 @@ steps:
       - shot: 跨 pane 移动
       - label: 标签总数仍为 1 —— 打开已开文件是移动，不是新开第二个标签
         ax: { count: { pattern: "关闭 ", exact: 1 } }
-      - label: 移动后 tabs-a 成为右 pane 的前台（modeline 不再是「无当前文件」）
-        ax: { not: "无当前文件" }
+      - label: 移动后 tabs-a 成为右 pane 的前台（modeline 右段重新有「N 行」读数）
+        node: { role: AXStaticText, name: '^\d+ 行$', present: true }
       - label: 仍在分栏态
         ax: { has: "分隔条" }
 
@@ -103,7 +103,7 @@ steps:
       - label: 标签仍在（收起是并入，不丢标签）
         ax: { count: { pattern: "关闭 ", exact: 1 } }
       - label: 单 pane 有当前文件
-        ax: { not: "无当前文件" }
+        node: { role: AXStaticText, name: '^\d+ 行$', present: true }
 ---
 # 79-pane-split —— 双栏 pane 容器（change pane-system-split-view，M319 tasks 7.1）
 
@@ -116,7 +116,7 @@ WKWebView + 真实键盘下才成立的事：
 1. **默认键位**：`⌥S` 分栏、`⌥O` 切活跃、`⌥W` 收起——三条经真机键盘注入落地（它们是 M319 的
    键位指配，见 `src/keys.ts` 的 `Alt-KeyS` / `Alt-KeyO` / `Alt-KeyW`）。
 2. **分栏的可见结果**：分隔条出现（`role=separator` + 读屏名 D368）、新 pane 为活跃且空
-   （modeline 读「无当前文件」）、空 pane 显示共享四条 tips，焦点在静态 region；不再有
+   （modeline 右段没有「N 行」读数）、空 pane 显示共享四条 tips，焦点在静态 region；不再有
    D369 水印或 Open / New 按钮，收起后随之离场。
 3. **`pane.other` 往返**：活跃 pane 在两侧之间切换，modeline 跟随活跃 pane 的**前台**换源。
 4. **上限二无操作**：已是双 pane 时 `⌥S` 不产生第三个 pane。
@@ -128,8 +128,9 @@ WKWebView + 真实键盘下才成立的事：
 
 - **在不在分栏**：用 `ax: { has/not: "分隔条" }`——「分隔条」一词只在 D368（分隔条的读屏名）
   里出现，单 pane 时该元素根本不建（`createPaneHandle` 只在非 root pane 分支建它）。
-- **活跃 pane 是谁**：用 modeline 的左段路径（`syncDirtyIndicator`）。空 pane 无前台文件 ⇒
-  读 D207「无当前文件」；有文件 ⇒ 读 vault 相对路径。`⌥O` 往返靠它证「活跃指针真的翻了」。
+- **活跃 pane 是谁**：用 modeline 右段的「N 行」读数（`syncModelineMeta`，只跟随活跃 pane 的前台）。
+  空 pane 无前台文件 ⇒ 没有这个节点；有文件 ⇒ 节点在场。`⌥O` 往返靠它证「活跃指针真的翻了」。
+  （change slim-modeline-path-jan01 之前读的是左段路径与「无当前文件」，二者已删除。）
 - **标签总数**：用「关闭钮读屏名」计数（每个标签恰一个关闭钮，读屏名 `关闭 <文件名>`），
   口径与场景 14 同源。跨 pane 移动的判据是「打开已开文件后总数仍为 1」。
 
@@ -137,7 +138,7 @@ WKWebView + 真实键盘下才成立的事：
 
 - **读不到「哪个 pane 的正文」**：`editor` / `do: open` 的 marker 等待读的都是 AX 快照里
   **第一个** `AXTextArea`（DOM 顺序 = 左 pane 在前）。因此右 pane 的正文**没有可断言的通道**
-  ——「跨 pane 移动后右 pane 里是 tabs-a 的正文」这条只能靠 modeline（前台路径）+ 标签计数
+  ——「跨 pane 移动后右 pane 里是 tabs-a 的正文」这条只能靠 modeline 右段读数（前台在场）+ 标签计数
   间接证，不能直接断正文串。这也是上面那步 `do: open` 故意不给 `marker` 的原因：给了会盯错
   textarea 而恒真超时（假红，且归因指向错的东西）。
 - **键注入落在左 pane**：套件的 `do: type` / `keys` 回读目标同样是第一个 `AXTextArea`，且

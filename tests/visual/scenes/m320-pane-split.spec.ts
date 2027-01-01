@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:pane-layout/pane 容器模型
 // Guards: openspec:pane-layout/pane 命令族——分栏 / 收起 / 切换活跃
 // Guards: openspec:pane-layout/无标签文档 pane 的空工作区
@@ -47,7 +48,7 @@ async function boot(page: Page): Promise<void> {
   await stubTauri(page, VAULT);
   await page.goto("/");
   await page.locator('.ft-row[title="alpha.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("alpha.md");
+  await expectCurrentDoc(page, "alpha.md");
   await configApplied(page);
   await page.waitForTimeout(80);
 }
@@ -130,7 +131,7 @@ test("分栏双 pane：双标签槽 + 分隔条 + 右簇退让（整页 + 标题
   await expect(strips.nth(1).locator(".tab-name")).toHaveText(["beta.md"]);
   await expect(strips.nth(0).locator(".tab-name")).toHaveText(["alpha.md"]);
   await expect(page.locator(".editor-pane").nth(0).locator(".cm-content")).toContainText("Alpha 的第一段");
-  await expect(page.locator(".modeline-path")).toHaveText("beta.md");
+  await expectCurrentDoc(page, "beta.md");
 
   // 整页像素：分栏双文档表面（布局 / 分隔条 / 双栏内容列的回归面）。
   await expectScreenshot(page, "pane-split-two-docs.png");
@@ -175,6 +176,6 @@ test("空右 pane 形态 + 收拢复原单 pane（整页 + 标题栏元素级基
   await expect(page.locator(".titlebar-traffic .titlebar-identity")).toBeVisible();
   await expect(page.locator(".lumir-hp-toggle")).toBeVisible();
   await expect(page.locator(".modeline-version")).toBeHidden();
-  await expect(page.locator(".modeline-path")).toHaveText("alpha.md");
+  await expectCurrentDoc(page, "alpha.md");
   await expect(page.locator(".cm-content")).toContainText("Alpha 的第一段");
 });

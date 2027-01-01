@@ -119,7 +119,7 @@ test.describe("en 面：chrome 与预览装饰的英文列", () => {
     // ① 长驻 chrome（`runRelabels()` 的判据：树头部入口的 title / aria-label 是装载时写死的）
     await expect(page.locator(".ft-vault")).toHaveAttribute("aria-label", /click to see all vaults/);
     await expect(page.locator(".ft-vault")).not.toHaveAttribute("aria-label", /点击查看全部 vault/);
-    // ② modeline 两段（`syncDirtyIndicator` / `syncModelineMeta` 是「文档变化时才写」的派生文本）
+    // ② modeline 右段（`syncModelineMeta` 是「文档变化时才写」的派生文本；左段路径已随 change slim-modeline-path-jan01 删除）
     await expect(page.locator(".modeline-meta")).toHaveText(/\d+ lines$/);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     // ③ 预览装饰（`editor.refreshPreview()` 的判据：widget 文本与 `data-degraded` 属性都要重建）

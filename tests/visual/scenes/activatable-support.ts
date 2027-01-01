@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { configApplied, noteResolves, openedPaths, openedUrls, stubTauri, type VaultFixture } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
 import type { FaceId, Hover, Outcome } from "../../unit/activatable-registry";
+import { expectCurrentDoc, expectCurrentDocContains } from "./current-doc";
 
 export const fixture = (name: string): string => readFileSync(new URL("../fixtures/activatable-census/" + name, import.meta.url), "utf8");
 export const SVG = readFileSync(new URL("../fixtures/markdown-combo/sample.svg", import.meta.url), "utf8");
@@ -88,7 +89,7 @@ export async function openDocument(page: Page, doc: string): Promise<void> {
   await page.goto("/");
   await page.locator('.ft-row[title="' + doc + '"]').click();
   await configApplied(page);
-  await expect(page.locator(".modeline-path")).toHaveText(doc);
+  await expectCurrentDoc(page, doc);
 }
 
 export async function caretAtText(page: Page, needle: string): Promise<void> {
@@ -142,7 +143,7 @@ export const READONLY_DRIVER: FaceDriver = {
     await page.locator(".lumir-qo-input").fill(READONLY_PATH);
     await page.keyboard.press("Enter");
     await expect(page.locator(".lumir-qo")).toBeHidden();
-    await expect(page.locator(".modeline-path")).toContainText("外部文档.md");
+    await expectCurrentDocContains(page, "外部文档.md");
     await expect(page.locator(".cm-lp-link").first()).toBeVisible();
     // 徽章图片异步加载：等到终态 <img> 在场再普查（普查要读它的光标、点它）。
     await expect(page.locator(".cm-lp-image img")).toHaveCount(1);

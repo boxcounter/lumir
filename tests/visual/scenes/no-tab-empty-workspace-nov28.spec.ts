@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { configApplied, documentWrites, fsMutations, stubTauri, type VaultFixture } from "./tauri-stub";
+import { expectCurrentDoc, expectNoCurrentDoc } from "./current-doc";
 // Guards: openspec:multi-tabs/无 Tab 空工作区与 dirty 判定
 // Guards: openspec:pane-layout/无标签文档 pane 的空工作区
 // Guards: openspec:quick-open/空工作区的打开入口与焦点归还
@@ -74,7 +75,7 @@ async function bootDoc(page: Page, path: string, extra: Partial<VaultFixture> = 
   });
   await page.goto("/");
   await page.locator(`.ft-row[title="${path}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(path);
+  await expectCurrentDoc(page, path);
   await configApplied(page);
   await page.waitForTimeout(80);
 }
@@ -164,7 +165,7 @@ test("单 pane：关闭最后标签后只显示共享 tips；无按钮、无通�
   const surface = pane.locator(".pane-empty-workspace");
   await expectWorkspaceTips(surface);
   await expect(surface).toBeFocused();
-  await expect(page.locator(".modeline-path")).toHaveText("No file open");
+  await expectNoCurrentDoc(page);
   await expect(page.locator(".editor-notice")).toBeHidden();
   await expect.poll(() => gutterCountsPerPane(page)).toEqual([0]);
   await expectEditorIsolated(pane);
@@ -229,7 +230,7 @@ test("双 pane：同一 tips 按容量退让；Quick Open 取消回静态 region
   await expect(right.locator(".cm-content")).toContainText("Beta 正文");
   await expect(right.locator(".cm-content")).toBeFocused();
   await expect(left.locator(".cm-content")).toContainText("Alpha 正文");
-  await expect(page.locator(".modeline-path")).toHaveText("b.md");
+  await expectCurrentDoc(page, "b.md");
 });
 
 for (const mode of ["vault", "split"] as const) {
@@ -331,7 +332,7 @@ test("老用户空 vault：右键新建仍走既有链路，tips 不堆新建提
   await expect.poll(async () => fsMutations(page)).toEqual([
     { cmd: "fs_create_file", path: "first-note.md" },
   ]);
-  await expect(page.locator(".modeline-path")).toHaveText("first-note.md");
+  await expectCurrentDoc(page, "first-note.md");
   await expect(surface).toBeHidden();
 
   await page.locator(".tab-close").click();

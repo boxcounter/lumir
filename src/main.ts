@@ -3303,7 +3303,7 @@ async function submitInlineEdit(request: InlineEditRequest): Promise<void> {
     // 改名换的是路径键：历史 entry 同步迁移，Back / Forward 不会打开已不存在的旧路径。
     navHistory.remapAll(editor.sessions(), request.path, renamed);
     tree.endInlineEdit(true);
-    // 表现层一次对齐：modeline 的路径段、标签栏可见文本与 `dataset.path`、树高亮、标签
+    // 表现层一次对齐：modeline 右段读数、标签栏可见文本与 `dataset.path`、树高亮、标签
     // 会话落盘、阅读位置 flush——「当前文档」在装配层的唯一同步点。
     syncActiveDocument();
     return;
@@ -3403,7 +3403,6 @@ function syncActiveDocument({ passiveOverlayClose = false }: DocumentSwitchOptio
   quickOpen.close(!passiveOverlayClose);
   // resolve 的 from 基准不在这里同步：它由 link-follow.ts 的 resolveBase() 活读前台会话
   //（见那边的注释，那份副本曾在装载时序上造成一整批 wikilink 停在 pending）。
-  syncDirtyIndicator();
   syncModelineMeta();
   syncBackendDirty();
   // 指示段与文档同一帧到位（不落在 120ms 节流窗口之后）：见 TocHandle.refresh 的说明。
@@ -5479,19 +5478,6 @@ onMenuCommand((payload) => {
   MENU_COMMANDS[payload]?.();
 }).catch(() => {}); // 无 Tauri 后端（纯浏览器预览）时静默忽略
 
-// dirty 状态反馈（M101 验收修复 + M149 按标签）：toast 会消隐，dirty 期间 modeline 的
-// 路径段旁常驻「未保存」标记。M149 起这个后缀描述的是**前台标签**那一个文档；逐标签的
-// 状态由标签栏自己的 dirty 点承担（见 src/tabs.ts 的 renderTabs），两者同源同义。
-function syncDirtyIndicator(): void {
-  const session = editor.activeSession();
-  const path = session.path;
-  // 定稿口径（index.html:1225）：路径段分隔符写作「 / 」（带空格）。session.path 是
-  // vault 相对路径（不含前导 /），直接全量替换即可。
-  const display = path === undefined ? t("D207") : path.replaceAll("/", " / ");
-  shell.modelinePath.textContent =
-    session.dirty && path !== undefined ? t("D90", { name: display }) : display;
-}
-
 /** modeline 右段总行数 / 图片读数——design §4-2 的实现期结论，口径「**只读派生、
  *  零新状态**」；change slim-chrome-tips-modeline-dec19 起只保留总行数与图片读数（语法与编码、
  *  vault 外只读后缀已删，D208 原地改写为只含行数）：
@@ -5515,7 +5501,7 @@ function syncModelineMeta(): void {
     return;
   }
   // 无打开文件（空工作区，session.path 未定义）时不显示行数（Alex 2026-12-19 裁决）：
-  // 编辑器兜底的 1 行空文档不是「已打开文件的读数」。清空后 modeline 左段仍是 D207「无当前文件」。
+  // 编辑器兜底的 1 行空文档不是「已打开文件的读数」。
   if (session.path === undefined) {
     if (shell.modelineMeta.textContent !== "") shell.modelineMeta.textContent = "";
     return;
@@ -5537,11 +5523,10 @@ function activeImageViewerInfo(session: EditorSession): ImageInfo | null {
   return viewer.info();
 }
 
-// 语言切换后重写 modeline 的两段长驻文本（左段的路径 / 未保存标记、右段的总行数 / 图片读数）：
-// 它们是「文档变化时才写」的派生文本，不随语言自动更新，因此必须有一条能在运行期重跑它们的
+// 语言切换后重写 modeline 右段的长驻文本（总行数 / 图片读数；左段大纲指示段由 src/toc.ts 自管）：
+// 它是「文档变化时才写」的派生文本，不随语言自动更新，因此必须有一条能在运行期重跑它的
 // 路径（design §5.2 的不变量）。同步主题 / 字号等重绘也走这里，避免各自为例外接线。
 onRelabel(() => {
-  syncDirtyIndicator();
   syncModelineMeta();
   // 崩溃备份横幅是长驻文案（两个子条件各有动作）：语言切换后按当前失败集合重取。
   renderRecoveryBanner();
@@ -5593,10 +5578,10 @@ function syncBackendDirty(): void {
 editor.onDirty((dirty) => {
   // 内核在前台会话内容变化、或任何会话被标记为与磁盘同步时回调（见 editor.ts 的
   // updateDirty / setSessionDirty）。两种情形都要重画全部 pane 的标签栏：dirty 点是
-  // 逐标签的（M316：后台 pane 的标签条同样要跟）。
-  syncDirtyIndicator();
+  // 逐标签的（M316：后台 pane 的标签条同样要跟）。未保存的可见表达只有标签的 dirty 点
+  //（change slim-modeline-path-jan01 删掉了 modeline 的「（未保存）」后缀）。
   renderAllTabStrips();
-  // 保存成功（dirty→false）后所有 dirty 表现层必须一致清除：modeline 的标记、
+  // 保存成功（dirty→false）后所有 dirty 表现层必须一致清除：标签 dirty 点、
   // 后端退出守卫镜像，以及 dirty 期间弹出的守卫提示。sticky 提示按设计不自动
   // 消隐，不主动撤下会让「未保存」在保存成功后残留在右下角（桌面验收缺陷）。
   if (!dirty) save.clearGuardToasts();
@@ -5992,9 +5977,9 @@ async function applyVault(
   // vault 都会再走到这里，已撤下即空动作。（`startup` 在文件后段的启动恢复块里声明：模块
   // 求值先于任何装载调用，首次 `applyVault` 一定发生在那之后。）
   startup?.notifyTreeReady();
-  // 表现层一次对齐：modeline 路径回「无当前文件」、标签栏隐藏（空态）、树高亮清空、
+  // 表现层一次对齐：modeline 右段读数清空、标签栏隐藏（空态）、树高亮清空、
   // 大纲指示段收起、后端 dirty 镜像复位。放在 setVault 之后：setVault 重绘整棵树，
-  // 之后再由它把树高亮刷成「无当前文件」。
+  // 之后再由它把树高亮刷成「无当前文件」的状态（无高亮行）。
   syncActiveDocument();
   showEditor(); // 旧 vault 的「暂不支持预览」覆盖层一并撤下
   // harness 面板换会话作用域（M312）：面板的会话状态在后端按 vault 分桶，而面板自己只在挂载时

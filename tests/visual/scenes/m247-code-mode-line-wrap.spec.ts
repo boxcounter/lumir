@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { configApplied, stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/折行口径与配置来源
 // Guards: openspec:editor-live-preview/折行渲染与代码块横滚容器
 // Guards: openspec:editor-live-preview/折行开关的瞬态口径
@@ -51,7 +52,7 @@ async function openFile(
   await stubTauri(page, { entries: ENTRIES, files: FILES, ...(config === undefined ? {} : { config }) });
   await page.goto("/");
   await page.locator(`.ft-row[title="${name}"]`).click();
-  await expect(page.locator(".modeline-path")).toHaveText(name);
+  await expectCurrentDoc(page, name);
   await configApplied(page);
   await page.waitForTimeout(80);
 }
@@ -103,7 +104,7 @@ test("出厂分叉（md 折 / code 不折）：同一份默认配置下两侧口
 
   // md 侧对照：同一份配置下 md 正文行长行照常折行（分叉的另一半）
   await page.locator('.ft-row[title="wrap.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("wrap.md");
+  await expectCurrentDoc(page, "wrap.md");
   const prose = await lineWrap(page, MD_LONG_NEEDLE);
   expect(prose.whiteSpace, "md 模式正文行仍按 line_wrap（默认折行）").toBe("break-spaces");
   expect(
@@ -116,7 +117,7 @@ test("出厂分叉（md 折 / code 不折）：同一份默认配置下两侧口
   // 折行口径 MUST NOT 改写文档（ADR 0003 §3 铁律）
   expect(await readDocument(page)).toBe(MD_SOURCE);
   await page.locator('.ft-row[title="long-line.ts"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("long-line.ts");
+  await expectCurrentDoc(page, "long-line.ts");
   expect(await readDocument(page)).toBe(CODE_SOURCE);
   expect((await lineWrap(page, CODE_LONG_NEEDLE)).whiteSpace, "切回 code 会话仍是出厂口径").toBe("pre");
 });
@@ -135,7 +136,7 @@ test("显式 code_mode_line_wrap=true 则听用户：code 折行，md 侧零变�
 
   // md 侧读的仍是 line_wrap（本键对 md 无可观测效果）
   await page.locator('.ft-row[title="wrap.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("wrap.md");
+  await expectCurrentDoc(page, "wrap.md");
   expect((await lineWrap(page, MD_LONG_NEEDLE)).whiteSpace, "md 侧不受 code 键影响").toBe("break-spaces");
 });
 
@@ -157,7 +158,7 @@ test("view.toggle-line-wrap 在 code 模式翻 code 那一轴，且不动 md 那
   // 轴分离的判别性：切到 md 文档，正文行**仍是折行**——说明刚才那次翻转落在 code 轴上，
   // 没有把 `lineWrap` 一起翻掉（若翻错了轴，这里的 md 正文会变成 pre）。
   await page.locator('.ft-row[title="wrap.md"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("wrap.md");
+  await expectCurrentDoc(page, "wrap.md");
   expect(
     (await lineWrap(page, MD_LONG_NEEDLE)).whiteSpace,
     "code 模式的翻转 MUST NOT 改写 md 那一轴",
@@ -165,7 +166,7 @@ test("view.toggle-line-wrap 在 code 模式翻 code 那一轴，且不动 md 那
 
   // 翻回去：回到 code 会话，再按一次应回到出厂口径（二态、可逆）
   await page.locator('.ft-row[title="long-line.ts"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("long-line.ts");
+  await expectCurrentDoc(page, "long-line.ts");
   await page.keyboard.press("Control+j");
   await page.waitForTimeout(80);
   expect((await lineWrap(page, CODE_LONG_NEEDLE)).whiteSpace).toBe("pre");
