@@ -15,6 +15,10 @@
 - [x] 2.3 新增真机验收场景 1360（`scripts/acceptance/scenarios/1360-harness-at-path-jan01.md`），过套件契约自测；真机跑批由编排方合并后统一做
 - [x] 2.4 新增断言逐条反向必红实测（读数见完工报告）
 
+## 人工步骤
+
+- 无：本 change 的真机项只是新增场景 1360 并过 `--check`，真机跑批由编排方合并后用已批的测试版统一做；2027-01-01 预检读数「已批 0 · 仅某会话 0 · 未批 0 · 未知 0」，无需人点同意
+
 ## 3. AI 入口
 
 - [x] 3.1 更新 `scripts/lumir-skill-capabilities.json` 的 harness 摘要（`@` 只插入 vault 路径文本），重新生成 `lumir` skill 并 `--check`
