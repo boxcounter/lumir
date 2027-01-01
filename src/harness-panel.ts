@@ -6391,7 +6391,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   skillMenuEl.className = "lumir-hp-skill-menu";
   skillMenuEl.hidden = true;
   skillMenuEl.setAttribute("role", "listbox");
-  skillMenuEl.setAttribute("aria-label", t("D978"));
+  // 读屏名（D978）不在构造期写：面板构造时界面语言可能还没就绪、之后也可能被切换。唯一写点在
+  // `applyLabels`（经 `onRelabel` 随语言重跑；REVIEW.md「语言切换后构造期文案不重取」条）。
   composerArea.append(skillMenuEl);
   let skillMenuState: SkillMenuState | null = null;
   let skillCatalog: readonly SkillSummary[] | null = null;
@@ -6733,7 +6734,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const pathMenuList = document.createElement("div");
   pathMenuList.className = "lumir-link-suggest-list";
   pathMenuList.setAttribute("role", "listbox");
-  pathMenuList.setAttribute("aria-label", t("D1580"));
+  // 读屏名（D1580）同 Skill 候选：唯一写点在 `applyLabels`，不在构造期写死。
   pathMenuEl.append(pathMenuList);
   let pathMenuState: PathMentionState | null = null;
   const pathMentionIndex = createPathMentionIndexCache();
@@ -7874,6 +7875,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     composer.setAttribute("aria-label", t("D328"));
     syncExpandButton();
     composerView.contentDOM.setAttribute("aria-label", t("D328"));
+    // 两个 composer 候选 listbox 的读屏名：构造一次、开合复用同一元素，因此必须在这里重取
+    // （真机 2027-01-01：构造期取到 en 列，套件把界面钉成 zh 后 @ 候选仍读 "Select a path to mention"）。
+    skillMenuEl.setAttribute("aria-label", t("D978"));
+    pathMenuList.setAttribute("aria-label", t("D1580"));
+    // 任务控制区的段标题 / 读屏名 / 计数只在 `renderTaskArea` 里取：它在场时随语言重渲一次，
+    // 否则要等下一个事件才换语言。隐藏态下一次出现前必经 `renderTaskArea`，无需在这里重渲。
+    if (!taskArea.hidden) renderTaskArea();
     applyEmptyTips();
     applyChip();
     applySelChip();
@@ -7893,6 +7901,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 重试动作是交互中的 UI（不是历史记录）：可见文字 / 悬停提示 / 读屏名随语言同步重取
     // （change add-harness-turn-retry-nov23 F6）。
     relabelRetryActions();
+    // 消息复制钮是交互中的 UI（与重试 / 撤回钮同口径）：读屏名随语言重取。钮面是图标，只写
+    // aria-label；「已复制」短时反馈是在飞的反馈（与 toast 同口径），不追改。
+    for (const btn of transcript.querySelectorAll<HTMLElement>(".lumir-hp-copy")) {
+      btn.setAttribute("aria-label", t("D379"));
+    }
     // 待决批准项是交互中的 UI（不是历史记录）：随语言重渲按钮与标题，输入框内容保留。
     for (const pending of pendingApprovals.values()) relabelApproval(pending);
     // 撤回钮 / 确认条同属交互中的 UI：读屏名、悬停提示与按钮文字随语言重取。按钮是图标
