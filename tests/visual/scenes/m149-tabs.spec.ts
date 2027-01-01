@@ -441,8 +441,9 @@ test("后台标签的外部修改也自动重载，且不抢前台", async ({ pa
   await externalWrite(page, "alpha.md", "# Alpha 标题\n\n外部改写过的正文。\n");
   await fireFsEvent(page, [{ kind: "modified", path: "alpha.md", entry_kind: "file" }]);
 
-  // 浮条点名 alpha；前台的 beta 不被抢（后台分支只换代它的 state，不碰 view）。
-  await expect(page.locator(".lumir-toast", { hasText: "alpha.md" })).toBeVisible();
+  // 后台标签出现未看改动圈（change add-external-change-marks-jan01：改动标记替代这一路的「已自动重载」浮条）；
+  // 前台的 beta 不被抢（后台分支只换代它的 state，不碰 view）。
+  await expect(page.locator(".tab[data-path='alpha.md'] .tab-unseen")).toHaveCount(1);
   await expect(content).toContainText("Beta 的第一段");
 
   // 切回 alpha：看到的是磁盘上的新内容——后台分支确实重载了它。

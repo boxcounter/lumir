@@ -238,7 +238,7 @@ for (const theme of ["light", "dark", "eink"] as const) {
     expect(m.ring).not.toBeNull();
     expect([Math.round(m.ring!.w), Math.round(m.ring!.h)]).toEqual([8, 8]);
     const ringColor = theme === "light" ? "rgb(58, 95, 205)" : theme === "dark" ? "rgb(139, 163, 239)" : "rgb(0, 0, 0)";
-    expect(m.ring!.shadow, "1.6px 描边（inset 阴影画出，不被设备像素吸附）").toBe(`${ringColor} 0px 0px 0px 1.6px inset`);
+    expect(m.ring!.shadow, "1.5px 描边（inset 阴影画出；非 eink 不声明 1.4 / 1.6px 亚像素线宽，eink 规则⑧）").toBe(`${ringColor} 0px 0px 0px 1.5px inset`);
     expect(m.ring!.bg).toBe("rgba(0, 0, 0, 0)");
     expect(m.ring!.radius).toBe("50%");
     expect(m.ringLabel).toBe("design.md（有未看的改动）");

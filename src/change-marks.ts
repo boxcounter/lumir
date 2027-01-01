@@ -208,7 +208,8 @@ function deletedLines(doc: Text, from: number, to: number, changes: readonly (re
       if (e > s) strong.push([s - line.from, e - line.from]);
     }
     // 整行都变了就不再加深：加深只表达「一行里改了哪几个字」（spec「行内改动」）。
-    const whole = strong.length === 1 && strong[0][0] === 0 && strong[0][1] >= line.text.length;
+    const bodyStart = /^\s*(?:[-*+]|\d+[.)]|>)\s+/.exec(line.text)?.[0].length ?? 0;
+    const whole = strong.length === 1 && strong[0][0] <= bodyStart && strong[0][1] >= line.text.length;
     lines.push({ text: line.text, strong: whole ? [] : strong });
   }
   return lines;
@@ -272,8 +273,9 @@ function buildDecorations(
           const to = Math.min(e, line.to);
           if (to > from) parts.push([from, to]);
         }
-        // 整行都是新字就不再加深（同 deletedLines）。
-        const whole = parts.length === 1 && parts[0][0] <= line.from && parts[0][1] >= line.to;
+        // 整行（行首的列表 / 引用记号之后）都是新字就不再加深（同 deletedLines）：加深只表达「一行里改了哪几个字」。
+        const bodyStart = line.from + (/^\s*(?:[-*+]|\d+[.)]|>)\s+/.exec(line.text)?.[0].length ?? 0);
+        const whole = parts.length === 1 && parts[0][0] <= bodyStart && parts[0][1] >= line.to;
         if (!whole) for (const [from, to] of parts) decos.push(insertStrong.range(from, to));
       }
     }
@@ -353,15 +355,24 @@ function bandMarkers(view: EditorView, focusOnly: boolean): LayerMarker[] {
     markers.push(new RectangleMarker(cls, left, top, width, bottom - top));
   }
   if (!focusOnly) return markers;
-  if (value.focus === null) return [];
+  // 整块标记的左边线画在文字之上的层（它在 8px 外扩的留白里，不压字）：底色层在代码块底色之下看不见
+  // （代码块底色是不透明的块面），左边线保证整块标记在任何块面上都可见（design §4「块左边线 + 底色」）。
+  const bars: LayerMarker[] = [];
+  for (const band of value.bands) {
+    if (band.kind !== "block" || band.to < vFrom || band.from > vTo) continue;
+    const top = view.lineBlockAt(band.from).top + view.documentTop - base.top;
+    const bottom = view.lineBlockAt(band.to).bottom + view.documentTop - base.top;
+    bars.push(new RectangleMarker("lumir-chg-block-bar", left, top, 3, bottom - top));
+  }
+  if (value.focus === null) return bars;
   const deleted = view.contentDOM.querySelector(".lumir-chg-del-block.lumir-chg-focus");
   if (deleted !== null) {
     const rect = deleted.getBoundingClientRect();
     focusTop = Math.min(focusTop, rect.top - base.top);
     focusBottom = Math.max(focusBottom, rect.bottom - base.top);
   }
-  if (!Number.isFinite(focusTop)) return [];
-  return [new RectangleMarker("lumir-chg-focus-ring", left, focusTop, width, focusBottom - focusTop)];
+  if (!Number.isFinite(focusTop)) return bars;
+  return [...bars, new RectangleMarker("lumir-chg-focus-ring", left, focusTop, width, focusBottom - focusTop)];
 }
 
 function bandsChanged(update: ViewUpdate): boolean {
@@ -413,8 +424,11 @@ export const changeMarksField = StateField.define<ChangeMarksValue>({
   },
   provide: (field) => [
     EditorView.decorations.from(field, (value) => value.decorations),
-    changeBandLayer,
-    changeFocusLayer,
+    // 两个 layer 排在层序**最末**（Prec.lowest）：CM 按层序给 z-index（`-1 - pos` / `150 - pos`），排在选区层之前会把
+    // 选区层从 -2 挤到 -3，落到代码块底色伪元素（-3 / -4，src/style.css 的 M288 说明）之下——选区在代码块里看不见
+    // （m288 / m291 场景实测判红）。排最末后选区层不动，底色层在更低处。
+    Prec.lowest(changeBandLayer),
+    Prec.lowest(changeFocusLayer),
     Prec.highest(EditorView.editable.computeN([field], (s) => (s.field(field).baseline !== null ? [false] : []))),
     Prec.highest(EditorState.readOnly.computeN([field], (s) => (s.field(field).baseline !== null ? [true] : []))),
     Prec.highest(

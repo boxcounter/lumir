@@ -4606,6 +4606,8 @@ body {
 /* 正文标记（design §7.2）：新加行与整块的底色画在 CM 的底层 layer（文字与选区之下），行盒本身不加背景、
    不改几何；layer 的矩形已左右外扩 8px（src/change-marks.ts 的 BAND_OUTSET）。 */
 .lumir-chg-layer .lumir-chg-band { border-radius: var(--r4); }
+.lumir-chg-focus-layer .lumir-chg-block-bar { background: var(--ok); border-radius: 2px; pointer-events: none; }
+:root[data-theme="eink"] .lumir-chg-focus-layer .lumir-chg-block-bar { background: #000000; border-radius: 0; width: 4px !important; }
 .lumir-chg-layer .lumir-chg-band-ins,
 .lumir-chg-layer .lumir-chg-band-block { background: var(--ok-tint); }
 .cm-line .lumir-chg-ins-strong { background: var(--diff-ins-strong); border-radius: 2px; }
@@ -4673,8 +4675,9 @@ body {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  /* 1.6px 描边用 inset 阴影画：border 宽度会被吸附到设备像素（1x 屏上 1.6px 读成 1px）。 */
-  box-shadow: inset 0 0 0 1.6px var(--accent);
+  /* 描边 1.5px（design §7.4 写的是 1.6px）：非 eink 主题不声明 1.4 / 1.6px 这类亚像素线宽（eink 规则⑧，
+     restyle-eink 场景判红），1.5px 在 2x 屏上恰是 3 个设备像素。用 inset 阴影画：border 宽度会被吸附到设备像素。 */
+  box-shadow: inset 0 0 0 1.5px var(--accent);
   background: transparent;
 }
 /* 收缩下限（multi-tabs delta）：每叠加一枚圈 +13px（8 + gap 5）。圈只出现在干净的非前台标签上。 */

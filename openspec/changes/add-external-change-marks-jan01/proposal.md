@@ -66,7 +66,7 @@ harness 的批准卡和工具卡里有 diff，但那只覆盖 harness 自己的�
 
 ## Impact
 
-- 影响的 specs：新增 `external-change-marks`；`multi-tabs` 1 条 MODIFIED。
+- 影响的 specs：新增 `external-change-marks`；`multi-tabs` 1 条 MODIFIED；`ui-design-system` 的「应用骨架布局」1 条 MODIFIED（实现期补：modeline 右段多一段改动处数，原条款逐项列出右段成员）。
 - 影响的代码 / 系统：外部重载路径（`src/save-controller.ts`）、编辑器装饰层（md 与 code 两种模式）、标签条、
   modeline、命令表与键位面板、文案表、design tokens（新增两档改动强调色）。新依赖 `@codemirror/merge`
   （CodeMirror 官方包，MIT）：只用它的公开 API，符合 ADR 0002 的「官方发布版与公开扩展 API」条。

@@ -204,6 +204,8 @@ test("modeline：无语言钮、meta 只显示总行数；右段顺序固定；5
   // → content-width → line-numbers → theme。
   const childClasses = await page.locator(".modeline-right > *").evaluateAll((nodes) => nodes.map((node) => node.className));
   expect(childClasses).toEqual([
+    // change add-external-change-marks-jan01：改动处数段常驻 DOM、无标记时 hidden（不进下面的在场项）。
+    "modeline-changes",
     "modeline-meta",
     "modeline-version",
     "modeline-cron",
