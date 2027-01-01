@@ -7,6 +7,7 @@
   "cron": "定时任务：到点唤起无人值守的 AI 运行（每天一次，或用 every_hours 每 N 小时一次）。触发：cron_task_create / list / remove / pause；任务有 name 与暂停态",
   "diagnostics": "关键事件写按日滚动的 JSONL 诊断日志（log.level）。触发：自动",
   "editor-live-preview": "md 实时预览 + 可编辑，光标触及处显露源码；其它文件 code 模式。触发：打开文件",
+  "external-change-marks": "打开中的文件被外部程序或 vault_patch 改动后，正文标出与用户上次看到那一版的差异；有标记时只读，用户点「看过了」才清除（模型不能代点）。触发：自动；命令 document.change-prev / change-next / changes-seen",
   "file-tree": "左栏文件树：全类型、折叠、点击打开、自动刷新；打开 / 切换文件时自动展开并滚到当前文件（含被忽略的目录）。触发：点击；⌘B 收起 / 展开",
   "first-run-onboarding": "首次启动的引导：添加 vault、tips。触发：首次启动",
   "frontmatter-properties": "YAML frontmatter 渲染成属性表 / 标签。触发：打开含 frontmatter 的 md",

@@ -54,9 +54,10 @@
 
 ## 6. AI 入口
 
-- [ ] 6.1 `scripts/lumir-skill-capabilities.json` 加 `external-change-marks` 行；`node scripts/gen-lumir-skill.mjs`
+- [x] 6.1 `scripts/lumir-skill-capabilities.json` 加 `external-change-marks` 行；`node scripts/gen-lumir-skill.mjs`
       重新生成并 `--check` 通过。模型不能代点「看过了」，只能回答它是什么。
-      部分完成：三条命令已随键位表进 `lumir` skill 的 `references/keys.md`（重新生成，`--check` PASS）。能力索引行加不进去——生成器只认 `openspec/specs/**` 里已有的 capability，`external-change-marks` 归档前不存在，加了即报「指向不存在的 capability」。归档后再补：「打开中的文件被外部程序或 vault_patch 改动后，正文标出与用户上次看到那一版的差异；有标记时只读，用户点「看过了」才清除（模型不能代点）。触发：自动；命令 document.change-prev / change-next / changes-seen」。
+      归档时补齐：能力索引行已加进 `scripts/lumir-skill-capabilities.json`，`gen-lumir-skill --check: PASS`。
+      此前：三条命令已随键位表进 `lumir` skill 的 `references/keys.md`（重新生成，`--check` PASS）。能力索引行加不进去——生成器只认 `openspec/specs/**` 里已有的 capability，`external-change-marks` 归档前不存在，加了即报「指向不存在的 capability」。归档后再补：「打开中的文件被外部程序或 vault_patch 改动后，正文标出与用户上次看到那一版的差异；有标记时只读，用户点「看过了」才清除（模型不能代点）。触发：自动；命令 document.change-prev / change-next / changes-seen」。
 
 ## 7. 验证与归档前检查
 
@@ -66,7 +67,7 @@
 - [x] 7.3 新增 / 修改的断言逐条做**反向必红**实测（如关掉有标记时的只读、把删除 widget 放进文档、
       把 eink 的 `+` / `−` 去掉），实测判红，恢复后判绿；两次读数记进证据。
       读数见 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/mutation/`（单测层 A/C/D 与视觉层三条，各自变异红、恢复绿，详见下方「反向必红读数」）。
-- [ ] 7.4 归档时给新 spec 补 `## Purpose`（归档期执行；本 change 排在 slim-modeline-path-jan01 → fix-titlebar-slot-align-jan01 之后，见 proposal Impact）。
+- [x] 7.4 归档时给新 spec 补 `## Purpose`（归档期执行；本 change 排在 slim-modeline-path-jan01 → fix-titlebar-slot-align-jan01 之后，见 proposal Impact）。
 - [x] 7.5 节点 2 记录按 `proposal.md` 的五态表填写。
 
 ## 人工步骤
