@@ -8,7 +8,7 @@
       frontmatter 盒前后插删除 widget，看几何与光标；结论写进 design §4（用它，或只用 `presentableDiff` 自出装饰）。
       结论：不共存（删除 widget 拆散表格 grid），只用 `Chunk.build` 自出装饰；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/probe/`。
 - [x] 1.2 重载后比较耗时与有标记时滚动 / 光标移动帧耗时：1MB 与 512 KiB fixture 各测一次，定上限初值（design §3）。
-      读数：差异 512 KiB 中位 29.8ms / 1MB 93ms；有标记帧 p95 9.9ms（512 KiB）；上限维持 512 KiB。1MB 帧读数未取得（headless 装载超时）。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/perf/`。
+      读数：差异 512 KiB 中位 29.8ms / 1MB 93ms；有标记帧（恰好 512 KiB）p50 8.3ms、p95 10.2ms、最大 15.9ms；上限维持 512 KiB。1MB 帧读数未取得（headless 装载超时）。最坏值（约 200ms 比较超时 + 约 50ms 补解析）写进 design §3。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/perf/`。
 
 ## 2. 基准
 
@@ -83,3 +83,25 @@
 | 删除行文字漏进文档（重载时把基准拼进文档） | 视觉场景「复制与搜索」 | 1 failed（B8iVBpxY → CtVktEMX） | 恢复 B8iVBpxY |
 
 第一次「删除行进文档」变异写错（只给删除行加了 contenteditable，不改文档），场景照绿——变异本身无效，读数作废后按上表重做。
+
+## 8. 评审 r1 返修（报告 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-external-change-marks-jan01/review.md`）
+
+- [x] 8.1 F1：rebase 到 origin/master `b1b74972`，解 4 处冲突（文案-Copy.md 沿革两行并存、COVERAGE.md 重新生成、m133 键位计数按合并后实测 47、save-recovery 保留 master 的 `expectActiveDirty`）；新场景改用 `expectCurrentDoc`（tests/visual/scenes/current-doc.ts），不再读 `.modeline-path`。
+- [x] 8.2 F2：ui-design-system「应用骨架布局」delta 以 fix-titlebar-slot-align-jan01 的同名块（它已叠了 slim-modeline-path-jan01）为基线整条重写，只加「N 处改动」一句与一条场景；proposal Impact 写明链序 slim-modeline-path-jan01 → fix-titlebar-slot-align-jan01 → 本 change。两份在途 proposal 都没写链序，序由 delta 基线判定：titlebar 的块已含 slim 的正文。archive-check PASS。
+- [x] 8.3 F3：有标记时图片粘贴在落盘前拒收（paste 处理器判 `hasChangeBaseline` + `pasteImage` 写盘前判 `view.state.readOnly`）；只读提示由 contentDOM 的 paste 探针给（同一句、每段一次）。视觉场景「图片粘贴不落盘」断言 `fs_write_attachment` 0 次、看过了后 1 次。
+- [x] 8.4 F4：恢复备份先 `clearChangeMarks` 再写入；写入没落地就不改 CAS 基准、不报「已恢复」，改报 D1548。单测两条（recovery-ownership.test.ts 末尾）。
+- [x] 8.5 F5：整行判定改为纯函数 `wholeLineChange`——改动之外只剩标点 / 空白 / 列表记号 / 有序编号就算整行、不加深；属性单测（逐字留一个 ⇒ 行内）+ 接线单测；三主题基线重截，并排图在 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/visual/side-by-side-*.png`。
+- [x] 8.6 F6：spec 与 design §7.4 的圈描边改为 1.5px，理由（eink 规则⑧）写进两处。
+- [x] 8.7 F8：跳转只换焦点时复用已算好的整块区域（`ChangeMarksValue.regions`），不重走语法树与公式扫描；恰好 512 KiB 下「下一处」一次点击同步 p50 2.4ms、最大 3.3ms。
+- [x] 8.8 F9：视觉场景补 DOM 层的拖入（文档不变）与文件内替换钮禁用态两条；图片粘贴见 8.3。
+- [x] 8.9 F7（能做的部分）：design §3 写明最坏值；恰好 512 KiB（UTF-8 524288 字节）帧读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/perf/frames-512KiB-exact.json`。`gate.sh all` 与合同口径 keypress-to-paint 读数见 7.2 / 4.4 的更新。
+
+### 返修的反向必红读数
+
+| 变异 | 判据 | 变异后 | 恢复后 |
+|---|---|---|---|
+| 恢复备份不清标记、不核写入（F4） | recovery-ownership.test.ts 两条 | 28 pass / 2 fail | 30 / 0 |
+| 整行判定退回「区间盖到行尾」旧规则（F5） | change-marks.test.ts 两条 | 7 / 2 | 9 / 0 |
+| 去掉图片粘贴的两道只读门（F3） | 视觉场景「图片粘贴不落盘」 | 1 failed：`fs_write_attachment` 调了 1 次（主包 Ci8s-OFB → BV8EIUsS） | 恢复 Ci8s-OFB，全绿 |
+
+第一次 F3 变异作废：替换模式误中第 1697 行另一处 `view.state.readOnly`，`pasteImage` 里那道门没动，场景照绿；再上一次变异编译失败，`mutation-check.sh` 中止（退出码 2）。两次都不计，按上表重做。
