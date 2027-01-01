@@ -3839,6 +3839,17 @@ const COPY_TABLE = {
   D1553: { zh: "仍有两份未处理的恢复内容。请先处理备份，当前修改尚未备份。", en: "Two recovery copies are pending. Resolve a backup first. Current changes are not backed up." },
   D1554: { zh: "发现未保存的崩溃备份：{path}（较早）", en: "Unsaved crash backup found: {path} (older)" },
   D1555: { zh: "发现未保存的崩溃备份：{path}（较新）", en: "Unsaved crash backup found: {path} (newer)" },
+  // change add-external-change-marks-jan01：外部改动标记的改动条 / 只读提示 / 标签后缀 / 三条命令标签。
+  D1556: { zh: "{n} 处改动", en: "{n} changes", enOne: "{n} change" },
+  D1557: { zh: "对比的是你上次看到的那一版", en: "Compared with the version you last saw" },
+  D1558: { zh: "上一处", en: "Previous" },
+  D1559: { zh: "下一处", en: "Next" },
+  D1560: { zh: "看过了", en: "Mark as seen" },
+  D1561: { zh: "有改动标记时只读，点「看过了」后再改", en: "Read-only while changes are marked. Click \"Mark as seen\" to edit" },
+  D1562: { zh: "（有未看的改动）", en: "(unseen changes)" },
+  D1563: { zh: "上一处改动", en: "Previous change" },
+  D1564: { zh: "下一处改动", en: "Next change" },
+  D1565: { zh: "看过了（清除改动标记）", en: "Mark changes as seen" },
 
 } satisfies Record<string, CopyEntry>;
 

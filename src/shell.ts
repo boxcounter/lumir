@@ -69,6 +69,8 @@ export interface AppShell {
   modelineSection: HTMLButtonElement;
   /** modeline 右段（文本文档的总行数 / 图片读数），由装配层写入。 */
   modelineMeta: HTMLElement;
+  /** 外部改动标记的处数段（change add-external-change-marks-jan01）。 */
+  modelineChanges: HTMLElement;
   /** modeline 右段的版本号段（M236，D2 备选）：窄窗（<640px）时标题栏退下来的版本号落这里；
    *  常态 hidden。与 modelineMeta 是两个独立元素、各有写入者，MUST NOT 合写。 */
   modelineVersion: HTMLElement;
@@ -266,9 +268,14 @@ export function createShell(mount: HTMLElement): AppShell {
   modelineTheme.type = "button";
   modelineTheme.className = "modeline-theme";
   modelineTheme.hidden = true;
+  // 外部改动标记的处数（change add-external-change-marks-jan01 design §7.4）：右段最前、字色 --accent；
+  // 文案与显隐由 src/main.ts 的 syncModelineChanges 写，初始隐藏。
+  const modelineChanges = document.createElement("span");
+  modelineChanges.className = "modeline-changes";
+  modelineChanges.hidden = true;
   const right = document.createElement("div");
   right.className = "modeline-right";
-  right.append(modelineMeta, modelineVersion, modelineCron, modelineContentWidth, modelineLineNumbers, modelineTheme);
+  right.append(modelineChanges, modelineMeta, modelineVersion, modelineCron, modelineContentWidth, modelineLineNumbers, modelineTheme);
   modeline.append(left, right);
 
   root.append(titlebar, fileTree, sidebarDivider, editor, modeline);
@@ -290,6 +297,7 @@ export function createShell(mount: HTMLElement): AppShell {
     modeline,
     modelineSection,
     modelineMeta,
+    modelineChanges,
     modelineVersion,
     modelineLineNumbers,
     modelineTheme,

@@ -425,6 +425,11 @@ export const NON_TAB_GLOBAL_COMMAND_IDS = [
   // 与验收通道调用。**默认不绑键**（登记进 KEYLESS_COMMAND_IDS）——菜单是它的鼠标入口，
   // 键盘入口由用户在 [keys] 里自绑；⌘S 仍只保存前台文档。
   "document.save-all",
+  // change add-external-change-marks-jan01：外部改动标记的上一处 / 下一处 / 看过了。作用域 global（焦点在改动条
+  // 按钮或文件树时也要能按），**默认不绑键**（节点 1 P2），登记进 KEYLESS_COMMAND_IDS。
+  "document.change-prev",
+  "document.change-next",
+  "document.changes-seen",
   // M144：`wikilink.follow` → `link.follow`——命令现在跟随光标/点击处的**链接**，
   // 外链交给系统浏览器、wikilink 走既有跳转链路。名字不再只覆盖 wikilink。
   "link.follow",
@@ -622,6 +627,11 @@ export const KEYLESS_COMMAND_IDS: readonly string[] = [
   // 保存；⌘⇧S 在不同应用里语义分歧，且菜单键等价会截走 webview 的键位分发——M131 / M149 /
   // M627 同一机制）。鼠标入口是 File → Save All（lib.rs 的自定义菜单项）。
   "document.save-all",
+  // change add-external-change-marks-jan01（节点 1 P2）：外部改动标记的三条命令默认不绑键——鼠标入口是改动条
+  // 的三个按钮，用户按需经 [keys] 绑定。将来给默认键须补三条独立来源的零冲突核对。
+  "document.change-prev",
+  "document.change-next",
+  "document.changes-seen",
 ];
 
 export type EditorCommandId = (typeof EDITOR_COMMAND_IDS)[number];
