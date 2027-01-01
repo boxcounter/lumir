@@ -262,6 +262,27 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     ],
   },
 
+  {
+    // composer 的 `@` 路径候选（change add-harness-at-path-jan01）：层在 harness-panel.ts 登记，
+    // 游标 / 导航键判定在 path-mention.ts（经 popup-nav 的共用 helper）。
+    id: "harness-path-mention",
+    module: "src/path-mention.ts",
+    kind: "candidate",
+    owner: "harness",
+    markers: ["moveCursor(", "popupNavIntent("],
+    enter: "insert the selected vault path as text",
+    cursorInit: "first",
+    focusReturn: "focus never leaves the composer",
+    hint: { mode: "exempt", reason: CANDIDATE_EXEMPT },
+    exceptions: [
+      {
+        id: "candidate-no-items",
+        reason: "without matching paths the popup is not shown, so ⌃N / ⌃P go back to the composer rendered-line move and Enter / Tab keep their own meaning; focus never enters the popup",
+        test: MATRIX,
+      },
+    ],
+  },
+
   // ── 非列表类 ───────────────────────────────────────────────
   { id: "search", module: "src/search.ts", kind: "non-list", owner: "editor", focusReturn: "the editor", exceptions: [TAB_MODAL_EXCEPTION] },
   { id: "goto-line", module: "src/goto-line.ts", kind: "non-list", owner: "editor", focusReturn: "the editor", exceptions: [] },

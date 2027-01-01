@@ -17,7 +17,8 @@ import type { FsChange } from "../../src/bindings/FsChange.ts";
 import type { FsChangeKind } from "../../src/bindings/FsChangeKind.ts";
 import type { FsEntry } from "../../src/bindings/FsEntry.ts";
 import type { FsEntryKind } from "../../src/bindings/FsEntryKind.ts";
-import { createFileTree, patchAttachmentPaths } from "../../src/tree.ts";
+import { createFileTree, patchAttachmentPaths, patchFileIndex } from "../../src/tree.ts";
+import { createPathMentionIndexCache } from "../../src/path-mention.ts";
 import type { FileTree, FileTreeCallbacks } from "../../src/tree.ts";
 
 // ---------------------------------------------------------------------------
@@ -471,4 +472,59 @@ test("附件索引增量：惰性条目的 created 与 modified 都不进索引�
   );
   const gone = patchAttachmentPaths(["HANDOFF.md"], change("deleted", "HANDOFF.md", null, true));
   assert.deepEqual(gone, [], "deleted 不消费 lazy：索引里有就一定要摘掉（幂等）");
+});
+
+// ---------------------------------------------------------------------------
+// @ 路径候选的缓存版本号（change add-harness-at-path-jan01 评审 r2 P3-2）：只有条目集合变化才推进；
+// 内容修改（自动保存、agent 写文件发的 modified）不推进，索引缓存因此被复用、不反复重建。
+// ---------------------------------------------------------------------------
+
+test("内容修改不推进版本号，缓存被复用；增删与类型变化才推进", () => {
+  const r = rig([entry("notes", "dir"), entry("notes/a.md", "file"), entry("b.md", "file")]);
+  let files = ["notes/a.md", "b.md"];
+  let fileVersion = 1;
+  let loads = 0;
+  const handle = () => ({
+    key: `${fileVersion}:${r.tree.modelVersion()}`,
+    load: () => {
+      loads += 1;
+      return { files, dirs: r.tree.dirPaths() };
+    },
+  });
+  const apply = (batch: FsChange[]) => {
+    r.tree.applyChanges(batch);
+    const patched = patchFileIndex(files, batch);
+    files = patched.paths;
+    if (patched.changed) fileVersion += 1;
+  };
+  const cache = createPathMentionIndexCache();
+  cache.query(handle(), "a");
+  assert.equal(loads, 1);
+  const keyBefore = handle().key;
+
+  apply([change("modified", "notes/a.md", "file"), change("modified", "b.md", "file"), change("modified", "notes", "dir")]);
+  assert.equal(handle().key, keyBefore, "只有 modified 的批次：两个版本号都不变");
+  cache.query(handle(), "a");
+  assert.equal(loads, 1, "内容修改后缓存被复用，不重建索引");
+
+  apply([change("created", "notes/c.md", "file")]);
+  assert.notEqual(handle().key, keyBefore, "新建文件：版本号推进");
+  assert.deepEqual(cache.query(handle(), "c.md").map((i) => i.label), ["notes/c.md"]);
+  assert.equal(loads, 2);
+
+  const keyAfterCreate = handle().key;
+  apply([change("deleted", "b.md", null)]);
+  assert.notEqual(handle().key, keyAfterCreate, "删除：版本号推进");
+
+  const keyAfterDelete = handle().key;
+  apply([change("modified", "notes/c.md", "dir")]);
+  assert.notEqual(handle().key, keyAfterDelete, "类型变化（文件 → 目录）：树版本号推进");
+});
+
+test("patchFileIndex：created 新条目与 deleted 改变集合；modified 与幂等重放不改", () => {
+  assert.equal(patchFileIndex(["a.md"], [change("modified", "a.md", "file")]).changed, false);
+  assert.equal(patchFileIndex(["a.md"], [change("created", "a.md", "file")]).changed, false, "重放已存在的 created 不算变化");
+  assert.equal(patchFileIndex(["a.md"], [change("created", "b.md", "file")]).changed, true);
+  assert.equal(patchFileIndex(["a.md"], [change("deleted", "a.md", null)]).changed, true);
+  assert.equal(patchFileIndex(["a.md"], [change("created", "x.md", "file", true)]).changed, false, "惰性文件不进索引");
 });

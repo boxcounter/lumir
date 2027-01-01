@@ -384,6 +384,20 @@ export const OPENERS: Record<string, Opener> = {
     returnsFocus: (page) => activeIs(page, ".lumir-hp-composer"),
   },
 
+  "harness-path-mention": {
+    root: ".lumir-hp-path-menu",
+    items: ".lumir-hp-path-menu [role=option]",
+    prepare: async (page) => {
+      await boot(page, { harness: true });
+      await openHarness(page);
+    },
+    open: async (page) => {
+      await page.keyboard.type("@a");
+      await page.locator(".lumir-hp-path-menu").waitFor({ state: "visible" });
+    },
+    returnsFocus: (page) => activeIs(page, ".lumir-hp-composer"),
+  },
+
   // ── 非列表类 ──────────────────────────────────────────────
   search: {
     root: ".cm-search, .lumir-search",

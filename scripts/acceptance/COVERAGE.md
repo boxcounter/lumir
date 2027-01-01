@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：442
-- 验收项（不同 item 编号）：371
-- 分档：core 39 / full 381 / bundle 10 / evidence 12（full 批 = 全部 442 个，含其余各档）
+- 场景：443
+- 验收项（不同 item 编号）：372
+- 分档：core 39 / full 382 / bundle 10 / evidence 12（full 批 = 全部 443 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -385,6 +385,7 @@
 | 1347 | `1347-cron-script-write-outside-vault` | 脚本越界写入 vault 之外：失败行只显示「目标 vault 之外」，状态与界面都没有绝对路径（tasks 7.1） | full |
 | 1348 | `1348-cron-script-write-protect-visible` | 脚本目录写保护：agent 写类工具改不了 .lumir/scripts/（policy_file_protected），读与 vault_list 照常可见（tasks 7.1 / 7.3 / 2.4 / 2.5） | full |
 | 1355 | `1355-titlebar-slot-align` | 大窗口下 harness 段与分隔条对齐：近乎全屏、侧栏收起与展开三态截图 | full |
+| 1360 | `1360-harness-at-path-jan01` | harness composer 的 @ 路径提及：键入 @ 弹出 vault 文件与目录候选，接受只插入路径文本（change add-harness-at-path-jan01） | full |
 | 1370 | `1370-harness-new-session-key` | ⌘⇧N 新建 harness 会话：pane 未开先开、旧对话清空、焦点进 composer；默认不再切行号 | full |
 | 1375 | `1375-gutter-menu-mark` | 行号 gutter 复制菜单开着时作用行换底色，Esc 关闭后恢复（code 模式，像素异色 / 同色） | full |
 | 1380 | `1380-quote-disabled-external` | vault 外只读文件选中文字 → 摘录钮照样浮现但禁用（悬停与读屏名说明原因），点击不生成卡片、不开面板 | full |

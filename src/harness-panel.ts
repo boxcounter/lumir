@@ -194,6 +194,16 @@ import type { SnapshotActivation, SnapshotGesture, SnapshotHost } from "./table-
 import { elementClickOutcome, elementKeyOutcome, elementPressOf, elementReleaseOf } from "./pointer-gesture";
 import type { ElementPress } from "./pointer-gesture";
 import type { SkillMenuState } from "./skill-menu";
+import {
+  createPathMentionIndexCache,
+  hoverPathMention,
+  movePathMention,
+  pathMentionNavigationDelta,
+  pathMentionSelectionSpec,
+  samePathMentionState,
+  syncPathMentionState,
+} from "./path-mention";
+import type { PathMentionSourceHandle, PathMentionState } from "./path-mention";
 import { skillCatalogRefreshEffect, skillChips } from "./skill-chips";
 import type { SkillSummary } from "./bindings/SkillSummary";
 import {
@@ -380,6 +390,13 @@ export interface HarnessPanelDeps {
    * 高亮）。**不打开文档、不切标签、不创建条目**——目录不是文档，落点归树。
    */
   revealVaultDir(path: string): void;
+  /**
+   * composer 里 `@` 路径候选的来源（change add-harness-at-path-jan01）：文件 = 快速打开的同一份
+   * vault 文件索引，目录 = 文件树模型里的目录（与 `isVaultDir` 同一份）。返回一个惰性句柄：`key`
+   * 是两份清单的版本（便宜），`load` 才取清单。面板只在文本里有 `@` 查询时调它，按 `key` 缓存
+   * 折叠排序后的索引（评审 r1 P2-2）。缺省（单测替身）= 无候选。
+   */
+  mentionSources?(): PathMentionSourceHandle;
   /** 「去设置」的落面（design §8）：打开设置面板（与 ⌘, 同一条命令路径；面板本体、写通道与
    *  焦点交还全在 settings-panel / 装配层，面板不自己实现第二套设置入口）。 */
   openSettings(): void;
@@ -6553,6 +6570,179 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     composerView.focus();
   }
 
+  // ── `@` 路径候选（change add-harness-at-path-jan01）──────────────────────────────
+  // 键入 `@` 加查询串弹出 vault 内文件与目录；接受后只插入 vault 相对路径**文本**（不附内容、
+  // 不读文件）。判定与插入形态全在 src/path-mention.ts；这里只做接线。浮层复用 wikilink 候选
+  // （src/link-suggest.ts）的既有建议浮层体系：同一组类名、同一份 CSS 与列表游标行样式，因此不新增
+  // 滚动容器档位与视觉 token；挂在 body 上、`position: fixed`，定位按 composer 光标与面板裁切计算
+  // （与 Skill 候选同一放置优先级：下方放得下先下方，否则上方，且不压住控制行）。
+  // 与图片卡片上的 `@` 钮（插入 `Image N`）互不相干：那是按钮，这里只认文本里键入的 `@`。
+  const PATH_MENU_MAX_HEIGHT = 272;
+  const pathMenuEl = document.createElement("div");
+  pathMenuEl.className = "lumir-link-suggest lumir-hp-path-menu";
+  pathMenuEl.hidden = true;
+  const pathMenuList = document.createElement("div");
+  pathMenuList.className = "lumir-link-suggest-list";
+  pathMenuList.setAttribute("role", "listbox");
+  pathMenuList.setAttribute("aria-label", t("D1580"));
+  pathMenuEl.append(pathMenuList);
+  let pathMenuState: PathMentionState | null = null;
+  const pathMentionIndex = createPathMentionIndexCache();
+
+  function closePathMenu(): void {
+    if (pathMenuState === null && pathMenuEl.hidden) return;
+    pathMenuState = null;
+    pathMenuEl.hidden = true;
+    pathMenuEl.remove();
+    pathMenuList.replaceChildren();
+    unregisterEscapeLayer("harness-path-mention");
+    composerView?.contentDOM.removeAttribute("aria-activedescendant");
+  }
+
+  const NO_MENTION_SOURCES: PathMentionSourceHandle = { key: "none", load: () => ({ files: [], dirs: [] }) };
+  /** 只在已确认有 `@` 查询时被调用（`syncPathMentionState` 先判 token）。 */
+  function lookupPathMention(query: string) {
+    return pathMentionIndex.query(deps.mentionSources?.() ?? NO_MENTION_SOURCES, query);
+  }
+  /** 空闲预热：composer 持焦、来源版本变了时排一次空闲任务重建索引，让打 @ 那一键不付重建代价。
+   *  只比版本号（O(1)），不取清单；同一时刻最多排一个。 */
+  let pathMentionWarmPending = false;
+  function schedulePathMentionWarm(): void {
+    const source = deps.mentionSources;
+    if (pathMentionWarmPending || source === undefined) return;
+    if (source().key === pathMentionIndex.builtKey) return;
+    pathMentionWarmPending = true;
+    const run = (): void => {
+      pathMentionWarmPending = false;
+      pathMentionIndex.warm(source());
+    };
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof idle === "function") idle(run, { timeout: 1000 });
+    else setTimeout(run, 50);
+  }
+
+  function renderPathMenu(): void {
+    const state = pathMenuState;
+    if (state === null) {
+      closePathMenu();
+      return;
+    }
+    if (!pathMenuEl.isConnected) document.body.append(pathMenuEl);
+    pathMenuEl.hidden = false;
+    registerEscapeLayer("harness-path-mention", closePathMenu, "popup", "harness");
+    pathMenuList.replaceChildren();
+    state.items.forEach((item, index) => {
+      const row = document.createElement("div");
+      row.className = "lumir-link-suggest-item";
+      row.id = `lumir-hp-path-option-${index}`;
+      row.title = item.label;
+      row.setAttribute("role", "option");
+      // 目录的显示文本带尾斜杠：按去尾斜杠的路径切「目录段 / 末段」，末段保留尾斜杠。
+      const slash = item.path.lastIndexOf("/");
+      const dirs = document.createElement("span");
+      dirs.className = "lumir-link-suggest-dirs";
+      dirs.textContent = slash < 0 ? "" : item.path.slice(0, slash + 1);
+      const name = document.createElement("span");
+      name.className = "lumir-link-suggest-name";
+      name.textContent = item.label.slice(slash + 1);
+      row.append(dirs, name);
+      row.addEventListener("mousedown", (event) => event.preventDefault());
+      row.addEventListener("click", () => selectPathMenuItem(index));
+      pathMenuList.append(row);
+    });
+    updatePathMenuHighlight();
+  }
+
+  function updatePathMenuHighlight(): void {
+    const state = pathMenuState;
+    if (state === null) return;
+    Array.from(pathMenuList.children).forEach((row, index) => {
+      const selected = index === state.highlighted;
+      row.classList.toggle("is-active", selected);
+      row.setAttribute("aria-selected", String(selected));
+    });
+    composerView.contentDOM.setAttribute("aria-activedescendant", `lumir-hp-path-option-${state.highlighted}`);
+    relayoutPathMenu(true);
+  }
+
+  /** 放置：水平按 caret 锚定（placeOverlay 的 list 档），垂直在面板内夹取、不压控制行；
+   *  `reveal` 为真时把游标行揭示进真实可见带（带内不动）。 */
+  function relayoutPathMenu(reveal: boolean): void {
+    const state = pathMenuState;
+    if (state === null || pathMenuEl.hidden || !isLayoutCapable(pathMenuEl)) return;
+    const caret = composerView.coordsAtPos(composerView.state.selection.main.head);
+    if (caret === null) return;
+    const host = composerArea.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const placement = placeOverlay({
+      tier: "list",
+      natural: measureOverlayNaturalWidth(pathMenuEl),
+      host: host.width,
+      hostLeft: host.left,
+      fontSize: overlayFontSize(pathMenuEl),
+      anchor: { left: caret.left, right: caret.right },
+      preferred: "left",
+    });
+    applyOverlayPlacement(pathMenuEl, placement, 0);
+    const preservedScrollTop = pathMenuList.scrollTop;
+    pathMenuEl.style.maxHeight = `${PATH_MENU_MAX_HEIGHT}px`;
+    const naturalHeight = pathMenuEl.getBoundingClientRect().height;
+    const limitTop = Math.max(panelRect.top, 0) + SKILL_MENU_PANEL_MARGIN;
+    const limitBottom = Math.min(panelRect.bottom, window.innerHeight) - SKILL_MENU_PANEL_MARGIN;
+    const belowTop = caret.bottom + SKILL_MENU_CARET_GAP;
+    const belowLimit = Math.min(limitBottom, ctl.getBoundingClientRect().top - SKILL_MENU_CARET_GAP);
+    const aboveBottom = caret.top - SKILL_MENU_CARET_GAP;
+    const belowSpace = Math.max(0, belowLimit - belowTop);
+    const aboveSpace = Math.max(0, aboveBottom - limitTop);
+    const below = naturalHeight <= belowSpace || (naturalHeight > aboveSpace && belowSpace > aboveSpace);
+    const available = Math.min(naturalHeight, below ? belowSpace : aboveSpace);
+    pathMenuEl.style.maxHeight = `${available}px`;
+    const height = pathMenuEl.getBoundingClientRect().height;
+    const top = below ? belowTop : aboveBottom - height;
+    pathMenuEl.style.top = `${Math.min(Math.max(top, limitTop), Math.max(limitTop, limitBottom - height))}px`;
+    pathMenuList.scrollTop = preservedScrollTop;
+    const row = pathMenuList.children[state.highlighted] as HTMLElement | undefined;
+    if (reveal && row !== undefined) revealElementWithin(pathMenuList, row, skillMenuClip(pathMenuEl.getBoundingClientRect(), panelRect));
+  }
+
+  function syncPathMenu(): void {
+    if (programmaticComposerReset > 0 || composerIsComposing() || !composerView.hasFocus) {
+      closePathMenu();
+      return;
+    }
+    schedulePathMentionWarm();
+    // 只取光标所在行：token 不跨空白、跨不出一行；不在每键上 doc.toString() 整篇。
+    const head = composerView.state.selection.main.head;
+    const line = composerView.state.doc.lineAt(head);
+    const next = syncPathMentionState(pathMenuState, line.text, head - line.from, lookupPathMention, line.from);
+    if (next === null) {
+      closePathMenu();
+      return;
+    }
+    if (samePathMentionState(pathMenuState, next)) {
+      relayoutPathMenu(false);
+      return;
+    }
+    pathMenuState = next;
+    renderPathMenu();
+  }
+
+  function movePathMenu(delta: 1 | -1): void {
+    if (pathMenuState === null) return;
+    pathMenuState = movePathMention(pathMenuState, delta);
+    updatePathMenuHighlight();
+  }
+
+  function selectPathMenuItem(index?: number): void {
+    if (pathMenuState === null) return;
+    if (index !== undefined) pathMenuState = hoverPathMention(pathMenuState, index);
+    const spec = pathMentionSelectionSpec(composerView.state.doc.toString(), pathMenuState);
+    if (spec === null) return;
+    composerView.dispatch(spec);
+    closePathMenu();
+    composerView.focus();
+  }
+
   const composerViewExtensions = [
     EditorView.lineWrapping,
     composerInlineCards({
@@ -6611,6 +6801,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         markDraft();
       }
       if (update.docChanged || (update.selectionSet && skillMenuState !== null)) syncSkillMenu();
+      if (update.docChanged || (update.selectionSet && pathMenuState !== null)) syncPathMenu();
     }),
   ];
   const composerView = new EditorView({
@@ -7303,6 +7494,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     programmaticComposerReset += 1;
     try {
       closeSkillMenu();
+      closePathMenu();
       skillTokenFrom = null;
       composerView.setState(createComposerState(content, composerViewExtensions));
       syncComposerAriaValue();
@@ -8741,6 +8933,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // Skill 候选的 clip 宿主是面板本身：窗口 / 面板尺寸变化后必须重排（不重建 items），
     // 只在几何把原本可见的游标挤出带时揭示——已经滚开去读别的行时不得被拉回。
     relayoutSkillMenu("if-clipped");
+    relayoutPathMenu(false);
   }
   const overlayResize = new ResizeObserver(() => reclampOpenOverlays());
   overlayResize.observe(panel);
@@ -14175,6 +14368,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       dispatchComposerCommand("editor.redo");
       return;
     }
+    if (pathMenuState !== null) {
+      const delta = pathMentionNavigationDelta(event);
+      if (delta !== null) {
+        event.preventDefault();
+        movePathMenu(delta);
+        return;
+      }
+    }
     if (skillMenuState !== null) {
       const delta = skillMenuNavigationDelta(event);
       if (delta !== null) {
@@ -14185,11 +14386,19 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
     if (isCtrlLineKey(event)) {
       closeSkillMenu();
+      closePathMenu();
       return;
     }
     if (mod) return;
     // 接受只认**无修饰**的 Enter / Tab（C4「有效高亮即接受」）：
     // Shift+Enter 换行、Shift+Tab 焦点回退、Alt 组合保持原义（C7）。
+    // `@` 路径候选同一接受口径：无修饰的 Enter / Tab 接受当前高亮（高亮即接受）。
+    if (pathMenuState !== null && !event.shiftKey && !event.altKey &&
+        (event.key === "Enter" || event.key === "Tab")) {
+      event.preventDefault();
+      selectPathMenuItem();
+      return;
+    }
     if (skillMenuState !== null && skillMenuState.armed &&
         !event.shiftKey && !event.altKey &&
         (event.key === "Enter" || event.key === "Tab")) {
@@ -14206,6 +14415,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   composer.addEventListener("compositionstart", () => {
     cancelCompositionSettle(composerView, "skill-menu");
     closeSkillMenu();
+    closePathMenu();
     (composerView as unknown as { measure(): void }).measure();
     imeGateState = imeGateCompositionStart(imeGateState);
   });
@@ -14217,6 +14427,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     scheduleCompositionSettle(composerView, "skill-menu", () => {
       if (composerIsComposing()) return;
       syncSkillMenu();
+      syncPathMenu();
     });
   });
   composer.addEventListener("copy", (event: ClipboardEvent) => {
@@ -14249,6 +14460,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   }, true);
   composer.addEventListener("focusin", () => {
     refreshChip();
+    schedulePathMentionWarm();
     // 人手改了策略文件（`sandbox` / `grants`）后回到输入框：提示随之更新。
     refreshSandboxState();
   });
@@ -14256,6 +14468,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   window.addEventListener("focus", () => refreshSandboxState());
   composer.addEventListener("focusout", () => {
     closeSkillMenu();
+    closePathMenu();
     flushDraft();
   });
 

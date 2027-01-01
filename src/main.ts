@@ -20,7 +20,7 @@ import { DEFAULT_AUTO_INDENT } from "./enter-indent";
 import { DEFAULT_FONT_SIZE } from "./typography";
 import type { TextScaleDirection, TypographySettings } from "./typography";
 import type { EditorMode } from "./bindings/EditorMode";
-import { baseName, createFileTree, isTextOpenKind, linkableVaultPaths, openKind, patchAttachmentPaths, shellPlanOf, vaultAbsolutePath } from "./tree";
+import { baseName, createFileTree, isTextOpenKind, linkableVaultPaths, openKind, patchFileIndex, shellPlanOf, vaultAbsolutePath } from "./tree";
 import type { InlineEditRequest, OpenKind } from "./tree";
 import {
   attachmentSemanticName,
@@ -1382,6 +1382,8 @@ const editor: EditorHandle = {
 // `setPathLinkIndex` 下发；面板只认可打开的文本类文件，过滤的判据在 `src/tree.ts` 的
 // `linkableVaultPaths`——单一实现，本文件只调用）。
 let vaultFilePaths: string[] = [];
+/** `vaultFilePaths` 的版本号：装载时、以及增量批次让集合真的变化时递增；内容修改不递增（`@` 路径候选按它判断索引是否要重建）。 */
+let vaultFileIndexVersion = 0;
 injectEach((handle) => handle.setLinkSuggestFiles(() => vaultFilePaths));
 /** 是否已有 vault 装载成功；onOpenVault 失败时据此决定空态还是浮条提示。 */
 let vaultLoaded = false;
@@ -4328,6 +4330,13 @@ const harnessPanel = createHarnessPanel({  shell,
     if (!treeReady) return;
     tree.revealDir(path);
   },
+  // composer 的 `@` 路径候选（change add-harness-at-path-jan01）：文件取快速打开的同一份索引，
+  // 目录取文件树模型（与 `isVaultDir` 同一份；树未就绪时没有目录候选）。
+  // 句柄的 key 是两份清单的版本号：文件清单在装载与每批增量后递增，目录按树模型版本号。
+  mentionSources: () => ({
+    key: `${vaultFileIndexVersion}:${treeReady ? tree.modelVersion() : -1}`,
+    load: () => ({ files: vaultFilePaths, dirs: treeReady ? tree.dirPaths() : [] }),
+  }),
   // 模型 chip 空态的「去设置」（design §8）：与 ⌘, 走同一条面板入口（settingsPanel 在下方
   // 声明；这条回调只在用户点击时求值，没有初始化顺序依赖）。
   openSettings: () => {
@@ -5997,6 +6006,7 @@ async function applyVault(
   // 不进索引——索引的输入必须是磁盘 + 规则的纯函数，不能取决于用户点开过哪些目录
   //（`![[img.png]]` 指向惰性目录里的图片解析为找不到是已知边界）。
   vaultFilePaths = entries.filter((e) => e.kind === "file" && !e.lazy).map((e) => e.path);
+  vaultFileIndexVersion += 1;
   harnessPanel.setPathLinkIndex(linkableVaultPaths(vaultFilePaths));
   // 链接索引已在后端随 vault 打开建立；换世代使旧 vault 的在途 resolve
   // 回调全部作废，解析缓存与单链接降级集合整批失效（两件事在 link-follow 里成对）。
@@ -6057,12 +6067,13 @@ async function applyVault(
 // ——「文件一多就卡」这类毛刺正是 dogfood 要定位的东西。
 onFsEntryChanged((changes) => {
   sampleCallback("fs_entry_changed", () => {
-    for (const change of changes) {
-      // vault 文件索引的口径（「哪些事件能改索引」）是 `patchAttachmentPaths` 的纯函数那一份：
-      // 惰性条目不进索引、deleted 无条件移除、其余文件条目照旧。装配层只把结果写回；面板的
-      // 可点路径集随后同一批下发（同一份数组、同一个同步点，不另建集合语义）。
-      vaultFilePaths = patchAttachmentPaths(vaultFilePaths, change);
-    }
+    // vault 文件索引的口径（「哪些事件能改索引」）是 `patchAttachmentPaths` 的纯函数那一份（经 `patchFileIndex`
+    // 逐条应用）：惰性条目不进索引、deleted 无条件移除、其余文件条目照旧。装配层只把结果写回；面板的
+    // 可点路径集随后同一批下发（同一份数组、同一个同步点，不另建集合语义）。版本号只在集合真的变了时推进
+    //（内容修改不算，评审 r2 P3-2）。
+    const patched = patchFileIndex(vaultFilePaths, changes);
+    vaultFilePaths = patched.paths;
+    if (patched.changed) vaultFileIndexVersion += 1;
     harnessPanel.setPathLinkIndex(linkableVaultPaths(vaultFilePaths));
     // 已打开文件被外部变更（Lumir ↔ Obsidian 来回编辑的高频路径，M124）：附件索引与
     // 文件树照常吃增量，文档内容另行处置（save 控制器内分流）。M149：判据是**全部**
