@@ -21,8 +21,8 @@
 
 ## 3. 验证
 
-- [ ] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 3.2 新端点单跑（`node scripts/perf/dense-list.mjs`）PASS，读数落 `.local/perf/` 并复制到 `.local/missions/jan01/perf-100k/`
-- [ ] 3.3 反向必红：预算改成 1ms 判红、结果文件照常写出；恢复后判绿
-- [ ] 3.4 `scripts/gate.sh visual` 整档全绿（确认删掉后视觉档无残留依赖）
-- [ ] 3.5 节点 2 记录按 `proposal.md` 五态表填写
+- [x] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [x] 3.2 新端点单跑（`node scripts/perf/dense-list.mjs`）PASS：p95 13.00ms（n=1955，每轮 731/660/564），负载 20 分钟没降到 3 以下、开跑时 12.97/11.64/9.23，读数与日志在主仓 `.local/missions/jan01/perf-100k/run1{,.log}`
+- [x] 3.3 反向必红：预算改成 1ms 判红（`p95 11.20ms 超出预算 1ms`，exit 1，结果文件照常写出，`.local/missions/jan01/perf-100k/mut-1ms{,.log}`）；恢复 60ms 后即 3.2 的判绿
+- [x] 3.4 `scripts/gate.sh visual` 整档全绿：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（HEAD `145c3f66`；parallel 2574 passed / 5 skipped，serial 1240 passed / 18 skipped；日志 `.local/missions/jan01/perf-100k/gate-visual.log` 与 `gate-visual-regression.log`）
+- [x] 3.5 节点 2 记录按 `proposal.md` 五态表填写
