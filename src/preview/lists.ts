@@ -405,6 +405,28 @@ export function leftStepTarget(state: EditorState, pos: number): number {
   return listHiddenRangeAt(state, cand, false) ?? cand;
 }
 
+/** 供删除计划判定读的 state：语法树快照（`syntaxTree(st)`）已覆盖到 `upto`。只用于判定，不派发。
+ *
+ *  为什么不能只调 `ensureSyntaxTree`：它只推进 state 共享的解析上下文，不刷新 `syntaxTree(st)` 读的那份快照。
+ *  快照在 state 构造时定格，构造时的解析只有 20ms 墙钟；机器忙时被抢占，快照就停在半截。判定读半截树会把
+ *  「屏幕已变」看成「屏幕不变」（或反过来），删除计划随之挑到一段隐藏前缀、屏幕却不变（此前 settle 丢掉了
+ *  `ensureSyntaxTree` 的返回值，正是这一坑；同一坑在测试侧的现场见 tests/unit/syntax-tree.ts 文件头）。
+ *  空事务让 LanguageState 拿上下文的树重建快照：不改文档、不改选区。
+ *
+ *  逐片推进直到覆盖，不设「预算用完就按半截树判」的退路：没有完整的树就判不了屏幕变没变，任何退路都会重新
+ *  放进这个缺陷。每次 `ensureSyntaxTree` 至少推进一步（上游 `ParseContext.work` 先 advance 再查时限），
+ *  所以循环必然结束，耗时只取决于累计工作量；删除后的重解析复用未改动的片段，通常一片内完成。
+ *  `stallAt` 只防解析器卡死把编辑器冻住（不是预算）：一次删除计划的全部判定共用一个截止点
+ *  （`JUDGE_STALL_MS`），正常文档远到不了它；触发即上游解析器异常，此时按已有的树判定，与修前同一退化形态。 */
+const JUDGE_STALL_MS = 5000;
+function judgedState(st: EditorState, upto: number, stallAt: number): EditorState {
+  if (st.facet(language) === null) return st;
+  let tree = ensureSyntaxTree(st, upto, 50);
+  while (tree === null && performance.now() < stallAt) tree = ensureSyntaxTree(st, upto, 50);
+  if (tree === null) return st;
+  return syntaxTree(st) === tree ? st : st.update({}).state;
+}
+
 /** 向后删除的计划（⌃H 与物理 Backspace 同一条删除链，change unify-quote-prefix-reveal-dec14 评审 r1 P2-1，lead 裁 A）：
  *  1. 上游 deleteMarkupBackward 的结果（`upstream`，调用方给出事务后的 state）屏幕有变化即用它；
  *  2. 否则字素删除（`clusterFrom`）屏幕有变化即用它（字素落进隐藏前缀时屏幕不变，由第 3 步整段删）；
@@ -417,10 +439,9 @@ export function planBackwardDelete(
   clusterFrom: number,
   upstream: EditorState | null,
 ): "upstream" | { from: number; to: number } {
-  const settle = (st: EditorState) => {
-    ensureSyntaxTree(st, Math.min(st.doc.length, st.doc.lineAt(st.selection.main.head).to + 1), 50);
-    return st;
-  };
+  const stallAt = performance.now() + JUDGE_STALL_MS;
+  const settle = (st: EditorState) => judgedState(st, Math.min(st.doc.length, st.doc.lineAt(st.selection.main.head).to + 1), stallAt);
+  state = settle(state);
   if (upstream && screenChanged(state, settle(upstream))) return "upstream";
   const tryRange = (from: number) => screenChanged(state, settle(state.update({ changes: { from, to: pos }, selection: { anchor: from } }).state));
   const grapheme = clusterFrom;

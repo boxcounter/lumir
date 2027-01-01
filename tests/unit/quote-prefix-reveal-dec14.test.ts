@@ -139,26 +139,47 @@ function screenOf(s: EditorState, lineNo: number): string {
   return lineScreenKey(s, s.doc.line(lineNo));
 }
 
+/** 解析预算落空的注入：`fn` 执行期间每读一次 `Date.now` 墙钟快进 1s。CodeMirror 的解析时限全按 `Date.now` 计，
+ *  于是每个时限（新 state 构造时的 20ms、`ensureSyntaxTree` 的预算）都只够推进一步——新 state 的语法树快照停在半截，
+ *  与机器忙时被抢占同一形态，但每次都发生，不靠运气。 */
+function starved<T>(fn: () => T): T {
+  const realNow = Date.now;
+  let t = realNow();
+  Date.now = () => (t += 1000);
+  try {
+    return fn();
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 // 删除链（⌃H 与物理 Backspace 同一条，评审 r1 P2-1，lead 裁 A）：生产 planBackwardDelete 决定删什么。
+// `starve` 为真时，生产侧的两步（上游事务求值、删除计划）在解析预算落空下执行；判定结果用的 completeTree 不受注入。
 let lastDeleted: { from: number; to: number } = { from: 0, to: 0 };
 let lastChain: { from: number; to: number } | null = null;
-function backspaceAt(s: EditorState, p: number): EditorState {
+// `planState`：交给 planBackwardDelete 的输入 state（缺省即 `s`）。上游 deleteMarkupBackward 始终读 `s`——它读半截树时
+// 不处理本次删除属上游行为，不在本判定的合同内；这里只钉删除计划自身对输入快照的刷新。
+function backspaceAt(s: EditorState, p: number, starve = false, planState: EditorState = s): EditorState {
   let up: EditorState | null = null;
   lastChain = null;
-  deleteMarkupBackward({ state: s, dispatch: (tr) => {
-    up = tr.state;
-    tr.changes.iterChangedRanges((a, b) => { lastChain = { from: a, to: b }; });
-  } });
-  const plan = planBackwardDelete(s, p, Math.max(0, p - 1), up);
+  const run = starve ? starved : <T>(fn: () => T): T => fn();
+  const plan = run(() => {
+    deleteMarkupBackward({ state: s, dispatch: (tr) => {
+      up = tr.state;
+      tr.changes.iterChangedRanges((a, b) => { lastChain = { from: a, to: b }; });
+    } });
+    return planBackwardDelete(planState, p, Math.max(0, p - 1), up);
+  });
   if (plan === "upstream") { lastDeleted = lastChain!; return completeTree(up!); }
   lastDeleted = plan;
   return completeTree(s.update({ changes: plan, selection: { anchor: plan.from } }).state);
 }
 
-test("不变量 3：内容起点删除后屏幕必有可见变化（源码变化落在可见字符或整段隐藏区间上）", () => {
+test("不变量 3：内容起点删除后屏幕必有可见变化（源码变化落在可见字符或整段隐藏区间上），且与解析进度无关", () => {
   const r = rng(47);
   let probes = 0;
   let wholeRange = 0;
+  let starvedProbes = 0;
   for (let i = 0; i < 2500; i++) {
     const n = 1 + Math.floor(r() * 4);
     const parts: string[] = [];
@@ -184,10 +205,22 @@ test("不变量 3：内容起点删除后屏幕必有可见变化（源码变化
         const inChain = lastChain !== null && lastDeleted.from >= (lastChain as { from: number }).from && lastDeleted.to <= (lastChain as { to: number }).to;
         assert.ok(inLeft || inChain, `删除范围越界：${JSON.stringify(lastDeleted)} ${JSON.stringify(doc)}`);
         assert.notEqual(screenAfter, before, `内容起点 @${range.to - line.from} 删除后屏幕无变化：${JSON.stringify(doc)} → ${JSON.stringify(after.doc.toString())}`);
+        // 解析进度无关：新 state 的语法树快照停在半截（解析预算落空，机器忙时的形态）时，删除计划与解析完整时逐字相同。
+        // 判定若读到半截树，会挑出屏幕不变的删法（2027-01-01 gate 偶发红的现场），这里每次都确定判红。
+        // 删除计划的输入 state 也在注入下构造（不过 completeTree）：对应编辑器里 view.state 的快照只解析到视口的情形。
+        const starvedInput = starved(() => EditorState.create({ doc, selection: EditorSelection.cursor(range.to), extensions: MD }));
+        const starvedAfter = backspaceAt(state(doc, range.to), range.to, true, starvedInput);
+        starvedProbes++;
+        assert.equal(
+          starvedAfter.doc.toString(),
+          after.doc.toString(),
+          `内容起点 @${range.to - line.from} 解析预算落空时删法不同：${JSON.stringify(doc)} → ${JSON.stringify(starvedAfter.doc.toString())}`,
+        );
       }
     }
   }
   assert.ok(probes > 1500 && wholeRange > 50, `覆盖不足：${probes} 次删除 / ${wholeRange} 次整段删除`);
+  assert.equal(starvedProbes, probes);
 });
 
 test("场景：引用续行行首 Backspace 与上一行并行（`> abc\\n> def` → `> abcdef`）；`- > q` 内容起点整段删除隐藏前缀", () => {
