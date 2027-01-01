@@ -443,3 +443,50 @@ test("边界（评审 r1 P2-2）：行比 pane 短、但差不到 3 行 ⇒ 出�
   expect(t.scrolls, "加上尾部空白后可滚").toBe(true);
   expect(t.gap).toBeGreaterThanOrEqual(3 * t.rowH - 0.5);
 });
+
+
+// ---------------------------------------------------------------------------
+// 五、树点击发起的打开（评审 r2 N-1）：左栏底部被裁掉一截的行，单击打开后只把被裁的那一截补进来
+//   （nearest），不整行滚走；150ms 内点两下（双击节奏），打开的仍是同一个文件。
+// ---------------------------------------------------------------------------
+
+/** 把第一个被左栏底边裁掉一截的根级文件行找出来（左栏不滚动的初始现场）。 */
+async function clippedRow(page: Page) {
+  return page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>(".tree-pane")!;
+    const bottom = pane.getBoundingClientRect().top + pane.clientTop + pane.clientHeight;
+    for (const row of document.querySelectorAll<HTMLElement>(".filetree .ft-row")) {
+      const r = row.getBoundingClientRect();
+      if (r.top < bottom - 4 && r.bottom > bottom + 1) {
+        return { path: row.closest<HTMLElement>(".ft-item")!.dataset.path!, x: r.left + 30, y: Math.round((r.top + bottom) / 2), clipped: r.bottom - bottom, scrollTop: pane.scrollTop };
+      }
+    }
+    return null;
+  });
+}
+
+test("树点击半露的行 ⇒ scrollTop 的变化不超过被裁掉的高度；双击打开的仍是同一个文件", async ({ page }) => {
+  await stubTauri(page, rootFiles(80));
+  await page.goto("/");
+  await expect(page.locator(".ft-row").first()).toBeVisible();
+  const c = await clippedRow(page);
+  expect(c, "现场：左栏底部有一行被裁掉一截").not.toBeNull();
+  await page.mouse.click(c!.x, c!.y);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText(c!.path);
+  await expect(page.locator(`.ft-item[data-path="${c!.path}"] > .ft-row`)).toHaveClass(/is-current/);
+  await page.waitForTimeout(300);
+  const after = await page.locator(".tree-pane").evaluate((el) => el.scrollTop);
+  expect(after - c!.scrollTop, `scrollTop 变化 ${after - c!.scrollTop}px，被裁 ${c!.clipped.toFixed(1)}px`).toBeLessThanOrEqual(c!.clipped + 1);
+  expect(after - c!.scrollTop).toBeGreaterThanOrEqual(0);
+
+  // 双击节奏：重新进场，两下间隔 150ms
+  await page.goto("/");
+  await expect(page.locator(".ft-row").first()).toBeVisible();
+  const d = await clippedRow(page);
+  await page.mouse.click(d!.x, d!.y);
+  await page.waitForTimeout(150);
+  await page.mouse.click(d!.x, d!.y);
+  await page.waitForTimeout(300);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText(d!.path);
+  await expect(page.locator(".tab")).toHaveCount(1);
+});

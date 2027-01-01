@@ -799,3 +799,66 @@ test("菜单定位的代次守卫（评审 r1 P3-4）：惰性取数在途时前
   assert.deepEqual(r.current(), ["other.md"], "当前行留在新前台");
   assert.equal(r.visible().includes("lz/x.md"), false, "过期的菜单定位不展开");
 });
+
+test("树点击发起的打开（评审 r2 N-1）：跟随只补齐（nearest），其余入口照旧居中；点击记录用一次即清", async () => {
+  const r = rig([entry("a", "dir"), entry("a/x.md", "file"), entry("top.md", "file"), entry("z.md", "file")]);
+  r.tree.followActive("top.md");
+  await flush();
+  // 点树里的 z.md：装配层打开后经同步点调 followActive("z.md")
+  r.rowOf("z.md").fire("click", {});
+  r.tree.followActive("z.md");
+  await flush();
+  assert.deepEqual(r.rowOf("z.md").scrollCalls.at(-1), { block: "nearest" });
+  // 下一次前台变化不是点击发起的（快速打开 / 标签切换）：居中
+  r.tree.followActive("a/x.md");
+  for (let i = 0; i < 3; i++) await flush();
+  assert.deepEqual(r.rowOf("a/x.md").scrollCalls.at(-1), { block: "center" });
+  // 点了 z.md，但前台换到的是别的文件（打开失败后换了标签）：不借用这条点击记录
+  r.rowOf("z.md").fire("click", {});
+  r.tree.followActive("top.md");
+  for (let i = 0; i < 3; i++) await flush();
+  assert.deepEqual(r.rowOf("top.md").scrollCalls.at(-1), { block: "center" });
+});
+
+test("菜单定位截走在途跟随后（评审 r2 N-3），watch 补跟随不把当前行抢回前台", async () => {
+  let release: (() => void) | undefined;
+  const r = rig([entry("lz", "dir", true), entry("m.md", "file"), entry("top.md", "file")], {
+    onExpandLazyDir: () =>
+      new Promise<FsEntry[]>((resolve) => {
+        release = () => resolve([{ ...entry("lz/f.md", "file"), lazy: true }]);
+      }),
+  });
+  r.tree.followActive("lz/f.md"); // 跟随卡在惰性取数
+  await flush();
+  r.tree.revealPath("m.md"); // 用户做了菜单定位，先落地
+  await flush();
+  assert.deepEqual(r.current(), ["m.md"]);
+  release?.();
+  for (let i = 0; i < 4; i++) await flush();
+  assert.deepEqual(r.current(), ["m.md"], "过期跟随不落地");
+  // 同一前台的一次重复同步（pin / unpin 会经 syncActiveDocument），随后来一条前台文件的 watch 事件
+  r.tree.followActive("lz/f.md");
+  r.tree.applyChanges([{ kind: "modified", path: "lz/f.md", entry_kind: "file", lazy: true }]);
+  for (let i = 0; i < 4; i++) await flush();
+  assert.equal(r.visible().includes("lz/f.md"), false, "补跟随不把左栏拽去前台文件（不展开 lz）");
+  assert.equal(r.scrolled().some((c) => c.path === "lz/f.md"), false, "补跟随不滚动");
+  // 下一次前台变化照常跟随
+  r.tree.followActive("top.md");
+  await flush();
+  assert.deepEqual(r.current(), ["top.md"]);
+});
+
+test("惰性取数的发起方（评审 r2 N-4）：手点展开报 manual，定位 / 跟随报 locate", async () => {
+  const seen: Array<[string, string | undefined]> = [];
+  const r = rig([entry("lz", "dir", true), entry("lz2", "dir", true)], {
+    onExpandLazyDir: (path: string, origin?: string) => {
+      seen.push([path, origin]);
+      return Promise.resolve(path === "lz2" ? [{ ...entry("lz2/t.md", "file"), lazy: true }] : []);
+    },
+  });
+  r.rowOf("lz").fire("click");
+  await flush();
+  r.tree.revealPath("lz2/t.md");
+  for (let i = 0; i < 3; i++) await flush();
+  assert.deepEqual(seen, [["lz", "manual"], ["lz2", "locate"]]);
+});

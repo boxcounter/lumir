@@ -14,7 +14,7 @@ Alex 2027-01-01 09:18–09:45 对齐会话逐条确认批次事项表后的原�
 
 E 的惰性目录口径由 Alex 2027-01-01 10:05 改定，原话：「去掉例外，全部跟随」。事项表里「惰性目录下的文件
 不自动跟随」一句以此为准作废：惰性目录（fs-io 惰性档 / VCS 忽略）下的文件同样跟随，由既有定位按需取数
-展开；不显示档（`.git` 等）本来不在树里，定位是空动作，沿用现状；不加「定位不到」的提示（Alex 2027-01-01 15:07 裁决）。
+展开；不显示档（`.git` 等）本来不在树里，定位是空动作，沿用现状；不加「定位不到」的提示（Alex 2027-01-01 15:07 原话：「不用做，你也不用记下来，这件事情不用做」）。
 
 同日追加的两条裁决（经编排方转达，原话照抄）：
 
@@ -67,6 +67,6 @@ A 的缺陷在 chromium 视觉桩上未复现（12 格矩阵全绿，记录见 d
 |---|---|---|
 | implemented | 是（分支 `fix/tree-follow-jan01`） | 见分支提交 |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 是 | `db7d2cb6`：visual `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0；quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（主仓 `.local/missions/jan01/tree-follow/gate-visual-4.log`、`gate-quick-4.log`） |
+| machine PASS | 待合并树整档 | 分支最新 tip 上 quick 与定点视觉见 tasks 3c；整档 `scripts/gate.sh visual` 由编排方在合并树上跑，结果回填本行 |
 | native PASS | 否：真机跑批由编排方合并后统一做 | 场景 1350 |
 | archived | 否：待归档 | 无 |

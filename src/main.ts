@@ -5908,15 +5908,18 @@ tree = createFileTree(shell.treeMount, {
   onMoveEntry: (from, to) => void moveTreeEntry(from, to),
   // 惰性目录展开取数（design §4.3）：一次一层。失败**必须**透出去（提示 + reject），
   // 树据此不把它标记成「已取回」——吞成空数组会把一次失败渲染成「空目录」。
-  onExpandLazyDir: async (path) => {
+  onExpandLazyDir: async (path, origin) => {
     try {
       const entries = await fsScanDir(path);
       lazyDirFailureToasted.delete(path);
       return entries;
     } catch (e) {
-      // 同一路径的失败提示只弹一次（评审 r1 P3-5）：失败不入已取回集合、切回该标签的跟随会重试，
-      // 每次都弹会刷屏。成功一次即复位；换 vault 时整表清空（见 applyVault）。
-      if (!lazyDirFailureToasted.has(path)) {
+      // 定位 / 自动跟随发起的取数，失败提示对同一路径只弹一次（评审 r1 P3-5）：失败不入已取回集合，
+      // 切回该标签的跟随会重试，每次都弹会刷屏。用户手点展开（origin 为 manual）照常每次提示——
+      // 那是一次明确的用户动作（评审 r2 N-4）。成功一次即复位；换 vault 时整表清空（见 applyVault）。
+      if (origin !== "locate") {
+        errorToast(errorMessage(e));
+      } else if (!lazyDirFailureToasted.has(path)) {
         lazyDirFailureToasted.add(path);
         errorToast(errorMessage(e));
       }
@@ -5927,12 +5930,13 @@ tree = createFileTree(shell.treeMount, {
 // 树已就绪：面板的目录判定从这一行起可回答（见 `treeReady` 的注释）。
 treeReady = true;
 
+/** 定位 / 自动跟随发起的取数里，已经弹过失败提示的惰性目录（vault 相对路径）：同一路径只弹一次，
+ *  换 vault 时清空。手点展开不查这张表。 */
+const lazyDirFailureToasted = new Set<string>();
+
 /** 装载 vault 的最后防线版（空态打开 / 启动恢复）：dirty 时拦下并就地给出三条出口，出口
  *  执行时经同一个 proceed 继续装载——守卫不清除 dirty，那三条出口必须能把它带过去（否则
  *  用户选了「放弃修改并切换」还会再被拦一次，等于把他的决定无声作废）。 */
-/** 已经弹过取数失败提示的惰性目录（vault 相对路径）：同一路径只弹一次，换 vault 时清空。 */
-const lazyDirFailureToasted = new Set<string>();
-
 function loadVault(info: VaultInfo): void {
   guardVaultSwitch(() => applyVault(info.root, info.entries, info.vault_id, true, info.generation));
 }

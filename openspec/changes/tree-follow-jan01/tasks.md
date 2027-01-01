@@ -6,7 +6,7 @@
 
 - [x] 1.1 复现：chromium 桩 12 格矩阵修前全绿，记录见 design.md §1（未复现）
 - [x] 1.2 回归断言：`tests/visual/scenes/tree-follow-jan01.spec.ts` 第一节保留为落点不变量矩阵（单独 fix 提交）
-- [x] 1.3 反向必红：去掉切换后的 revealPath ⇒ 10/12 判红（a-revred.log），恢复 12/12 绿（a-green.log）；读数取自 `f14d50b7`（E 落地前），见 design §1
+- [x] 1.3 反向必红：去掉切换后的 revealPath ⇒ 10/12 判红（a-revred.log），恢复 12/12 绿（a-green.log）；读数取自 A 的回归提交（rebase 后为 `90fec446`，E 落地前），见 design §1
 - [x] 1.4 矩阵补不显示档一格（`.git` 下的文件 ⇒ 静默空动作），design §1 补说明（评审 r1 P2-4）
 
 ## 2. 自动跟随（E）
@@ -50,6 +50,15 @@
 - [x] 3b.8 P3-5：同一惰性目录的取数失败提示只弹一次（换 vault 清空）
 - [x] 3b.9 P3-6：注释与 design 的 nearest 残留改准
 
+## 3c. 评审 r2 返修
+
+- [x] 3c.1 N-1：树点击发起的打开只补齐被裁的一截（`nearest`），其余入口照旧居中；multi-tabs delta 补例外与场景；单测 1 条、视觉 1 条；反向必红：单测 r2-n1-route-revred.log、视觉 r2-n1-visual-revred.log
+- [x] 3c.2 N-3：菜单定位落地即接管本次前台的跟随；单测 1 条；反向必红 r2-n3-settle-revred.log
+- [x] 3c.3 N-4：惰性取数带发起方，只对定位 / 跟随的失败提示去重；单测 1 条（发起方）；反向必红 r2-n4-origin-revred.log
+- [x] 3c.4 N-5：`lazyDirFailureToasted` 挪到 `loadVault` 的文档注释上方
+- [x] 3c.5 N-6：文档里 rebase 前的提交号换成分支上真实存在的提交号
+- [x] 3c.6 P2-4 的裁决原话照抄进 design §1 与 proposal
+
 ## 人工步骤
 
 - 无：本 change 不起、不操作任何 Lumir 实例；场景 1350 的真机跑批由编排方合并后统一做，只用已批的测试版。开工预检（`node scripts/acceptance/preflight-human-steps.mjs --tasks openspec/changes/tree-follow-jan01/tasks.md`，2027-01-01 12:05）读数：`PREFLIGHT RESULT 已批 0 · 仅某会话 0 · 未批 0 · 未知 0  退出码 0`
@@ -57,5 +66,5 @@
 ## 5. 验证
 
 - [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 5.2 `scripts/gate.sh visual`：`db7d2cb6` 上 `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（gate-visual-4.log）；本项留待编排方合并后勾选并落归档队列条目（全勾即触发归档队列判据）
+- [ ] 5.2 `scripts/gate.sh visual` 整档：由编排方在合并树上跑并回填 `GATE RESULT` 原文；勾选时一并落归档队列条目（全勾即触发归档队列判据）
 - [x] 5.3 新增断言逐条反向必红（见 1.3 / 2.5）
