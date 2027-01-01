@@ -175,16 +175,38 @@ export const REVEALED_CLASS = "is-revealed";
 /** 高亮时长：约 1.2s 后由树自己摘类（归 Alex 手感裁决，不进机器判据）。 */
 export const REVEALED_MS = 1200;
 
+/** 一行是否**完整**落在滚动容器的可视区内（纵向；半像素容差吸收亚像素取整）。纯函数，单测直接扫。 */
+export function treeRowFullyVisible(
+  row: { top: number; bottom: number },
+  view: { top: number; bottom: number },
+): boolean {
+  return row.top >= view.top - 0.5 && row.bottom <= view.bottom + 0.5;
+}
+
+/** 行所在的纵向滚动容器（左栏是 `.tree-pane`，`overflow: auto`）。找不到时返回 null。 */
+function scrollParentOf(el: HTMLElement): HTMLElement | null {
+  let node = el.parentElement;
+  while (node !== null && node !== undefined) {
+    const overflow = getComputedStyle(node).overflowY;
+    if (overflow === "auto" || overflow === "scroll") return node;
+    node = node.parentElement;
+  }
+  return null;
+}
+
 /**
  * 树行「定位落点」的**唯一**滚动出口（change tree-follow-jan01）：菜单定位（`revealPath`）、前台变化时的
  * 自动跟随（`followActive`）与目录定位（`revealDir`）都经这里把目标行滚进左栏，MUST NOT 在调用点
- * 各写一次 `scrollIntoView`。改落点口径（例如「不在可视区时居中」）只改本函数。
+ * 各写一次 `scrollIntoView`。改落点口径只改本函数。
  *
- * 现行口径：`block: "nearest"`——本来就在可视区内的行一个像素都不动，不在时朝需要的一侧补差
- * （file-tree「在树中定位路径」的「滚进视口」条）。
+ * 口径（Alex 2027-01-01 裁决「看不见就滚到正中间吧」）：目标行已**完整**落在左栏可视区内时一个像素
+ * 都不动；否则（整行或部分在可视区外）滚到左栏**垂直居中**。旧口径 `block: "nearest"` 会把行贴在
+ * 左栏最底部，目录深时不容易看到。读不到几何（无滚动容器 / 非浏览器环境）时按「不在可视区」处理。
  */
 export function scrollTreeRowIntoView(row: HTMLElement): void {
-  row.scrollIntoView({ block: "nearest" });
+  const view = typeof row.getBoundingClientRect === "function" ? scrollParentOf(row) : null;
+  if (view !== null && treeRowFullyVisible(row.getBoundingClientRect(), view.getBoundingClientRect())) return;
+  row.scrollIntoView({ block: "center" });
 }
 
 /** 拖拽源的数据类型（M530）：dragstart 写入 dataTransfer 的自定义类型。本应用内的 drop

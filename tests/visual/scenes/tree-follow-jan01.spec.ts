@@ -3,6 +3,7 @@ import { stubTauri, type VaultFixture } from "./tauri-stub";
 // Guards: openspec:vault-workspace/外部文件所属 vault 的解析与切换
 // Guards: openspec:file-tree/在树中定位路径
 // Guards: openspec:multi-tabs/文件树联动与空态
+// Guards: openspec:file-tree/vault 根的新建入口
 
 // 左栏跟随（change tree-follow-jan01）。
 //
@@ -150,6 +151,8 @@ function followSingleVault(): VaultFixture {
     { path: "zz/sub/deep.md", kind: "file", size: DOC.length, mtime_ms: 0 },
     { path: "a.md", kind: "file", size: DOC.length, mtime_ms: 0 },
   );
+  // 目标之下再垫 40 行根级文件：左栏滚动不到底，「居中」落点才可达（否则只能贴底，断言无区分度）。
+  for (let i = 0; i < 40; i++) entries.push({ path: `r${String(i).padStart(2, "0")}.md`, kind: "file", size: DOC.length, mtime_ms: 0 });
   return {
     root: ROOT_A,
     vault_id: "va",
@@ -242,4 +245,124 @@ test("自动跟随：同一前台的重复同步不把手动折叠拽回（只�
   await page.keyboard.type("x");
   await page.waitForTimeout(300);
   await expect(row).toBeHidden();
+});
+
+
+// ---------------------------------------------------------------------------
+// 三、定位落点（Alex 2027-01-01 裁决「看不见就滚到正中间吧」）：目标行完整在左栏可视区内 ⇒ 不动；
+//   否则 ⇒ 滚到左栏垂直居中。菜单定位、自动跟随、目录定位同一条（src/tree.ts 的 scrollTreeRowIntoView）。
+// ---------------------------------------------------------------------------
+
+/** 目标行中心相对左栏可视区中线的偏移（px）与左栏滚动位置。 */
+async function centerOffset(page: Page, path: string) {
+  return page.evaluate((p) => {
+    const row = document.querySelector<HTMLElement>(`.ft-item[data-path="${CSS.escape(p)}"] > .ft-row`)!;
+    const pane = document.querySelector<HTMLElement>(".tree-pane")!;
+    const r = row.getBoundingClientRect();
+    const s = pane.getBoundingClientRect();
+    const maxScroll = pane.scrollHeight - pane.clientHeight;
+    return {
+      offset: Math.round((r.top + r.height / 2) - (s.top + pane.clientHeight / 2)),
+      scrollTop: Math.round(pane.scrollTop),
+      // 滚动到头时居中不可达：落点以「贴着可达的一端」为准
+      atEdge: pane.scrollTop <= 0.5 || pane.scrollTop >= maxScroll - 0.5,
+    };
+  }, path);
+}
+
+test("落点：自动跟随到首屏外的行 ⇒ 行中心落在左栏中线 ±1 行高内", async ({ page }) => {
+  await stubTauri(page, followSingleVault());
+  await page.goto("/");
+  await quickOpen(page, "zz/sub/deep.md");
+  await expect.poll(() => rowLanding(page, "zz/sub/deep.md")).toEqual(LANDED("zz/sub/deep.md"));
+  const c = await centerOffset(page, "zz/sub/deep.md");
+  expect(c.atEdge, "现场须可居中（不贴滚动两端），否则断言无区分度").toBe(false);
+  expect(Math.abs(c.offset), `行中心到中线的偏移 ${c.offset}px`).toBeLessThanOrEqual(25);
+});
+
+test("落点：菜单定位到首屏外的行 ⇒ 同样居中", async ({ page }) => {
+  await stubTauri(page, followSingleVault());
+  await page.goto("/");
+  await quickOpen(page, "zz/sub/deep.md");
+  await expect.poll(() => rowLanding(page, "zz/sub/deep.md")).toEqual(LANDED("zz/sub/deep.md"));
+  // 把现场还回去：折起祖先、滚回顶部；再开一个根级标签让前台离开目标
+  await page.locator('.ft-item[data-path="zz"] > .ft-row').click();
+  await page.locator(".tree-pane").evaluate((el) => (el.scrollTop = 0));
+  await page.locator(".tab", { hasText: "deep.md" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Reveal in File Tree", exact: true }).click();
+  await expect.poll(() => rowLanding(page, "zz/sub/deep.md")).toEqual(LANDED("zz/sub/deep.md"));
+  const c = await centerOffset(page, "zz/sub/deep.md");
+  expect(c.atEdge).toBe(false);
+  expect(Math.abs(c.offset), `行中心到中线的偏移 ${c.offset}px`).toBeLessThanOrEqual(25);
+});
+
+test("落点：目标行已完整在可视区内 ⇒ 左栏一个像素都不动", async ({ page }) => {
+  await stubTauri(page, followSingleVault());
+  await page.goto("/");
+  await quickOpen(page, "zz/sub/deep.md");
+  await expect.poll(() => rowLanding(page, "zz/sub/deep.md")).toEqual(LANDED("zz/sub/deep.md"));
+  // 把左栏往下多滚一点，让目标行仍完整可见但不在中线上
+  await page.locator(".tree-pane").evaluate((el) => (el.scrollTop += 120));
+  const before = await centerOffset(page, "zz/sub/deep.md");
+  expect(Math.abs(before.offset), "现场：目标行已偏离中线").toBeGreaterThan(60);
+  expect((await rowLanding(page, "zz/sub/deep.md")).inView, "现场：目标行仍完整可见").toBe(true);
+  await page.locator(".tab", { hasText: "deep.md" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Reveal in File Tree", exact: true }).click();
+  await page.waitForTimeout(300);
+  expect((await centerOffset(page, "zz/sub/deep.md")).scrollTop).toBe(before.scrollTop);
+});
+
+
+// ---------------------------------------------------------------------------
+// 四、长列表尾部空白（Alex 2027-01-01 裁决「一起做，底部留3行空白」）：列表长到需要滚动时，滚到底后
+//   末行下缘到滚动容器底 ≥ 3 行高；这段空白右键弹根级菜单（与树头部同一判据）。列表比 pane 短时不变。
+// ---------------------------------------------------------------------------
+
+/** 滚到底后的读数：末行下缘到左栏可视区底的距离、行高 token 的计算值、左栏是否可滚。 */
+async function tailGap(page: Page) {
+  return page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>(".tree-pane")!;
+    pane.scrollTop = pane.scrollHeight;
+    const rows = [...document.querySelectorAll<HTMLElement>(".filetree .ft-row")].filter((r) => r.offsetParent !== null);
+    const last = rows[rows.length - 1].getBoundingClientRect();
+    const view = pane.getBoundingClientRect();
+    const rowH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--layout-tree-row-h"));
+    return { gap: view.bottom - last.bottom, rowH, scrolls: pane.scrollHeight > pane.clientHeight + 1, lastBottom: last.bottom, viewBottom: view.bottom, viewLeft: view.left };
+  });
+}
+
+test("长列表：滚到底后末行下缘到左栏底 ≥ 3 行高（行高按 token 计）", async ({ page }) => {
+  await stubTauri(page, followSingleVault());
+  await page.goto("/");
+  await expect(page.locator(".ft-row").first()).toBeVisible();
+  const t = await tailGap(page);
+  expect(t.scrolls, "现场：列表长于左栏").toBe(true);
+  expect(t.rowH, "行高 token 可读").toBeGreaterThan(0);
+  expect(t.gap, `末行下缘到左栏底 ${t.gap}px，行高 ${t.rowH}px`).toBeGreaterThanOrEqual(3 * t.rowH - 0.5);
+});
+
+test("长列表尾部空白右键 ⇒ 根级菜单（新建文件 / 新建子目录）", async ({ page }) => {
+  await stubTauri(page, followSingleVault());
+  await page.goto("/");
+  await expect(page.locator(".ft-row").first()).toBeVisible();
+  const t = await tailGap(page);
+  // 点在末行之下、左栏底之上的正中：这一带只可能是新加的尾部空白
+  const y = Math.round((t.lastBottom + t.viewBottom) / 2);
+  await page.mouse.click(t.viewLeft + 60, y, { button: "right" });
+  const items = page.locator(".ft-menu .ft-menu-item");
+  await expect(items).toHaveText(["新建文件…", "新建子目录…"]);
+});
+
+test("短列表：尾部空白不制造滚动（列表比 pane 短时现状不变）", async ({ page }) => {
+  await stubTauri(page, {
+    root: ROOT_A,
+    vault_id: "va",
+    entries: [{ path: "a.md", kind: "file", size: DOC.length, mtime_ms: 0 }, { path: "b.md", kind: "file", size: DOC.length, mtime_ms: 0 }],
+    files: { "a.md": DOC, "b.md": DOC },
+    links: {},
+  } as VaultFixture);
+  await page.goto("/");
+  await expect(page.locator(".ft-row").first()).toBeVisible();
+  const s = await page.locator(".tree-pane").evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }));
+  expect(s.sh, "短列表不出现滚动").toBeLessThanOrEqual(s.ch + 1);
 });

@@ -17,6 +17,17 @@
 - [x] 2.5 反向必红：不跟随 ⇒ 单测 12 条、视觉 4/4 判红（e-unit-revred-nofollow.log、e-vis-revred-nofollow.log）；
       去掉「只在前台变化时跟随」⇒ 重复同步两条判红（e-unit-revred-guard.log、e-vis-revred-guard.log）；恢复全绿（e-vis-green.log）
 
+## 3. 定位落点居中与长列表尾部空白（Alex 11:10 / 11:15 追加裁决）
+
+- [x] 3a.1 `src/tree.ts`：唯一滚动出口 `scrollTreeRowIntoView`（完整可见不动，否则 `block: center`）+ 纯函数 `treeRowFullyVisible`
+- [x] 3a.2 程序化展开同步目录箭头（`expandNode`），单测补断言；反向必红：去掉同步 ⇒ 9 条红（caret-revred.log）
+- [x] 3a.3 视觉三条落点断言；反向必红：改回 nearest ⇒ 两条居中断言红、不动断言绿（landing-revred-nearest.log）；
+      去掉「完整可见不动」⇒ 不动断言红（landing-revred-always.log）
+- [x] 3a.4 `src/style.css`：`.filetree` 底部内边距 = `calc(3 * var(--layout-tree-row-h))`
+- [x] 3a.5 视觉三条尾部空白断言；反向必红：底部内边距改回 `--sp-6` ⇒「≥ 3 行高」红（tail-revred.log）
+- [x] 3a.6 真机场景不扩（套件无滚动通道，滚不到长列表底部），见 design.md §4
+- [x] 3a.7 截图：`.local/reviews/jan01-tree-follow/`（落点候选、实现后的居中落点、长列表滚到底 light / dark）
+
 ## 3. 真机验收场景
 
 - [x] 3.1 新增 `scripts/acceptance/scenarios/1350-tree-follow-jan01.md`：打开折叠目录里的文件 ⇒ 树展开到该行；

@@ -1,4 +1,4 @@
-# Proposal: 打开文件时左栏自动跟随；「切换到它所属的 vault 并定位」落点回归
+# Proposal: 打开文件时左栏自动跟随；定位落点居中；长列表尾部留空；「切换到它所属的 vault 并定位」落点回归
 
 - Change ID: tree-follow-jan01
 - 日期: 2027-01-01
@@ -16,6 +16,14 @@ E 的惰性目录口径由 Alex 2027-01-01 10:05 改定，原话：「去掉例�
 不自动跟随」一句以此为准作废：惰性目录（fs-io 惰性档 / VCS 忽略）下的文件同样跟随，由既有定位按需取数
 展开；不显示档（`.git` 等）本来不在树里，定位是空动作，沿用现状。
 
+同日追加的两条裁决（经编排方转达，原话照抄）：
+
+- 定位落点，Alex 2027-01-01 11:10：「看不见就滚到正中间吧」。目标行完整落在左栏可视区内不动，否则滚到垂直
+  居中；菜单定位、自动跟随、目录定位三种定位同一条（三种定位一致由编排方定）。动因：Alex 反馈目录结构复杂时
+  定位后目标行贴在左栏最底部，不容易看到。
+- 长列表尾部空白，Alex 2027-01-01 11:15：「一起做，底部留3行空白」。动因：列表长到要滚动时最后一行贴着左栏
+  底边，滚到底后没有空白可以右键新建。
+
 ## Why
 
 左栏此前只在用户点「Reveal in File Tree」时才定位；打开文件、切标签只改当前行的高亮，不展开祖先、不滚动。
@@ -31,8 +39,14 @@ A 的缺陷在 chromium 视觉桩上未复现（12 格矩阵全绿，记录见 d
 
 - multi-tabs「文件树联动与空态」MODIFIED：前台文档**变化**时左栏 SHALL 自动跟随（展开全部祖先、滚进视口、
   标当前行），惰性祖先按需取数；同一前台的重复同步 MUST NOT 再展开或滚动。新增三个场景。
-- file-tree「在树中定位路径」MODIFIED：消费者增加自动跟随；两者共用同一份定位实现。新增一个场景。
-- 代码：`src/tree.ts` 新增 `FileTree.followActive`；`src/main.ts` 的 `syncActiveDocument` 改调它。
+- file-tree「在树中定位路径」MODIFIED：消费者增加自动跟随，两者共用同一份定位实现；「滚进视口」改为完整可见
+  不动、否则垂直居中。新增两个场景。
+- file-tree「目录定位不动当前行」MODIFIED：滚动落点与上条同一口径、同一份实现。
+- file-tree「vault 根的新建入口」MODIFIED：长列表尾部固定留约 3 行行高空白，属于既有「列表尾部之下」命中面。
+  新增一个场景。
+- 代码：`src/tree.ts` 新增 `FileTree.followActive` 与唯一滚动出口 `scrollTreeRowIntoView`，程序化展开时同步
+  目录箭头；`src/main.ts` 的 `syncActiveDocument` 改调 `followActive`；`src/style.css` 的 `.filetree` 底部内边距
+  改为 3 个行高（由 `--layout-tree-row-h` 推算）。
 
 ## Non-goals
 
@@ -43,7 +57,7 @@ A 的缺陷在 chromium 视觉桩上未复现（12 格矩阵全绿，记录见 d
 ## Impact
 
 - 影响的 specs：multi-tabs、file-tree
-- 影响的代码：`src/tree.ts`、`src/main.ts`；测试 `tests/unit/tree-reveal.test.ts`、
+- 影响的代码：`src/tree.ts`、`src/main.ts`、`src/style.css`；测试 `tests/unit/tree-reveal.test.ts`、
   `tests/visual/scenes/tree-follow-jan01.spec.ts`；验收场景 1350
 - 无新文案、无配置、无数据迁移
 

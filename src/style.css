@@ -1863,7 +1863,11 @@ body {
   font-family: var(--font-sans);
   font-size: var(--fs-ui-s);
   white-space: normal;
-  padding: var(--sp-1) var(--sp-4) var(--sp-6);
+  /* 底部内边距 = 3 行行高（change tree-follow-jan01，Alex 2027-01-01「底部留3行空白」）：列表长到要滚动
+     时，滚到底后末行之下仍有约 3 行空白可右键新建 / 拖入落根。这段空白在末行行带之下，命中判据就是
+     既有的 rootDropBandHit（「不在任何行带内」），不另写几何。由行高 token 推算，不写死像素；
+     border-box + min-height:100% 下列表比 pane 短时高度仍是 pane 高、画面不变。 */
+  padding: var(--sp-1) var(--sp-4) calc(3 * var(--layout-tree-row-h));
   /* 拉满 pane 高度（M538）：列表尾部之下那片空白是 vault 根的 drop 落点，而落点判定（与
      dragover / drop 监听）挂在 `.filetree` 上——内容比 pane 短时，容器自身不足 pane 高的那段
      区域会把拖拽事件记在 `.tree-pane` 名下，判定根本收不到。容器无底色、无边框，撑满不改变

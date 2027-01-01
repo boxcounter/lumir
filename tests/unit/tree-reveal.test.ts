@@ -15,14 +15,14 @@
 // 这一层用最小 DOM 替身跑真代码（与 tests/unit/tree-increment.test.ts / tree-rename.test.ts 同一
 // 手法、同一形状的替身；三者各持一份是刻意的：替身只实现各自被碰到的那些 DOM 面）。
 //
-// 不覆盖什么：真实的滚动几何（`block: "nearest"` 在真浏览器里「已在视口内就不动」的那一半）归
+// 不覆盖什么：真实的滚动几何（「已完整在视口内就不动、否则居中」在真浏览器里的落点）归
 // 视觉场景 tests/visual/scenes/tab-menu.spec.ts；真实 WKWebView + 真实右键通道归真机场景 69。
 
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import type { FsEntry } from "../../src/bindings/FsEntry.ts";
 import type { FsEntryKind } from "../../src/bindings/FsEntryKind.ts";
-import { createFileTree, REVEALED_CLASS, REVEALED_MS } from "../../src/tree.ts";
+import { createFileTree, REVEALED_CLASS, REVEALED_MS, treeRowFullyVisible } from "../../src/tree.ts";
 import type { FileTree, FileTreeCallbacks } from "../../src/tree.ts";
 
 // ---------------------------------------------------------------------------
@@ -285,8 +285,8 @@ test("定位两级嵌套文件：祖先逐级展开、目标行成为当前行�
   assert.deepEqual(r.visible(), ["a", "a/b", "a/b/c.md", "a/other.md", "z.md"]);
   assert.deepEqual(r.current(), ["a/b/c.md"]);
   assert.equal(r.rowOf("a/b/c.md").getAttribute("aria-current"), "true");
-  // 只对目标行请求滚动，且是 nearest 语义（已在视口内时一个像素都不动）
-  assert.deepEqual(r.scrolled(), [{ path: "a/b/c.md", options: { block: "nearest" } }]);
+  // 只对目标行请求滚动；替身没有几何，按「不在可视区」走居中（已在视口内不动的那一半归视觉场景）
+  assert.deepEqual(r.scrolled(), [{ path: "a/b/c.md", options: { block: "center" } }]);
 });
 
 test("重复定位同一路径：幂等（行不重复、当前行不变、兄弟目录不被顺带展开）", async () => {
@@ -338,7 +338,7 @@ test("路径不在模型里：不展开、不改当前行、不滚动；同一�
   await flush();
   assert.deepEqual(r.visible(), ["a", "a/b", "a/b/x.md", "top.md"]);
   assert.deepEqual(r.current(), ["a/b/x.md"]);
-  assert.deepEqual(r.scrolled(), [{ path: "a/b/x.md", options: { block: "nearest" } }]);
+  assert.deepEqual(r.scrolled(), [{ path: "a/b/x.md", options: { block: "center" } }]);
 });
 
 // ---------------------------------------------------------------------------
@@ -366,7 +366,7 @@ test("惰性祖先：逐层按需取回，取数本身不展开（确认段对�
   assert.deepEqual(scanned, ["a", "a/b"], "逐层取回，一层一次（同一层不重复发命令）");
   assert.deepEqual(r.visible(), ["a", "a/b", "a/b/c.md"], "取回后逐级展开，目标行在场");
   assert.deepEqual(r.current(), ["a/b/c.md"]);
-  assert.deepEqual(r.scrolled(), [{ path: "a/b/c.md", options: { block: "nearest" } }]);
+  assert.deepEqual(r.scrolled(), [{ path: "a/b/c.md", options: { block: "center" } }]);
 });
 
 test("惰性取数失败：定位是空动作；同一目录下次重试（取数登记不滞留「已结束」）", async () => {
@@ -441,7 +441,7 @@ test("目录定位：展开祖先 + 滚进视口 + 高亮，但不写当前行�
     assert.deepEqual(r.visible(), ["a", "a/b", "top.md"], "祖先展开，目标目录自身不展开");
     assert.deepEqual(r.current(), ["top.md"], "当前行不动（目录不是文档）");
     assert.equal(r.rowOf("a/b").getAttribute("aria-current"), "false");
-    assert.deepEqual(r.scrolled(), [{ path: "a/b", options: { block: "nearest" } }]);
+    assert.deepEqual(r.scrolled(), [{ path: "a/b", options: { block: "center" } }]);
     assert.equal(r.rowOf("a/b").classList.contains(REVEALED_CLASS), true, "目标行带短暂高亮");
 
     // 正向对照：同一夹具上 revealPath 会改当前行——证明上一条不是「读不到当前行」。
@@ -510,7 +510,7 @@ test("目录不可达：空动作（不展开、不滚动），并清掉上一�
     r.tree.revealDir("a/d");
     await flushImmediate();
     assert.equal(r.rowOf("a/d").classList.contains(REVEALED_CLASS), true);
-    assert.deepEqual(r.scrolled().at(-1), { path: "a/d", options: { block: "nearest" } });
+    assert.deepEqual(r.scrolled().at(-1), { path: "a/d", options: { block: "center" } });
   } finally {
     mock.timers.reset();
   }
@@ -532,14 +532,14 @@ test("连续两次定位只认最后一次：慢的惰性取数返回后不展�
     r.tree.revealDir("a/x"); // 需要先取回 a 的一层 ⇒ 挂起
     r.tree.revealDir("b"); // 后一次：可达、立即落地
     await flushImmediate();
-    assert.deepEqual(r.scrolled(), [{ path: "b", options: { block: "nearest" } }]);
+    assert.deepEqual(r.scrolled(), [{ path: "b", options: { block: "center" } }]);
     assert.equal(r.rowOf("b").classList.contains(REVEALED_CLASS), true);
 
     release?.();
     await flushImmediate();
     assert.deepEqual(
       r.scrolled(),
-      [{ path: "b", options: { block: "nearest" } }],
+      [{ path: "b", options: { block: "center" } }],
       "旧请求在 await 之后发现代际过期，MUST NOT 再滚动",
     );
     assert.deepEqual(r.visible(), ["a", "b"], "旧请求也不展开（取数只进模型，不进 DOM）");
@@ -562,7 +562,7 @@ test("内联编辑中的行：仍然滚动定位，但不闪高亮", async () =>
     r.tree.revealDir("a/b");
     await flushImmediate();
     assert.equal(r.rowOf("a/b").classList.contains(REVEALED_CLASS), false, "输入框不闪底色");
-    assert.deepEqual(r.scrolled().at(-1), { path: "a/b", options: { block: "nearest" } });
+    assert.deepEqual(r.scrolled().at(-1), { path: "a/b", options: { block: "center" } });
   } finally {
     mock.timers.reset();
   }
@@ -637,7 +637,7 @@ for (const depth of [0, 1, 2, 3]) {
       const before = r.visible();
       r.tree.followActive(c.target);
       for (let i = 0; i < 6; i++) await flush(); // 惰性祖先逐层取数，每层至少让出一拍
-      // 惰性与否同一条不变量：全部祖先展开、目标唯一当前行、只对目标滚一次 nearest
+      // 惰性与否同一条不变量：全部祖先展开、目标唯一当前行、只对目标滚一次（居中落点）
       if (depth > 0) assert.notDeepEqual(r.visible(), before, "树形状变了（祖先被展开）");
       for (const dir of c.ancestors) assert.ok(r.visible().includes(dir), `${dir} 在场`);
       for (const dir of c.ancestors) {
@@ -645,7 +645,7 @@ for (const depth of [0, 1, 2, 3]) {
       }
       assert.ok(r.visible().includes(c.target), "目标行在场（祖先已展开）");
       assert.deepEqual(r.current(), [c.target]);
-      assert.deepEqual(r.scrolled(), [{ path: c.target, options: { block: "nearest" } }]);
+      assert.deepEqual(r.scrolled(), [{ path: c.target, options: { block: "center" } }]);
       // 惰性祖先下的文件也跟随（Alex 2027-01-01 裁决）：从惰性那层起逐层按需取回，一层一次
       const expectFetched = lazyAt === null ? [] : c.ancestors.slice(lazyAt);
       assert.deepEqual(c.fetched, expectFetched, "惰性祖先逐层取数、每层恰一次；无惰性祖先不取数");
@@ -722,4 +722,18 @@ test("自动跟随：惰性取数在途时前台又换走，旧跟随落地时�
   for (let i = 0; i < 4; i++) await flush();
   assert.deepEqual(r.current(), ["top.md"], "当前行留在新前台");
   assert.equal(r.visible().includes("d0/t.md"), false, "过期的跟随不展开惰性祖先");
+});
+
+
+test("落点判定 treeRowFullyVisible：行与视口的相对位置扫一遍，只有完整在内才不动", () => {
+  const view = { top: 100, bottom: 500 };
+  const h = 24;
+  for (let top = 0; top <= 600; top += 4) {
+    const row = { top, bottom: top + h };
+    const inside = top >= 100 && top + h <= 500;
+    assert.equal(treeRowFullyVisible(row, view), inside, `top=${top}`);
+  }
+  // 半像素容差：亚像素取整不应把贴边的行判成「不在」
+  assert.equal(treeRowFullyVisible({ top: 99.6, bottom: 123.6 }, view), true);
+  assert.equal(treeRowFullyVisible({ top: 99, bottom: 123 }, view), false);
 });
