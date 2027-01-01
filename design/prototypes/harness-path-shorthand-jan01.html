@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>原型：harness 正文路径链接的行号简写与短显示</title>
+<style>
+:root{--bg:#fbfaf7;--text:#2b2a27;--text-3:#8a877f;--accent:#2f6fb2;--code-bg:#efede8;--border:#e2dfd8}
+:root[data-theme=dark]{--bg:#1e1f22;--text:#d9d7d2;--text-3:#8d8b86;--accent:#79a8e0;--code-bg:#2b2c30;--border:#3a3b40}
+:root[data-theme=eink]{--bg:#fff;--text:#000;--text-3:#444;--accent:#000;--code-bg:#fff;--border:#000}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.7 -apple-system,"PingFang SC",sans-serif}
+.panel{position:fixed;top:12px;right:12px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:13px;z-index:9}
+.panel fieldset{border:0;margin:0 0 6px;padding:0}.panel legend{color:var(--text-3);font-size:12px}
+.panel button{font:inherit;margin:2px 2px 0 0;padding:2px 8px;border:1px solid var(--border);border-radius:4px;background:none;color:var(--text);cursor:pointer}
+.panel button[aria-pressed=true]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.pane{width:420px;margin:24px;padding:16px 20px;border:1px solid var(--border);border-radius:8px}
+.meta{color:var(--text-3);font-size:12px;margin-bottom:8px}
+code{background:var(--code-bg);border-radius:4px;padding:1px 5px;font:13px/1.5 ui-monospace,Menlo,monospace}
+:root[data-theme=eink] code{border:1px solid #000}
+.pl{display:inline;margin:0;padding:0;border:0;background:none;font:inherit;color:var(--accent);text-decoration:underline;text-underline-offset:2px;cursor:pointer;user-select:text}
+.plain{color:inherit}
+.toast{margin:16px 24px;color:var(--text-3);font-size:13px;min-height:20px}
+.note{margin:0 24px;color:var(--text-3);font-size:12px;max-width:420px}
+</style></head><body>
+<div class="panel" id="panel">
+<fieldset><legend>形态</legend><button data-k="mode" data-v="before">现在</button><button data-k="mode" data-v="after">改后</button></fieldset>
+<fieldset><legend>样例</legend><button data-k="sample" data-v="1">简写</button><button data-k="sample" data-v="2">同名文件</button><button data-k="sample" data-v="3">不可点的情形</button></fieldset>
+<fieldset><legend>主题</legend><button data-k="theme" data-v="light">light</button><button data-k="theme" data-v="dark">dark</button><button data-k="theme" data-v="eink">eink</button></fieldset>
+</div>
+<div class="pane"><div class="meta">Agent</div><div id="body"></div></div>
+<div class="toast" id="toast">悬停链接看完整路径；点击链接看它会打开哪里。</div>
+<p class="note">样例内容均为合成数据。</p>
+<script>
+const P="notes/projects/demo-feature/changes/feature-x/proposal.md";
+// 片段：t 文本；f 文件链接 {path,suf}；s 简写 {suf,ok}；c 包在行内代码里
+const S={
+ 1:[["p",[["t","指的是 PR 的作者。依据在同一份文件里："]]],["ul",[
+   [["c",["f",P,":13"]],["t"," 那句说命令由作者自己运行。"]],
+   [["c",["s",":5"]],["t"," 和 "],["c",["s",":16"]],["t"," 都在说 PR 作者与评审。"]],
+   [["c",["s",":35"]],["t"," 说命令只写作者自己的 PR。"]]]]],
+ 2:[["p",[["t","两份提案都要改："],["c",["f","notes/alpha/proposal.md",":8"]],["t"," 和 "],["c",["f","notes/beta/proposal.md",":12"]],["t","。目录 "],["c",["d","notes/archive/"]],["t"," 不动。"]]]],
+ 3:[["p",[["t","会议定在 10:30，参数:3 不变。"],["c",["s",":12"]],["t"," 前面没有文件链接，所以不可点。代码块里的路径也不算："]]],["pre","notes/plan.md:4"]],
+};
+const st={mode:"after",sample:"1",theme:"light"};
+const q=new URLSearchParams(location.search);for(const k of ["mode","sample","theme"])if(q.get(k))st[k]=q.get(k);
+if(q.get("panel")==="0")document.getElementById("panel").style.display="none";
+function base(p){return p.replace(/\/$/,"").split("/")}
+function shortNames(paths){const uniq=[...new Set(paths)];const out={};for(const p of uniq){let n=1;const segs=base(p);
+ while(true){const mine=segs.slice(-n).join("/");const clash=uniq.some(o=>o!==p&&base(o).slice(-n).join("/")===mine);if(!clash||n>=segs.length)break;n++;}
+ out[p]=segs.slice(-n).join("/")+(p.endsWith("/")?"/":"");}return out}
+function link(text,full){const b=document.createElement("button");b.className="pl";b.type="button";b.textContent=text;b.title=full;b.setAttribute("aria-label",full);
+ b.onclick=()=>{document.getElementById("toast").textContent="点击 → 打开 "+full};return b}
+function render(){document.documentElement.dataset.theme=st.theme;
+ for(const b of document.querySelectorAll(".panel button"))b.setAttribute("aria-pressed",String(st[b.dataset.k]===b.dataset.v));
+ const body=document.getElementById("body");body.replaceChildren();const frags=S[st.sample];
+ const paths=[];const walk=x=>{if(Array.isArray(x)){if(x[0]==="f"||x[0]==="d")paths.push(x[1]);x.forEach(walk)}};walk(frags);
+ const names=shortNames(paths);let last=null;
+ const inl=(host,x)=>{const [k,a,b]=x;
+  if(k==="t"){host.append(a);return}
+  if(k==="c"){const c=document.createElement("code");inl(c,a);host.append(c);return}
+  if(k==="f"){last=a;host.append(link(st.mode==="after"?names[a]+b:a+b,a+b));return}
+  if(k==="d"){host.append(link(st.mode==="after"?names[a]:a,a));return}
+  if(k==="s"){if(st.mode==="after"&&last)host.append(link(a,last+a));else host.append(a);return}};
+ for(const [k,v] of frags){if(k==="p"){const p=document.createElement("p");v.forEach(x=>inl(p,x));body.append(p)}
+  else if(k==="ul"){const ul=document.createElement("ul");for(const li of v){const l=document.createElement("li");li.forEach(x=>inl(l,x));ul.append(l)}body.append(ul)}
+  else if(k==="pre"){const pre=document.createElement("pre");const c=document.createElement("code");c.textContent=v;pre.append(c);body.append(pre)}}}
+for(const b of document.querySelectorAll(".panel button"))b.onclick=()=>{st[b.dataset.k]=b.dataset.v;render()};
+render();
+</script></body></html>
