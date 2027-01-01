@@ -11,7 +11,11 @@ import {
 } from "../../src/link-suggest.ts";
 import { completeTree } from "./syntax-tree.ts";
 
-function stateAt(doc: string, head = doc.length, options: { anchor?: number; readOnly?: boolean } = {}): EditorState {
+type StateOptions = { anchor?: number; readOnly?: boolean };
+
+/** 只构造、不补解析：state 构造时的初始解析只有 20ms 墙钟预算，机器忙时快照停在半截。仅供
+ *  「语法树暂不可用」这类**有意**读残缺树的用例；其余一律走 `stateAt`。 */
+function rawStateAt(doc: string, head = doc.length, options: StateOptions = {}): EditorState {
   const extensions: Extension[] = [markdown({ base: markdownLanguage, extensions: [GFM] })];
   if (options.readOnly) extensions.push(EditorState.readOnly.of(true));
   return EditorState.create({
@@ -19,6 +23,27 @@ function stateAt(doc: string, head = doc.length, options: { anchor?: number; rea
     selection: { anchor: options.anchor ?? head, head },
     extensions,
   });
+}
+
+/** 触发判定读 `syntaxTreeAvailable` 与 `syntaxTree`：断言前必须先过 completeTree，否则初始 20ms 预算
+ *  落空时被测函数返回 null——正例假红（2027-01-01 gate 现场），负例假绿（期望 null，其实没判）。
+ *  构造故意放在 `starved` 里：每次都走「初始预算落空」这条路，completeTree 是否在场每次都判得出，
+ *  不再靠机器负载碰运气（漏掉 completeTree 时正例确定判红，见下方「解析预算落空」用例）。 */
+function stateAt(doc: string, head = doc.length, options: StateOptions = {}): EditorState {
+  return completeTree(starved(() => rawStateAt(doc, head, options)));
+}
+
+/** 解析预算落空的注入（与 quote-prefix-reveal-dec14 同一写法）：`fn` 执行期间每读一次 `Date.now` 墙钟
+ *  快进 1s，CodeMirror 的每个解析时限都只够推进一步，快照停在半截——机器忙时被抢占的形态，但每次都发生。 */
+function starved<T>(fn: () => T): T {
+  const realNow = Date.now;
+  let t = realNow();
+  Date.now = () => (t += 1000);
+  try {
+    return fn();
+  } finally {
+    Date.now = realNow;
+  }
 }
 
 function pathsOf(paths: readonly string[], query = ""): string[] {
@@ -30,6 +55,22 @@ test("触发：只认普通行内 [[，查询直接来自正文", () => {
   assert.deepEqual(trigger, { openerFrom: 7, queryFrom: 9, head: 13, query: "Café" });
   assert.equal(findLinkSuggestTrigger(stateAt("before [[x]]"), { focused: false }), null);
   assert.equal(findLinkSuggestTrigger(stateAt("before [[x]]"), { focused: true, composing: true }), null);
+});
+
+test("解析预算落空：构造出的快照残缺时判不出触发，completeTree 之后判出——stateAt 的前提每次都被检验", () => {
+  // 反向必红的现场：state 构造时初始解析预算耗尽（机器忙时被抢占的形态），快照停在半截，
+  // `syntaxTreeAvailable` 为假，被测函数按合同返回 null。这一条钉住注入确实生效；
+  // 若注入失效（CodeMirror 改了预算计法），stateAt 的「每次都走落空路径」就成了空话，这里先红。
+  const doc = "before [[Café";
+  const starvedState = starved(() => rawStateAt(doc));
+  assert.equal(syntaxTreeAvailable(starvedState, doc.length), false, "注入未生效：快照已完整");
+  assert.equal(findLinkSuggestTrigger(starvedState, { focused: true }), null);
+  assert.deepEqual(findLinkSuggestTrigger(completeTree(starvedState), { focused: true }), {
+    openerFrom: 7,
+    queryFrom: 9,
+    head: 13,
+    query: "Café",
+  });
 });
 
 test("触发负例：embed、保留字符、完整链接内部、非空选区与只读", () => {
@@ -184,7 +225,7 @@ test("接受前重读索引：路径消失、扩展名全集变化或根文件�
 
 test("已有候选时语法树暂不可用仍重算 query，且不绕过关闭条件", () => {
   const prefix = "ordinary text\n".repeat(10_000);
-  const previous = stateAt(`${prefix}[[s`);
+  const previous = rawStateAt(`${prefix}[[s`);
   assert.equal(findLinkSuggestTrigger(previous, { focused: true, allowUnavailableSyntax: true })?.query, "s");
   const opened = previous.update({
     changes: { from: previous.doc.length, insert: "i" },
@@ -209,7 +250,7 @@ test("已有候选时语法树暂不可用仍重算 query，且不绕过关闭�
   assert.equal(findLinkSuggestTrigger(parsed, { focused: true })?.query, "si");
 
   for (const suffix of ["[", "![[si", "[[s|i"]) {
-    const closed = stateAt(`${prefix}${suffix}`);
+    const closed = rawStateAt(`${prefix}${suffix}`);
     assert.equal(syntaxTreeAvailable(closed, closed.selection.main.head), false, suffix);
     assert.equal(findLinkSuggestTrigger(closed, { focused: true, allowUnavailableSyntax: true }), null, suffix);
   }
@@ -251,7 +292,7 @@ test("大库与 1MB 文档：万文件过滤保持在 100ms 内、当前行触�
   // 快照 / `syntaxTreeAvailable` 随之不可用，被测函数返回 null，断言就在 `trigger?.query` 上
   // 读 undefined（2026-12-08 观察到 2291ms 的那次）。completeTree 分片重试到整篇、把快照刷到
   // 解析结果并断言身份一致；计时仍只量 `findLinkSuggestTrigger` 本身，不含解析。
-  const parsed = completeTree(stateAt(doc));
+  const parsed = stateAt(doc);
   const triggerStarted = performance.now();
   const trigger = findLinkSuggestTrigger(parsed, { focused: true });
   const triggerMs = performance.now() - triggerStarted;
