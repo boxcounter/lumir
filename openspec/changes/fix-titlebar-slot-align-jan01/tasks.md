@@ -1,0 +1,35 @@
+# Tasks: fix-titlebar-slot-align-jan01
+
+> 证据落主仓 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/tab-align/`（git 外）。
+
+## 1. 复现
+
+- [x] 1.1 探针：窗口宽 1200 / 1728 / 2560 / 3008 × chromium DPR 1、DPR 2、webkit DPR 2 × 默认比例 / 0.3 / 0.72 / 侧栏 311px / 侧栏收起；修前读数 `before/matrix-*.json`（偏差与窗口宽、DPR 无关，随比例与侧栏状态变化）
+
+## 2. 合同
+
+- [x] 2.1 ui-design-system「应用骨架布局」：对齐写成不变量（≤ 1px，扫窗口宽 / DPR / 比例 / 侧栏），机制改为「分隔条实测位置」，加场景
+
+## 3. 实现
+
+- [x] 3.1 `src/main.ts`：`applySplitRatio` 只管 pane 比例；`alignTitlebarSlots` 按分隔条中线给左槽定宽；ResizeObserver 观察 pane 容器与 traffic 区
+- [x] 3.2 `src/shell.ts` 暴露 `titlebarTraffic`；旧「同一份 splitRatio 对齐」注释清扫（style.css / harness-panel.ts / harness-panel.css / m303 场景注释）
+
+## 4. 机器断言
+
+- [x] 4.1 属性测试 `tests/visual/scenes/titlebar-slot-align-jan01.spec.ts`：harness 与双文档两种分栏，窗口宽 5 档 × 比例 5 档，外加侧栏 311px、侧栏收起；偏差 ≤ 1px；单 pane 不留 inline 布局样式。chromium 与 webkit-realua（DPR 2）各判一次
+- [x] 4.2 反向必红（`scripts/visual/mutation-check.sh`）：两槽改回按比例 flex ⇒ 2 例红（`revred-ratio-flex.log`，退出码 1）；去掉 ResizeObserver ⇒ 2 例红（`revred-no-observer.log`，退出码 1）；恢复后主包哈希回到变异前
+
+## 5. 验证
+
+- [ ] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`
+- [ ] 5.2 `scripts/gate.sh visual`
+- [ ] 5.3 真机：场景 1355（lead 合并后统一跑）
+
+## 6. 验收场景
+
+- [x] 6.1 新增 `scripts/acceptance/scenarios/1355-titlebar-slot-align.md`（大窗口三态截图 + 在场判据），`run.mjs --check` 通过，COVERAGE.md 重新生成
+
+## 7. AI 入口
+
+- [x] 7.1 豁免：纯布局缺陷修复，不新增工具 / 命令 / 参数，对模型不可见

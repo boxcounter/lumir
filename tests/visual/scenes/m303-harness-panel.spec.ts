@@ -125,8 +125,8 @@ test("Harness 面板：pane 口径展开态结构 + 标题栏元素级基线", a
   expect(widths.length).toBe(2);
   expect(widths[0] / widths[1]).toBeGreaterThan(0.9);
   expect(widths[0] / widths[1]).toBeLessThan(1.1);
-  // harness 段：与编辑器标签段同构（会话名 + 新建会话钮；段宽由比分宽、与分隔条对齐——
-  // 这里钉在场与内容，对齐的几何钉在 m320 的分栏结构断言里）。
+  // harness 段：与编辑器标签段同构（会话名 + 新建会话钮；段左缘与分隔条对齐——
+  // 这里钉在场与内容，对齐的几何钉在 titlebar-slot-align-jan01 的属性测试里）。
   const seg = page.locator(".lumir-hp-seg");
   await expect(seg).toBeVisible();
   await expect(seg.locator(".lumir-hp-sname")).toHaveText("新会话");

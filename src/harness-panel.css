@@ -23,7 +23,7 @@
   width: var(--layout-tb-btn-w);
   height: var(--layout-tb-btn-h);
   /* 右缘余量吃本钮的 margin（标题栏自身的 padding-right 已归零，见 style.css 的
-     .titlebar——分栏态标题栏弹性区因此与内容区容器同宽，harness 段/pane 像素对齐）。 */
+     .titlebar；harness 段与分隔条的对齐由装配层按实测位置定宽，见 main.ts 的 alignTitlebarSlots）。 */
   margin-right: var(--sp-6);
   padding: 0;
   border: none;

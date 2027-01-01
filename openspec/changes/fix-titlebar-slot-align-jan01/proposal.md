@@ -1,0 +1,59 @@
+# Proposal: 标题栏 harness 段与 pane 分隔条对齐（按分隔条实测位置分槽）
+
+- Change ID: fix-titlebar-slot-align-jan01
+- 日期: 2027-01-01
+- 角色: Alex Lee（评审/裁决），AI agent（起草）
+
+## 节点 1：批准依据
+
+Alex 2027-01-01 对齐会话逐条确认本批事项后说：「开工，全部都可以安排了」。本项是其中的 B：「大屏（27 寸 5K，窗口近乎全屏，harness 开着，右边双栏）上 harness 会话 tab 没与 pane 分割线左对齐」，裁决为「缺陷：先复现（大视口 + DPR 2 模拟）。复现不出就登记 backlog 并写清尝试过的条件」。已复现，按缺陷修；不改任何产品设定，只让现行规格「段宽与 pane 像素对齐」真正成立。
+
+## Why
+
+现行 `ui-design-system`「应用骨架布局」要求 harness 段与 pane 分隔条对齐，并把机制写成「标签槽与 harness 段挂同一份 splitRatio 分宽」。实测这个机制只在「比例 0.5 + 侧栏展开」时对齐。
+
+复现（`tests/visual` 夹具，chromium DPR 1 / DPR 2 与 webkit DPR 2 三组，窗口宽 1200 / 1728 / 2560 / 3008；读数 = harness 段左缘 − 分隔条 hairline 中线）：
+
+| 条件 | 修前偏差 | 修后偏差 |
+|---|---|---|
+| 默认 1:1，侧栏展开 | 0.0px | 0.0px |
+| 分隔条拖到 0.3 | +1.7px | 0.0px |
+| 分隔条拖到 0.72 | −2.9px | 0.0px |
+| 侧栏宽 311px + 0.72 | −2.9px | 0.0px |
+| 侧栏收起（⌘B） | +41.6px | 0.0px |
+
+三组引擎 / DPR 读数一致，各窗口宽读数也一致：偏差**不随窗口宽度或 DPR 变化**，只随分隔条比例和侧栏状态变化。Alex 的大屏现场大概率是拖过分隔条或收起了侧栏；大屏上 pane 更宽，人更容易去拖分隔条。原始读数：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/tab-align/before/`（修前）与同目录 `matrix-*.json`（修后）。
+
+根因：标题栏与 pane 行用同一份 flexGrow 分宽，但两边的参与者不同。
+
+- pane 行里有分隔条，净占 1px；
+- 两个标签槽各带 6px `padding-left`，`flex-basis: 0` 时 padding 不参与按比例分配，比例偏离 0.5 时两槽的 padding 差被放大；
+- 侧栏收起时，网格首列归 0，而标题栏 traffic 区按内容取宽（约 159px），两条行的起点差 ~159px，再按比例分配就偏 ~42px。
+
+## What Changes
+
+- **ui-design-system「应用骨架布局」**：harness 段（及双文档 pane 的右槽）左缘与分隔条中线偏差 ≤ 1px，写成对窗口宽、DPR、比例、侧栏宽度、侧栏收起恒成立的不变量；机制改为「两槽分界取分隔条实测位置」，删去「挂同一份 splitRatio」的旧机制表述；新增一条大窗口 + 非默认比例 + 侧栏收起的场景。
+- 实现：装配层在施加比例后、以及 pane 容器或 traffic 区尺寸变化时，把左槽宽设为「分隔条中线 − traffic 区右缘」，右槽吃满余宽。单 pane 形态不变。
+
+## Non-goals
+
+- 不改分隔条比例的语义、钳制区间、持久化，不改 pane 宽度。
+- 不改标签、harness 段的外观与内边距。
+- 不处理「极窄窗 + 侧栏收起、分隔条落到 traffic 区左侧」这个域（左槽宽取 0，不保证对齐）。
+
+## Impact
+
+- 影响的 specs：ui-design-system（应用骨架布局）。
+- 影响的代码：`src/main.ts`（`applySplitRatio` / 新增 `alignTitlebarSlots` 与 ResizeObserver）、`src/shell.ts`（暴露 traffic 区元素）；相关注释同步（`src/style.css`、`src/harness-panel.ts`、`src/harness-panel.css`）。
+- 测试：新增 `tests/visual/scenes/titlebar-slot-align-jan01.spec.ts`（chromium + webkit DPR 2）；新增真机验收场景 1355（截图证据）。
+- 视觉：默认比例 + 侧栏展开时两槽几何与修前逐像素相同，既有基线不应变化；只有拖过分隔条或侧栏收起的画面会变（harness 段回到分隔条处）。
+
+## 节点 2：归档记录（实现完成后填写）
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 否 | 待合并 |
+| released | 否 | 本批不打包 |
+| machine PASS | 待填 | 见 tasks 5.x |
+| native PASS | 否 | 场景 1355 待 lead 合并后统一跑 |
+| archived | 否 | 待归档 |
