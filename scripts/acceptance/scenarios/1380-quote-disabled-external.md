@@ -53,12 +53,10 @@ steps:
   - name: 抢前台（后台注入的 chord 被抢前台时会丢键）
     do: focusWindow
     retries: 4
-  - name: 记录编辑器基线（禁用钮的点击 MUST NOT 改文档）
-    do: recordEditor
-    as: external-before-quote
-    expect:
-      - label: 基线是外部文档本身（不是不可读的空串）
-        editor: { has: "Q1380-EXTERNAL" }
+  - name: 记录外部文件的磁盘字节基线（sha256 + mtime；禁用钮的点击 MUST NOT 写盘）
+    do: record
+    as: external-file-before
+    file: "$vault2/quote-1380.md"
   - name: 光标下移到第 3 行（标题行 + 空行之后）
     do: keys
     keys: ["ctrl+n", "ctrl+n"]
@@ -83,6 +81,16 @@ steps:
       - label: 没有可用态的同名钮（可用态读屏名恰为「摘录到对话」）
         node: { role: AXButton, name: "^摘录到对话$", present: false }
       - shot: 01-禁用态摘录钮
+  # 编辑器基线放在选区建好之后、点击之前：live preview 按光标所在行显露 / 隐藏 Markdown 标记
+  #（光标离开标题行时 `# ` 不进 AXTextArea.value），基线与终态必须取同一个光标位置。
+  # 2027-01-01 r2 真机：基线记在 ⌃N 之前（光标在标题行）时读到 "# 外部只读…"，点击后读到
+  # "外部只读…"——文档没变，是显露态不同造成的假红。
+  - name: 记录编辑器基线（与点击后同一光标位置 / 显露态）
+    do: recordEditor
+    as: external-before-quote
+    expect:
+      - label: 基线是外部文档本身（不是不可读的空串）
+        editor: { has: "Q1380-EXTERNAL" }
 
   # 禁用钮在 DSH 驱动的 AX 投影里是**不可寻址节点**（合成 index、没有 bounds：2027-01-01 真机
   # 跑批 ax/02 第 288 行），clickInNode / click 节点形态都拿不到坐标。改走「截图标定 + 像素前置校验」：
@@ -117,8 +125,10 @@ steps:
         ax: { not: "分隔条" }
       - label: 没有生成引用卡片（出处行不在场）
         ax: { not: "quote-1380.md · 外部只读" }
-      - label: 外部文档逐字节不变
+      - label: 编辑器文本不变（同一显露态下逐字节比对）
         editor: { unchangedSince: external-before-quote }
+      - label: 外部文件磁盘字节与 mtime 都没变（只读会话无写盘；sha256 + mtime 双判）
+        file: { path: "$vault2/quote-1380.md", unchangedSince: external-file-before, mtimeUnchangedSince: external-file-before }
       - shot: 02-点击禁用钮后
 ---
 
@@ -144,7 +154,10 @@ vault 外只读文件不能摘录（卡片按 vault 相对路径寻址，外部�
   1. 点击前 `pixel.contrast` 判标定点上有字形（钮的文字），`pixel.same` 判旁边是空白——钮挪位、没画出来
      或窗口尺寸变了，这一步先红；
   2. 点击后钮**仍在场**：钮的 mousedown 阻止默认行为、选区不坍缩；点偏落进正文会坍缩选区、钮消失；
-  3. 再看 1500ms 缺席窗口 + 三条负向读数（发送钮 / 分隔条 / 卡片出处行）+ 编辑器逐字节不变。
+  3. 再看 1500ms 缺席窗口 + 三条负向读数（发送钮 / 分隔条 / 卡片出处行）。
+- **「文档不变」两层判**：磁盘层比外部文件的 sha256 + mtime（基线在选区之前记，点击后复核）；编辑器层
+  比 AXTextArea.value，基线记在选区建好之后、点击之前——AXTextArea.value 是 live preview 的渲染文本，
+  标题行的 `# ` 随光标显露 / 隐藏，基线与终态必须在同一光标位置取（2027-01-01 r2 假红即此）。
 - **重标定**：改 fixture、窗口尺寸（套件钉 1200×800）、字号或钮的落点规则后，按新截图量钮的描边盒
   中心，改 `dx` / `dy` 与像素点（量法：灰度 < 240 的像素外接盒，截图像素 × 1200 ÷ 截图宽 折成窗口点）。
 
