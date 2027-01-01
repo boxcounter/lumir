@@ -94,4 +94,5 @@ harness 面板会把回复正文里的 vault 文件路径变成可点链接，`�
 **归档后**
 
 - 包装器：`Totals: + 1, ~ 1, - 0, → 0`；归档后修链 1 处（`design.md:59` 原型链接 `../../../design/… → ../../../../design/…`）；`openspec-links: PASS（845 条）`；`openspec-archive: lumir skill 无变化`。
+- 归档提交 `22f22e16`；`--archived` 审计：`openspec-archive-check: PASS（1 条 MODIFIED，对比 6 段；人工恢复 0 段，声明认领 0 段）`（2027-01-01）。
 - 机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。
