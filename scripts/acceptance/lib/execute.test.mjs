@@ -20,12 +20,13 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { adoptRelaunchedPid, channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, defaultManualTransientSample, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, MANUAL_CLICK_GRACE_MS, manualClickConfig, manualTransientSampler, pickMenuBarClock, transientAxObserved, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { adoptRelaunchedPid, channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, editorOriginPt, defaultManualTransientSample, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, MANUAL_CLICK_GRACE_MS, manualClickConfig, manualTransientSampler, pickMenuBarClock, transientAxObserved, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { copyFixture, fixturesDir, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
 import { injectChordCGEvent, isNamedKeySpec, parseChordSpec, parseKeyWindowState, readAx, SETTLE_SAMPLE_MS, settle, StepError } from "./drive.mjs";
 import { InfraError, infraNoticeLines, repoRoot, secondVaultDir } from "./util.mjs";
+import { encodePng } from "./png.mjs";
 import {
   pickNoticeRequestId,
   simulateTapProblem,
@@ -2662,6 +2663,31 @@ test("正文单击落点（M678 / M762）：dx/dy 是窗口局部点，换算到
   // 快照退化（缺 window_bounds / 截图尺寸）：InfraError（本场读数不算数）。
   assert.throws(() => contentClickGeometry({ textarea, bounds: null, shot }), (e) => e instanceof InfraError);
   assert.throws(() => contentClickGeometry({ textarea, bounds, shot: null }), (e) => e instanceof InfraError);
+});
+
+test("编辑器原点（场景 1380 r1 P3-1）：clickEditor 落点与 pixel.origin=editor 共用 editorOriginPt，同一组偏移落在同一个窗口点", () => {
+  const textarea = { bbox: { x: 577, y: 72, w: 1297, h: 1251 } }; // mode=full 截图像素（2048 长边）
+  const bounds = { x: 151, y: 70, w: 1200, h: 800 };
+  const shot = { w: 2048, h: 1365 };
+  const origin = editorOriginPt({ textarea, bounds, shot });
+  const click = contentClickGeometry({ textarea, bounds, shot, dx: 416, dy: 144 });
+  // 像素断言的采样点 = 原点 + 同一组偏移；必须与点击的窗口局部点逐值相等。
+  assert.deepEqual({ x: origin.x + 416, y: origin.y + 144 }, click.local);
+  // 原点 = bbox 折回窗口点（不是截图像素原样）。
+  assert.ok(Math.abs(origin.x - 577 * (1200 / 2048)) < 1e-9 && Math.abs(origin.y - 72 * (800 / 1365)) < 1e-9);
+  assert.throws(() => editorOriginPt({ textarea: null, bounds, shot }), (e) => e instanceof Error && !(e instanceof InfraError));
+  assert.throws(() => editorOriginPt({ textarea, bounds: null, shot }), (e) => e instanceof InfraError);
+});
+
+test("pixel.origin 只接受 editor：写错值判 problem（否则整组采样点静默退回窗口原点）", () => {
+  const scenario = (origin) => ({
+    id: "pixel-origin",
+    item: 0,
+    steps: [{ name: "像素", do: "settle", expect: [{ pixel: { origin, contrast: [{ x: 1, y: 2, min: 40 }] } }] }],
+  });
+  assert.deepEqual(checkScenario(scenario("editor")), []);
+  const bad = checkScenario(scenario("editr"));
+  assert.ok(bad.some((p) => p.includes("pixel.origin")), `拼错的 origin 应判 problem，实际：${JSON.stringify(bad)}`);
 });
 
 test("正文单击落点的密度无关性（M762）：同一份标定 + 同一份物理几何，只换截图密度 ⇒ 屏幕落点逐值相同", () => {
@@ -6554,4 +6580,75 @@ test("脚本结果通知沿用真投递，模拟点击必须打开任务列表�
       green: cronLogLine(accepted), red: cronLogLine({ ...accepted, ...change }),
     });
   }
+});
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// pixel.origin=editor 的运行层（场景 1380 增量评审 r2 P3-1）
+//
+// 函数层单测（editorOriginPt）与 --check 校验证明不了「采样点真的加了原点」——把运行层的
+// `pt = raw + origin` 改回 `pt = raw`，那两条照旧全绿。本条在 runScenario 层跑真实像素断言：
+// 桩快照给 AXTextArea bbox（原点 = 窗口 (100,100)）和一张已知像素的截图（窗口 (100..130,
+// 100..130) 一块黑，其余白）。两个采样点都是偏移：(15,15) 与参照 (70,70)（编辑器内的白底）。
+// 带 origin：(115,115) 黑 vs (170,170) 白 ⇒「应异色」PASS；不带 origin：(15,15) 白 vs (70,70) 白
+// ⇒ 同一条判据 FAIL。
+// 删掉「采样点加原点」那一行，带 origin 的两条即红（反向必红）。
+function originFixtureDump() {
+  return [
+    snapshotIdLine("00000000-0000-0000-0000-0000000000a1"),
+    "# Lumir App State",
+    "",
+    "- app: Lumir",
+    "- pid: 2806",
+    "- window_title: Lumir",
+    "- element_count: 2",
+    "- is_electron: false",
+    "- captured_bounds: x=8 y=40 w=200 h=200 (screen points)",
+    "- screenshot: 200×200 px",
+    "- coords: bbox `@x,y w×h` and click/scroll/drag x,y are screenshot pixels (origin = top-left of the screenshot)",
+    "",
+    "```text",
+    "- [0] AXWindow (Lumir) @0,0 200×200 actions=[AXRaise]",
+    '  - [1] AXTextArea = "正文" @100,100 90×90 actions=[AXPress] (focused)',
+    "```",
+  ].join("\n");
+}
+
+function originFixtureImage() {
+  const w = 200;
+  const h = 200;
+  const rgb = Buffer.alloc(w * h * 3, 255);
+  for (let y = 100; y < 130; y++) for (let x = 100; x < 130; x++) rgb.fill(0, (y * w + x) * 3, (y * w + x) * 3 + 3);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lumir-origin-"));
+  const png = path.join(dir, "shot.png");
+  const jpg = path.join(dir, "shot.jpg");
+  fs.writeFileSync(png, encodePng(w, h, rgb));
+  execFileSync("/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "100", png, "--out", jpg], { stdio: "pipe" });
+  const b64 = fs.readFileSync(jpg).toString("base64");
+  fs.rmSync(dir, { recursive: true, force: true });
+  return b64;
+}
+
+test("pixel.origin=editor 运行层：同一组偏移带原点落在编辑器内的黑块、不带原点落在窗口左上的白底（删「采样点加原点」即红）", async () => {
+  const root = tmpRoot("pixel-origin-runtime");
+  const text = originFixtureDump();
+  const image = originFixtureImage();
+  const cu = { state: async () => ({ text, image }) };
+  const pixelStep = (origin) => ({
+    name: "像素",
+    do: "settle",
+    expect: [
+      {
+        label: "偏移 (15,15) 与白底异色",
+        pixel: { ...(origin ? { origin } : {}), differ: [[{ x: 15, y: 15, as: "偏移点" }, { x: 70, y: 70, as: "编辑器内白底" }]] },
+      },
+    ],
+  });
+  const withOrigin = await drive(root, { steps: [pixelStep("editor")] }, { cu });
+  assert.equal(withOrigin.records.length, 1);
+  assert.equal(withOrigin.records[0].ok, true, `带 origin 应落在黑块上：${JSON.stringify(withOrigin.records[0])}`);
+  assert.match(JSON.stringify(withOrigin.records[0]), /原点=编辑器左上角 窗口\(100,100\)/, "证据里写出原点");
+  assert.match(JSON.stringify(withOrigin.records[0]), /@窗口\(115,115\)/, "读数坐标是加过原点、取过整的窗口点");
+  const without = await drive(root, { steps: [pixelStep(undefined)] }, { cu });
+  assert.equal(without.records[0].ok, false, "不带 origin 同一组偏移落在窗口 (15,15) 的白底，异色判据必须 FAIL（对照：判据有区分度）");
 });

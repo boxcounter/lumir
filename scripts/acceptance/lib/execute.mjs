@@ -2045,6 +2045,9 @@ export function checkScenario(scenario) {
         const groups = [["same", spec.same], ["differ", spec.differ]];
         if (!groups.some(([, g]) => Array.isArray(g) && g.length > 0) && !(spec.contrast ?? []).length)
           push(`${at} expect[${j}] pixel 断言缺 same/differ/contrast（写错字段名会静默变成恒真断言）`);
+        // origin 只收 "editor"（缺省 = 窗口原点）：写错值会静默退回窗口原点、整组采样点平移。
+        if (spec.origin !== undefined && spec.origin !== "editor")
+          push(`${at} expect[${j}] pixel.origin 只接受 "editor"（缺省 = 窗口左上角），实际 ${JSON.stringify(spec.origin)}`);
         for (const [key, group] of groups) {
           if (group === undefined) continue;
           if (!Array.isArray(group) || group.length === 0) push(`${at} expect[${j}] pixel.${key} 必须是非空数组`);
@@ -2931,6 +2934,25 @@ export async function clickWithRetry(cu, pid, x, y, { retries = 3, count, button
  * 读不到窗口矩形 / 截图尺寸 = 快照退化——环境问题，InfraError（整场 INVALID）。
  */
 export function contentClickGeometry({ textarea, bounds, shot, dx = CONTENT_FOCUS_DX, dy = CONTENT_FOCUS_DY, label = "正文单击" }) {
+  const origin = editorOriginPt({ textarea, bounds, shot, label });
+  const local = { x: origin.x + dx, y: origin.y + dy };
+  return {
+    shotPoint: { x: local.x * (shot.w / bounds.w), y: local.y * (shot.h / bounds.h) },
+    local,
+    point: { x: bounds.x + local.x, y: bounds.y + local.y },
+    bounds,
+    shot,
+  };
+}
+
+/**
+ * 编辑器 AXTextArea 左上角的**窗口局部点**（mode=full 快照的 bbox 是截图像素，按同一份 header 折回点）。
+ * `clickEditor` / `focusWindow click` / `pointer` 的落点（经 `contentClickGeometry`）与
+ * `pixel.origin: editor` 的采样点都从这里取原点——同一个「相对编辑器」的坐标基准只有这一份，
+ * 场景里点击与像素校验写同一组偏移即可，重标定只改一处（场景 1380，评审 r1 P3-1）。
+ * 读不到编辑器 bbox = 文档没开（或快照退化），普通 Error；读不到窗口矩形 / 截图尺寸 = 快照退化，InfraError。
+ */
+export function editorOriginPt({ textarea, bounds, shot, label = "正文单击" }) {
   if (!textarea?.bbox) {
     throw new Error(
       `${label}：AX 快照里没有带 bbox 的 AXTextArea（文档未打开 / modal 打开期间 / 快照退化），` +
@@ -2942,17 +2964,7 @@ export function contentClickGeometry({ textarea, bounds, shot, dx = CONTENT_FOCU
       `${label}：读不到窗口矩形（header 的 captured_bounds / window_bounds）或截图尺寸，算不出落点（快照退化）`,
     );
   }
-  const local = {
-    x: textarea.bbox.x * (bounds.w / shot.w) + dx,
-    y: textarea.bbox.y * (bounds.h / shot.h) + dy,
-  };
-  return {
-    shotPoint: { x: local.x * (shot.w / bounds.w), y: local.y * (shot.h / bounds.h) },
-    local,
-    point: { x: bounds.x + local.x, y: bounds.y + local.y },
-    bounds,
-    shot,
-  };
+  return { x: textarea.bbox.x * (bounds.w / shot.w), y: textarea.bbox.y * (bounds.h / shot.h) };
 }
 
 /**
@@ -3842,14 +3854,26 @@ export async function runScenario(ctx, scenario) {
       const patch = spec.patch ?? DEFAULT_PATCH_PT;
       const tol = spec.tol ?? DEFAULT_TOL;
       const minDiff = spec.min ?? DEFAULT_MIN_DIFF;
+      // `origin: editor`：采样点是相对编辑器 AXTextArea 左上角的偏移（与 clickEditor 的 dx/dy 同一基准，
+      // 原点取自同一份快照，走 `editorOriginPt` 唯一实现）。读不到编辑器 bbox 即 FAIL，不退回窗口原点。
+      let origin = { x: 0, y: 0 };
+      if (spec.origin === "editor") {
+        try {
+          origin = editorOriginPt({ textarea: ax.textarea, bounds, shot, label: "pixel.origin=editor" });
+        } catch (error) {
+          if (error instanceof InfraError) throw error;
+          return fail(`${label}（${error.message}）`, "origin: editor 需要编辑器 AXTextArea 的 bbox", ax);
+        }
+      }
       const img = decodeScreenshot(ax.image);
       try {
         // 采样点与方块边长都是窗口点，换算到截图像素只在这一处（`sampleWindowPx`，M762）。
-        const sample = (pt) => {
+        const sample = (raw) => {
+          const pt = { x: raw.x + origin.x, y: raw.y + origin.y };
           const { px, py, patchPx } = sampleWindowPx({ pt, patch, bounds, shot });
           const color = dominantColor(img, px, py, patchPx);
           if (color === null) throw new Error(`采样点 ${pt.x},${pt.y}（截图像素 ${px},${py}）落在图外`);
-          return { pt, px, py, patchPx, color, as: pt.as ?? `${pt.x},${pt.y}` };
+          return { pt, px, py, patchPx, color, as: raw.as ?? `${raw.x},${raw.y}` };
         };
         const groups = [
           ...(spec.same ?? []).map((points) => ({ key: "same", points })),
@@ -3859,7 +3883,7 @@ export async function runScenario(ctx, scenario) {
         const problems = [];
         for (const { key, points } of groups) {
           const samples = points.map(sample);
-          for (const s of samples) readings.push(`${key}: ${s.as} @窗口(${s.pt.x},${s.pt.y}) → ${formatColor(s.color)}`);
+          for (const s of samples) readings.push(`${key}: ${s.as} @窗口(${Math.round(s.pt.x)},${Math.round(s.pt.y)}) → ${formatColor(s.color)}`);
           const head = samples[0];
           for (const other of samples.slice(1)) {
             const diff = colorDiff(head.color, other.color);
@@ -3873,15 +3897,16 @@ export async function runScenario(ctx, scenario) {
           const s = sample(point);
           const spread = lumaSpread(img, s.px, s.py, s.patchPx);
           if (spread === null) {
-            problems.push(`${s.as} @窗口(${point.x},${point.y})：采样点落在图外`);
+            problems.push(`${s.as} @窗口(${Math.round(s.pt.x)},${Math.round(s.pt.y)})：采样点落在图外`);
             continue;
           }
-          readings.push(`contrast: ${s.as} @窗口(${point.x},${point.y}) → 亮度 ${spread.min}..${spread.max}（跨度 ${spread.spread}）`);
+          readings.push(`contrast: ${s.as} @窗口(${Math.round(s.pt.x)},${Math.round(s.pt.y)}) → 亮度 ${spread.min}..${spread.max}（跨度 ${spread.spread}）`);
           if (spread.spread < point.min) {
             problems.push(`对比不足：${s.as} 的亮度跨度 ${spread.spread} < ${point.min}（这一块里没有可辨的字形）`);
           }
         }
         const detail =
+          (spec.origin === "editor" ? `原点=编辑器左上角 窗口(${Math.round(origin.x)},${Math.round(origin.y)})；` : "") +
           `换算 ${bounds.w}pt→${shot.w}px / 方块 ${patch}pt（${sampleWindowPx({ pt: { x: 0, y: 0 }, patch, bounds, shot }).patchPx}px）；` +
           readings.join("；");
         if (problems.length > 0) return fail(`${label}（${problems.join("；")}）`, detail, ax);
