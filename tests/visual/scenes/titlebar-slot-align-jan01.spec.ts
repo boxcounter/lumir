@@ -143,8 +143,9 @@ test("双文档直接切 harness：并 pane 后开 harness，对齐成立", asyn
   await page.keyboard.press("F2");
   await expect(page.locator(".pane-divider")).toBeVisible();
   await page.locator(`.ft-row[title="${NAMES[6]}"]`).click();
-  await dragTo(page, 0.3);
-  await expectAligned(page, "双文档 0.3");
+  // 保持 1:1 不拖：并 pane（左 pane 变满宽）再开 harness（回到一半）发生在同一个任务里，
+  // 左 pane 宽度净变化为 0，ResizeObserver 不回调——首帧对齐只能靠开合时的同步对齐。
+  await expectAligned(page, "双文档 1:1");
   await page.keyboard.press("Meta+Shift+A");
   await expect(page.locator(".lumir-hp-seg")).toBeVisible();
   await expect(page.locator(".titlebar > .tabstrip")).toHaveCount(1);
