@@ -15,6 +15,13 @@
 - [x] 2.4 真机场景：更新 14 / 19 / 29 / 34 / 50 / 79 / 119 / 707 / 885 中读 modeline 路径或「无当前文件」的判据；新增 1385（不显示路径、未保存只在标签）；`COVERAGE.md` 重新生成
 - [x] 2.5 AI 入口：豁免——本 change 只删 modeline 的显示段，不新增 / 修改 harness 工具或模型可调用能力；涉及的 capability 已有 skill 索引，不改 `scripts/lumir-skill-capabilities.json` / `scripts/lumir-skill-exempt.json`；`node scripts/gen-lumir-skill.mjs --check` 随 docs-check 跑
 
+## 人工步骤
+
+> 开工预检 `node scripts/acceptance/preflight-human-steps.mjs --tasks <本文件>` 读数（2027-01-01，rebase 后）：
+> `PREFLIGHT RESULT 已批 0 · 仅某会话 0 · 未批 0 · 未知 0  退出码 0`。
+
+- 无：真机跑批由编排方合并后用已批的测试版统一执行，本 change 不声明新程序，预检 0 项
+
 ## 3. 验证
 
 - [x] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
