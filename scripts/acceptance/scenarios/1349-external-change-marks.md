@@ -181,6 +181,7 @@ steps:
   - name: 抢前台
     do: focusWindow
     retries: 4
+  # mock 的 old_string 取的是「外部再改一次」之后的尾行（2027-01-01 真机：旧 fixture 仍指向第一版尾行，patch 命中 0 次被拒）。
   - name: 让 mock 模型执行 vault_patch
     do: typeInNode
     target: { role: AXTextArea, name: "问点什么|ecmpatch" }
