@@ -57,4 +57,10 @@ Alex 2027-01-01 原话：「好，目标改成Footprint 150MB」。
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | e96a52ba 工作区 quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（`gate-quick-lead.log`）；合并后 master quick 同结果、退出码 0（`gate-quick-master-merged.log`）；日志在主仓 `.local/missions/memory-contract-footprint-jan01/` |
 | native PASS | 不适用 | 只改文档与测量脚本 contract 字段，无真机行为项 |
-| archived | 否 | 待归档 |
+| archived | 是 | 归档提交 0f683ae7；`--archived` PASS（2027-01-01） |
+
+**归档后**
+
+- 归档提交：0f683ae7（含 living spec Purpose 第 5 行手改：新合同值，并给 250MB 门禁 follow-up 句加历史标注）。
+- 包装器输出：`perf-measurement` `~ 3 modified`；`归档后修链 3 处`（proposal 内三条链接加深一层）；`openspec-links: PASS`；`openspec-archive: lumir skill 无变化`。
+- `--archived`：PASS，2027-01-01。
