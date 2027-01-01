@@ -106,3 +106,17 @@
 | 去掉图片粘贴的两道只读门（F3） | 视觉场景「图片粘贴不落盘」 | 1 failed：`fs_write_attachment` 调了 1 次（主包 Ci8s-OFB → BV8EIUsS） | 恢复 Ci8s-OFB，全绿 |
 
 第一次 F3 变异作废：替换模式误中第 1697 行另一处 `view.state.readOnly`，`pasteImage` 里那道门没动，场景照绿；再上一次变异编译失败，`mutation-check.sh` 中止（退出码 2）。两次都不计，按上表重做。
+
+## 9. 评审 r2 返修（报告 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-external-change-marks-jan01/review-2.md`）
+
+- [x] 9.1 F5-r2：整行判定从「改动外只剩标点」改为按差异块两侧的行配对（`pairChangedLines`，design §4 写明判据与边界）。单测钉住 `（草稿）→（定稿）`、`- (draft)→- (final)`、`**甲**→**乙**`、`[旧](x)→[新](x)`、`42→43` 两侧都加深；纯新加行 / 整行删的旧行不加深；纯函数属性（两行换两行各配各、无公共字配不上、只有空白公共不计分）。
+- [x] 9.2 P3-1：EditorState 级用例——真实 `allowMarkedChange` 在有基准时拒收带 `backupRestore` 的恢复事务，派 `clearChangeBaseline` 之后同一事务放行。
+- [x] 9.3 三主题基线按 `--update-all` 重截（本 change 自己的 3 张）：与上一轮逐字节相同（场景 fixture 里的改写行两种判据结论一致，纯新加行仍不加深），git 无变化；并排图重出，哈希与上一轮相同。
+
+### r2 反向必红读数（日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/mutation/r2-*.log`）
+
+| 变异 | 判据 | 变异后 | 恢复后 |
+|---|---|---|---|
+| 忽略配对，模块内所有行都加深 | 「没有对应旧行的新行不加深」 | 10 pass / 1 fail | 11 / 0 |
+| 退回上一轮规则（改动外只剩标点就算整行） | 「只改括号 / 强调 / 链接文字 / 数字里的词」 | 10 / 1 | 11 / 0 |
+| `allowMarkedChange` 放行 `backupRestore` | 「恢复事务：有基准时被拒收」 | 10 / 1 | 11 / 0 |

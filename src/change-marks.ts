@@ -197,39 +197,78 @@ const insertLine = Decoration.line({ class: "lumir-chg-ins" });
 const insertLineFocused = Decoration.line({ class: "lumir-chg-ins lumir-chg-focus" });
 const insertStrong = Decoration.mark({ class: "lumir-chg-ins-strong" });
 
-const WORD_CHAR = /[\p{L}\p{N}]/u;
-
 /**
- * 一行算不算「整行都变了」（评审 F5）：行内改动区间之外剩下的字里**没有字母 / 数字 / 汉字**——只剩空白、标点、
- * 列表 / 引用记号（`- `、`1. `、`>`）或编号。这样的行不按「行内改动」加深：加深只表达「一行里改了哪几个字」
- * （spec「正文内改动标记」）。`Chunk.build` 会把相邻两行并进一个差异块，把句末「。」或列表记号对齐成公共部分，
- * 逐字看是「只改了一部分」，读者看到的却是整行新 / 整行删。
+ * 差异块两侧的行配对（评审 F5 / F5-r2）：只有**配上对的行**才按「行内改动」加深；基准里没有对应旧行的新行是整行新，
+ * 当前文档里没有对应新行的旧行是整行删，都不加深（spec「一行内只改了部分文字时，改动的字再加深一档」）。
  *
- * 判据只看字符类别，不判 Markdown 结构（列表 marker 的单一真源在 lists.ts）。纯函数，单测直接跑。
- * `ranges` 是相对行首的 [起, 止)。
+ * 为什么按配对而不按「剩下的是不是标点」：`Chunk.build` 会把相邻两行并进一个差异块，句末「。」、列表记号这类旧字符会
+ * 被对齐成公共部分，逐字看像「只改了一部分」；但只改括号或加粗里的词（`（草稿）→（定稿）`、`**甲**→**乙**`）
+ * 剩下的同样只有标点，那一行却确实是行内改动。按字符类别判分不开这两种，按「有没有对应行」能分开。
+ *
+ * 配对法：两侧文本之间的公共段（差异区间之外的部分，两侧等长）逐字把 A 行与 B 行连起来；空白不计分。得分最高的
+ * 行对先配，要求不交叉（保持行序）、每行至多配一次、得分 ≥ 1。纯函数，单测直接跑。
+ * `a` / `b` 是差异块两侧的文本（从各自行首起），`changes` 是相对块起点的差异区间。返回配上对的 A 行号与 B 行号（从 0 起）。
  */
-export function wholeLineChange(text: string, ranges: readonly (readonly [number, number])[]): boolean {
-  if (ranges.length === 0) return false;
-  const changed = new Uint8Array(text.length);
-  for (const [from, to] of ranges) for (let i = Math.max(0, from); i < Math.min(text.length, to); i++) changed[i] = 1;
-  for (let i = enumerationPrefixLength(text); i < text.length; i++) {
-    if (changed[i] === 0 && WORD_CHAR.test(text[i])) return false;
+export function pairChangedLines(
+  a: string,
+  b: string,
+  changes: readonly { fromA: number; toA: number; fromB: number; toB: number }[],
+): { a: ReadonlySet<number>; b: ReadonlySet<number> } {
+  const lineOf = (text: string): Int32Array => {
+    const out = new Int32Array(text.length);
+    let line = 0;
+    for (let i = 0; i < text.length; i++) {
+      out[i] = line;
+      if (text[i] === "\n") line++;
+    }
+    return out;
+  };
+  const la = lineOf(a);
+  const lb = lineOf(b);
+  const score = new Map<string, number>();
+  const credit = (i: number, j: number) => {
+    const ch = a[i];
+    if (ch === "\n" || ch === " " || ch === "\t") return;
+    const key = la[i] + ":" + lb[j];
+    score.set(key, (score.get(key) ?? 0) + 1);
+  };
+  let pa = 0;
+  let pb = 0;
+  const common = (toA: number) => {
+    const n = Math.min(toA - pa, b.length - pb);
+    for (let k = 0; k < n; k++) credit(pa + k, pb + k);
+  };
+  for (const c of changes) {
+    common(c.fromA);
+    pa = c.toA;
+    pb = c.toB;
   }
-  return true;
-}
-
-/** 行首有序列表编号的长度（`  12. ` / `3) `）：编号是数字，但它属于记号不属于正文，不算「剩下的字」。 */
-function enumerationPrefixLength(text: string): number {
-  let i = 0;
-  while (i < text.length && (text[i] === " " || text[i] === "\t")) i++;
-  let j = i;
-  while (j < text.length && text.charCodeAt(j) >= 48 && text.charCodeAt(j) <= 57) j++;
-  if (j > i && j + 1 < text.length && (text[j] === "." || text[j] === ")") && text[j + 1] === " ") return j + 2;
-  return 0;
+  common(a.length);
+  const pairs = [...score.entries()]
+    .map(([key, value]) => ({ i: Number(key.split(":")[0]), j: Number(key.split(":")[1]), value }))
+    .filter((p) => p.value >= 1)
+    .sort((x, y) => y.value - x.value || x.i - y.i);
+  const chosen: { i: number; j: number }[] = [];
+  const usedA = new Set<number>();
+  const usedB = new Set<number>();
+  for (const p of pairs) {
+    if (usedA.has(p.i) || usedB.has(p.j)) continue;
+    if (chosen.some((q) => (q.i < p.i) !== (q.j < p.j))) continue; // 不交叉
+    chosen.push(p);
+    usedA.add(p.i);
+    usedB.add(p.j);
+  }
+  return { a: usedA, b: usedB };
 }
 
 /** 一段文字范围按行切开，行内改动字按行裁剪。 */
-function deletedLines(doc: Text, from: number, to: number, changes: readonly (readonly [number, number])[]): DeletedLine[] {
+function deletedLines(
+  doc: Text,
+  from: number,
+  to: number,
+  changes: readonly (readonly [number, number])[],
+  paired: ReadonlySet<number>,
+): DeletedLine[] {
   const lines: DeletedLine[] = [];
   const first = doc.lineAt(from).number;
   const last = doc.lineAt(Math.max(from, to)).number;
@@ -241,8 +280,8 @@ function deletedLines(doc: Text, from: number, to: number, changes: readonly (re
       const e = Math.min(cTo, line.to);
       if (e > s) strong.push([s - line.from, e - line.from]);
     }
-    // 整行都变了就不再加深（见 wholeLineChange）。
-    lines.push({ text: line.text, strong: wholeLineChange(line.text, strong) ? [] : strong });
+    // 没有对应新行的旧行是整行删，不加深（见 pairChangedLines）。
+    lines.push({ text: line.text, strong: paired.has(n - first) ? strong : [] });
   }
   return lines;
 }
@@ -277,6 +316,14 @@ function buildDecorations(
     const strongA = modified
       ? chunk.changes.filter((c) => c.toA > c.fromA).map((c) => [chunk.fromA + c.fromA, chunk.fromA + c.toA] as const)
       : [];
+    // 行配对只在两侧都有内容时有意义；一侧为空的块本来就是整行新 / 整行删。
+    const paired = modified
+      ? pairChangedLines(
+          baseline.sliceString(chunk.fromA, Math.min(chunk.toA, baseline.length)),
+          doc.sliceString(chunk.fromB, Math.min(chunk.toB, doc.length)),
+          chunk.changes,
+        )
+      : { a: new Set<number>(), b: new Set<number>() };
     // 先判整块：当前文档一侧的行段或删除落点碰到整块区域，整块标记，不插 widget、不逐行。
     const anchorB = Math.min(chunk.fromB, doc.length);
     const endB = hasB ? Math.min(chunk.endB, doc.length) : anchorB;
@@ -290,6 +337,7 @@ function buildDecorations(
     if (hasB) {
       const firstLine = doc.lineAt(anchorB).number;
       const lastLine = doc.lineAt(endB).number;
+      const chunkFirstLine = doc.lineAt(Math.min(chunk.fromB, doc.length)).number;
       for (let n = firstLine; n <= lastLine; n++) {
         const line = doc.line(n);
         const inRegion = regionTouching(regions, line.from, line.to);
@@ -305,14 +353,13 @@ function buildDecorations(
           const to = Math.min(e, line.to);
           if (to > from) parts.push([from, to]);
         }
-        // 整行都是新字就不再加深（见 wholeLineChange）。
-        const relative = parts.map(([from, to]) => [from - line.from, to - line.from] as const);
-        if (!wholeLineChange(line.text, relative)) for (const [from, to] of parts) decos.push(insertStrong.range(from, to));
+        // 没有对应旧行的新行是整行新，不加深（见 pairChangedLines）。
+        if (paired.b.has(n - chunkFirstLine)) for (const [from, to] of parts) decos.push(insertStrong.range(from, to));
       }
     }
     if (hasA && region === undefined) {
       const endA = Math.min(chunk.endA, baseline.length);
-      const lines = deletedLines(baseline, chunk.fromA, endA, strongA);
+      const lines = deletedLines(baseline, chunk.fromA, endA, strongA, paired.a);
       // 删除 widget 插在当前文档对应行的行首之前；块首紧贴整块区域时改插到上一行之后（否则被包进块里）。
       let pos = anchorB;
       let side = -1;

@@ -20,11 +20,11 @@ import {
   hasChangeBaseline,
   setChangeBaseline,
   utf8Length,
-  wholeLineChange,
+  pairChangedLines,
   withinChangeMarkLimit,
 } from "../../src/change-marks.ts";
 import { allowMarkedChange } from "../../src/change-filter.ts";
-import { appRewrite, trustedLoad } from "../../src/editor-annotations.ts";
+import { appRewrite, backupRestore, trustedLoad } from "../../src/editor-annotations.ts";
 
 const V1 = "# 标题\n\n第一段。\n第二段。\n\n- 甲\n- 乙\n";
 const V2 = "# 标题\n\n第一段（中间态）。\n第二段。\n\n- 甲\n- 乙\n";
@@ -160,35 +160,72 @@ test("上限：UTF-8 字节计，512 KiB 之内建基准，之外不建", () => 
   assert.ok(Text.of([""]).length === 0);
 });
 
-// 评审 F5：纯新加 / 纯删除的行不按「行内改动」加深。
-test("整行判定：改动之外只剩标点 / 空白 / 列表记号 ⇒ 整行；还剩字 ⇒ 行内", () => {
-  const line = "- 筛选状态随 vault 保存，重开后还在。";
-  // Chunk.build 把句末「。」与记号对齐成公共部分的形态
-  assert.equal(wholeLineChange(line, [[2, line.length - 1]]), true, "只剩「- 」与「。」");
-  assert.equal(wholeLineChange("1. 新的一行，", [[3, 7]]), true, "只剩编号与标点");
-  assert.equal(wholeLineChange("> 引用里的新行", [[2, 8]]), true);
-  assert.equal(wholeLineChange("现在只能靠搜索文件名，而文件名常常不带主题。", [[10, 21]]), false, "前半句是旧字：行内改动");
-  assert.equal(wholeLineChange("abc", []), false, "没有改动区间不是整行改动");
-  // 属性：任意行、把全部字母 / 数字 / 汉字都划进改动区间 ⇒ 整行；留下任意一个 ⇒ 行内
-  const samples: Array<[string, number]> = [["- 侧栏顶部加一个标签筛选框，可以输入。", 0], ["1) item two", 3], ["  * 深层列表项：值 42。", 0], ["纯文字没有标点", 0]];
-  for (const [text, skip] of samples) {
-    const ranges: [number, number][] = [];
-    for (let i = skip; i < text.length; i++) if (/[\p{L}\p{N}]/u.test(text[i])) ranges.push([i, i + 1]);
-    assert.equal(wholeLineChange(text, ranges), true, text);
-    for (let k = 0; k < ranges.length; k++) {
-      assert.equal(wholeLineChange(text, ranges.filter((_, j) => j !== k)), false, `${text} 留下第 ${k} 个字`);
-    }
-  }
-});
-
-test("整行判定接线：相邻两行并进一块时，纯新加的行没有加深装饰", () => {
-  const A = "# 题\n\n- 甲乙丙丁。\n";
-  const B = "# 题\n\n- 甲乙丙丁戊。\n- 全新的一行内容。\n";
+// 评审 F5 / F5-r2：按差异块两侧的行配对判「整行新 / 整行删」——有对应旧行就按行内改动加深，没有才不加深。
+/** 外部重载后的加深读数：新文档一侧加深的字、删除 widget 里加深的字。 */
+function strongs(A: string, B: string): { ins: string[]; del: string[] } {
   const s = externalReload(fresh(A), B);
   const doc = s.doc.toString();
-  const marks: string[] = [];
+  const ins: string[] = [];
+  const del: string[] = [];
   s.field(changeMarksField).decorations.between(0, s.doc.length, (from, to, d) => {
-    if ((d.spec as { class?: string }).class === "lumir-chg-ins-strong") marks.push(doc.slice(from, to));
+    const spec = d.spec as { class?: string; widget?: { lines?: Array<{ text: string; strong: Array<[number, number]> }> } };
+    if (spec.class === "lumir-chg-ins-strong") ins.push(doc.slice(from, to));
+    for (const line of spec.widget?.lines ?? []) for (const [a, b] of line.strong) del.push(line.text.slice(a, b));
   });
-  assert.ok(!marks.some((m) => m.includes("全新")), `纯新加行不加深：${JSON.stringify(marks)}`);
+  return { ins, del };
+}
+
+test("行配对：只改括号 / 强调 / 链接文字 / 数字里的词 ⇒ 行内改动，两侧都加深", () => {
+  // 改动外只剩旧标点或强调记号（评审 F5-r2 的三条反例）与对照组
+  assert.deepEqual(strongs("（草稿）\n", "（定稿）\n"), { ins: ["定稿"], del: ["草稿"] });
+  assert.deepEqual(strongs("- (draft)\n", "- (final)\n"), { ins: ["final"], del: ["draft"] });
+  assert.deepEqual(strongs("**甲**\n", "**乙**\n"), { ins: ["乙"], del: ["甲"] });
+  assert.deepEqual(strongs("[旧](x)\n", "[新](x)\n"), { ins: ["新"], del: ["旧"] });
+  assert.deepEqual(strongs("价格 42 元\n", "价格 43 元\n"), { ins: ["43"], del: ["42"] });
+});
+
+test("行配对：基准里没有对应旧行的新行不加深（整行新）；没有对应新行的旧行不加深（整行删）", () => {
+  // 上一轮 F5 的形态：相邻新行被并进一块，句末「。」对齐成公共部分
+  const A = "- 侧栏顶部加一个标签下拉框。\n- 选中标签后。\n- 标签来自 frontmatter 的 tags 字段。\n";
+  const B = "- 侧栏顶部加一个标签筛选框，可以输入，也可以选择。\n- 选中标签后。\n- 标签来自 frontmatter 的 tags 字段，也认正文里的 #标签。\n- 筛选状态随 vault 保存，重开后还在。\n";
+  const got = strongs(A, B);
+  assert.ok(!got.ins.some((m) => m.includes("重开")), `纯新加行不加深：${JSON.stringify(got.ins)}`);
+  assert.ok(got.ins.some((m) => m.includes("筛选框")), "配上对的行照常加深");
+  assert.deepEqual(strongs("- 他的书。\n", "- 他的书。\n- 他的书架很高。\n"), { ins: [], del: [] });
+  const gone = strongs("- 甲。\n- 乙整行会被删掉。\n- 丙。\n", "- 甲。\n- 丙。\n");
+  assert.deepEqual(gone.del, [], "整行删的旧行不加深");
+});
+
+test("行配对纯函数属性：一侧行的公共字全部配给另一侧同一行；不交叉；每行至多一次", () => {
+  // 两行换两行，各自只改中间一个词：第 0 行配第 0 行，第 1 行配第 1 行
+  const a = "（甲）旧词一\n（乙）旧词二";
+  const b = "（甲）新词一\n（乙）新词二";
+  const changes = [
+    { fromA: 3, toA: 5, fromB: 3, toB: 5 },
+    { fromA: 10, toA: 12, fromB: 10, toB: 12 },
+  ];
+  const p = pairChangedLines(a, b, changes);
+  assert.deepEqual([...p.a].sort(), [0, 1]);
+  assert.deepEqual([...p.b].sort(), [0, 1]);
+  // 整段替换（没有公共字）：谁也配不上
+  const none = pairChangedLines("旧", "新", [{ fromA: 0, toA: 1, fromB: 0, toB: 1 }]);
+  assert.equal(none.a.size + none.b.size, 0);
+  // 只有空白是公共的：不计分，配不上
+  const ws = pairChangedLines("甲 乙", "丙 丁", [{ fromA: 0, toA: 1, fromB: 0, toB: 1 }, { fromA: 2, toA: 3, fromB: 2, toB: 3 }]);
+  assert.equal(ws.a.size, 0);
+});
+
+// 评审 r2 P3-1：恢复备份与只读兜底的真实判据（EditorState 级，不经替身）。
+test("恢复事务：有基准时被真实的 allowMarkedChange 拒收；派 clearChangeBaseline 之后同一事务放行", () => {
+  const marked = externalReload(fresh(V1), V3);
+  const restore = (s: EditorState) =>
+    s.update({ changes: { from: 0, to: s.doc.length, insert: "备份正文" }, annotations: backupRestore.of(true) });
+  const blocked = restore(marked);
+  assert.equal(blocked.docChanged, false, "有基准：带 backupRestore 的恢复事务被只读兜底拒收");
+  assert.equal(blocked.state.doc.toString(), V3);
+  const cleared = marked.update({ effects: clearChangeBaseline.of(null) }).state;
+  assert.equal(hasChangeBaseline(cleared), false);
+  const landed = restore(cleared);
+  assert.equal(landed.docChanged, true, "清基准之后同一事务放行");
+  assert.equal(landed.state.doc.toString(), "备份正文");
 });
