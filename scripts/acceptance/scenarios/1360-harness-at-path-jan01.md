@@ -65,7 +65,8 @@ steps:
         ax: { has: '/AXTextArea = "at1360-dir\/at1360-plan\.md x"/' }
   - name: 键入目录查询
     do: typeInNode
-    target: { role: AXTextArea, name: "at1360" }
+    # 定位并联注入前（上一步留下的 "at1360-dir/at1360-plan.md x"）与注入后（"@at1360-di"）两个值，见正文「定位」。
+    target: { role: AXTextArea, name: "at1360-plan\\.md x|@at1360-di" }
     text: "@at1360-di"
     replace: true
     expect:
@@ -79,7 +80,8 @@ steps:
         ax: { has: '/AXTextArea = "at1360-dir\/"/' }
   - name: 键入含空白路径的查询
     do: typeInNode
-    target: { role: AXTextArea, name: "at1360" }
+    # 注入前 "at1360-dir/"（AX 裁掉尾随空格），注入后 "@at1360 no"。
+    target: { role: AXTextArea, name: "at1360-dir/|@at1360 no" }
     text: "@at1360 no"
     replace: true
     expect:
@@ -87,7 +89,8 @@ steps:
         ax: { not: "AXList (选择要提及的路径)" }
   - name: 改成不含空白的查询
     do: typeInNode
-    target: { role: AXTextArea, name: "at1360" }
+    # 注入前 "@at1360 no"，注入后 "@note.md"——旧写法只认 at1360，注入后值里没有它，回读判「目标消失」（2027-01-01 真机现场）。
+    target: { role: AXTextArea, name: "@at1360 no|@note\\.md" }
     text: "@note.md"
     replace: true
     expect:
@@ -104,7 +107,8 @@ steps:
       - shot: 02-反引号路径
   - name: 邮箱写法对照
     do: typeInNode
-    target: { role: AXTextArea, name: "at1360" }
+    # 注入前 "`at1360 space/at1360 note.md`"（AX 裁掉尾随空格），注入后 "me@at1360"。
+    target: { role: AXTextArea, name: "at1360 note\\.md|me@at1360" }
     text: "me@at1360"
     replace: true
     expect:
@@ -122,5 +126,9 @@ steps:
 - 「不触发读取」的 IPC 级判据在视觉场景 `tests/visual/scenes/harness-at-path-jan01.spec.ts`（对比接受前后的
   invoke 命令名）；真机侧只守「编辑器正文未变、transcript 无该路径」。
 - 候选的游标揭示与到端钳制由矩阵场景 `popup-nav-matrix.spec.ts` 判，这里不重复。
+- **定位**：composer 有内容时 AX 里只剩值，读屏名随内容变化。每个 `typeInNode` 的 `target.name` 都并联
+  「注入前的值」与「本步注入的值」两个分支（套件 README 动作表 `typeInNode` 条的硬规则，场景 868 同写法）；
+  两个分支都不会命中编辑器正文（`HNL-*` 笔记）。2027-01-01 真机首跑「改成不含空白的查询」一步只写了 `at1360`，
+  注入 `@note.md` 后值里没有它，回读判「目标在注入过程中消失」，本次按上述口径改齐四个 `typeInNode` 步。
 
 所有路径与内容均为合成 fixture（`at1360` 前缀），不读真实 vault。
