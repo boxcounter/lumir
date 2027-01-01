@@ -31,6 +31,7 @@ async function setup(page: Page): Promise<void> {
     const w = window as unknown as Record<string, any>;
     const invoke = w.__TAURI_INTERNALS__.invoke;
     w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: any) => {
+      if (cmd === "harness_path_denied") (w.__deniedPaths ??= []).push(args?.path);
       if (cmd === "harness_skills_list") return [];
       if (cmd === "harness_draft_get" || cmd === "harness_draft_put") return null;
       if (cmd === "harness_state") return JSON.stringify({ messages: [], usage: { ctx_pct: 0, cache_pct_session: 0 }, pending_approval: null, warn_ctx_pct: 85 });
@@ -64,11 +65,16 @@ test("@ 弹出文件与目录候选，Enter 只插入纯路径 + 空格，不触
   await expect(menu(page)).toBeHidden();
   await page.keyboard.type("x");
   await expect(composer(page)).toHaveText("别读 notes/plan.md x");
-  // 白名单（评审 r1 P3-1）：接受前后新增的 IPC 只允许草稿落盘。黑名单正则拦不住 fs_scan_dir / fs_paths_exist 这类命令。
-  const ALLOWED_AFTER_ACCEPT = new Set(["harness_draft_put"]);
+  // 白名单（评审 r1 P3-1）：黑名单正则拦不住 fs_scan_dir / fs_paths_exist 这类命令。只允许两条既有的 composer 副作用：
+  //   - harness_draft_put：草稿防抖落盘；
+  //   - harness_path_denied：上下文 chip 对**当前前台文档**的策略判定（composer 每次变化都会核一次，只查策略、不读文件，
+  //     参数是前台文档 note.md，不是被 @ 的路径——下面单独钉住）。
+  const ALLOWED_AFTER_ACCEPT = new Set(["harness_draft_put", "harness_path_denied"]);
   await page.waitForTimeout(400);
   const after = (await invokes(page)).slice(before);
-  expect(after.filter((cmd) => !ALLOWED_AFTER_ACCEPT.has(cmd)), "接受路径只允许草稿落盘，不读文件、不列目录、不发送").toEqual([]);
+  expect(after.filter((cmd) => !ALLOWED_AFTER_ACCEPT.has(cmd)), "接受路径只允许草稿落盘与 chip 策略判定，不读文件、不列目录、不发送").toEqual([]);
+  const denied = await page.evaluate(() => (window as unknown as { __deniedPaths?: string[] }).__deniedPaths ?? []);
+  expect(denied.filter((p) => p !== "note.md"), "策略判定只针对前台文档，不针对被 @ 的路径").toEqual([]);
   await expect(composer(page)).toBeFocused();
 });
 
