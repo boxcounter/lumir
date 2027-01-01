@@ -34,3 +34,25 @@ Alex 反馈（2027-01-01）：行号 gutter 右键弹出复制菜单后，gutter
 - 影响的代码：新增 `src/gutter-menu-mark.ts`（StateField + CM `gutterLineClass`）；`src/editor.ts`（右键开菜单后标记、`onClose` 清除、baseTheme 样式）；`src/gutter-copy.ts`（端口 `open` 返回是否打开、请求带 `onClose`、标记 class 常量）；`src/gutter-copy-menu.ts`（teardown 调 `onClose`）；`src/main.ts`（透传 `onClose`、返回是否打开）。
 - 测试与验收：新增 `tests/unit/gutter-menu-mark.test.ts`、`tests/visual/scenes/gutter-menu-mark-jan01.spec.ts`（chromium + webkit-realua）；新增真机场景 1375。
 - 视觉：未被原型覆盖的可见变化（菜单开着时那一格变色）。既有像素基线都不含开着的菜单，预期无基线变化；改前 / 改后截图交 Alex 过目。
+
+## 节点 2：归档记录
+
+### 归档前（2027-01-01，worker 自填部分；评审与真机由编排方补）
+
+1. **方案已批准**：节点 1 见文首评审记录（Alex 2027-01-01「开工，全部都可以安排了」，本项为裁决表 F 项）。实施期无扩 scope。
+2. **独立 reviewer**：待编排方派发。
+3. **tasks**：除 4.2（整档视觉门禁，见下）、4.6（真机，合并后跑批）、4.7（本记录）外全勾。
+4. **门禁与证据**：
+   - 新增视觉场景两引擎 `28 passed`（chromium 14 + webkit-realua 14），日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/gutter-mark-spec-webkit.log`；既有 gutter / toast / popup-nav 相关 spec `324 passed`（`gutter-mark-specs.log`）。
+   - 整档 `scripts/gate.sh visual` 跑两次，结果相同：`GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，退出码 1。唯一红项两次都是 `tests/visual/scenes/lists.spec.ts:300`「100k密集项完整回调预算与最终标记」30s 超时（不开行号、不碰 gutter）。其余 2495 + 1241 条全绿。归类：**环境 INVALID（负载敏感），待归因**；master 上同一用例对照 1 红 2 绿（见下）。日志 `gutter-mark-visual-regression-r1.log` / `-r4.log`、`gutter-mark-lists-master-cmp.log`（同目录）。
+   - 反向必红 4/4：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/gutter-mark-MUTATIONS.md`。
+   - 视觉基线：无 PNG 变化。改前 / 改后截图：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-gutter-mark/{before,after}/`。
+5. **规格对账**：`validate --all --strict` 与 `openspec-archive-check` 门禁模式 PASS（随 gate 的 docs-check / openspec-validate 两项 PASS）。归档队列条目待 tasks 全勾后由编排方落。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是（分支） | `73f55756`、`d7d89183`（分支 feat/gutter-menu-line-mark-jan01） |
+| released | 否 | 本批不打包 |
+| machine PASS | 部分 | 整档 `GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）` exit 1（唯一红项与本改动无关、按环境类待归因）；本 change 的新 spec 两引擎全绿 |
+| native PASS | 否 | 场景 1375 待合并后跑批 |
+| archived | 否 | 待归档 |
