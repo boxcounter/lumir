@@ -38,3 +38,23 @@ Alex 2027-01-01 原话：「好，目标改成Footprint 150MB」。
 - 影响的代码：`scripts/perf/memory.mjs`、`scripts/perf/memory.test.mjs`、`scripts/perf/check-thresholds.test.mjs`；注释 `tests/perf/thresholds.json`、`.github/workflows/perf.yml`、`src/image-viewer.ts`。
 - 影响的文档：ADR 0002 / 0005 / 0019 / README、`openspec/project.md`、`docs/specs/perf-measurement.md`、`docs/specs/foundation-markdown.md`、`docs/specs/harness-composer.md`、`docs/process/openspec-workflow.md`、`docs/backlog.md`。
 - 内存读数不变：只改 `contract` 字段与文档，门禁比较的是 `threshold` 与 max，因此本 change 不跑 gate all。
+
+## 节点 2：归档记录
+
+机器 + 独立评审放行（openspec-workflow「节点 2」五要件）。
+
+**归档前（五要件）**
+
+1. 方案已批准：Alex 2027-01-01「好，目标改成Footprint 150MB」。ADR 写法按 `docs/process/adr-lifecycle.md` 第 21、23 行由编排方裁定：新立 ADR 0019，只取代 ADR 0002 §6 常驻内存一项。
+2. 独立 reviewer：非作者两轮，r1、r2 均 clean / merge，末轮绑定 tip 68db9d5f（主仓 `.local/reviews/resident-memory-contract-footprint-jan01-r1.md`、`-r2.md`）。
+3. tasks：全部勾选（1.6 在归档提交内完成）。
+4. 门禁：见下表。
+5. 规格对账：archive-check 门禁模式 PASS（3 条 MODIFIED，对比 31 段）；`validate --all --strict` PASS；归档跟踪队列恰一条。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是 | 合并提交 806829f6（分支 tip 68db9d5f） |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | e96a52ba 工作区 quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（`gate-quick-lead.log`）；合并后 master quick 同结果、退出码 0（`gate-quick-master-merged.log`）；日志在主仓 `.local/missions/memory-contract-footprint-jan01/` |
+| native PASS | 不适用 | 只改文档与测量脚本 contract 字段，无真机行为项 |
+| archived | 否 | 待归档 |
