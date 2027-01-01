@@ -26,6 +26,15 @@ export function readKeyBindings(root) {
   return out;
 }
 
+/** 默认不绑键的命令 id（src/keys.ts 的 KEYLESS_COMMAND_IDS 字面量行）。只供题集的补位池用，不改上面两个冻结读取器。 */
+export function readKeylessCommands(root) {
+  const src = read(root, "src/keys.ts");
+  const start = src.indexOf("export const KEYLESS_COMMAND_IDS");
+  if (start < 0) return [];
+  const body = src.slice(start, src.indexOf("];", start));
+  return [...body.matchAll(/^\s*"([a-z][a-z0-9.-]*)",/gm)].map((m) => m[1]);
+}
+
 /** 命令 id → 中文标签（command-meta.ts 的 labelKey → copy-data.ts 的 zh 列）。 */
 export function readCommandLabels(root) {
   const meta = read(root, "src/command-meta.ts");
