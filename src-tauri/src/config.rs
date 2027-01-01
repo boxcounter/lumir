@@ -50,7 +50,7 @@
 //! 真源跟上运行态。Rust 侧只负责读出来、挡住非法值、以及提供那条写通道；不跟随系统主题。
 //! `line_numbers`（change global-line-numbers-toggle-nov23，2026-11-23 Alex 裁决）与 `theme`
 //! **同路**：md 与只读 code 共用这一个全局开关（没有「code 恒常显」的例外），启动时读一次
-//! 施加到全部文档 pane，运行期由 `view.toggle-line-numbers`（⌘⇧N）与 modeline 行号钮切换并
+//! 施加到全部文档 pane，运行期由 `view.toggle-line-numbers`（默认不绑键）与 modeline 行号钮切换并
 //! 即时回写本字段。已退场的 `markdown_line_numbers` 只保留**检测**：它不被读取为生效值、
 //! 不迁移、不双读，携带非 `null` 值时只发一条启动 warning（AGENTS.md「变更默认直接切断」）。
 //!
@@ -464,7 +464,7 @@ pub struct UiConfig {
     /// 默认 `off`。**md 与只读 code 共用这一个开关**：`"on"` 时两种模式的 gutter 都常驻、
     /// `"off"` 时都没有（`⌥G` 的跳转输入条仍会临时带出 gutter，那是编辑器内核的在场面，
     /// 不是本键的第三档）。与 `theme` 同路：**启动真源**，运行期由
-    /// `view.toggle-line-numbers`（⌘⇧N）与 modeline 行号钮切换，**切换即经
+    /// `view.toggle-line-numbers`（默认不绑键）与 modeline 行号钮切换，**切换即经
     /// `config_set_ui_value` 回写本字段**。取值由 `LineNumbers` 闭集合校验。
     pub line_numbers: LineNumbers,
     /// 界面语言（change ui-language-i18n，M282）：默认 **`en`**（Alex 2026-09-27 节点 1 裁决

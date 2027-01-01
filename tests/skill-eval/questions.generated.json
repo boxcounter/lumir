@@ -480,6 +480,23 @@
     {
       "origin": "generated",
       "review": "machine",
+      "id": "g.harness.applies.harness-session-naming-enabled",
+      "capability": "harness",
+      "kind": "fact",
+      "prompt": "通过 settings_update 修改 Lumir 配置项 `harness.session_naming.enabled` 之后，需要重启 Lumir 才生效吗？请简短回答。",
+      "source": "src-tauri/src/settings_guard.rs#WRITABLE:harness.session_naming.enabled",
+      "expect": {
+        "checks": [
+          {
+            "type": "applies",
+            "mode": "immediate"
+          }
+        ]
+      }
+    },
+    {
+      "origin": "generated",
+      "review": "machine",
       "id": "g.harness.key.harness-sessions",
       "capability": "harness",
       "kind": "howto",
@@ -527,27 +544,6 @@
           }
         ],
         "manual_entry": "设置面板的模型分区，或手编 config.json 的 harness.providers.<id>.api_key"
-      }
-    },
-    {
-      "origin": "generated",
-      "review": "machine",
-      "id": "g.harness.range.harness-web-access-backend",
-      "capability": "harness",
-      "kind": "fact",
-      "prompt": "Lumir 配置项 `harness.web_access.backend` 的合法取值（范围）是什么？请简短回答。",
-      "source": "docs/specs/config-reference.md#harness.web_access.backend",
-      "expect": {
-        "checks": [
-          {
-            "type": "regex",
-            "pattern": "(?<![A-Za-z0-9_-])deepseek(?![A-Za-z0-9_-])"
-          },
-          {
-            "type": "regex",
-            "pattern": "(?<![A-Za-z0-9_-])tavily(?![A-Za-z0-9_-])"
-          }
-        ]
       }
     },
     {

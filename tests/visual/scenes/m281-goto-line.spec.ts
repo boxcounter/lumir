@@ -166,12 +166,21 @@ async function openFile(
     entries: Object.keys(files).map((path) => ({ path, kind: "file", size: files[path].length, mtime_ms: 0 })),
     files,
     ...extra,
+    // 行号开关默认不绑键（change add-harness-new-session-key-jan01）：本文件经 [keys] 把它绑到
+    // LINE_NUMBERS_KEY——这同时是「可经 [keys] 自绑」的正向覆盖。场景自带的 keys 照旧合并。
+    config: { ...extra.config, keys: { [LINE_NUMBERS_KEY]: "view.toggle-line-numbers", ...extra.config?.keys } },
   });
   if (attachment !== undefined) await stubAttachment(page, attachment);
   await page.goto("/");
   await page.locator(`.ft-row[title="${name}"]`).click();
   await expect(page.locator(".modeline-path")).toHaveText(name);
+  // [keys] 覆盖与 applyLanguage 在同一个配置装配块里（覆盖在前）：lang 落地 ⇒ 覆盖已重挂。
+  await configApplied(page);
 }
+
+/** 行号开关的测试键位：经 [keys] 绑定（默认表里该命令不占键）。F7 在编辑器 / 搜索框 /
+ *  composer 里都没有别的语义，三种焦点下同一个键可比。 */
+const LINE_NUMBERS_KEY = "F7";
 
 /** 把附件字节接上（桩自 M629 起的缺省应答是合成 PNG；本场景要的是这一段 SVG 文本）。 */
 async function stubAttachment(page: Page, svg: string): Promise<void> {
@@ -394,7 +403,7 @@ test("输入条：[keys] 重绑 ⌃J 生效；切标签收起且不跳转", asyn
 // docs/specs/config-reference.md §1.3。本文件的覆盖分工（别与另两层重复，也别留缺口）：
 //   - 在场时机：两档各自的行为 + 输入条四条收起路径（Enter / Escape / ⌃G / focusout）都卸除；
 //     两个模式（md / 只读 code）同一开关、同一判据；
-//   - 切换入口：⌘⇧N 与 modeline 行号钮共用同一条实现（属性 / gutter / 钮文本 / 配置回写）；
+//   - 切换入口：命令（默认不绑键，本文件经 [keys] 绑到 LINE_NUMBERS_KEY）与 modeline 行号钮共用同一条实现（属性 / gutter / 钮文本 / 配置回写）；
 //     非编辑器焦点（搜索框 / harness composer）下同样命中（作用域 global）；
 //   - 交叉态两个方向（`on → ⌥G → 切 off`、`off → ⌥G → 切 on`）：`gotoGutterVisible` 的赋值
 //     顺序是这两条成立的前提（design §4.2）；
@@ -499,15 +508,15 @@ test("md 行号 gutter（默认 off）：打开时不在场、⌥G 临时装上�
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
 });
 
-test("⌘⇧N 与 modeline 钮：md / code 同步切换、属性与钮文本同源、切换即回写", async ({ page }) => {
+test("行号命令（[keys] 绑定）与 modeline 钮：md / code 同步切换、属性与钮文本同源、切换即回写", async ({ page }) => {
   await openFile(page, { "doc.md": GUTTER_DOC, "code.ts": CODE_DOC }, "doc.md");
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
   await expect(page.locator(".modeline-line-numbers")).toHaveText("off");
   expect(await htmlLineNumbers(page)).toBe("off");
 
-  // ① ⌘⇧N 从 off 切到 on：md 的 gutter 立即出现、属性与钮文本同步
+  // ① 绑定键从 off 切到 on：md 的 gutter 立即出现、属性与钮文本同步
   await page.locator(".cm-content").click();
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
   await expect(page.locator(".modeline-line-numbers")).toHaveText("on");
   expect(await htmlLineNumbers(page)).toBe("on");
@@ -520,7 +529,7 @@ test("⌘⇧N 与 modeline 钮：md / code 同步切换、属性与钮文本同�
   expect((await readGutter(page)).numbers.map((n) => Number(n.text))).toEqual([1, 2, 3]);
 
   // ③ 再按一次：两种模式同时消失、属性与钮文本回 off、写回同样一笔
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
   await expect(page.locator(".modeline-line-numbers")).toHaveText("off");
   expect(await htmlLineNumbers(page)).toBe("off");
@@ -587,7 +596,7 @@ test("交叉态（两个方向）：`on → ⌥G → 切 off` 收起后才消失
   const before = await docText(page);
   await page.keyboard.press("Alt+g");
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".modeline-line-numbers")).toHaveText("off");
   await expect(page.locator(".cm-lineNumbers")).toBeVisible(); // 输入条仍开着 ⇒ 临时在场
   await page.keyboard.press("Escape");
@@ -599,7 +608,7 @@ test("交叉态（两个方向）：`on → ⌥G → 切 off` 收起后才消失
   await focusLine(page, 3);
   await page.keyboard.press("Alt+g");
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".modeline-line-numbers")).toHaveText("on");
   await page.keyboard.press("Escape");
   await expect(gotoBox(page)).toBeHidden();
@@ -615,13 +624,13 @@ test("开关不跳动：md 1200 / 640 切 on / off 正文列 rect 逐值不变",
     await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
     const off = columnShape(await contentBox(page));
 
-    await page.keyboard.press("Meta+Shift+N");
+    await page.keyboard.press(LINE_NUMBERS_KEY);
     await expect(page.locator(".cm-lineNumbers")).toBeVisible();
     const on = columnShape(await contentBox(page));
     // 装上 gutter 的那一瞬：正文列的 left / right / width 逐值不变（判据是实测 rect）
     expect(on, `${width}px 装 gutter 时正文列动了`).toEqual(off);
 
-    await page.keyboard.press("Meta+Shift+N");
+    await page.keyboard.press(LINE_NUMBERS_KEY);
     await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
     const backOff = columnShape(await contentBox(page));
     expect(backOff, `${width}px 卸 gutter 后正文列没回原位`).toEqual(off);
@@ -640,14 +649,14 @@ test("code 的几何让位边界：1200 开 gutter 占自然宽且右缘不动�
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
   const wideOff = columnShape(await contentBox(page));
   await page.locator(".cm-content").click();
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
   const wideReading = await readGutter(page);
   const wideOn = columnShape(wideReading.content);
   expect(wideOn.right, "1200px 切 on 时 code 正文右缘动了").toEqual(wideOff.right);
   expect(wideOn.left, "code 正文必须贴 gutter 右缘").toBeCloseTo(wideReading.gutter?.right ?? Number.NaN, 1);
   expect(wideOn.width, "正文只让出 gutter 的自然宽").toBeCloseTo(wideOff.width - (wideReading.gutter?.width ?? Number.NaN), 1);
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
   expect(columnShape(await contentBox(page))).toEqual(wideOff);
 
@@ -655,7 +664,7 @@ test("code 的几何让位边界：1200 开 gutter 占自然宽且右缘不动�
   // 正文从 gutter 右缘起排（design §10.1 的已知边界）。
   await page.setViewportSize({ width: 640, height: 800 });
   await page.locator(".cm-content").click();
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
   const narrow = await readGutter(page);
   const overflow = await page.locator(".cm-scroller").evaluate((el) => el.scrollWidth - el.clientWidth);
@@ -759,13 +768,13 @@ test("code 模式的 gutter 形态（on 档）：--frame 底、贴列左端、�
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
 });
 
-test("非编辑器焦点的 ⌘⇧N：搜索框与 harness composer 内同样命中（作用域 global）", async ({ page }) => {
+test("非编辑器焦点的行号命令（[keys] 绑定）：搜索框与 harness composer 内同样命中（作用域 global）", async ({ page }) => {
   await openFile(page, { "doc.md": GUTTER_DOC }, "doc.md");
 
   // ① 搜索框（⌘F 打开后焦点在输入框里）
   await page.keyboard.press("Meta+f");
   await expect(page.locator(".lumir-search-input")).toBeFocused();
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".modeline-line-numbers")).toHaveText("on");
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -773,7 +782,7 @@ test("非编辑器焦点的 ⌘⇧N：搜索框与 harness composer 内同样命
   // ② harness composer（⌘⇧A 打开侧栏后焦点进输入框）
   await page.keyboard.press("Meta+Shift+A");
   await expect(page.locator(".lumir-hp-composer .cm-content")).toBeFocused();
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".modeline-line-numbers")).toHaveText("off");
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
 });
@@ -788,7 +797,7 @@ test("后台标签同步：切走再切回时后台会话已是新态（不是�
   await expect(page.locator(".modeline-path")).toHaveText("a.md");
 
   await page.locator(".cm-content").click();
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
   // 切回后台标签：它经 `session.state.update` 重配过，切回即新态
   await page.keyboard.press("Meta+2");
@@ -817,12 +826,12 @@ test("双 pane 同步：两个 pane 的前台会话同时变化", async ({ page 
   expect(await gutterCountsPerPane(page)).toEqual([0, 0]); // 切换前两个 pane 都没有 gutter
 
   // 切换：两个 pane 的前台会话同时出现 gutter
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect.poll(() => gutterCountsPerPane(page)).toEqual([1, 1]);
   await expect(page.locator(".modeline-line-numbers")).toHaveText("on");
 
   // 再切一次：两个 pane 同时消失
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect.poll(() => gutterCountsPerPane(page)).toEqual([0, 0]);
 });
 
@@ -836,7 +845,7 @@ test("新 pane：on 档空 pane 无 gutter，打开文档后两 pane 同帧恢�
   await configApplied(page);
   await page.waitForTimeout(80);
   await page.locator(".cm-content").click();
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
 
   await page.keyboard.press("F2");
@@ -858,7 +867,7 @@ test("写回失败不回滚：gutter 与钮保持新态、toast 说明重启回�
   );
 
   await page.locator(".cm-content").click();
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
   await expect(page.locator(".modeline-line-numbers")).toHaveText("on");
   expect(await htmlLineNumbers(page)).toBe("on");
@@ -873,7 +882,7 @@ test("写回失败不回滚：gutter 与钮保持新态、toast 说明重启回�
     )
     .toBeGreaterThan(logsBefore);
   // 再次切换照常工作
-  await page.keyboard.press("Meta+Shift+N");
+  await page.keyboard.press(LINE_NUMBERS_KEY);
   await expect(page.locator(".modeline-line-numbers")).toHaveText("off");
 });
 
@@ -985,7 +994,7 @@ test("行号指示钮：三主题形态、on / off 等宽、右段其它元素�
     const before = await Promise.all(selectors.map((selector) => rectOf(page, selector)));
     const buttonOff = await rectOf(page, ".modeline-line-numbers");
     await page.locator(".cm-content").click();
-    await page.keyboard.press("Meta+Shift+N");
+    await page.keyboard.press(LINE_NUMBERS_KEY);
     await expect(page.locator(".modeline-line-numbers")).toHaveText("on");
     const after = await Promise.all(selectors.map((selector) => rectOf(page, selector)));
     expect(after, `${width}px 切换后右段其它元素位移了`).toEqual(before);
@@ -1032,7 +1041,7 @@ test("行号指示钮：三主题形态、on / off 等宽、右段其它元素�
     await expect(page.locator(".modeline-theme")).toBeVisible();
     await expect(page.locator(".modeline-language")).toHaveCount(0);
     // 切回 off，让下一轮的起点一致（本用例的判据是「每次 off → on 的位移」，不是交替态）
-    await page.keyboard.press("Meta+Shift+N");
+    await page.keyboard.press(LINE_NUMBERS_KEY);
     await expect(page.locator(".modeline-line-numbers")).toHaveText("off");
   }
   await page.setViewportSize({ width: 1200, height: 800 });

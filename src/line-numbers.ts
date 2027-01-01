@@ -9,7 +9,7 @@
 //   - 本模块：当前值的只读口径、取反、gutter 在场判据的纯函数、以及两条可见文案；
 //   - src/main.ts 的 `applyLineNumbers`：**唯一施加点**——写 `data-line-numbers`、把同一值写给
 //     全部文档 pane 的编辑器、刷新 modeline 指示钮；启动装配与运行期切换都经它；
-//   - src/main.ts 的 `toggleLineNumbers`：**唯一切换路径**——命令（⌘⇧N）与 modeline 行号钮
+//   - src/main.ts 的 `toggleLineNumbers`：**唯一切换路径**——命令（默认不绑键）与 modeline 行号钮
 //     直接调它，不另存第三份「当前开关」状态；
 //   - src/editor.ts 的 `setLineNumbers` / `setPaneHasTabs`：编辑器实例态的唯一写入者；gutter
 //     的在场面只经 `gutterVisible` 判一次。

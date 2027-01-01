@@ -20,7 +20,7 @@ config.json 的全部键（真源：config-reference §1）。点开头的键（
 | `ui.content_width` | number | `760` | 闭区间 `[760, 1200]`，区间外回落 `760` + warning | 启动时装配一次；运行期由设置“阅读”或 modeline“栏宽”原生滑块实时预览，松手回写本键一次；pane 容量钳制不回写 | AI 可改 |
 | `ui.harness_content_width` | number \| null | 缺省（跟随） | 缺省或 `null` = 跟随 `ui.content_width`；整数取闭区间 `[760, 1200]`，区间外回落为跟随 + warning | 启动时装配一次；运行期由设置“阅读”或 modeline“栏宽”浮层的「Agent 单独设置」复选框与 Agent 滑块写入：勾选写一次当前编辑器栏宽，滑块松手回写一次，取消勾选写 `null` | 仅手工 |
 | `ui.sidebar_width` | number | `236` | 闭区间 `[180, 480]`，区间外回落 `236` + warning | 启动时装配一次；运行期由左栏分隔条拖拽推进，松手回写本键；窗口过窄时的「按窗口四成再钳」是显示口径（前端做、不落盘） | AI 可改 |
-| `ui.line_numbers` | string 枚举 | `"off"` | `"on"` \| `"off"`，档外回落 `"off"` + warning | 启动装载施加一次（写 `documentElement.dataset.lineNumbers`，md 与只读 code 共用）；运行期由 `view.toggle-line-numbers`（⌘⇧N）/ modeline 行号钮切换，切换即回写本键 | AI 可改 |
+| `ui.line_numbers` | string 枚举 | `"off"` | `"on"` \| `"off"`，档外回落 `"off"` + warning | 启动装载施加一次（写 `documentElement.dataset.lineNumbers`，md 与只读 code 共用）；运行期由 `view.toggle-line-numbers`（默认不绑键，可经 `[keys]` 自绑）/ modeline 行… | AI 可改 |
 | `ui.language` | string 枚举 | `"en"` | `"en"` \| `"zh"`，档外回落 `"en"` + warning | 启动装载施加一次（写 `documentElement.lang`，文档与预览装饰按它取值）；运行期由 `view.language-cycle` / modeline 语言钮切换，切换即回写本键 | AI 可改 |
 | `vault.rule_files` | string 数组 | `[".gitignore", ".git/info/exclude"]` | 每项是vault 相对路径（非空、非绝对路径、不含 `..`）；文件不存在静默跳过 | vault 装载时读一次；改动下次装载生效 | AI 可改 |
 | `vault.ignore` | 对象：名字 → `"hidden"` \| `"lazy"` | 14 名（见下） | 键是单个名字：不含 `/`、不是 `.` / `..`、不含 `* ? [ ] ! # \`、首尾无空白；值是闭集合 `"hidden"` / `"lazy"` | vault 装载时读一次；改动下次装载生效 | AI 可改 |

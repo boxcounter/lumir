@@ -5128,7 +5128,8 @@ const commands: CommandRuntime = {
   "view.language-cycle": () => cycleLanguage(),
   // 行号全局开关（change global-line-numbers-toggle-nov23）：md 与只读 code 共用同一个二元
   // 开关，命令实现就是上面的 toggleLineNumbers（与 modeline 行号钮共用同一条路径）。
-  // 默认键位 ⌘⇧N 在 keys.ts 的 KEY_BINDINGS 里（三条冲突来源的复核见 D973）。
+  // 默认不绑键（change add-harness-new-session-key-jan01：⌘⇧N 让给 harness.new-session），
+  // 用户可经 [keys] 自绑；鼠标入口是 modeline 行号钮。
   "view.toggle-line-numbers": () => toggleLineNumbers(),
   // 左栏收起 / 展开（M631，change add-sidebar-resize-hide-and-root-create design §2）：一个键
   // 往返切换（默认 ⌘B，冲突核实见表条目 D548，表即文档）。在手状态的收尾顺序与焦点交接见
@@ -5144,6 +5145,13 @@ const commands: CommandRuntime = {
   "harness.sessions": () => {
     if (!harnessPanel.isOpen()) openHarnessPane(false);
     harnessPanel.toggleSessions();
+  },
+  // 新建 harness 会话（change add-harness-new-session-key-jan01，⌘⇧N，来由见 D1600）：pane 未打开先打开
+  // （不抢 composer 焦点——新建成功后由 startNewSession 把焦点交给 composer，失败 / 迟到回包不抢），
+  // 再走标题栏「新会话」钮的同一个函数。
+  "harness.new-session": () => {
+    if (!harnessPanel.isOpen()) openHarnessPane(false);
+    harnessPanel.startNewSession();
   },
   // 标签（M149）：能力与切换在 editor 的会话 API，装配层只做两件它才知道的事——
   // 切换后的表现层对齐（tabs.activateTab → syncActiveDocument）与关标签的确认（都在 src/tabs.ts）。
@@ -6259,7 +6267,7 @@ consumeConfigSnapshot().then((snapshot) => {
   // 行号全局开关（change global-line-numbers-toggle-nov23）：`[ui] line_numbers` 是**启动真源**，
   // md 与只读 code 共用同一条口径。装载时经 applyLineNumbers 施加——写 `<html data-line-numbers>`、
   // 把同一值写给全部文档 pane 的编辑器、刷新 modeline 行号钮；运行期由
-  // `view.toggle-line-numbers`（⌘⇧N）/ modeline 行号钮推进并回写配置文件，两处都走那个
+  // `view.toggle-line-numbers`（默认不绑键，可经 [keys] 自绑）/ modeline 行号钮推进并回写配置文件，两处都走那个
   // **唯一施加点**。**前端不判非法值**：取值是闭集合（on|off），合法性已由 Rust 侧 validate
   // 保证（非法值 warning + 回落 off，REVIEW.md 「同一语义两处真源」条）。
   applyLineNumbers(snapshot.config.ui.line_numbers === "on");

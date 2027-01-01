@@ -2409,15 +2409,11 @@ const COPY_TABLE = {
     zh: "测试脚本已弹尽：请补写 mock fixture 的响应",
     en: "The test script ran out: add more responses to the mock fixture",
   },
-  // D972–D975：行号全局开关（change global-line-numbers-toggle-nov23）。D972 只承载命令的
-  // **短标签**（COMMAND_META.labelKey，键位面板行）；绑定的三来源说明是独立的 D973
-  //（`docKey`），指示钮 D974 含 `{state}`、写失败 toast D975 含 `{reason}`——四键互不复用
-  //（主题命令的 D645 短标签 / D311 绑定来由是分键的既有先例）。`on` / `off` 是读数、不译文。
+  // D972 / D974 / D975：行号全局开关（change global-line-numbers-toggle-nov23）。D972 只承载命令的
+  // **短标签**（COMMAND_META.labelKey，键位面板行）；指示钮 D974 含 `{state}`、写失败 toast D975
+  // 含 `{reason}`。原绑定来由 D973 随 change add-harness-new-session-key-jan01（⌘⇧N 让给新建会话，
+  // 行号开关改为默认不绑键）零消费者退场，编号不复用。`on` / `off` 是读数、不译文。
   D972: { zh: "切换行号显示", en: "Toggle line numbers" },
-  D973: {
-    zh: "⌘⇧N 全局切换行号 gutter（md 与代码共用同一个开关，切换即写回配置 `[ui] line_numbers`；写失败降级为 toast、运行期不回滚）。取 global——焦点在左栏 / 搜索框 / 浮层 / 对话输入框里时同样要能切。冲突已核（零冲突，三条独立来源）：① 表内——本文件即真源，⌘⇧ 系现有 Cmd-Shift-z（重做）/ Cmd-Shift-o（toc.toggle）/ Cmd-Shift-T / Cmd-Shift-L / Cmd-Shift-A / Cmd-< / Cmd->，⌘⇧N 不在其中；② 原生菜单 accelerator 集合（tauri 的 `Menu::default()` 逐项来自 muda 的 `items/predefined.rs`，清单见文件头 M149 段）不含 ⌘⇧N；③ macOS 系统级——2026-11-23 实机复核 `defaults export com.apple.symbolichotkeys`：key code 45（N）只有条目 19（修饰键 1572864 = ⌘⌥，且 enabled=false），⌘⇧N 零占用。可经 [keys] 重绑 / 解绑",
-    en: "⌘⇧N toggles the line-number gutter globally (markdown and code share one switch; switching writes back the `[ui] line_numbers` config, a failed write degrades to a toast and the runtime value does not roll back). Scope is global — it must also work with focus in the left column, the search box, a popover or the chat composer. Conflicts checked (none, three independent sources): (1) the table is this file; the ⌘⇧ bindings today are Cmd-Shift-z (redo) / Cmd-Shift-o (toc.toggle) / Cmd-Shift-T / Cmd-Shift-L / Cmd-Shift-A / Cmd-< / Cmd-> and ⌘⇧N is not among them; (2) the native menu accelerator set (tauri's Menu::default() takes each item from muda's predefined, list in the M149 section of the file header) has no ⌘⇧N; (3) at the macOS system level, a 2026-11-23 check of `defaults export com.apple.symbolichotkeys` shows key code 45 (N) only in entry 19 (modifiers 1572864 = ⌘⌥, enabled=false), so ⌘⇧N is free. Can be rebound / unbound via [keys]",
-  },
   D974: {
     zh: "行号：{state}（点击切换）",
     en: "Line numbers: {state} (click to switch)",
@@ -3350,6 +3346,12 @@ const COPY_TABLE = {
   D1307: { zh: "展开或收起 Harness 会话列表", en: "Toggle the Harness session list" },
   D1308: { zh: "Harness 会话", en: "Harness sessions" },
   D1309: { zh: "选择并切换。", en: "Pick and switch." },
+  // change add-harness-new-session-key-jan01（D1600–D1601）：⌘⇧N 新建 harness 会话的绑定来由与命令标签。
+  D1600: {
+    zh: "新建 harness 会话（change add-harness-new-session-key-jan01）：与标题栏 harness 段的「新会话」钮同一条路径——harness pane 未打开时先打开再新建；成功后焦点进输入框，输入框内容保留；原会话若仍在运行则转后台继续。语义取「N = New」，与 ⌘⇧A / ⌘⇧H 同族。取 global——焦点在编辑器 / 左栏 / 搜索框 / 浮层 / 对话输入框里时同样要能按。冲突已核（零冲突，三条独立来源）：① 表内——keys.ts 即真源，⌘⇧N 原属行号开关，本 change 起行号开关改为默认不绑键，⌘⇧N 无其他占用；② 原生菜单 accelerator 集合（muda 预置项）不含 ⇧⌘N，自定义菜单项不带 accelerator；③ macOS 系统级——2027-01-01 实机复核 `defaults export com.apple.symbolichotkeys`：没有任何条目用 key code 45（N），⇧⌘N 零占用（Finder 的「新建文件夹」只在 Finder 窗口作用域）。可经 [keys] 重绑 / 解绑",
+    en: "Start a new Harness session (change add-harness-new-session-key-jan01): the same path as the New session button in the titlebar Harness segment — opens the Harness pane first if needed, then starts the session; on success focus goes to the composer and its content is kept; a still-running previous session continues in the background. The letter means N = New, same family as ⌘⇧A / ⌘⇧H. Scope is global — it must also work with focus in the editor, the left column, the search box, a popover or the chat composer. Conflicts checked (none, three independent sources): (1) in the table (keys.ts is the source of truth) ⇧⌘N used to belong to the line-number toggle, which is unbound by default from this change on, so nothing else uses it; (2) the native menu accelerator set (muda predefined items) has no ⇧⌘N and custom menu items carry no accelerator; (3) at the macOS system level, a 2027-01-01 check of `defaults export com.apple.symbolichotkeys` shows no entry with key code 45 (N), so ⇧⌘N is free (Finder's New Folder shortcut is scoped to Finder windows). Can be rebound / unbound via [keys]",
+  },
+  D1601: { zh: "新建 Harness 会话", en: "New Harness session" },
   // 配置修改批准卡（change add-harness-self-knowledge，settings_update）：判定依据 + 逐条「键：旧值 → 新值」。
   D1310: {
     zh: "修改 Lumir 配置在任何审批档位下都需要你确认",

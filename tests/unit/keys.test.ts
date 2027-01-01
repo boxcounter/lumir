@@ -807,16 +807,13 @@ test("主题切换命令可由 [keys] 重绑 / 解绑（默认键位单段无空
 });
 
 // ---------------------------------------------------------------------------
-// change global-line-numbers-toggle-nov23：行号开关命令（⌘⇧N）的 token 形态、作用域、
-// 三来源说明与可重绑 / 解绑（tasks 5.9 的四项专项对账）
+// change add-harness-new-session-key-jan01（Alex 2027-01-01）：⌘⇧N 改归 harness.new-session；
+// 行号开关（change global-line-numbers-toggle-nov23 的命令）保留、改为默认不绑键、仍可经 [keys] 绑定。
 // ---------------------------------------------------------------------------
 
-test("行号开关命令：⌘⇧N 的 token 形态、作用域 global、不在默认不绑键清单里", () => {
-  assert.ok(commandIds.includes("view.toggle-line-numbers"), "view.toggle-line-numbers 不在 COMMAND_IDS");
-  assert.ok(
-    !editorCommandIds.includes("view.toggle-line-numbers"),
-    "落在 editor 组会让作用域派生成 editor；行号开关必须是 global（焦点在左栏 / 搜索框 / 浮层 / composer 里同样要能切）",
-  );
+test("新建会话命令：⌘⇧N 的 token 形态、作用域 global、不在默认不绑键清单里", () => {
+  assert.ok(commandIds.includes("harness.new-session"), "harness.new-session 不在 COMMAND_IDS");
+  assert.ok(!editorCommandIds.includes("harness.new-session"), "新建会话必须是 global（composer 持焦时也要能按）");
   // 事件侧与表内必须同 token：真实 ⌘⇧N 事件的 key 是 "N"（Shift 已按下），表内写 `Cmd-Shift-N`
   // ——这条 equality 是防「表内写 Cmd-Shift-n / Cmd-KeyN 之类永不命中」的那类静默失配。
   const event = { key: "N", code: "KeyN", metaKey: true, ctrlKey: false, altKey: false, shiftKey: true };
@@ -824,52 +821,69 @@ test("行号开关命令：⌘⇧N 的 token 形态、作用域 global、不在�
   assert.equal(keyToken(event), token, "⌘⇧N 的事件 token 与表内写法必须相等");
   assert.equal(token, "Cmd-Shift-N");
   const binding = KEY_BINDINGS.find((item) => normalizeKey(item.key) === token);
-  assert.equal(binding?.command, "view.toggle-line-numbers");
+  assert.equal(binding?.command, "harness.new-session");
   assert.equal(binding?.scope, "global");
-  // 键位面板的「全局」组 = NON_TAB_GLOBAL_COMMAND_IDS；有默认绑定 ⇒ 不在默认不绑键清单里。
   assert.ok(
-    (NON_TAB_GLOBAL_COMMAND_IDS as readonly string[]).includes("view.toggle-line-numbers"),
+    (NON_TAB_GLOBAL_COMMAND_IDS as readonly string[]).includes("harness.new-session"),
     "不在 NON_TAB_GLOBAL_COMMAND_IDS（面板全局组的成员来源）里",
   );
-  assert.ok(
-    !KEYLESS_COMMAND_IDS.includes("view.toggle-line-numbers"),
-    "该命令默认有绑定，MUST NOT 登记为默认不绑键",
-  );
-  assert.equal(scopeOfCommand("view.toggle-line-numbers"), "global");
+  assert.ok(!KEYLESS_COMMAND_IDS.includes("harness.new-session"), "该命令默认有绑定，MUST NOT 登记为默认不绑键");
+  assert.equal(scopeOfCommand("harness.new-session"), "global");
+  // ⌘⇧N 只指向一条命令（同一 token 两条绑定会被 Keymap 拒绝；这里再钉一次防「两条并存」）。
+  assert.equal(KEY_BINDINGS.filter((item) => normalizeKey(item.key) === token).length, 1);
 });
 
-test("行号开关命令：来由说明同时含表内 / muda（原生菜单）/ macOS 三段", () => {
-  const binding = KEY_BINDINGS.find((item) => item.command === "view.toggle-line-numbers");
+test("新建会话命令：来由说明同时含表内 / muda（原生菜单）/ macOS 三段，短标签分键", () => {
+  const binding = KEY_BINDINGS.find((item) => item.command === "harness.new-session");
   const doc = docTextOf(binding);
   assert.ok(doc.length > 0, "绑定必须带来由说明（表即文档）");
   assert.ok(doc.includes("表内"), "缺少「表内」一段");
   assert.ok(doc.includes("muda") || doc.includes("原生菜单"), "缺少「muda / 原生菜单」一段");
   assert.ok(doc.includes("macOS"), "缺少「macOS」一段");
-  // 短标签与三来源说明 MUST NOT 共用同一个键（先例 D645 / D311）：短标签只承载 labelKey。
+  const meta = COMMAND_META["harness.new-session"];
+  assert.equal(meta.labelKey, "D1601");
+  assert.equal(binding?.docKey, "D1600");
+  assert.notEqual(binding?.docKey, meta.labelKey, "短标签与绑定来由共用一键会互相拉扯");
+});
+
+test("行号开关命令：仍是 global 命令，默认不绑键（登记在 KEYLESS_COMMAND_IDS），没有任何默认绑定", () => {
+  assert.ok(commandIds.includes("view.toggle-line-numbers"), "命令本身保留（modeline 钮与 [keys] 都要它）");
+  assert.ok(!editorCommandIds.includes("view.toggle-line-numbers"));
+  assert.equal(scopeOfCommand("view.toggle-line-numbers"), "global");
+  assert.ok(
+    (NON_TAB_GLOBAL_COMMAND_IDS as readonly string[]).includes("view.toggle-line-numbers"),
+    "不在 NON_TAB_GLOBAL_COMMAND_IDS（面板全局组的成员来源）里",
+  );
+  assert.ok(KEYLESS_COMMAND_IDS.includes("view.toggle-line-numbers"), "默认不绑键必须显式登记");
+  assert.equal(
+    KEY_BINDINGS.find((item) => item.command === "view.toggle-line-numbers"),
+    undefined,
+    "登记为默认不绑键的命令 MUST NOT 带着默认绑定",
+  );
   const meta = COMMAND_META["view.toggle-line-numbers"];
   assert.equal(meta.labelKey, "D972");
-  assert.notEqual(binding?.docKey, meta.labelKey, "短标签与绑定来由共用一键会互相拉扯");
-  // 别名进查询语料（不上屏）：任务清单点名的三条。
   assert.deepEqual(meta.aliases, ["line numbers", "line numbers toggle", "gutter"]);
 });
 
-test("行号开关命令可由 [keys] 重绑 / 解绑（默认键位单段无空白）", () => {
-  assert.ok(!/\s/.test("Cmd-Shift-N"), "默认键位含空白会让用户无法重绑（chord 本版不支持）");
-  // 重绑：⌃; → view.toggle-line-numbers（作用域仍由命令清单派生为 global，不随配置漂移）
+test("行号开关命令可由 [keys] 绑定（含绑回 ⌘⇧N），新建会话可由 [keys] 解绑", () => {
+  // 绑定：⌃; → view.toggle-line-numbers（作用域仍由命令清单派生为 global，不随配置漂移）
   const rebound = applyKeyOverrides({ "Ctrl-;": "view.toggle-line-numbers" });
   assert.deepEqual(rebound.warnings, []);
   const moved = rebound.bindings.find((binding) => normalizeKey(binding.key) === "Ctrl-;");
   assert.equal(moved?.command, "view.toggle-line-numbers");
   assert.equal(moved?.scope, "global");
-  // 解绑：⌘⇧N 不再指向任何命令，原键与命令的其他绑定一并消失
+  // 用户要回旧键：[keys] 把 ⌘⇧N 改指行号开关 ⇒ 该键只指向行号开关，新建会话随之无默认键。
+  const back = applyKeyOverrides({ "Cmd-Shift-N": "view.toggle-line-numbers" });
+  assert.deepEqual(back.warnings, []);
+  const onN = back.bindings.filter((binding) => normalizeKey(binding.key) === "Cmd-Shift-N");
+  assert.deepEqual(onN.map((binding) => binding.command), ["view.toggle-line-numbers"]);
+  assert.equal(back.bindings.find((binding) => binding.command === "harness.new-session"), undefined);
+  // 解绑：⌘⇧N 不再指向任何命令
   const unbound = applyKeyOverrides({ "Cmd-Shift-N": null });
   assert.deepEqual(unbound.warnings, []);
+  assert.equal(unbound.bindings.find((binding) => normalizeKey(binding.key) === "Cmd-Shift-N"), undefined);
   assert.equal(
-    unbound.bindings.find((binding) => normalizeKey(binding.key) === "Cmd-Shift-N"),
-    undefined,
-  );
-  assert.equal(
-    unbound.bindings.find((binding) => binding.command === "view.toggle-line-numbers"),
+    unbound.bindings.find((binding) => binding.command === "harness.new-session"),
     undefined,
     "解绑后该命令在生效表里没有绑定（键位面板据此显示未绑定）",
   );

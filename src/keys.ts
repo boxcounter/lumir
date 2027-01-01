@@ -505,7 +505,8 @@ export const NON_TAB_GLOBAL_COMMAND_IDS = [
   // 同一个开关，能力与施加点在 main.ts 的 applyLineNumbers / toggleLineNumbers）。取 `view.`
   // 前缀而不是 `editor.`：它改的是**应用运行期**的显示口径（与折行 / 字号 / 主题 / 语言同族），
   // 作用域由本清单派生为 global——焦点在左栏 / 搜索框 / 浮层 / harness composer 内时同样要能切。
-  // 它**有**默认绑定（⌘⇧N，冲突核实三条独立来源见表条目 D973），因此 MUST NOT 登记进
+  // change add-harness-new-session-key-jan01（Alex 2027-01-01）起**默认不绑键**：原来的 ⌘⇧N 让给
+  // `harness.new-session`；鼠标入口是 modeline 行号钮，键盘入口由用户经 [keys] 自绑——登记在
   // KEYLESS_COMMAND_IDS。
   "view.toggle-line-numbers",
   // M631：左栏收起 / 展开（change add-sidebar-resize-hide-and-root-create，Alex 2026-10-23）。
@@ -534,6 +535,10 @@ export const NON_TAB_GLOBAL_COMMAND_IDS = [
   // 面板的会话段，前缀同 `harness.toggle`；global 理由同上（composer 持焦时也要能按）。有默认绑定
   // ⌘⇧H（冲突核实写在表条目 D1306 里），MUST NOT 登记进 KEYLESS_COMMAND_IDS。
   "harness.sessions",
+  // 新建 harness 会话的键盘入口（change add-harness-new-session-key-jan01，Alex 2027-01-01）：作用对象是
+  // harness 面板的会话，前缀同 `harness.toggle`；global 理由同上（composer 持焦时也要能按）。有默认
+  // 绑定 ⌘⇧N（冲突核实写在表条目 D1600 里），MUST NOT 登记进 KEYLESS_COMMAND_IDS。
+  "harness.new-session",
   // M316：双栏（pane-system-split-view 分组 3）。前缀取 `pane.`：三条命令作用的对象是
   // **分栏容器**（pane-layout 账本），不属于 `editor.*` / `view.*` 任何一族——前缀与作用域
   // 因此不互相打脸（M240 同款判词）。作用域为 global 是理由决定的：焦点在左栏 / 浮层里时
@@ -588,6 +593,9 @@ export const KEYLESS_COMMAND_IDS: readonly string[] = [
   // 而本版键位层不支持多段 chord），用户按需经 [keys] 绑定。
   "view.toggle-line-wrap",
   "view.toggle-code-block-wrap",
+  // 行号开关（change add-harness-new-session-key-jan01，Alex 2027-01-01 裁决）：原默认键 ⌘⇧N 让给
+  // `harness.new-session`，本命令不再占默认键位；鼠标入口是 modeline 行号钮，用户按需经 [keys] 绑定。
+  "view.toggle-line-numbers",
   // M240：表格放大全屏查看——D3 裁决给了它**鼠标入口**（表格 hover 触发钮），键盘入口
   // 默认不占物理组合；用户要键位就经 [keys] 绑（绑定后命中条件由命令级门承担，
   // 见 KeymapContext.commandGate）。
@@ -945,10 +953,6 @@ export const KEY_BINDINGS: readonly KeyBinding[] = [
   // M282：⌘⇧L 循环切换界面语言（change ui-language-i18n 的 D3 裁决）。三条冲突来源的复核写在
   // 表条目 D318 的正文里（表即文档，MUST NOT 在本文件另抄一份）。
   { key: "Cmd-Shift-L", command: "view.language-cycle", scope: "global", docKey: "D318" },
-  // change global-line-numbers-toggle-nov23：⌘⇧N 全局切换行号 gutter（语义取 N = Numbers，
-  // 与 ⌘⇧T（主题）/ ⌘⇧L（语言）/ ⌘⇧O（大纲）/ ⌘⇧A（harness）同族）。三条冲突来源的复核写在
-  // 表条目 D973 的正文里（表即文档，MUST NOT 在本文件另抄一份）；短标签 D972 不承载这段说明。
-  { key: "Cmd-Shift-N", command: "view.toggle-line-numbers", scope: "global", docKey: "D973" },
   // M631：⌘B 收起 / 展开左栏（change add-sidebar-resize-hide-and-root-create，Alex 2026-10-23
   // 需求原话「可以隐藏，需要有快捷键」+ 同日澄清「⌘B 来回一键」）。三条冲突来源的复核写在
   // 表条目 D548 的正文里（表即文档，MUST NOT 在本文件另抄一份）。取 global——焦点在编辑器 /
@@ -961,6 +965,9 @@ export const KEY_BINDINGS: readonly KeyBinding[] = [
   { key: "Cmd-Shift-A", command: "harness.toggle", scope: "global", docKey: "D345" },
   // change add-harness-session-picker-key-dec15：⌘⇧H 展开 / 收起 harness 会话浮层（来由见 D1306）。
   { key: "Cmd-Shift-H", command: "harness.sessions", scope: "global", docKey: "D1306" },
+  // change add-harness-new-session-key-jan01：⌘⇧N 新建 harness 会话（pane 未开先开；与标题栏 ＋ 钮同一条
+  // 路径）。原占此键的 view.toggle-line-numbers 改为默认不绑键。三条冲突来源的复核写在表条目 D1600 里。
+  { key: "Cmd-Shift-N", command: "harness.new-session", scope: "global", docKey: "D1600" },
 
   // ── 全局：pane 容器（M319，change pane-system-split-view 分组 6.1 的键位指配）
   // 三条命令的默认键位由 **Alex 节点 1 落槌**：split=⌥S / other=⌥O / close=⌥W
