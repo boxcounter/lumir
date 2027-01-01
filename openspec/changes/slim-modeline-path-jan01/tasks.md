@@ -28,5 +28,5 @@
 - [x] 3.2 `scripts/gate.sh visual`：分支整档 18/19（唯一红项为 master 上已过期的 9 张整页基线），追加更新后两个 spec 重跑全绿；合并树整档由编排方统一跑（读数见 proposal 节点 2）
 - [x] 3.3 反向必红：helper 与骨架断言在「路径段加回 / dirty 判反 / 指错文件」三种变异下判红，恢复后判绿（读数 `.local/missions/jan01/modeline-slim/`）
 - [x] 3.4 视觉基线：含 modeline 的 34 张基线因左段变化更新，Alex 2027-01-01 12:00 看过改前 / 改后截图，回复「两组截图都可以」；另 9 张在 master 上已过期的整页基线由编排方按在先裁决放行后更新（读数 `.local/reviews/jan01-modeline-slim/extra-9/README.md`）
-- [ ] 3.5 真机场景 1385 与更新过的场景跑批（lead 合并后统一跑；worker 按批次纪律不起真机）
-- [ ] 3.6 节点 2 记录按 `proposal.md` 五态表填写
+- [x] 3.5 真机场景 1385 与更新过的场景跑批（lead 合并后统一跑）：1385 / 14 / 19 / 29 / 34 / 50 / 79 / 119 / 707 / 885 的 `status.txt` 均为 PASS（50、707 首跑 FAIL，按环境类复跑 PASS），指针见 `proposal.md` 节点 2
+- [x] 3.6 节点 2 记录按 `proposal.md` 五态表填写

@@ -41,12 +41,25 @@ modeline 左段原是「文件路径（+「（未保存）」后缀）› 当前
 - 视觉：modeline 左段变化，含 modeline 的整页基线需要更新——未被原型覆盖，更新前给 Alex 看截图。
 - 关联约束：ADR 0002 §6（键入路径少一次 DOM 写入，无新增开销）。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」「失败与 finding 归类」「证据可复核性」。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 feat/modeline-slim-jan01，待合并） | 实现提交「feat(modeline): 左段只留大纲指示段」与两次基线提交，见分支 git log |
+| implemented | 是 | 合并提交 `56a6e1b6`（分支 `feat/modeline-slim-jan01` @ `b1bf79da`） |
 | released | 否 | 本批不打包 |
-| machine PASS | 部分 | 整档 `scripts/gate.sh visual`（HEAD e2154ea3）：`GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，退出码 1；唯一红项 visual-regression 是 master 上已过期的 9 张整页基线，追加更新后只重跑那两个 spec：`66 passed`、`5 skipped`，退出码 0；零容差复核同读数。合并树整档由编排方统一跑。日志 `.local/missions/jan01/modeline-slim/` |
-| native PASS | 否 | 待 lead 合并后统一真机跑批 |
-| archived | 否 | 待归档 |
+| machine PASS | 是（含一项环境类放行） | 合并树整档 `scripts/gate.sh visual`：`94af53f3`（本批第一批合入后的集成树）上 `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/visual-r2.log`；最终合并树 `5ac21f72`（第二批合入后）上 `GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，退出码 1，唯一红项是 `tests/visual/scenes/lists.spec.ts`「100k密集项完整回调预算与最终标记」30.0s 超时（不属本批改动面），负载降到 1 分钟 < 4 后单跑 3 次全过（29.1s / 28.5s / 29.1s），编排方按**环境 INVALID（负载敏感）**放行，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/SUMMARY.md`、`visual-r3.log`、`100k-reruns.log`（同目录）；同树 `gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0（`m8-quick.log`）。该用例已按 Alex 2027-01-01 22:35「挪到性能档」另行处理。分支期读数（`e2154ea3` 上 18/19，红项为 master 已过期的 9 张整页基线，追加更新后两个 spec 重跑全绿）只作过程记录，不作最终证据 |
+| native PASS | 是 | 打包测试版 `com.lumir.app.acceptance`（构建自 master `8d01e289`，`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/test-build/Lumir.app.fingerprint.json` 的 `commit` 字段；2027-01-01 21:37–22:25 跑批）；逐个读过 `status.txt`：1385 / 14 / 19 / 29 / 34 / 34@bg / 50 / 79 / 79@bg / 119 / 707 / 885 均为 PASS；目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-jan01/<场景 id>/status.txt`，汇总 `summary.md` / `results.json`。50 与 707 首跑（21:52、21:55）FAIL、复跑（21:58、21:59）PASS，归类**环境 INVALID**：首跑时前台被 DeepSeek Harness 抢走（首跑 click 自报 `frontmost=DeepSeek Harness`，出处为编排方会话里的 run 输出）；首跑现场已被复跑覆盖，归因依据是 `run.log` 的 FAIL 行与编排方判定，不计产品 FAIL |
+| archived | 是 | 见下「归档后」 |
+
+**归档前（五要件）**
+
+1. 方案已批准：Alex 2027-01-01 对齐会话裁决表 H 项，原话「开工，全部都可以安排了」（见上文节点 1；`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/brief.md`）。实施期两处表外小取舍（删「›」、删「无当前文件」文案）经编排方同意，截图经 Alex 2027-01-01 12:00 过目：「两组截图都可以」（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-modeline-slim/README.md`「Alex 裁决」段）。未扩范围。
+2. 独立评审：r2（评审 tip `b1bf79da`，与合并的分支 tip 相同）verdict **clean**、合并建议 **merge**，前提是合并树整档 visual 绿（见上表）；`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-modeline-slim/review-r2.md`（r1 在同目录）。
+3. tasks：全部勾选。
+4. 门禁与真机：见上表 machine PASS / native PASS 两行。视觉基线：34 张因左段变化更新（Alex 12:00 批准，清单 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-modeline-slim/updated-baselines.txt`），另 9 张 master 已过期基线按在先裁决更新（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-modeline-slim/extra-9/README.md`）。反向必红读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/modeline-slim/mut-summary.txt`、`mut-r1-summary.txt`。远端 CI（2027-01-01 22:3x 用 `gh run list --branch master` 现读）：`d901329d` 的 rust / docs-check / visual / perf 四条均 `completed success`；`8402fbeb` 的 docs-check / visual / perf 均 `success`（未改 rust.yml 路径，rust 不适用）；`8d01e289` 四条均 `success`（如 [rust](https://github.com/boxcounter/lumir/actions/runs/53146497068)、[docs-check](https://github.com/boxcounter/lumir/actions/runs/53146497191)）。
+5. 规格对账：归档前（分支 `chore/archive-jan01-batch`）`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`docs/backlog.md` 归档跟踪队列恰一条本 change 条目。读数见下「归档后」前的提交说明与批次报告。本 change 是 multi-tabs「文件树联动与空态」、keymap-commands「行号 gutter 的右键复制」、ui-design-system「应用骨架布局」三条有序链的第一环：`mark-gutter-menu-line-jan01`、`fix-titlebar-slot-align-jan01`、`tree-follow-jan01`、`add-external-change-marks-jan01` 的同名 delta 以本 change 的块为底，须在本 change 归档、`--archived` PASS 后再归档。
+
+机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。
+
