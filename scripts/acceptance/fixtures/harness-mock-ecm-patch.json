@@ -7,7 +7,7 @@
         {
           "id": "call_ecm1",
           "name": "vault_patch",
-          "arguments": "{\"path\":\"ecm-note.md\",\"edits\":[{\"old_string\":\"ECM-TAIL 尾行。\",\"new_string\":\"ECM-TAIL 尾行，patch 改过。\"}]}"
+          "arguments": "{\"path\":\"ecm-note.md\",\"edits\":[{\"old_string\":\"ECM-TAIL 尾行，第三次改。\",\"new_string\":\"ECM-TAIL 尾行，patch 改过。\"}]}"
         }
       ]
     },
