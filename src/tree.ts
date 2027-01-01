@@ -360,6 +360,10 @@ export interface FileTree {
   /** 模型里是否存在该**目录**条目（M553 的可点性判据）：只读、同步、不触发取数。上层用它决定
    *  目录引用是否可点——与 `revealDir` 使用同一份模型，可点与可定位因此不会漂。 */
   hasDir(path: string): boolean;
+  /** 模型里全部**目录**条目的 vault 相对路径（根 `""` 除外；change add-harness-at-path-jan01 的 `@`
+   *  路径候选）：只读、同步、不触发取数，与 `hasDir` 同一份模型——候选里出现的目录因此都可定位。
+   *  惰性目录本身在列，其下本会话从未取回的子目录不在（模型里没有）。 */
+  dirPaths(): string[];
   /** 消费 fs:entry_changed 增量：局部更新，保持展开状态。 */
   applyChanges(changes: FsChange[]): void;
   /** 未打开 vault 空态；notice 为 last_vault 恢复失败等的人话提示。 */
@@ -1373,6 +1377,14 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       // 根 `""` 不是「可定位的目录行」；只认模型里 kind === dir 的条目（文件 / 缺席都不是）。
       if (path === "") return false;
       return nodes.get(path)?.entry.kind === "dir";
+    },
+
+    dirPaths() {
+      const out: string[] = [];
+      for (const [path, node] of nodes) {
+        if (path !== "" && node.entry.kind === "dir") out.push(path);
+      }
+      return out;
     },
 
     setVault(root, entries) {

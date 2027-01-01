@@ -2439,6 +2439,8 @@ const COPY_TABLE = {
     en: "Not executed",
   },
   D978: { zh: "选择 Skill", en: "Select a Skill" },
+  // change add-harness-at-path-jan01：composer 的 @ 路径候选 listbox 读屏名（放在 Skill 候选读屏名旁）。
+  D1580: { zh: "选择要提及的路径", en: "Select a path to mention" },
   D979: { zh: "当前 vault 中不存在这个 Skill", en: "This Skill does not exist in the current vault" },
   D980: { zh: "这个 Skill 禁止用户显式调用", en: "This Skill is not user-invocable" },
   D981: { zh: "这个 Skill 的调用元数据非法", en: "This Skill has invalid invocation metadata" },

@@ -4298,6 +4298,9 @@ const harnessPanel = createHarnessPanel({  shell,
     if (!treeReady) return;
     tree.revealDir(path);
   },
+  // composer 的 `@` 路径候选（change add-harness-at-path-jan01）：文件取快速打开的同一份索引，
+  // 目录取文件树模型（与 `isVaultDir` 同一份；树未就绪时没有目录候选）。
+  mentionSources: () => ({ files: vaultFilePaths, dirs: treeReady ? tree.dirPaths() : [] }),
   // 模型 chip 空态的「去设置」（design §8）：与 ⌘, 走同一条面板入口（settingsPanel 在下方
   // 声明；这条回调只在用户点击时求值，没有初始化顺序依赖）。
   openSettings: () => {
