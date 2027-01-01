@@ -72,8 +72,8 @@ const SERIAL_TIMING_SPECS = [
   // settleSliceMaxMs < 60ms 墙钟断言（scripts/visual/ime-settle-retry.mjs 的复核对象）：负载 ~6 时
   // 3/5 红（.local/probes/ime-oracle-dec11/report.md），并行段的负载会直接把它推红。
   "editing-oracle.spec.ts",
-  // 「刷新后 p95 < 60ms」读数断言（本地才执行，CI 跳过；见该文件 :301 起的注释）。
-  "lists.spec.ts",
+  // （lists.spec.ts 原在此：其中「100k 密集项」用例的 p95 < 60ms 读数断言 2027-01-01 迁到性能档
+  // tests/visual/perf/，该文件不再含墙钟判据，按收录规则移出。）
   // 双击翻转的 `elapsed < 500` 墙钟断言。
   "m115-table-flip-dblclick.spec.ts",
 ];

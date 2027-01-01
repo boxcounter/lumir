@@ -11,7 +11,9 @@
 #                            #        真 provider 用例保持 #[ignore]，不联网、不读任何用户配置；真实评测本身不进 gate）
 #   scripts/gate.sh visual   # quick + 视觉套件隔离断言 + 视觉回归（默认 LUMIR_VISUAL_PORT=4273 隔离端口）
 #   scripts/gate.sh all      # visual + 性能合同（release 构建，首次分钟级；本地无滚动基线时
-#                            # 相对回归比较自动跳过，只 enforce 绝对阈值）
+#                            # 相对回归比较自动跳过，只 enforce 绝对阈值）+ 100k 密集列表回调预算
+#                            # （perf-dense-list：先等负载、单 worker 串行，判据在端点本身；
+#                            #  端口 LUMIR_PERF_PORT，缺省 4373）
 #
 # visual 档的整档视觉回归走 scripts/visual/run.sh 的两条跑道：parallel 段（无像素断言、非时序
 # 敏感的 spec 文件，按文件并行）跑完再跑 serial 段（像素断言与时序敏感文件，workers 1）。分道判据
@@ -383,7 +385,9 @@ if [ "$tier" = all ]; then
   }
 
   perf_binary=
+  dist_ok=0
   if run_gate vite-build pnpm build; then
+    dist_ok=1
     run_gate cargo-build-release build_perf_release
   else
     skip_gate cargo-build-release "前端构建失败"
@@ -398,6 +402,15 @@ if [ "$tier" = all ]; then
     for step in perf-cold-start perf-keypress-to-paint perf-open-file perf-memory perf-thresholds; do
       skip_gate "$step" "本次构建未成功或产物不明"
     done
+  fi
+  # 100k 密集有序列表后台回调预算（docs/specs/perf-measurement.md §6；2027-01-01 自视觉档迁入）。
+  # 只依赖本次 dist/，不依赖 release 二进制；排在其余测量之后串行跑，脚本内先等 1 分钟负载
+  # < 3.0（最长 20 分钟，等不到照样跑并记负载）。判据（p95 < 60ms + 末端编号 + 文档逐字）在端点
+  # 本身，不进 thresholds.json / check-thresholds（CI 的 perf.yml 不跑浏览器端点）。
+  if [ "$dist_ok" -eq 1 ]; then
+    run_gate perf-dense-list node scripts/perf/dense-list.mjs
+  else
+    skip_gate perf-dense-list "前端构建失败"
   fi
 fi
 

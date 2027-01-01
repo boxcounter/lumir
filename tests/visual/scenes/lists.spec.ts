@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { stubTauri, dirtyReports, documentWrites, fileText } from './tauri-stub';
 import { copyFresh, readDocument } from './parity-checks';
 import { SCROLL_SETTLE_TIMEOUT } from './poll-budgets';
-import { summarize } from '../../../scripts/perf/lib/stats.mjs';
 import { expectActiveDirty } from "./current-doc";
 // Guards: docs/specs/lists.md#L1
 // Guards: docs/specs/lists.md#L3
@@ -11,6 +10,9 @@ import { expectActiveDirty } from "./current-doc";
 // Guards: docs/specs/lists.md#N1
 // Guards: docs/specs/lists.md#S2
 // Guards: docs/specs/lists.md#S3
+// 「100k密集项完整回调预算与最终标记」已于 2027-01-01 迁出视觉档（Alex 裁决「挪到性能档」），现为性能端点
+// tests/visual/perf/dense-list-callbacks.spec.ts（入口 scripts/perf/dense-list.mjs，口径 docs/specs/perf-measurement.md §6）。
+// 本文件其余用例守 N1 的显示编号（起号、组内递增、源码字面不参与），不再含墙钟 / 负载读数判据。
 
 const source = readFileSync(new URL('../fixtures/lists/mixed.md', import.meta.url), 'utf8');
 async function open(page: Page, text = source) {
@@ -296,52 +298,6 @@ test('partial组超出后台提前范围仍完成且末端标记不重叠', asyn
   await expect(page.locator('.cm-lp-list-line').filter({ hasText: 'Item 1 long' })).toBeVisible();
   expect(Math.abs((await geometry(page, 'Item 1 long')).rects[0].x - before.rects[0].x)).toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => (window as any).listStages)).toEqual(['source', 'complete']);
-});
-
-test('100k密集项完整回调预算与最终标记', async ({ page }, info) => {
-  // CI 上跳过（M176，2026-09-18 tver 裁决，代替 mid-run 人工裁决）：CI 共享 runner 渲染不动
-  // 100k 密集列表，是环境能力问题而非回归，与「整页像素归本地」（M173）同一口径——性能敏感的
-  // 渲染断言不守 CI 门。证据：本测试首次出现在 CI 的 run 34689964849（2026-09-12）即 20.4s
-  // 超时失败，此后在 CI 从未绿过；pre-M173 的红 run 35295440948 同测试同形态（不是 M173 引入）；
-  // 本地两种模式 254 全绿（/tmp/lumir-m173-visual/）。**本地继续执行**：gate.sh visual 的默认
-  // 全量模式照跑本测试（本地渲染能力够），预算口径（p95 < 60ms）不变——CI 跳过不等于放宽预算。
-  // 条件只绑 CI、不绑 LUMIR_VISUAL_STRUCTURAL：那个开关在 playwright.config.ts 里定义为「只管
-  // 像素断言，结构 / 计算属性断言两个模式下都照跑」，顺带改其语义会与该处注释（本 mission 不可改）
-  // 脱节；本地结构模式跑这条只是重复本地已有的能力，不产生假绿。
-  test.skip(!!process.env.CI, 'CI runner 渲染 100k 密集列表超时（run 34689964849 起在 CI 从未绿过）；本测试归本地 scripts/gate.sh visual');
-  const text = Array.from({ length: 100000 }, (_, i) => `${i === 99999 ? '999999999. [x]' : `${i + 1}.`} z`).join('\n');
-  await page.addInitScript(() => {
-    const original = window.setTimeout;
-    (window as any).listCallbacks = [];
-    window.setTimeout = ((callback: TimerHandler, delay?: number, ...args: any[]) => original(() => {
-      const start = performance.now();
-      try { if (typeof callback === 'function') callback(...args); }
-      finally { if (delay === 16) (window as any).listCallbacks.push(performance.now() - start); }
-    }, delay)) as typeof window.setTimeout;
-  });
-  await stubTauri(page, { entries: [{ path: 'dense.md', kind: 'file', size: text.length, mtime_ms: 0 }], files: { 'dense.md': text } });
-  // 预算口径（M128）：单次 max 是负载敏感 flake——一次调度抖动就把与列表无关的
-  // 改动打红（M119 r2 复核实证 master 亦间歇失败 1/4）。改为多轮加载采样后取 p95
-  // （复用 scripts/perf 的 summarize，全仓唯一分位数实现），仍守"后台回调预算"语义。
-  const rounds = 3;
-  const durations: number[] = [];
-  for (let round = 0; round < rounds; round += 1) {
-    await page.goto('/');
-    await page.locator('.ft-row[title="dense.md"]').click();
-    await expect(page.locator('.cm-lp-list-marker').first()).toBeVisible({ timeout: 20000 });
-    const sample: number[] = await page.evaluate(() => (window as any).listCallbacks);
-    expect(sample.length, `第 ${round + 1} 轮 16ms 回调样本数`).toBeGreaterThan(190);
-    durations.push(...sample);
-  }
-  const { p95, max } = summarize(durations);
-  await info.attach('complete-callback-durations', { body: JSON.stringify({ p95, max, rounds, durations }), contentType: 'application/json' });
-  // 预算 60ms（2026-09-16 Alex 裁决放宽自 40ms：master 间歇 p95 51.7ms，四方互证与代码
-  // 改动无关，属环境噪声；随 dogfood 性能专项复核是否回调）。
-  expect(p95).toBeLessThan(60);
-  await page.locator('.cm-scroller').evaluate(el => { el.scrollTop = el.scrollHeight; });
-  // 末端项显示编号 = "100000."（组首项 1 起 + 组内第 100000 项；源码字面 999999999 不参与）
-  await expect(page.locator('.cm-lp-list-marker').filter({ hasText: '100000.' })).toHaveText('100000.[x]');
-  expect(await readDocument(page)).toBe(text);
 });
 
 test('短编号标记区紧凑而非语法最大容量', async ({ page }) => {
