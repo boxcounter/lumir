@@ -50,9 +50,9 @@
 系统 SHALL 按 **pane** 各自承载标签条：每个文档 pane 拥有自己的标签条（显示该 pane 的标签
 子列表），标签子列表的并集等于该 vault 打开的全部标签。**单 pane 常态下标签条 SHALL 维持
 pane 化之前的呈现位置与几何逐像素不变**（位于标题栏内）；双 pane 时标题栏的标签区 SHALL
-左右分区为两槽——左槽承载左 pane 的标签条、右槽承载右 pane 的标签条，两槽宽度比例 SHALL
-跟随分隔条位置（与 `pane_split_ratio` 同源），顶部恒为一条横带（MUST NOT 出现第二条横带）。
-双 pane 时标题栏右簇 SHALL 同步退让（产品标识块退 modeline、harness 开关钮隐藏；定义见
+左右分区为两槽——左槽承载左 pane 的标签条、右槽承载右 pane 的标签条，两槽分界 SHALL
+跟随分隔条（右槽左缘对齐分隔条 hairline，口径见 `ui-design-system` 的「应用骨架布局」），顶部恒为一条横带（MUST NOT 出现第二条横带）。
+双 pane 时标题栏右簇 SHALL 同步退让（harness 开关钮隐藏；产品标识块在 traffic 区，不退让；定义见
 `ui-design-system` 的「应用骨架布局」），单 pane 全量在场。标签 MUST NOT 出现在其所属 pane
 之外的标签条上。
 
@@ -102,7 +102,7 @@ SHALL 另外表明该标签已 pin（不得只靠图标传达）。vault 外只�
 
 - **WHEN** 双 pane，A 开着 `a.md`、`b.md`（前台 a），B 开着 `c.md`
 - **THEN** 标题栏标签区呈左右两槽：左槽显示 a、b 两条（a 激活），右槽显示 c 一条（c 激活）；
-  两槽宽度比例与分隔条一致，顶部恒为一条横带；`c.md` MUST NOT 出现在左槽；收起 pane 后
+  两槽分界跟随分隔条（右槽左缘对齐分隔条 hairline），顶部恒为一条横带；`c.md` MUST NOT 出现在左槽；收起 pane 后
   标签区回到单 pane 形态（位置与几何与常态逐像素一致）
 
 #### Scenario: pin 标签沿用普通标签的宽度规则且仍显示文件名
