@@ -6392,7 +6392,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   skillMenuEl.hidden = true;
   skillMenuEl.setAttribute("role", "listbox");
   // 读屏名（D978）不在构造期写：面板构造时界面语言可能还没就绪、之后也可能被切换。唯一写点在
-  // `applyLabels`（经 `onRelabel` 随语言重跑；REVIEW.md「语言切换后构造期文案不重取」条）。
+  // `applyLabels`（经 `onRelabel` 随语言重跑；REVIEW.md「构造期写一次」条）。
   composerArea.append(skillMenuEl);
   let skillMenuState: SkillMenuState | null = null;
   let skillCatalog: readonly SkillSummary[] | null = null;
@@ -6893,6 +6893,15 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     composerView.focus();
   }
 
+  /** composer 卡组的读屏名（部件 `label` 与 `relabelComposerCards` 共用这一份）。 */
+  function composerCardsLabel(attachments: readonly PlacedAttachment[], ordinals: ReadonlyMap<number, number>): string {
+    return attachments.map((attachment) => {
+      if (attachment.card.kind === "quote") return t("D374");
+      if (attachment.card.kind === "msgquote") return t("D444");
+      return t("D447", { n: String(ordinals.get(attachment.id) ?? 0) });
+    }).join(" / ");
+  }
+
   const composerViewExtensions = [
     EditorView.lineWrapping,
     composerInlineCards({
@@ -6916,11 +6925,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           refreshImageCardMeta(element, src, ordinal, imageCardDimsFromEl(element), "composer");
         }
       },
-      label: (attachments, ordinals) => attachments.map((attachment) => {
-        if (attachment.card.kind === "quote") return t("D374");
-        if (attachment.card.kind === "msgquote") return t("D444");
-        return t("D447", { n: String(ordinals.get(attachment.id) ?? 0) });
-      }).join(" / "),
+      label: (attachments, ordinals) => composerCardsLabel(attachments, ordinals),
       prune: () => imageThumbCache.prune(),
     }),
     skillChips(() => skillCatalog, {
@@ -7879,9 +7884,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // （真机 2027-01-01：构造期取到 en 列，套件把界面钉成 zh 后 @ 候选仍读 "Select a path to mention"）。
     skillMenuEl.setAttribute("aria-label", t("D978"));
     pathMenuList.setAttribute("aria-label", t("D1580"));
-    // 任务控制区的段标题 / 读屏名 / 计数只在 `renderTaskArea` 里取：它在场时随语言重渲一次，
-    // 否则要等下一个事件才换语言。隐藏态下一次出现前必经 `renderTaskArea`，无需在这里重渲。
-    if (!taskArea.hidden) renderTaskArea();
+    // composer 里的附件卡是草稿里交互中的 UI（不是记录）：CM 部件在语言切换时不重建，
+    // 按钮读屏名 / 编号读屏名 / 组名在这里就地重取（REVIEW.md「构造期写一次」条）。
+    relabelComposerCards();
+    // 对话流里在跑子任务的指针行是在跑状态（不是已发生事实）：说明句随语言重取。
+    relabelTaskPointers();
     applyEmptyTips();
     applyChip();
     applySelChip();
@@ -7905,6 +7912,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // aria-label；「已复制」短时反馈是在飞的反馈（与 toast 同口径），不追改。
     for (const btn of transcript.querySelectorAll<HTMLElement>(".lumir-hp-copy")) {
       btn.setAttribute("aria-label", t("D379"));
+    }
+    // 任务控制区：段标题 / 计数 / 行内状态词由上面的 `applyActivityBadge → renderTaskArea` 重渲。
+    // 后台标记与子任务批准卡是 `renderTaskArea` 不重写的部分，在这里重取；批准卡不重建
+    // （原因框里的输入不丢），只改文案。
+    for (const els of runRowEls.values()) {
+      els.flag.textContent = t("D489");
+      for (const card of els.cards.values()) relabelTaskApprovalCard(card);
     }
     // 待决批准项是交互中的 UI（不是历史记录）：随语言重渲按钮与标题，输入框内容保留。
     for (const pending of pendingApprovals.values()) relabelApproval(pending);
@@ -10494,6 +10508,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       line.append(pointerName, document.createTextNode(" "), pointerDesc);
       const sub = document.createElement("span");
       sub.className = "lumir-hp-task-sub";
+      sub.dataset.agent = run.agent;
       sub.textContent = t("D1324", { agent: run.agent });
       text.append(line, sub);
       entry.row.classList.add("is-pointer");
@@ -10790,6 +10805,40 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const entry = taskRowFor(run, callId);
     renderTaskToolRow(entry, run);
     renderTaskRowDetail(entry, run);
+  }
+
+  /** 在跑子任务指针行的说明句（D1324）随语言重取：指针是在跑状态，不是已发生事实。 */
+  function relabelTaskPointers(): void {
+    for (const sub of transcript.querySelectorAll<HTMLElement>(".lumir-hp-task-sub[data-agent]")) {
+      sub.textContent = t("D1324", { agent: sub.dataset.agent ?? "" });
+    }
+  }
+
+  /** composer 附件卡的可读身份随语言重取（CM 部件在语言切换时不重建）：图片卡 `@` 钮 D457、
+   *  图片卡 × 钮 D1169、引用卡 × 钮 D371、编号徽标与缩略图读屏名 D447、图片卡文字行与卡读屏名
+   *  （`imageCardMetaText`）、卡组名（与部件 `label` 同一个函数）。编号取当前 state 的派生读数。 */
+  function relabelComposerCards(): void {
+    const root = composerView.contentDOM;
+    for (const btn of root.querySelectorAll<HTMLElement>(".lumir-hp-qc-at")) btn.setAttribute("aria-label", t("D457"));
+    for (const card of root.querySelectorAll<HTMLElement>(".lumir-hp-qcard")) {
+      const isImage = card.classList.contains("lumir-hp-imgcard");
+      card.querySelector<HTMLElement>(".lumir-hp-qc-x")?.setAttribute("aria-label", t(isImage ? "D1169" : "D371"));
+      if (!isImage) continue;
+      const ordinal = composerImageOrdinalOf(card);
+      if (ordinal === null) continue;
+      const label = t("D447", { n: String(ordinal) });
+      card.querySelector<HTMLElement>(".lumir-hp-qc-ord")?.setAttribute("aria-label", label);
+      card.querySelector<HTMLElement>(".lumir-hp-qc-thumb")?.setAttribute("aria-label", label);
+      const src = card.querySelector<HTMLElement>(".lumir-hp-qc-src");
+      if (src !== null) refreshImageCardMeta(card, src, ordinal, imageCardDimsFromEl(card), "composer");
+    }
+    const attachments = composerView.state.field(composerAttachmentsField);
+    const ordinals = composerImageOrdinals(composerView.state);
+    for (const group of root.querySelectorAll<HTMLElement>(".lumir-hp-cwidget")) {
+      const ids = [...group.querySelectorAll<HTMLElement>("[data-attachment-id]")].map((el) => Number(el.dataset.attachmentId));
+      const placed = ids.map((id) => attachments.find((a) => a.id === id)).filter((a): a is PlacedAttachment => a !== undefined);
+      if (placed.length === ids.length) group.setAttribute("aria-label", composerCardsLabel(placed, ordinals));
+    }
   }
 
   /** resume 去重（只由 `subagent_started` 的「段号更大、构成新段」分支调用，评审 r2 P1-1）：
@@ -12263,6 +12312,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const card = document.createElement("div");
     card.className = "lumir-tp-ask";
     card.dataset.approval = request.id;
+    // 重取文案所需的输入留在卡上（`relabelTaskApprovalCard` 读；卡本身不重建）。
+    card.dataset.tool = request.tool;
+    card.dataset.hasDiff = String(request.diff !== undefined);
+    card.dataset.agent = run.agent;
+    card.dataset.description = run.description;
     const { ask, sub } = approvalAskOf(request.tool, request.diff !== undefined);
     const title = document.createElement("div");
     title.className = "lumir-tp-ask-title";
@@ -12354,6 +12408,28 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       }
     });
     return card;
+  }
+
+  /** 子任务批准卡的文案重取（与主对话待决卡的 `relabelApproval` 同口径）：标题 / 副句 / 发起者 /
+   *  原因框读屏名 / 两个按钮。判定依据、用途、diff 不在这里动；原因框里的输入保留。 */
+  function relabelTaskApprovalCard(card: HTMLElement): void {
+    const { ask, sub } = approvalAskOf(card.dataset.tool ?? "", card.dataset.hasDiff === "true");
+    const title = card.querySelector<HTMLElement>(".lumir-tp-ask-title");
+    if (title !== null) {
+      const textNode = [...title.childNodes].find((node) => node.nodeType === 3);
+      if (textNode !== undefined) textNode.textContent = ask;
+      const subEl = title.querySelector<HTMLElement>(".lumir-tp-ask-sub");
+      if (subEl !== null && sub !== null) subEl.textContent = sub;
+    }
+    const from = card.querySelector<HTMLElement>(".lumir-tp-ask-from");
+    if (from !== null) {
+      from.textContent = t("D517", { agent: card.dataset.agent ?? "", description: card.dataset.description ?? "" });
+    }
+    card.querySelector<HTMLElement>(".lumir-hp-reason")?.setAttribute("aria-label", t("D338"));
+    const approve = card.querySelector<HTMLElement>("button[data-act=approve]");
+    if (approve !== null) approve.textContent = t("D336");
+    const reject = card.querySelector<HTMLElement>("button[data-act=reject]");
+    if (reject !== null) reject.textContent = t("D337");
   }
 
   /** 批准 / 拒绝一张卡：命令钉在视图会话上（`ipc` 的令牌来源），并让账本把待批数减一。 */

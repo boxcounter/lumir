@@ -7,11 +7,17 @@ import { standardProviders } from "./provider-config";
 // 真机 2027-01-01：harness 面板的 `@` 路径候选 listbox 读屏名在面板构造时取一次（en 列），套件把
 // 界面语言钉成 zh 后它仍读 "Select a path to mention"；Skill 候选同形。ui-language 的不变量是
 // 「挂载后无法重写的语言相关文本 MUST NOT 存在」——本场景按不变量判，不只判这两个案例：
-//   - 属性测试：en 启动 → 让面板的长驻件在场（两个候选浮层、任务控制区）→ 切到 zh →
-//     扫面板与浮层里全部读屏名 / 悬停提示 / 占位 / 叶子文本，任何一处仍等于某条「两列不同、
-//     未锁列」文案的 en 列即红；
+//   - 属性测试：en 启动 → 布置扫描覆盖的状态 → 切到 zh → 扫面板与浮层里全部读屏名 / 悬停
+//     提示 / 占位与每个文本节点（含混排元素里的文本节点），任何一处**包含**某条「两列不同、未锁列」
+//     文案的 en 列即红（子串匹配，拼接串如「名字 · 状态」也能扫到）。
+//     覆盖的状态（只声明这些；扫描绿不等于其他状态也无残留）：两个候选浮层、一轮进行中 + 计划
+//     （任务控制区）、后台子任务行 + 子任务批准卡、对话流里的在跑子任务指针行、composer 草稿里的
+//     引用卡与图片卡、消息复制钮；
 //   - 案例回归：两个 listbox 的读屏名逐字等于当前语言列（旧场景用 /路径|path/，en 也能过）。
-// 反向必红：把 `applyLabels` 里两行 listbox 读屏名挪回构造期，属性扫描与案例断言同时判红。
+// 显式排除（待 Alex 裁定）：已显示在对话记录里的状态标注——已转向、未完成、压缩标记与其摘要、
+// 写冲突块——切换语言后要不要跟着换尚未裁定，本场景不判它们（见 PENDING_RULING）。
+// 反向必红：把 `applyLabels` 里的重取挪走（listbox 读屏名回构造期、composer 卡 / 子任务批准卡 /
+// 后台标记 / 指针行不重取），属性扫描与案例断言判红。REVIEW.md「构造期写一次」条。
 
 const VAULT: VaultFixture = {
   entries: [
@@ -23,13 +29,18 @@ const VAULT: VaultFixture = {
   links: {},
 };
 
+// 两列不同、切语言后是否重取待 Alex 裁定的对话记录状态标注（见文件头）。
+const PENDING_RULING = new Set(["D1131", "D964", "D341", "D342", "D1339", "D1340", "D1341", "D1342"]);
+
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==";
+
 const SKILLS = [
   { name: "acc-skill", description: "synthetic", source: "vault", user_invocable: true, model_invocable: true, invocation_valid: true },
 ];
 
 async function setup(page: Page): Promise<void> {
   await stubTauri(page, { ...VAULT, config: { language: "en" } });
-  await page.addInitScript(({ skills, providers }) => {
+  await page.addInitScript(({ skills, providers, png }) => {
     const w = window as unknown as Record<string, any>;
     const internals = w.__TAURI_INTERNALS__;
     const invoke = internals.invoke;
@@ -41,6 +52,8 @@ async function setup(page: Page): Promise<void> {
         return null;
       }
       if (cmd === "harness_draft_get" || cmd === "harness_draft_put") return null;
+      if (cmd === "harness_read_image") return png;
+      if (cmd === "harness_write_image") return { name: "pasted-0123456789abcdef.png", width: 2, height: 2 };
       if (cmd === "harness_state") {
         return JSON.stringify({
           messages: [],
@@ -64,7 +77,7 @@ async function setup(page: Page): Promise<void> {
       if (payload.type === "plan") w.__plan = payload.items;
       for (const id of w.__handlers) internals.runCallback(id, { event: "harness:event", id, payload });
     };
-  }, { skills: SKILLS, providers: standardProviders() });
+  }, { skills: SKILLS, providers: standardProviders(), png: PNG });
   await page.goto("/");
   await page.locator('.ft-row[title="note.md"]').click();
   await page.locator(".lumir-hp-toggle").click();
@@ -76,30 +89,57 @@ const composer = (page: Page) => page.locator(".lumir-hp-composer .cm-content");
 const pathList = (page: Page) => page.locator(".lumir-hp-path-menu [role=listbox]");
 const skillMenu = (page: Page) => page.locator(".lumir-hp-skill-menu");
 
+const cards = (page: Page) => page.locator(".lumir-hp-composer .cm-content .lumir-hp-cwidget .lumir-hp-qcard");
+
+/** composer 里放一张引用卡（正文选区 → 浮动摘录钮）和一张图片卡（粘贴图片）：都走真实入口。 */
+async function addComposerCards(page: Page): Promise<void> {
+  const scope = ".editor-pane:not(:has(.lumir-harness))";
+  await page.evaluate((selector) => {
+    const view = (document.querySelector(selector) as any).cmTile.root.view;
+    const doc = view.state.doc.toString();
+    const start = doc.indexOf("Note");
+    view.focus();
+    view.dispatch({ selection: { anchor: start, head: start + 4 } });
+  }, `${scope} .cm-content`);
+  await page.locator(`${scope} .quote-gesture-btn`).click();
+  await expect(cards(page)).toHaveCount(1);
+  await composer(page).evaluate((el, png) => {
+    const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.items.add(new File([bytes], "shot.png", { type: "image/png" }));
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, PNG);
+  await expect(cards(page)).toHaveCount(2);
+}
+
 async function clearComposer(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
   await page.keyboard.press("Meta+a");
   await page.keyboard.press("Backspace");
 }
 
-/** 「两列不同、未锁列」文案的 en 列，编成整值匹配的正则（`{param}` 处放宽为任意串）。 */
+/** 「两列不同、未锁列」文案的 en 列，编成子串匹配的正则（`{param}` 处放宽为任意串）。
+ *  子串匹配：拼接串（如「名字 · 状态」）与混排文本里的 en 列同样能扫到。 */
 function staleEnPatterns(): Array<{ key: string; re: RegExp }> {
   const out: Array<{ key: string; re: RegExp }> = [];
   for (const [key, entry] of Object.entries(COPY)) {
-    if (entry.lock !== undefined || entry.zh === entry.en) continue;
-    // 只收带至少 3 个字母的可读句：纯占位或极短的串（如 "{count}"）会误中数据。
-    const letters = entry.en.replace(/\{[^}]+\}/g, "").replace(/[^A-Za-z]/g, "");
-    if (letters.length < 3) continue;
+    if (entry.lock !== undefined || entry.zh === entry.en || PENDING_RULING.has(key)) continue;
+    // 子串匹配下单词级的短串（如 "Image"、"Stop"）会误中数据与其他文案：只收至少两个词、
+    // 至少 8 个字母的可读句；短串由各自的逐字案例断言兜住。
+    const fixed = entry.en.replace(/\{[^}]+\}/g, " ").trim();
+    const letters = fixed.replace(/[^A-Za-z]/g, "");
+    if (letters.length < 8 || !/[A-Za-z]\s+[A-Za-z]/.test(fixed)) continue;
     const body = entry.en
       .split(/\{[^}]+\}/)
       .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
       .join("[\\s\\S]*");
-    out.push({ key, re: new RegExp(`^${body}$`) });
+    out.push({ key, re: new RegExp(body) });
   }
   return out;
 }
 
-/** 面板与挂在 body 上的 @ 候选浮层里全部可读身份（读屏名 / 提示 / 占位 / 叶子文本）。 */
+/** 面板与挂在 body 上的 @ 候选浮层里全部可读身份：读屏名 / 提示 / 占位，加上每个文本节点
+ *  （TreeWalker，混排元素里的文本节点也在内）。composer 正文（用户输入）不扫，卡片部件照扫。 */
 async function readableStrings(page: Page): Promise<Array<{ where: string; value: string }>> {
   return page.evaluate(() => {
     const roots = [document.querySelector(".lumir-harness"), document.querySelector(".lumir-hp-path-menu")].filter(
@@ -111,18 +151,22 @@ async function readableStrings(page: Page): Promise<Array<{ where: string; value
       for (const el of [root, ...root.querySelectorAll("*")]) {
         if (seen.has(el)) continue;
         seen.add(el);
-        // composer 正文是用户输入，不是文案（contentDOM 自身的读屏名照扫）。
+        // composer 正文是用户输入，不是文案；contentDOM 自身与卡片部件（.lumir-hp-cwidget）照扫。
         const inEditor = el.closest(".cm-content") !== null && !el.classList.contains("cm-content");
-        if (inEditor) continue;
+        if (inEditor && el.closest(".lumir-hp-cwidget") === null) continue;
         const where = `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}`;
         for (const attr of ["aria-label", "title", "placeholder", "data-placeholder", "aria-description"]) {
           const v = el.getAttribute(attr);
           if (v !== null && v.trim() !== "") out.push({ where: `${where}[${attr}]`, value: v.trim() });
         }
-        if (el.children.length === 0 && !el.classList.contains("cm-content")) {
-          const v = (el.textContent ?? "").trim();
-          if (v !== "") out.push({ where: `${where}#text`, value: v });
-        }
+      }
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (parent === null) continue;
+        if (parent.closest(".cm-content") !== null && parent.closest(".lumir-hp-cwidget") === null) continue;
+        const v = (node.textContent ?? "").trim();
+        if (v !== "") out.push({ where: `${parent.tagName.toLowerCase()}.${[...parent.classList].join(".")}#text`, value: v });
       }
     }
     return out;
@@ -146,11 +190,25 @@ test("en 启动后切到 zh：harness 面板与候选浮层不残留任何 en �
   );
   await expect(page.locator(".lumir-tp")).toBeVisible();
   await expect(page.locator(".lumir-tp")).toHaveAttribute("aria-label", COPY["D1325"].en);
+  // 后台子任务（任务区行 + Background 标记 + 对话流指针行）与它的批准请求（任务区批准卡）。
+  const fire = (p: unknown) => page.evaluate((b) => (window as unknown as { __fire: (p: unknown) => void }).__fire(b), p);
+  await fire({ type: "tool_call", name: "task", status: "started", summary: JSON.stringify({ agent: "research", description: "sub write" }) });
+  await fire({ type: "subagent_started", run_id: "r1", agent: "research", description: "sub write", model: "mock-fast", background: true });
+  await expect(page.locator(".lumir-hp-task-sub")).toHaveText(COPY["D1324"].en.replace("{agent}", "research"));
+  await fire({ type: "approval_request", id: "call_sub_1", tool: "vault_patch", diff: "--- a/x.md\n+++ b/x.md\n@@ -1 +1 @@\n-a\n+b", source: { kind: "subrun", run_id: "r1", agent: "research", description: "sub write" } });
+  await expect(page.locator(".lumir-tp-ask")).toBeVisible();
+  await expect(page.locator(".lumir-tp-flag").first()).toHaveText(COPY["D489"].en);
+  await page.locator(".lumir-tp-ask .lumir-hp-reason").fill("keep this reason");
   await composer(page).click();
   await page.keyboard.type("/acc");
   await expect(skillMenu(page)).toBeVisible();
   await expect(skillMenu(page)).toHaveAttribute("aria-label", COPY["D978"].en);
   await clearComposer(page);
+  // composer 里的两张卡（引用卡 + 图片卡；图片卡带 @ 钮与编号徽标），放在 Skill 步骤之后：
+  // 清空 composer 会连卡一起删。
+  await addComposerCards(page);
+  await expect(page.locator(".lumir-hp-composer .lumir-hp-qc-at")).toHaveAttribute("aria-label", COPY["D457"].en);
+  await expect(page.locator(".lumir-hp-composer .lumir-hp-imgcard .lumir-hp-qc-x")).toHaveAttribute("aria-label", COPY["D1169"].en);
 
   // 切到 zh（真实入口 ⌘⇧L）。
   await page.keyboard.press("Meta+Shift+L");
@@ -166,6 +224,15 @@ test("en 启动后切到 zh：harness 面板与候选浮层不残留任何 en �
   expect(strings.some((s) => s.value === COPY["D978"].zh), "扫描面含 Skill 候选读屏名").toBe(true);
   expect(strings.some((s) => s.value === COPY["D1325"].zh), "扫描面含任务控制区读屏名").toBe(true);
   expect(strings.some((s) => s.value === COPY["D328"].zh), "扫描面含 composer 读屏名").toBe(true);
+  expect(strings.some((s) => s.value === COPY["D489"].zh), "扫描面含后台标记").toBe(true);
+  expect(strings.some((s) => s.value === COPY["D336"].zh), "扫描面含子任务批准卡按钮").toBe(true);
+  expect(strings.some((s) => s.value === COPY["D457"].zh), "扫描面含图片卡 @ 钮").toBe(true);
+  expect(strings.some((s) => s.value === COPY["D371"].zh), "扫描面含引用卡 × 钮").toBe(true);
+  expect(strings.some((s) => s.value === COPY["D1169"].zh), "扫描面含图片卡 × 钮").toBe(true);
+  expect(strings.some((s) => s.value === COPY["D1324"].zh.replace("{agent}", "research")), "扫描面含对话流指针行").toBe(true);
+  expect(strings.some((s) => s.value === COPY["D517"].zh.replace("{agent}", "research").replace("{description}", "sub write")), "扫描面含批准卡发起者").toBe(true);
+  // 批准卡不重建：原因框里的输入保留。
+  await expect(page.locator(".lumir-tp-ask .lumir-hp-reason")).toHaveValue("keep this reason");
   const patterns = staleEnPatterns();
   const stale = strings.flatMap((s) =>
     patterns.filter((p) => p.re.test(s.value)).map((p) => `${s.where} = ${JSON.stringify(s.value)} (${p.key}.en)`),
