@@ -1,7 +1,7 @@
 ---
 # change harness-composer-and-tips-dec17：Harness 空态现在也有「使用小贴士」标题（共用同一份列表）——harness 在场且空 transcript
 # 时，标题不再能区分「内容 pane 的 tips 在 / 不在」。本场景里「tips 已消失」的负向判据改读内容 pane 独有的条目
-# 「知识链接」（Harness 空态只有 Harness 面板 / Harness 会话两条）；正向 has「使用小贴士」仍成立。
+# 「知识链接」（Harness 空态只有 Harness 面板 / Harness 会话 / 新建会话三条）；正向 has「使用小贴士」仍成立。
 id: "18-vault-session-restore"
 item: 18
 tier: full

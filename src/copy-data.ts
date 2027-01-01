@@ -3362,6 +3362,9 @@ const COPY_TABLE = {
     en: "Start a new Harness session (change add-harness-new-session-key-jan01): the same path as the New session button in the titlebar Harness segment — opens the Harness pane first if needed, then starts the session; on success focus goes to the composer and its content is kept; a still-running previous session continues in the background. The letter means N = New, same family as ⌘⇧A / ⌘⇧H. Scope is global — it must also work with focus in the editor, the left column, the search box, a popover or the chat composer. Conflicts checked (none, three independent sources): (1) in the table (keys.ts is the source of truth) ⇧⌘N used to belong to the line-number toggle, which is unbound by default from this change on, so nothing else uses it; (2) the native menu accelerator set (muda predefined items) has no ⇧⌘N and custom menu items carry no accelerator; (3) at the macOS system level, a 2027-01-01 check of `defaults export com.apple.symbolichotkeys` shows no entry with key code 45 (N), so ⇧⌘N is free (Finder's New Folder shortcut is scoped to Finder windows). Can be rebound / unbound via [keys]",
   },
   D1601: { zh: "新建 Harness 会话", en: "New Harness session" },
+  // change add-harness-new-session-tip-jan01（D1640–D1641）：Harness 空态 tips 第 3 条「新建会话」的标签与说明。
+  D1640: { zh: "新建会话", en: "New session" },
+  D1641: { zh: "开始新的对话。", en: "Start a new chat." },
   // 配置修改批准卡（change add-harness-self-knowledge，settings_update）：判定依据 + 逐条「键：旧值 → 新值」。
   D1310: {
     zh: "修改 Lumir 配置在任何审批档位下都需要你确认",

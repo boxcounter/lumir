@@ -3,7 +3,8 @@
 #
 # 判据分三段：
 #   ① 默认配置下 ⌘⇧N 不再切行号：配置文件里 line_numbers 仍是 off；
-#   ② pane 收起时按 ⌘⇧N：pane 打开、旧会话的提问不在 transcript 里、空态 tips 在场；
+#   ② pane 收起时按 ⌘⇧N：pane 打开、旧会话的提问不在 transcript 里、空态 tips 在场（含第 3 条「新建会话」，
+#      change add-harness-new-session-tip-jan01）；
 #   ③ 新建成功后焦点在 composer——用真实键盘键入 sentinel，必须落进 composer 的 AXTextArea
 #      且 transcript 仍是空态（没有发送）。焦点若留在正文，sentinel 会进正文、node 判据落空。
 id: "1370-harness-new-session-key"
@@ -64,6 +65,8 @@ steps:
     expect:
       - label: 旧对话不在 transcript 里
         ax: { not: "验收回答：上下文已收到。" }
+      - label: 空态 tips 第 3 条「新建会话」在场（change add-harness-new-session-tip-jan01）
+        ax: { has: "开始新的对话。" }
       - label: ⌘⇧N 没有切行号（配置仍是 off）
         file: { path: env:config.json, has: "\"line_numbers\": \"off\"" }
       - shot: 01-新建后
@@ -100,6 +103,7 @@ change add-harness-new-session-key-jan01 的真机半边：Chromium 视觉场景
 
 - 「旧对话不在」用 mock 回答原文的缺席判；它在同一轮先以正向 `waitFor` 出现过，缺席有区分度。
 - 空态信号取空态 tips 第二条的说明全句「选择并切换。」（带句号）：它只出现在空态 tips 里。不用「展开或收起」——会话列表命令的标签也含这几个字，出现在 AX 树里就会在非空态下误绿。
+- 空态 tips 第 3 条取说明全句「开始新的对话。」（带句号）：只出现在 Harness 空态 tips 里；旧会话在场时它不在 AX 树中，正向判有区分度。
 - 焦点用真实键入的 sentinel 判（同场景 897）：不点击，只发键盘字符。
 - 「不切行号」读 `env:config.json`：切换即回写，没有回写 = 没有切。
 

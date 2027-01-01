@@ -351,7 +351,7 @@
 | 1304 | `1304-harness-message-action-row-dec16` | 消息操作行在消息底部：终态才出现时间 + 复制（+ 最后一条用户消息的撤回），流式中无该轮操作行 | full |
 | 1305 | `1305-harness-composer-expand-chip-dec17` | Harness 输入框展开 / 收起钮与底栏上下文标签：钮名随态翻转、草稿保持、标签随底栏在位 | full |
 | 1306 | `1306-harness-round-single-block-dec17` | 一轮回复只有一个 Agent 块：正文 → 工具 → 正文按发生序，且只有一组操作行 | full |
-| 1307 | `1307-workspace-tips-file-tree-dec17` | 使用小贴士：content pane 四条（含文件树 ⌘ B 与查看快捷键 ⌘ /）；Harness 空态同式两条，无摘录到对话 | full |
+| 1307 | `1307-workspace-tips-file-tree-dec17` | 使用小贴士：content pane 四条（含文件树 ⌘ B 与查看快捷键 ⌘ /）；Harness 空态同式三条（末位新建会话），无摘录到对话 | full |
 | 1308 | `1308-in-file-replace-entry-dec19`<br>`1308b-in-file-replace-semantics-dec19`<br>`1308c-in-file-replace-readonly-ime-dec19` | 文件内替换入口（⌥⌘F / ⌘F）：两行面板、焦点与选区、状态保留<br>文件内替换语义：单次 / 全部替换、单事务撤销重做、dirty-保存链路、字面插入与大小写<br>文件内替换：只读防线（vault 外只读）与替换框 IME 合成序列 | full<br>full<br>full |
 | 1309 | `1309-slim-chrome-tips-modeline-dec19` | 精简 chrome：tips 四条含查看快捷键 / modeline 只留总行数与图片读数 / 设置页界面语言 / 上下文标签去前缀与功能说明 | full |
 | 1310 | `1310-blank-line-whitespace-markers-dec19` | 光标所在纯空白行的空格 / Tab 淡色标记（md 与 code、Backspace 3→2→1→0、非空选区、只读外部 code、light 主题字形色） | full |

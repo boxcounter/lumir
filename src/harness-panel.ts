@@ -5186,7 +5186,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const emptyHint = document.createElement("div");
   emptyHint.className = "lumir-hp-empty";
   // 空 transcript 的 tips（change harness-composer-and-tips-dec17）：与 content pane 共用
-  // createWorkspaceTips 的结构 / 样式，只放 Harness 面板与 Harness 会话两条；内容在 applyEmptyTips
+  // createWorkspaceTips 的结构 / 样式，只放 Harness 面板、Harness 会话与新建会话三条；内容在 applyEmptyTips
   // 里按当前语言整块重建。
 
   // 上下文标签（chip）：change harness-composer-and-tips-dec17 起挂在 composer 底栏（.lumir-hp-ctl）里，

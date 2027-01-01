@@ -4,7 +4,8 @@
 // 2) 产品特有命令从默认键位表派生的字位，默认 + spaced 两档都由 key-glyphs 单一实现；
 // 3) ⌘/ 查看快捷键是 Lumir 自有命令 app.describe-bindings 的入口，属允许项；
 //    文件内查找 / 设置 / vault 切换等其它通用快捷键与“查看全部”脚注不得回流；
-// 4) Harness 空态变体只有面板 / 会话两条，与 content pane 共用同一个构建函数；
+// 4) Harness 空态变体只有面板 / 会话 / 新建会话三条（change add-harness-new-session-tip-jan01），
+//    与 content pane 共用同一个构建函数；
 // 5) 所有可见文案都能在文案表找到，运行时不另藏第二份文案真源。
 
 import assert from "node:assert/strict";
@@ -38,7 +39,7 @@ test("产品特有命令显示键位，字形全部从默认表派生且使用 s
   const commands = [...contentSource.matchAll(/command: "([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(commands, ["toc.toggle", "app.quick-open", "view.toggle-sidebar", "app.describe-bindings"]);
   const harnessCommands = [...harnessSource.matchAll(/command: "([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(harnessCommands, ["harness.toggle", "harness.sessions"]);
+  assert.deepEqual(harnessCommands, ["harness.toggle", "harness.sessions", "harness.new-session"]);
   for (const command of [...commands, ...harnessCommands]) {
     assert.ok(KEY_BINDINGS.some((binding) => binding.command === command), `${command} 不在默认键位表`);
   }
@@ -47,9 +48,10 @@ test("产品特有命令显示键位，字形全部从默认表派生且使用 s
   assert.equal(glyphForCommand("app.describe-bindings", true), "⌘ /");
 });
 
-test("Harness 变体只有面板 / 会话两条，不含 Quote to chat / Select text 手势", () => {
+test("Harness 变体只有面板 / 会话 / 新建会话三条（新建会话在末位），不含 Quote to chat / Select text 手势", () => {
   const ids = [...harnessSource.matchAll(/^    id: "([^"]+)",$/gm)].map((match) => match[1]);
-  assert.deepEqual(ids, ["harness-panel", "harness-sessions"]);
+  assert.deepEqual(ids, ["harness-panel", "harness-sessions", "harness-new-session"]);
+  assert.equal(glyphForCommand("harness.new-session", true), "⇧ ⌘ N");
   assert.equal(harnessSource.includes('kind: "gesture"'), false);
   assert.equal(source.includes("D1043") || source.includes("D1046"), false);
 });
@@ -92,4 +94,8 @@ test("标题 / 描述 / 区域名都有文案表来源；旧三条文案键与�
     assert.equal(retired in COPY, false, `${retired} 零消费者后必须从文案表切断`);
   }
   assert.equal(COPY.D1114.zh, "展开或收起。");
+  assert.equal(COPY.D1640.zh, "新建会话");
+  assert.equal(COPY.D1640.en, "New session");
+  assert.equal(COPY.D1641.zh, "开始新的对话。");
+  assert.equal(COPY.D1641.en, "Start a new chat.");
 });

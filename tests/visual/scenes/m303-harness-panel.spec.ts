@@ -141,10 +141,11 @@ test("Harness 面板：pane 口径展开态结构 + 标题栏元素级基线", a
   // 面板区块：空态提示、chip（视口口径）、composer、发送钮。
   const empty = page.locator(".lumir-hp-empty");
   await expect(empty).toContainText("Harness 面板");
-  // change harness-composer-and-tips-dec17：与 content pane 同式的「使用小贴士」两条，键位字形各自从绑定表派生。
+  // change harness-composer-and-tips-dec17：与 content pane 同式的「使用小贴士」，键位字形各自从绑定表派生；
+  // change add-harness-new-session-tip-jan01 起为三条（第 3 条新建会话 ⌘⇧N）。
   await expect(empty.locator(".workspace-tips-title")).toHaveText("使用小贴士");
-  await expect(empty.locator(".workspace-tips-item")).toHaveCount(2);
-  await expect(empty.locator(".workspace-tips-token")).toHaveText(["⇧ ⌘ A", "⇧ ⌘ H"]);
+  await expect(empty.locator(".workspace-tips-item")).toHaveCount(3);
+  await expect(empty.locator(".workspace-tips-token")).toHaveText(["⇧ ⌘ A", "⇧ ⌘ H", "⇧ ⌘ N"]);
   await expect(empty.locator(".workspace-tips-description").first()).toHaveText("展开或收起。");
   await expect(empty).not.toContainText("摘录到对话");
   await expect(empty).not.toContainText("选中文本");

@@ -2,7 +2,7 @@
 # change refine-pane-tips-session-focus-dec06：Harness 空态新 tips + 显式新建会话后的 composer 焦点。
 #
 # 判据分两段：
-#   ① Harness 空态：旧长提示（D346）不在场，新的两条紧凑 tips 在场；
+#   ① Harness 空态：旧长提示（D346）不在场，新的紧凑 tips 在场（change add-harness-new-session-tip-jan01 起为三条）；
 #   ② 显式点击「＋新会话」成功后，composer 获得焦点——用真实键盘键入 sentinel，必须落进
 #      composer 的 AXTextArea，且 transcript 仍是空态（没有发送）。焦点如果没交回 composer，
 #      sentinel 会落空或进正文，node / 空态两条同时失败。
@@ -89,7 +89,7 @@ steps:
 
 | 动作 | 期望 | 真机判据 |
 |---|---|---|
-| 打开 Harness 面板且 transcript 为空 | 新两条紧凑 tips 在场，旧长提示不在场 | `ax.has` / `ax.not` |
+| 打开 Harness 面板且 transcript 为空 | 新的紧凑 tips 在场（现为三条），旧长提示不在场 | `ax.has` / `ax.not` |
 | 空 composer 点「＋新会话」成功 | composer 持焦点 | `ax.focused: AXTextArea` |
 | 不点击直接键入 sentinel | 字符落进 composer，transcript 仍空态 | `node` composer value + 空态提示仍在 |
 

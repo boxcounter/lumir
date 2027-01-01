@@ -652,7 +652,7 @@ test("运行中恢复：enter 快照回包迟到，期间终态事件先到 → 
 
 // ── 1.7 tips ────────────────────────────────────────────────────────────────
 
-test("Harness 空态：「使用小贴士」+ 两条 tips，与 content pane 同样式；无 Quote / Select 条目", async ({ page }) => {
+test("Harness 空态：「使用小贴士」+ 三条 tips，与 content pane 同样式；无 Quote / Select 条目", async ({ page }) => {
   await stubTauri(page, { ...VAULT, entries: [], files: {}, config: { language: "zh" } });
   await stubHarness(page);
   await page.goto("/");
@@ -660,11 +660,12 @@ test("Harness 空态：「使用小贴士」+ 两条 tips，与 content pane 同
   await expect(page.locator(".lumir-harness")).toBeVisible();
   const empty = page.locator(".lumir-hp-empty");
   await expect(empty.locator("h2")).toHaveText("使用小贴士");
-  await expect(empty.locator(".workspace-tips-item")).toHaveCount(2);
-  await expect(empty.locator(".workspace-tips-index")).toHaveText(["01", "02"]);
-  await expect(empty.locator(".workspace-tips-label")).toHaveText(["Harness 面板", "Harness 会话"]);
-  await expect(empty.locator(".workspace-tips-description")).toHaveText(["展开或收起。", "选择并切换。"]);
-  await expect(empty.locator(".workspace-tips-token")).toHaveText(["⇧ ⌘ A", "⇧ ⌘ H"]);
+  // change add-harness-new-session-tip-jan01：第 3 条「新建会话」（⌘⇧N）在末位。
+  await expect(empty.locator(".workspace-tips-item")).toHaveCount(3);
+  await expect(empty.locator(".workspace-tips-index")).toHaveText(["01", "02", "03"]);
+  await expect(empty.locator(".workspace-tips-label")).toHaveText(["Harness 面板", "Harness 会话", "新建会话"]);
+  await expect(empty.locator(".workspace-tips-description")).toHaveText(["展开或收起。", "选择并切换。", "开始新的对话。"]);
+  await expect(empty.locator(".workspace-tips-token")).toHaveText(["⇧ ⌘ A", "⇧ ⌘ H", "⇧ ⌘ N"]);
   await expect(empty).not.toContainText("摘录到对话");
   await expect(empty).not.toContainText("选中文本");
   await expect(empty.locator("button, input, textarea")).toHaveCount(0);

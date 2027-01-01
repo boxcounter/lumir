@@ -2,7 +2,7 @@
 id: "1307-workspace-tips-file-tree-dec17"
 item: 1307
 tier: full
-title: 使用小贴士：content pane 四条（含文件树 ⌘ B 与查看快捷键 ⌘ /）；Harness 空态同式两条，无摘录到对话
+title: 使用小贴士：content pane 四条（含文件树 ⌘ B 与查看快捷键 ⌘ /）；Harness 空态同式三条（末位新建会话），无摘录到对话
 fixtures: [goto-line-long.md]
 open: goto-line-long.md
 marker: "段一"
@@ -10,7 +10,7 @@ marker: "段一"
 # 关掉最后一个标签得到空工作区：共享 tips 改为四条（Outline / Quick open / File tree / View shortcuts），
 # 第 3 条「文件树」右侧 ⌘ B，第 4 条「查看快捷键」右侧 ⌘ /（app.describe-bindings，Alex 2026-12-19 放行）；
 # 旧三条（知识链接 / 拆分窗格 / 关闭窗格）退场。再开 harness（空 transcript）：Harness 空态用同一份列表样式，
-# 只有 Harness 面板 / Harness 会话两条，旧的「摘录到对话 / 选中文本」手势行已退场。真机本轮未运行（实现 worker
+# 只有 Harness 面板 / Harness 会话 / 新建会话三条（第 3 条随 change add-harness-new-session-tip-jan01 加入），旧的「摘录到对话 / 选中文本」手势行已退场。真机本轮未运行（实现 worker
 # 无桌面会话；Alex 正在用电脑），只过静态校验；同样式（计算样式逐项一致）归
 # tests/visual/scenes/harness-composer-tips-dec17.spec.ts，新四条的结构断言归 slim-chrome-tips-modeline-dec19.spec.ts。
 steps:
@@ -55,8 +55,10 @@ steps:
     do: keys
     keys: ["cmd+shift+a"]
     expect:
-      - label: Harness 空态的两条 tips
+      - label: Harness 空态的 tips：会话一条在场
         ax: { has: "Harness 会话" }
+      - label: Harness 空态的 tips：第 3 条新建会话在场（change add-harness-new-session-tip-jan01）
+        ax: { has: "开始新的对话。" }
       - label: 旧手势行已退场
         ax: { not: "选中文本 →" }
       - shot: 02-harness空态

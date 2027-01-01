@@ -166,15 +166,15 @@ test("tips：首启、普通无 Tab、空 vault、双 pane 四处都恰好四条
   await expect(page.locator(".lumir-harness")).toBeVisible();
 });
 
-test("tips：Harness 空态仍是两条，context pane 四条不串到 Harness 变体", async ({ page }) => {
+test("tips：Harness 空态是三条，context pane 四条不串到 Harness 变体", async ({ page }) => {
   await stubTauri(page, { ...EMPTY_VAULT, config: { language: "zh" } });
   await stubHarness(page);
   await page.goto("/");
   await page.locator(".lumir-hp-toggle").click();
   await expect(page.locator(".lumir-harness")).toBeVisible();
   const empty = page.locator(".lumir-hp-empty");
-  await expect(empty.locator(".workspace-tips-item")).toHaveCount(2);
-  await expect(empty.locator(".workspace-tips-label")).toHaveText(["Harness 面板", "Harness 会话"]);
+  await expect(empty.locator(".workspace-tips-item")).toHaveCount(3);
+  await expect(empty.locator(".workspace-tips-label")).toHaveText(["Harness 面板", "Harness 会话", "新建会话"]);
   await expect(page.locator(".pane-empty-workspace .workspace-tips-item")).toHaveCount(4);
 });
 
@@ -774,4 +774,3 @@ test("语言命令：⌘⇧L 仍切换；键位面板仍列该命令；[keys] �
   await page.locator("#lumir-settings-language").selectOption("en");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });
-

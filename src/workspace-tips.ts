@@ -10,7 +10,14 @@ import { glyphForCommand } from "./key-glyphs";
 import type { CommandId } from "./keys";
 
 interface TipFeature {
-  id: "outline" | "quick-open" | "toggle-sidebar" | "describe-bindings" | "harness-panel" | "harness-sessions";
+  id:
+    | "outline"
+    | "quick-open"
+    | "toggle-sidebar"
+    | "describe-bindings"
+    | "harness-panel"
+    | "harness-sessions"
+    | "harness-new-session";
   title: CopyKey;
   description: CopyKey;
   token:
@@ -54,7 +61,7 @@ const FEATURES: readonly TipFeature[] = [
 ];
 
 // Harness 空态与 content pane 共用同一份结构 / 样式来源（同一个 createWorkspaceTips），只是条目不同：
-// 面板开合与会话浮层两条。数值不另抄一份平行样式。
+// 面板开合、会话浮层与新建会话三条。数值不另抄一份平行样式。
 const HARNESS_FEATURES: readonly TipFeature[] = [
   {
     id: "harness-panel",
@@ -67,6 +74,14 @@ const HARNESS_FEATURES: readonly TipFeature[] = [
     title: "D1308",
     description: "D1309",
     token: { kind: "key", command: "harness.sessions" },
+  },
+  // change add-harness-new-session-tip-jan01（Alex 2027-01-01）：第 3 条「新建会话」，放在末位；
+  // 字形由 harness.new-session 的默认绑定派生。
+  {
+    id: "harness-new-session",
+    title: "D1640",
+    description: "D1641",
+    token: { kind: "key", command: "harness.new-session" },
   },
 ];
 

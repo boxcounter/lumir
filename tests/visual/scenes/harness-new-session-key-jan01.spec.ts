@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { glyphForCommand } from "../../../src/key-glyphs";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
 // Guards: openspec:harness/新建会话的键盘入口
+// Guards: openspec:harness/Harness 空态 tips 与显式新建会话焦点
 // Guards: openspec:keymap-commands/行号开关命令（view.toggle-line-numbers）
 
 // change add-harness-new-session-key-jan01：⌘⇧N 新建 harness 会话（global；pane 未开先开；与标题栏
@@ -71,7 +73,12 @@ test("⌘⇧N：pane 未开先开，新建会话（旧对话清空），焦点�
   await expect(page.locator(".lumir-harness")).toBeVisible();
   await expect.poll(() => newSessionCalls(page)).toBe(1);
   const empty = page.locator(".lumir-hp-empty");
-  await expect(empty.locator(".workspace-tips-item")).toHaveCount(2);
+  // change add-harness-new-session-tip-jan01：空态 tips 第 3 条就是本命令，字形由默认绑定派生。
+  await expect(empty.locator(".workspace-tips-item")).toHaveCount(3);
+  const newSessionTip = empty.locator('.workspace-tips-item[data-tip="harness-new-session"]');
+  await expect(newSessionTip.locator(".workspace-tips-index")).toHaveText("03");
+  await expect(newSessionTip.locator(".workspace-tips-label")).toHaveText("新建会话");
+  await expect(newSessionTip.locator(".workspace-tips-token")).toHaveText(glyphForCommand("harness.new-session", true));
   await expect(page.locator(".lumir-harness")).not.toContainText("OLD-Q");
   await expect(page.locator(".lumir-hp-composer .cm-content")).toBeFocused();
   await expect(page.locator(".cm-content").first()).not.toContainText("N");
