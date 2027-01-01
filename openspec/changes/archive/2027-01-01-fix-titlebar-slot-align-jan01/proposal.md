@@ -70,4 +70,9 @@ Alex 2027-01-01 对齐会话逐条确认本批事项后说：「开工，全部�
 4. 门禁与真机：见上表。反向必红读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/tab-align/revred-*.log`（均退出码 1，恢复后主包哈希回到变异前）。远端 CI（2027-01-01 22:3x 用 `gh run list --branch master` 现读）：`d901329d` 的 rust / docs-check / visual / perf 四条均 `completed success`；`8402fbeb` 的 docs-check / visual / perf 均 `success`（未改 rust.yml 路径，rust 不适用）；`8d01e289` 四条均 `success`（如 [rust](https://github.com/boxcounter/lumir/actions/runs/53146497068)、[docs-check](https://github.com/boxcounter/lumir/actions/runs/53146497191)）。
 5. 规格对账：归档前（分支 `chore/archive-jan01-batch`）`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`docs/backlog.md` 归档跟踪队列恰一条本 change 条目。读数见下「归档后」前的提交说明与批次报告。有序链位置：ui-design-system「应用骨架布局」链的第二环，前一环 `slim-modeline-path-jan01` 已归档（`e2bcd865`，`--archived` PASS），本 delta 以 slim 的块为底重抄，归档前逐行核对 slim 的增改行全部在场；后一环是 `add-external-change-marks-jan01`（不在本批归档范围）。multi-tabs「标签栏的显示与形态」只有本 change 改。
 
+**归档后**
+
+- 包装器：`Totals: + 0, ~ 2, - 0, → 0`；`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 845 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`。
+- 归档提交 `74d85cab`；`--archived` 审计：`openspec-archive-check: PASS（openspec/changes/archive/2027-01-01-fix-titlebar-slot-align-jan01：2 条 MODIFIED，对比 41 段；人工恢复 0 段，声明认领 0 段）`（2027-01-01）。
+
 机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。
