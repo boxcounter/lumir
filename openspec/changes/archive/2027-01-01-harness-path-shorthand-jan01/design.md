@@ -56,7 +56,7 @@ MUST NOT 另写；`src/quick-open.ts` 已是这条复用的先例）。只在两
 
 ## 6. 视觉保真
 
-真源：[原型](../../../design/prototypes/harness-path-shorthand-jan01.html)（控制面板切「现在 / 改后」与三个样例）。
+真源：[原型](../../../../design/prototypes/harness-path-shorthand-jan01.html)（控制面板切「现在 / 改后」与三个样例）。
 
 - **布局节奏**：不变；链接仍是行内元素，跟正文同行排版。变化只在于可见文本变短、换行变少。
 - **卡片 / 气泡样式**：不涉及。
