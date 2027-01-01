@@ -212,6 +212,22 @@ export function patchAttachmentPaths(paths: string[], change: FsChange): string[
   return paths;
 }
 
+/**
+ * 一批增量对文件索引的补丁 + 集合是否真的变了（change add-harness-at-path-jan01 评审 r2 P3-2）。
+ * 判据是长度：`patchAttachmentPaths` 只会追加（created）或过滤（deleted），二者都改长度；
+ * 内容修改（modified）与幂等重放不改长度。调用方据 `changed` 决定是否推进索引版本号。
+ */
+export function patchFileIndex(paths: string[], changes: readonly FsChange[]): { paths: string[]; changed: boolean } {
+  let next = paths;
+  let changed = false;
+  for (const change of changes) {
+    const before = next.length;
+    next = patchAttachmentPaths(next, change);
+    if (next.length !== before) changed = true;
+  }
+  return { paths: next, changed };
+}
+
 /** 路径 → 末段（basename）。**全前端唯一一份**（REVIEW.md 「同一语义两处真源」条）：文件树的行名与 *  vault 名（都落在这里的侧栏头，M211 起 vault 名没有第二个展示位）、标签可见文本
  *  （tabs.ts）、切换器列表行与守卫提示（vault-switcher.ts / main.ts）全部消费它。空末段
  *  （路径以 `/` 收尾）回落到整串，与「根目录 / 空串」这类退化输入下的既有口径一致。
@@ -364,7 +380,7 @@ export interface FileTree {
    *  路径候选）：只读、同步、不触发取数，与 `hasDir` 同一份模型——候选里出现的目录因此都可定位。
    *  惰性目录本身在列，其下本会话从未取回的子目录不在（模型里没有）。 */
   dirPaths(): string[];
-  /** 模型版本号：条目增删（全量装载、增量事件、惰性取回）时递增。只读、同步；消费者拿它判断
+  /** 模型版本号：条目集合变化（全量装载、增删、改名、类型变化、惰性取回新条目）时递增；内容修改不递增。只读、同步；消费者拿它判断
    *  `dirPaths()` 的结果是否可能变了，不必每次重新遍历（change add-harness-at-path-jan01 评审 r1 P2-2）。 */
   modelVersion(): number;
   /** 消费 fs:entry_changed 增量：局部更新，保持展开状态。 */
@@ -869,10 +885,10 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
   function mergeEntry(parent: Node, entry: FsEntry) {
     const existing = nodes.get(entry.path);
     if (existing !== undefined) {
+      if (entry.kind !== existing.entry.kind) modelVersion += 1;
       existing.entry = entry;
       existing.lazy = entry.lazy === true;
       if (entry.kind === "dir" && existing.children === null) existing.children = new Map();
-      modelVersion += 1;
       return;
     }
     const node: Node = {
@@ -1544,13 +1560,16 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
         // `lazy` 由后端按同一份规则表算出（`lazy` 档或用户规则命中 ⇒ true），前端**只消费、不重算**
         //（design §4.6：下游重算会引出第二份规则实现）。它决定这一条展开时要不要走按需取数。
         if (existing) {
+          const nextKind = change.entry_kind ?? existing.entry.kind;
+          // 只有条目类型变了（文件 ↔ 目录）才算集合变化；内容修改（自动保存、agent 写文件）不推进版本，
+          // 免得 `@` 路径候选的索引被反复重建（评审 r2 P3-2）。
+          if (nextKind !== existing.entry.kind) modelVersion += 1;
           existing.entry = {
             ...existing.entry,
-            kind: change.entry_kind ?? existing.entry.kind,
+            kind: nextKind,
             lazy: change.lazy === true,
           };
           existing.lazy = change.lazy === true;
-          modelVersion += 1;
           continue; // 树不展示 size/mtime，modified 无视觉变化
         }
         const node: Node = {

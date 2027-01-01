@@ -67,8 +67,9 @@ test("@ 弹出文件与目录候选，Enter 只插入纯路径 + 空格，不触
   await expect(composer(page)).toHaveText("别读 notes/plan.md x");
   // 白名单（评审 r1 P3-1）：黑名单正则拦不住 fs_scan_dir / fs_paths_exist 这类命令。只允许两条既有的 composer 副作用：
   //   - harness_draft_put：草稿防抖落盘；
-  //   - harness_path_denied：上下文 chip 对**当前前台文档**的策略判定（composer 每次变化都会核一次，只查策略、不读文件，
-  //     参数是前台文档 note.md，不是被 @ 的路径——下面单独钉住）。
+  //   - harness_path_denied：上下文 chip 对**当前前台文档**的策略判定。它不随文档变化触发，由 composer 获焦与
+  //     400ms 会话看守定时触发（接受后的等待窗口里会碰上一次）；只查策略、不读文件，参数是前台文档 note.md，
+  //     不是被 @ 的路径——下面单独钉住。
   const ALLOWED_AFTER_ACCEPT = new Set(["harness_draft_put", "harness_path_denied"]);
   await page.waitForTimeout(400);
   const after = (await invokes(page)).slice(before);

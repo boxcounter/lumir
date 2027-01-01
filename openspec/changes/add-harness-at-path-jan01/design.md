@@ -37,7 +37,7 @@ DOM 用 wikilink 候选的类名（`lumir-link-suggest` / `-list` / `-item` / `-
 
 ## 7. 性能（评审 r1 P2-2）
 
-链路：`syncPathMentionState` 先判 token，没有 `@` 查询就返回，不碰候选来源；只取光标所在行，不在每键 `doc.toString()`。有查询时经 `createPathMentionIndexCache`：来源句柄的 `key` 是两个版本号（文件索引每次装载 / 增量后递增，文件树模型条目增删时递增），key 不变就复用已折叠、已排序的索引；加字查询在上一轮未满上限的结果里继续筛；扫到 100 条即停。索引重建由面板在 composer 持焦与文档变化时排空闲任务预热，不落在按键上。
+链路：`syncPathMentionState` 先判 token，没有 `@` 查询就返回，不碰候选来源；只取光标所在行，不在每键 `doc.toString()`。有查询时经 `createPathMentionIndexCache`：来源句柄的 `key` 是两个版本号（文件索引在装载时、以及增量批次让文件集合真的变化时递增；文件树模型在条目增删、改名、类型变化时递增；内容修改两边都不递增，免得自动保存与 agent 写文件反复重建索引），key 不变就复用已折叠、已排序的索引；加字查询在上一轮未满上限的结果里继续筛；扫到 100 条即停。索引重建由面板在 composer 持焦与文档变化时排空闲任务预热，不落在按键上。
 
 读数：2027-01-01 14:21，Node v26.13.1，本机 load 3.5；合成 10 万文件 + 500 目录；每项预热一轮后量 20 轮取均值。脚本 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/at-path-perf.mjs`（git 外）。
 

@@ -20,7 +20,7 @@ import { DEFAULT_AUTO_INDENT } from "./enter-indent";
 import { DEFAULT_FONT_SIZE } from "./typography";
 import type { TextScaleDirection, TypographySettings } from "./typography";
 import type { EditorMode } from "./bindings/EditorMode";
-import { baseName, createFileTree, isTextOpenKind, linkableVaultPaths, openKind, patchAttachmentPaths, shellPlanOf, vaultAbsolutePath } from "./tree";
+import { baseName, createFileTree, isTextOpenKind, linkableVaultPaths, openKind, patchFileIndex, shellPlanOf, vaultAbsolutePath } from "./tree";
 import type { InlineEditRequest, OpenKind } from "./tree";
 import {
   attachmentSemanticName,
@@ -1355,7 +1355,7 @@ const editor: EditorHandle = {
 // `setPathLinkIndex` 下发；面板只认可打开的文本类文件，过滤的判据在 `src/tree.ts` 的
 // `linkableVaultPaths`——单一实现，本文件只调用）。
 let vaultFilePaths: string[] = [];
-/** `vaultFilePaths` 的版本号：每次装载或增量补丁后递增（`@` 路径候选按它判断索引是否要重建）。 */
+/** `vaultFilePaths` 的版本号：装载时、以及增量批次让集合真的变化时递增；内容修改不递增（`@` 路径候选按它判断索引是否要重建）。 */
 let vaultFileIndexVersion = 0;
 injectEach((handle) => handle.setLinkSuggestFiles(() => vaultFilePaths));
 /** 是否已有 vault 装载成功；onOpenVault 失败时据此决定空态还是浮条提示。 */
@@ -6041,13 +6041,13 @@ async function applyVault(
 // ——「文件一多就卡」这类毛刺正是 dogfood 要定位的东西。
 onFsEntryChanged((changes) => {
   sampleCallback("fs_entry_changed", () => {
-    for (const change of changes) {
-      // vault 文件索引的口径（「哪些事件能改索引」）是 `patchAttachmentPaths` 的纯函数那一份：
-      // 惰性条目不进索引、deleted 无条件移除、其余文件条目照旧。装配层只把结果写回；面板的
-      // 可点路径集随后同一批下发（同一份数组、同一个同步点，不另建集合语义）。
-      vaultFilePaths = patchAttachmentPaths(vaultFilePaths, change);
-    }
-    vaultFileIndexVersion += 1;
+    // vault 文件索引的口径（「哪些事件能改索引」）是 `patchAttachmentPaths` 的纯函数那一份（经 `patchFileIndex`
+    // 逐条应用）：惰性条目不进索引、deleted 无条件移除、其余文件条目照旧。装配层只把结果写回；面板的
+    // 可点路径集随后同一批下发（同一份数组、同一个同步点，不另建集合语义）。版本号只在集合真的变了时推进
+    //（内容修改不算，评审 r2 P3-2）。
+    const patched = patchFileIndex(vaultFilePaths, changes);
+    vaultFilePaths = patched.paths;
+    if (patched.changed) vaultFileIndexVersion += 1;
     harnessPanel.setPathLinkIndex(linkableVaultPaths(vaultFilePaths));
     // 已打开文件被外部变更（Lumir ↔ Obsidian 来回编辑的高频路径，M124）：附件索引与
     // 文件树照常吃增量，文档内容另行处置（save 控制器内分流）。M149：判据是**全部**
