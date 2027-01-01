@@ -175,6 +175,18 @@ export const REVEALED_CLASS = "is-revealed";
 /** 高亮时长：约 1.2s 后由树自己摘类（归 Alex 手感裁决，不进机器判据）。 */
 export const REVEALED_MS = 1200;
 
+/**
+ * 树行「定位落点」的**唯一**滚动出口（change tree-follow-jan01）：菜单定位（`revealPath`）、前台变化时的
+ * 自动跟随（`followActive`）与目录定位（`revealDir`）都经这里把目标行滚进左栏，MUST NOT 在调用点
+ * 各写一次 `scrollIntoView`。改落点口径（例如「不在可视区时居中」）只改本函数。
+ *
+ * 现行口径：`block: "nearest"`——本来就在可视区内的行一个像素都不动，不在时朝需要的一侧补差
+ * （file-tree「在树中定位路径」的「滚进视口」条）。
+ */
+export function scrollTreeRowIntoView(row: HTMLElement): void {
+  row.scrollIntoView({ block: "nearest" });
+}
+
 /** 拖拽源的数据类型（M530）：dragstart 写入 dataTransfer 的自定义类型。本应用内的 drop
  *  走 dragSource 闭包（dragover 阶段 dataTransfer 数据是保护模式、读不到），自定义类型
  *  只为「数据真的进了拖拽通道」这件事在场——MUST NOT 用它做跨应用拖拽的落点（树外 drop
@@ -1331,7 +1343,8 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
     syncCurrent();
     // `block: "nearest"`：目标行已在视口内时一个像素都不动——定位 MUST NOT 把用户手动滚出来的
     // 位置抹掉（与 tabs.ts 的 ensureActiveVisible 同一条口径）。
-    nodes.get(path)?.li?.querySelector<HTMLElement>(".ft-row")?.scrollIntoView({ block: "nearest" });
+    const row = nodes.get(path)?.li?.querySelector<HTMLElement>(".ft-row");
+    if (row !== null && row !== undefined) scrollTreeRowIntoView(row);
   }
 
   /**
@@ -1367,7 +1380,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       flashRevealed(null);
       return;
     }
-    row.scrollIntoView({ block: "nearest" });
+    scrollTreeRowIntoView(row);
     flashRevealed(row.classList.contains("is-editing") ? null : row);
   }
 
