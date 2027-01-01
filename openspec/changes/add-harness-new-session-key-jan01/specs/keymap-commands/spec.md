@@ -104,4 +104,4 @@ MUST NOT 改动文档、选区、dirty、撤销栈、模式或阅读位置。
 #### Scenario: 无孤儿命令对账不变
 
 - **WHEN** 对账 `COMMAND_IDS` / `KEY_BINDINGS` / `KEYLESS_COMMAND_IDS` / `COMMAND_META` 四者
-- **THEN** 新命令有默认绑定、不在默认不绑键清单里、在 `COMMAND_META` 里有标签与别名；键位面板的分组里恰有一行（「全局」组经 `NON_TAB_GLOBAL_COMMAND_IDS` 自动收纳，没有落进兜底「其他」组）
+- **THEN** 本命令在 `COMMAND_IDS` 里、在 `COMMAND_META` 里有标签与别名、登记在默认不绑键清单（`KEYLESS_COMMAND_IDS`）里，`KEY_BINDINGS` 里没有指向它的绑定；键位面板的「全局」组里恰有一行（经 `NON_TAB_GLOBAL_COMMAND_IDS` 自动收纳，没有落进兜底「其他」组）并标注「未绑定」

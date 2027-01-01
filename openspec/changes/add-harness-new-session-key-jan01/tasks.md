@@ -11,6 +11,10 @@
 
 - [x] 2.1 重新生成 lumir skill（`node scripts/gen-lumir-skill.mjs`：`references/keys.md` 增 `harness.new-session` 行、行号开关改「无默认键位」，`references/config.md` 同步）与 skill-eval 题集（`node scripts/skill-eval/gen-questions.mjs`）；不新增 harness 工具
 
+## 人工步骤
+
+- 无：本分支不起真机实例；3.4 的真机跑批由编排方合并后统一执行，沿用已批的测试版身份。开工预检 `node scripts/acceptance/preflight-human-steps.mjs --tasks openspec/changes/add-harness-new-session-key-jan01/tasks.md` 读数：`PREFLIGHT RESULT 已批 0 · 仅某会话 0 · 未批 0 · 未知 0  退出码 0`
+
 ## 3. 验证
 
 - [x] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过

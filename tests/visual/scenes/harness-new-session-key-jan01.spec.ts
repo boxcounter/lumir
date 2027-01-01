@@ -136,5 +136,7 @@ test("⌘⇧N 不再切行号；行号钮仍可切；键位面板里行号开关
   const rowOf = (label: string) => page.locator(".lumir-bindings-row", { hasText: label });
   await expect(rowOf("新建 Harness 会话")).toHaveCount(1);
   await expect(rowOf("新建 Harness 会话")).not.toHaveClass(/is-unbound/);
+  await expect(rowOf("新建 Harness 会话").locator(".lumir-bindings-key")).toHaveText("⇧⌘N");
+  await expect(rowOf("切换行号显示")).not.toContainText("⇧⌘N");
   await expect(rowOf("切换行号显示")).toHaveClass(/is-unbound/);
 });

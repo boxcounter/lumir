@@ -58,7 +58,7 @@ steps:
   - name: 等新会话空态
     do: waitFor
     waitFor:
-      has: ["展开或收起", "/AXButton \\(发送\\)/"]
+      has: ["选择并切换。", "/AXButton \\(发送\\)/"]
       not: ["验收回答：上下文已收到。"]
     timeoutMs: 20000
     expect:
@@ -83,7 +83,7 @@ steps:
       - label: 正文没有被键入 sentinel
         editor: { not: "nskqz" }
       - label: transcript 仍是空态（没有发送）
-        ax: { has: "展开或收起" }
+        ax: { has: "选择并切换。" }
       - shot: 02-sentinel-落点
 ---
 
@@ -99,6 +99,7 @@ change add-harness-new-session-key-jan01 的真机半边：Chromium 视觉场景
 ## 断言口径
 
 - 「旧对话不在」用 mock 回答原文的缺席判；它在同一轮先以正向 `waitFor` 出现过，缺席有区分度。
+- 空态信号取空态 tips 第二条的说明全句「选择并切换。」（带句号）：它只出现在空态 tips 里。不用「展开或收起」——会话列表命令的标签也含这几个字，出现在 AX 树里就会在非空态下误绿。
 - 焦点用真实键入的 sentinel 判（同场景 897）：不点击，只发键盘字符。
 - 「不切行号」读 `env:config.json`：切换即回写，没有回写 = 没有切。
 
