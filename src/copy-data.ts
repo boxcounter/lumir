@@ -846,6 +846,16 @@ const COPY_TABLE = {
     zh: "跳回原文位置",
     en: "Jump back to the source",
   },
+  // D1615 / D1616（change disable-external-quote-jan01）：vault 外只读会话上的摘录浮动钮禁用态——
+  // 悬停提示（title）与读屏名（aria-label，以可见文字 D370 开头）。消费点 src/quote-gesture.ts。
+  D1615: {
+    zh: "vault 外的只读文件不能摘录到对话",
+    en: "Read-only files outside the vault can't be quoted to chat",
+  },
+  D1616: {
+    zh: "摘录到对话（vault 外的只读文件不能摘录）",
+    en: "Quote to chat (read-only files outside the vault can't be quoted)",
+  },
   // 标题栏 harness 段读屏名（D375，M346/HP1，change move-harness-to-pane-chat-frame）：
   // 段 = 标题栏里 harness pane 的段（会话名下拉 + 新建会话钮），与编辑器 pane 的标签段
   // 同构；role=group 需要一句可读身份。消费者 src/harness-panel.ts 的 .lumir-hp-seg

@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：441
-- 验收项（不同 item 编号）：370
-- 分档：core 39 / full 380 / bundle 10 / evidence 12（full 批 = 全部 441 个，含其余各档）
+- 场景：442
+- 验收项（不同 item 编号）：371
+- 分档：core 39 / full 381 / bundle 10 / evidence 12（full 批 = 全部 442 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -387,4 +387,5 @@
 | 1355 | `1355-titlebar-slot-align` | 大窗口下 harness 段与分隔条对齐：近乎全屏、侧栏收起与展开三态截图 | full |
 | 1370 | `1370-harness-new-session-key` | ⌘⇧N 新建 harness 会话：pane 未开先开、旧对话清空、焦点进 composer；默认不再切行号 | full |
 | 1375 | `1375-gutter-menu-mark` | 行号 gutter 复制菜单开着时作用行换底色，Esc 关闭后恢复（code 模式，像素异色 / 同色） | full |
+| 1380 | `1380-quote-disabled-external` | vault 外只读文件选中文字 → 摘录钮照样浮现但禁用（悬停与读屏名说明原因），点击不生成卡片、不开面板 | full |
 | 1385 | `1385-slim-modeline-path-jan01` | modeline 左段只留大纲指示段：不显示文件路径、不显示「（未保存）」，未保存只看标签，当前文件看标签选中态 | full |

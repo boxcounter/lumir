@@ -355,6 +355,13 @@ export interface QuoteGestureDeps {
   activeMount(): HTMLElement | undefined;
   /** 最近活跃编辑器 pane 前台会话的路径；无路径的空文档不产出卡片（卡片 file 必须有出处）。 */
   activePath(): string | undefined;
+  /**
+   * 最近活跃编辑器 pane 的前台会话是否是 **vault 外只读会话**（change
+   * disable-external-quote-jan01）。为真时 activePath() 恒为 undefined（卡片按 vault 相对
+   * 路径寻址，外部文档没有这个基准），但选区手势**照常**浮现浮动钮——钮处于禁用态
+   * （aria-disabled + 变灰 + 悬停说明原因），点击不产出卡片。
+   */
+  activeExternal(): boolean;
   /** 按路径取会话（目标文档未打开 → undefined）。 */
   sessionForPath(path: string): EditorSession | undefined;
   /** 会话所属 pane 的视图（文件开在他 pane 时，跳回要落在它自己的视图上）。 */
@@ -400,11 +407,35 @@ export function createQuoteGesture(deps: QuoteGestureDeps): QuoteGesture {
   button.className = "quote-gesture-btn";
   button.hidden = true;
 
+  /**
+   * 禁用态（change disable-external-quote-jan01）：前台是 vault 外只读会话时钮照常浮现，但
+   * 不能摘录。用 `aria-disabled` 而不是原生 `disabled`（与 src/search.ts 替换钮、
+   * src/link-suggest.ts 失效行同一先例）：原生 disabled 的按钮不接收指针事件，悬停提示出不来，
+   * 键盘也聚焦不到它；aria-disabled 保留可聚焦与悬停，读屏照样听到「不可用」。点击 / Enter /
+   * Space 一律落进 click 处理器首行的守卫，MUST NOT 产出卡片。
+   * 可见文字不变（仍是 D370）：变灰表达「不可用」，原因放在悬停提示（D1615）与读屏名（D1616）。
+   */
+  let disabled = false;
+
   const applyLabel = (): void => {
     const label = t("D370");
     button.textContent = label;
-    button.setAttribute("aria-label", label);
+    if (disabled) {
+      button.setAttribute("aria-disabled", "true");
+      button.setAttribute("aria-label", t("D1616"));
+      button.title = t("D1615");
+    } else {
+      button.removeAttribute("aria-disabled");
+      button.setAttribute("aria-label", label);
+      button.removeAttribute("title");
+    }
   };
+
+  function setDisabled(next: boolean): void {
+    if (next === disabled) return;
+    disabled = next;
+    applyLabel();
+  }
   applyLabel();
   onRelabel(applyLabel);
 
@@ -456,6 +487,7 @@ export function createQuoteGesture(deps: QuoteGestureDeps): QuoteGesture {
   function currentSelectionRect(): DOMRect | null {
     const view = deps.activeView();
     const selection = document.getSelection();
+    const external = deps.activeExternal();
     // IME marked text 在 DOM 里也是非空选区；组合未结束不属于用户的摘录手势。
     if (
       view.compositionStarted ||
@@ -464,7 +496,7 @@ export function createQuoteGesture(deps: QuoteGestureDeps): QuoteGesture {
       selection.anchorNode === null ||
       selection.rangeCount === 0 ||
       !view.contentDOM.contains(selection.anchorNode) ||
-      deps.activePath() === undefined
+      (!external && deps.activePath() === undefined)
     ) {
       return null;
     }
@@ -479,7 +511,17 @@ export function createQuoteGesture(deps: QuoteGestureDeps): QuoteGesture {
     } catch {
       return null;
     }
-    last = { path: deps.activePath()!, from, to };
+    // 「不产出卡片」有三层防线，各自挂在不同的输入上（change disable-external-quote-jan01）：
+    //   ① 禁用守卫：click 处理器首行 `if (disabled) return`；disabled 只由 activeExternal() 决定，
+    //      也是界面上禁用态（aria-disabled / 变灰 / 原因）的同一个真源；
+    //   ② 不记 last：这里只在 activePath() 有值时记录最后选区——装配层对 vault 外会话恒给
+    //      undefined（src/main.ts），于是外部会话的 last 为 null、click 在第二行返回；
+    //   ③ 路径比对：click 时 activePath() 必须等于 last.path（切走标签 / pane 的过期手势）。
+    // ② ③ 都依赖装配层的 activePath 契约，① 不依赖它：装配层若漏挡外部会话，只剩 ① 拦住，
+    // 单测「装配层漏挡时禁用守卫仍独立拦住」钉的就是这一点（删 ① 即红）。
+    const path = deps.activePath();
+    last = path === undefined ? null : { path, from, to };
+    setDisabled(external);
     // 含 cell 矩形 / 整行吸附的形状：选区末端取 head 格的盒子（ADR 0009，tasks 3.4）——head 落在隐藏
     // 管道符旁的零宽位时，折叠 DOM range 的矩形会退化，钮会飘到别处。
     const cell = headCellElement(view);
@@ -552,6 +594,9 @@ export function createQuoteGesture(deps: QuoteGestureDeps): QuoteGesture {
   button.addEventListener("mousedown", (event) => event.preventDefault());
 
   button.addEventListener("click", () => {
+    // 防线 ①（三层关系见 currentSelectionRect 的注释）：禁用态（vault 外只读会话）下点击 /
+    // Enter / Space 都不产出卡片、不打开面板。
+    if (disabled) return;
     if (last === null) return;
     // 记录的是「最近活跃编辑器 pane 的选区」：用户如果已经切走前台标签 / 切走活跃 pane，
     // 捕获会落在另一份文档上（偏移按另一篇解释）——此时手势已过期，MUST NOT 产出张冠李戴的卡片。
