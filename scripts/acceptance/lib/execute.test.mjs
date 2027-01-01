@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { adoptRelaunchedPid, channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, defaultManualTransientSample, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, MANUAL_CLICK_GRACE_MS, manualClickConfig, manualTransientSampler, pickMenuBarClock, transientAxObserved, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { adoptRelaunchedPid, channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, editorOriginPt, defaultManualTransientSample, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isInvalidElementError, isRetryableNotificationClickError, isStaleIndexError, KEY_CHANNELS, MANUAL_CLICK_GRACE_MS, manualClickConfig, manualTransientSampler, pickMenuBarClock, transientAxObserved, waitManualClick, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { copyFixture, fixturesDir, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
@@ -2662,6 +2662,31 @@ test("正文单击落点（M678 / M762）：dx/dy 是窗口局部点，换算到
   // 快照退化（缺 window_bounds / 截图尺寸）：InfraError（本场读数不算数）。
   assert.throws(() => contentClickGeometry({ textarea, bounds: null, shot }), (e) => e instanceof InfraError);
   assert.throws(() => contentClickGeometry({ textarea, bounds, shot: null }), (e) => e instanceof InfraError);
+});
+
+test("编辑器原点（场景 1380 r1 P3-1）：clickEditor 落点与 pixel.origin=editor 共用 editorOriginPt，同一组偏移落在同一个窗口点", () => {
+  const textarea = { bbox: { x: 577, y: 72, w: 1297, h: 1251 } }; // mode=full 截图像素（2048 长边）
+  const bounds = { x: 151, y: 70, w: 1200, h: 800 };
+  const shot = { w: 2048, h: 1365 };
+  const origin = editorOriginPt({ textarea, bounds, shot });
+  const click = contentClickGeometry({ textarea, bounds, shot, dx: 416, dy: 144 });
+  // 像素断言的采样点 = 原点 + 同一组偏移；必须与点击的窗口局部点逐值相等。
+  assert.deepEqual({ x: origin.x + 416, y: origin.y + 144 }, click.local);
+  // 原点 = bbox 折回窗口点（不是截图像素原样）。
+  assert.ok(Math.abs(origin.x - 577 * (1200 / 2048)) < 1e-9 && Math.abs(origin.y - 72 * (800 / 1365)) < 1e-9);
+  assert.throws(() => editorOriginPt({ textarea: null, bounds, shot }), (e) => e instanceof Error && !(e instanceof InfraError));
+  assert.throws(() => editorOriginPt({ textarea, bounds: null, shot }), (e) => e instanceof InfraError);
+});
+
+test("pixel.origin 只接受 editor：写错值判 problem（否则整组采样点静默退回窗口原点）", () => {
+  const scenario = (origin) => ({
+    id: "pixel-origin",
+    item: 0,
+    steps: [{ name: "像素", do: "settle", expect: [{ pixel: { origin, contrast: [{ x: 1, y: 2, min: 40 }] } }] }],
+  });
+  assert.deepEqual(checkScenario(scenario("editor")), []);
+  const bad = checkScenario(scenario("editr"));
+  assert.ok(bad.some((p) => p.includes("pixel.origin")), `拼错的 origin 应判 problem，实际：${JSON.stringify(bad)}`);
 });
 
 test("正文单击落点的密度无关性（M762）：同一份标定 + 同一份物理几何，只换截图密度 ⇒ 屏幕落点逐值相同", () => {
