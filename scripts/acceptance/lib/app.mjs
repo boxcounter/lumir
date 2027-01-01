@@ -1389,7 +1389,7 @@ export async function launchApp({ port = acceptPort(), timeoutMs = 300_000, logF
     // 带验收 id 的那份——不留「预检过了、但环境变量中途指向别的产物」的缝。
     assertAcceptanceBundleIdentity({ appPath });
     // 测试版固定身份（change add-preflight-human-steps-jan01）：从固定位置 .local/acceptance/test-build/ 起时，
-    // 重算构建指纹与 fingerprint.json 比对，不一致即 InfraError（起跑预检退出码 2）——防「拷错了 / 之后被替换」。
+    // 重算构建指纹与 Lumir.app.fingerprint.json 比对，不一致即 InfraError（起跑预检退出码 2）——防「拷错了 / 之后被替换」。
     // 不在固定位置的 .app 不受此闸管辖（返回 null）。
     assertStagedFingerprint(appPath);
     // 隔离前置门（change fix-acceptance-bundle-main-binary-dec20）：先写本次 run 的隔离根，再核

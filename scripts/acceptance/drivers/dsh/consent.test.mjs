@@ -93,10 +93,22 @@ test("readStore：缺文件 / 坏 JSON / 两份文件 / 未知版本 / 单元头
     [home({ migrated: true, applications: {} }, { version: 2 }), /版本是 2/],
     [(() => { const d = home(undefined); writeFileSync(path.join(d, "storages", "cua_permissions_" + "ef".repeat(32) + ".json"), JSON.stringify({ unit: { name: "other", version: 1 }, global: { applications: {} } })); return d; })(), /单元头/],
     [home({ migrated: true }), /缺 global\.applications/],
-    [home({ applications: { [A]: { revoked: 0, sessions: { s: { identity: ident(A), decision: "maybe", revision: 0 } } } } }), /未知会话决定/],
+    [home({ migrated: true, applications: { [A]: { revoked: 0, sessions: { s: { identity: ident(A), decision: "maybe", revision: 0 } } } } }), /未知会话决定/],
+    [home({ migrated: "yes", applications: {} }), /migrated 不是布尔值/],
+    [home({ migrated: true, applications: { [A]: { revoked: 0, always: ident(B), sessions: {} } } }), /always\.id 与所在键不一致/],
+    [home({ migrated: true, applications: { [A]: { revoked: 0, alwaysDeny: ident(B), sessions: {} } } }), /alwaysDeny\.id 与所在键不一致/],
+    [home({ migrated: true, applications: { [A]: { revoked: 0, sessions: { s: { identity: ident(B), decision: "allow", revision: 1 } } } } }), /identity\.id 与所在键不一致/],
+    [home({ migrated: true, applications: { [A]: { revoked: 0, always: ident(A), alwaysDeny: ident(A), sessions: {} } } }), /既总是允许又总是拒绝/],
+    [home({ migrated: true, applications: {} }, { version: 1, name: undefined }), null],
   ];
   for (const [dir, re] of cases) {
     const r = readStore(dir);
+    if (re === null) {
+      // 对照组：同一写法的合法存储必须读得懂，否则上面的「不读」可能只是 fixture 本身坏了
+      assert.equal(r.ok, true, r.reason);
+      rmSync(dir, { recursive: true, force: true });
+      continue;
+    }
     assert.equal(r.ok, false);
     assert.match(r.reason, re);
     rmSync(dir, { recursive: true, force: true });
@@ -114,6 +126,13 @@ test("port：读不懂的存储一律未知、绝不报已批；读得懂按公�
   const r2 = await makePort({ DSH_HOME: good }, deps).read([...t, { path: "/opt/example/lumir" }]);
   assert.deepEqual(r2.map((r) => r.status), ["always", "unapproved"]);
   assert.deepEqual(r2.map((r) => r.keyedBy), ["bundle-id", "path"]);
+  // DSH 自己判不合法的存储（always.id 与键不一致）：即使目标 id 命中这条记录，也只报未知
+  const mismatch = home({ migrated: true, applications: { [BUNDLE_HASH]: { revoked: 0, always: ident(A), sessions: {} } } });
+  assert.equal((await makePort({ DSH_HOME: mismatch }, deps).read(t))[0].status, "unknown");
+  const both = home({ migrated: true, applications: { [BUNDLE_HASH]: { revoked: 0, always: ident(BUNDLE_HASH), alwaysDeny: ident(BUNDLE_HASH), sessions: {} } } });
+  assert.equal((await makePort({ DSH_HOME: both }, deps).read(t))[0].status, "unknown");
+  rmSync(mismatch, { recursive: true, force: true });
+  rmSync(both, { recursive: true, force: true });
   // 算不出身份（裸二进制路径不存在）⇒ 未知
   const r3 = await makePort({ DSH_HOME: good }).read([{ path: path.join(good, "missing-bin") }]);
   assert.equal(r3[0].status, "unknown");

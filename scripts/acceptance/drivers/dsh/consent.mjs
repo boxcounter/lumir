@@ -61,9 +61,13 @@ export function identityFor(targetPath, { readPlistId = plutilBundleId, realpath
   return { keyedBy: "path", key: resolved, id: consentId({ executablePath: resolved }, (p) => p) };
 }
 
-/** 结构校验（DSH zod schema 的只读子集）。返回问题描述或 null。 */
+/**
+ * 结构校验：DSH zod schema 的只读子集，含它的 superRefine 三条（id 与键一致、不可同时 always 与 alwaysDeny、
+ * migrated 是布尔）。DSH 自己判不合法的存储，这里一律不读（报「未知」）。返回问题描述或 null。
+ */
 export function validateState(global) {
   if (typeof global !== "object" || global === null) return "global 不是对象";
+  if (typeof global.migrated !== "boolean") return "migrated 不是布尔值";
   const apps = global.applications;
   if (typeof apps !== "object" || apps === null || Array.isArray(apps)) return "缺 global.applications";
   for (const [id, app] of Object.entries(apps)) {
@@ -73,11 +77,14 @@ export function validateState(global) {
     if (typeof app.sessions !== "object" || app.sessions === null || Array.isArray(app.sessions)) return "sessions 不是对象";
     for (const s of Object.values(app.sessions)) {
       if (!s || !s.identity || !ID_RE.test(s.identity.id ?? "")) return "会话决定缺 identity.id";
+      if (s.identity.id !== id) return "会话决定的 identity.id 与所在键不一致";
       if (!["allow", "deny", "ask"].includes(s.decision)) return `未知会话决定 ${String(s.decision)}`;
     }
     for (const k of ["always", "alwaysDeny"]) {
       if (app[k] !== undefined && !ID_RE.test(app[k]?.id ?? "")) return `${k} 缺 id`;
+      if (app[k] !== undefined && app[k].id !== id) return `${k}.id 与所在键不一致`;
     }
+    if (app.always !== undefined && app.alwaysDeny !== undefined) return "同一记录既总是允许又总是拒绝";
     if (app.attributes !== undefined) {
       if (typeof app.attributes !== "object" || app.attributes === null) return "attributes 不是对象";
       for (const v of Object.values(app.attributes)) if (!Array.isArray(v)) return "attributes 值不是数组";

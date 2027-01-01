@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // scripts/acceptance/stage-test-build.mjs —— 把 worktree 里构建的测试版拷到固定位置（change add-preflight-human-steps-jan01）。
 //
-// 为什么：应用访问授权按身份记——打包 .app 按包标识，裸二进制按完整路径。worktree 路径每次都是新的，
-// 裸二进制从 worktree 直接起就是一个新身份，要重新批。拷到固定位置 `.local/acceptance/test-build/`
-// 后身份不变，批一次即可。对 .app，授权本来就按包标识、与路径无关，这里的价值是「证据上知道跑的是哪份构建」
+// 为什么：应用访问授权按程序身份记，身份怎么算由当前 harness 决定（见 docs/process/harness/ 下各 harness 的附录）。
+// 按路径算身份的 harness 下，worktree 里的新构建每次都是新身份、要重新批；拷到固定位置
+// `.local/acceptance/test-build/` 后路径不变，批一次即可。按包标识算的，这里的价值是「证据上知道跑的是哪份构建」
 // 和「只放行验收标识」这道闸。
 //
 // 用法：
@@ -15,22 +15,23 @@
 // app 档五步：
 //   1 读产物 Info.plist：包标识必须是 com.lumir.app.acceptance；2 且不是产品标识；
 //   3 算构建指纹，与 build-bundle.mjs 写下的记录比对，不一致拒绝；
-//   4 撤销旧位置的系统登记（lsregister -u）→ 拷入（ditto）→ 登记新位置（lsregister -f）；
-//   5 写 fingerprint.json（来源、提交、指纹、拷入时间）。
-// dev 档：拷 target/debug/lumir 到 <固定位置>/lumir 并写指纹。注意 dev 档的二进制不带 acceptance-bundle
+//   4 先拷进固定位置下的临时目录并校验指纹，通过后才撤销旧登记（lsregister -u）、原子替换、登记新位置（lsregister -f）；
+//   5 写 Lumir.app.fingerprint.json（来源、提交、指纹、拷入时间）。任一步不合格，固定位置原样不动。
+// dev 档：同样先临时目录校验，再替换 <固定位置>/lumir 并写 lumir.fingerprint.json。两份记录互不覆盖。注意 dev 档的二进制不带 acceptance-bundle
 // feature 才能在 .app 外启动（带了会以退出码 78 拒绝，见 README「实例 flavour」）。
 //
-// 指纹：sha256(主程序 Mach-O)；.app 另加 sha256(Contents/Resources 下文件的「相对路径 + 内容哈希」清单)。
+// 指纹：sha256(主程序)；.app 另加 sha256(Contents/ 下逐项清单：Info.plist、MacOS 全部文件、Frameworks、Resources；
+// 只排除 _CodeSignature)。
 // 不用签名：ad-hoc 签名每次都变。指纹只防「拷错了 / 之后被替换了」，不防恶意构建。
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ACCEPTANCE_BUNDLE_ID, productBundleId, readBundleId } from "./lib/app.mjs";
-import { buildFingerprint, buildRecordPath, FINGERPRINT_FILE, stageRoot } from "./lib/test-build.mjs";
+import { buildFingerprint, buildRecordPath, recordPathFor, STAGED_APP, STAGED_DEV, stageRoot } from "./lib/test-build.mjs";
 import { InfraError } from "./lib/util.mjs";
 
-export { assertStagedFingerprint, buildFingerprint, buildRecordPath, FINGERPRINT_FILE, STAGE_REL, stageRoot } from "./lib/test-build.mjs";
+export { assertStagedFingerprint, buildFingerprint, buildRecordPath, recordPathFor, STAGE_REL, STAGED_APP, STAGED_DEV, stageRoot } from "./lib/test-build.mjs";
 
 const LSREGISTER =
   "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
@@ -62,22 +63,41 @@ export const systemOps = {
   now: () => new Date().toISOString(),
 };
 
+/** 把 tmp 原子换到 dst：旧的先改名挪开，新的 rename 进位置，成功后删旧的；rename 失败就把旧的放回去。 */
+function swapIn(tmp, dst) {
+  const old = `${dst}.old-${process.pid}-${Date.now()}`;
+  const had = existsSync(dst);
+  if (had) renameSync(dst, old);
+  try {
+    renameSync(tmp, dst);
+  } catch (e) {
+    if (had) renameSync(old, dst);
+    throw e;
+  }
+  if (had) rmSync(old, { recursive: true, force: true });
+}
+
 /**
- * 执行拷入。成功返回 { staged, record, steps }；任何一步不合格抛 InfraError（此时没有写入固定位置）。
+ * 执行拷入：先在固定位置下的临时目录里拷好、校验指纹，全部通过后才原子替换目标与它的记录。
+ * 任何一步不合格抛 InfraError，此时固定位置里原有的目标与记录原样不动（临时目录随之删除）。
+ * app 与 dev 各写各的记录（`Lumir.app.fingerprint.json` / `lumir.fingerprint.json`），互不覆盖。
  * @param {{ from: string, kind?: "app" | "dev", app?: string, bin?: string, stage?: string, ops?: typeof systemOps }} o
  */
 export function stage({ from, kind = "app", app, bin, stage: dest = stageRoot(), ops = systemOps }) {
+  if (kind !== "app" && kind !== "dev") throw new InfraError(`--kind 只能是 app 或 dev：${kind}`);
   const steps = [];
-  mkdirSync(dest, { recursive: true });
+  let src;
+  let bundleId;
+  let fp;
   if (kind === "app") {
-    const src = app ?? path.join(from, "src-tauri", "target", "debug", "bundle", "macos", "Lumir.app");
+    src = app ?? path.join(from, "src-tauri", "target", "debug", "bundle", "macos", STAGED_APP);
     if (!existsSync(src)) throw new InfraError(`找不到打包产物：${src}（先 node scripts/acceptance/build-bundle.mjs）`);
-    const bundleId = ops.readBundleId(src);
+    bundleId = ops.readBundleId(src);
     const productId = ops.productBundleId();
     assertTestBuildBundleId(bundleId, productId);
     steps.push(`1 读产物 Info.plist：包标识 = ${bundleId}  符合`);
     steps.push(`2 不是产品标识 ${productId}  符合`);
-    const fp = buildFingerprint(src);
+    fp = buildFingerprint(src);
     const recordFile = buildRecordPath(src);
     if (!existsSync(recordFile)) throw new InfraError(`缺构建指纹记录 ${recordFile}：这份产物不是 build-bundle.mjs 构建的，或构建没跑完`);
     let built;
@@ -90,38 +110,47 @@ export function stage({ from, kind = "app", app, bin, stage: dest = stageRoot(),
       throw new InfraError(`构建指纹不一致：记录 ${String(built.fingerprint).slice(0, 12)}…，现算 ${fp.fingerprint.slice(0, 12)}…（产物在构建后被改过或拷错了）`);
     }
     steps.push("3 算构建指纹，与 build-bundle 写下的记录比对  一致");
-    const dst = path.join(dest, "Lumir.app");
-    if (existsSync(dst)) {
-      ops.lsUnregister(dst);
-      rmSync(dst, { recursive: true, force: true });
-    }
-    ops.lsUnregister(src);
-    ops.copyApp(src, dst);
-    const copied = buildFingerprint(dst);
-    if (copied.fingerprint !== fp.fingerprint) throw new InfraError("拷入后指纹与源不一致，拷贝不完整");
-    ops.lsRegister(dst);
-    steps.push("4 撤销旧位置的系统登记，拷入 test-build/，登记新位置");
-    const record = { kind: "app", from, commit: ops.commit(from), bundleId, ...fp, stagedAt: ops.now() };
-    writeFileSync(path.join(dest, FINGERPRINT_FILE), JSON.stringify(record, null, 2) + "\n");
-    steps.push("5 写 fingerprint.json（来源、提交、指纹）");
-    return { staged: dst, record, steps };
-  }
-  if (kind === "dev") {
-    const src = bin ?? path.join(from, "src-tauri", "target", "debug", "lumir");
+  } else {
+    src = bin ?? path.join(from, "src-tauri", "target", "debug", STAGED_DEV);
     if (!existsSync(src) || !statSync(src).isFile()) throw new InfraError(`找不到开发版二进制：${src}`);
-    const fp = buildFingerprint(src);
+    fp = buildFingerprint(src);
     steps.push("1 算开发版二进制指纹");
-    const dst = path.join(dest, "lumir");
-    copyFileSync(src, dst);
-    chmodSync(dst, 0o755);
-    if (buildFingerprint(dst).fingerprint !== fp.fingerprint) throw new InfraError("拷入后指纹与源不一致，拷贝不完整");
-    steps.push("2 拷入 test-build/lumir（固定路径，按路径批一次）");
-    const record = { kind: "dev", from, commit: ops.commit(from), ...fp, stagedAt: ops.now() };
-    writeFileSync(path.join(dest, FINGERPRINT_FILE), JSON.stringify(record, null, 2) + "\n");
-    steps.push("3 写 fingerprint.json（来源、提交、指纹）");
-    return { staged: dst, record, steps };
   }
-  throw new InfraError(`--kind 只能是 app 或 dev：${kind}`);
+
+  mkdirSync(dest, { recursive: true });
+  const name = kind === "app" ? STAGED_APP : STAGED_DEV;
+  const dst = path.join(dest, name);
+  const tmpDir = mkdtempSync(path.join(dest, `.staging-${name}-`));
+  const tmp = path.join(tmpDir, name);
+  try {
+    if (kind === "app") ops.copyApp(src, tmp);
+    else {
+      copyFileSync(src, tmp);
+      chmodSync(tmp, 0o755);
+    }
+    if (buildFingerprint(tmp).fingerprint !== fp.fingerprint) throw new InfraError("拷入后指纹与源不一致，拷贝不完整；固定位置未改动");
+    const record = { kind, from, commit: ops.commit(from), ...(bundleId ? { bundleId } : {}), ...fp, stagedAt: ops.now() };
+    const tmpRecord = path.join(tmpDir, "record.json");
+    writeFileSync(tmpRecord, JSON.stringify(record, null, 2) + "\n");
+    // 校验全部通过，才动固定位置。
+    if (kind === "app") {
+      if (existsSync(dst)) ops.lsUnregister(dst);
+      ops.lsUnregister(src);
+    }
+    swapIn(tmp, dst);
+    renameSync(tmpRecord, recordPathFor(dst));
+    if (kind === "app") {
+      ops.lsRegister(dst);
+      steps.push("4 校验通过后撤销旧位置的系统登记，替换 test-build/Lumir.app，登记新位置");
+      steps.push(`5 写 ${path.basename(recordPathFor(dst))}（来源、提交、指纹）`);
+    } else {
+      steps.push("2 校验通过后替换 test-build/lumir（固定路径，按路径批一次）");
+      steps.push(`3 写 ${path.basename(recordPathFor(dst))}（来源、提交、指纹）`);
+    }
+    return { staged: dst, record, steps };
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 export function parseArgs(argv) {

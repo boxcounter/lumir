@@ -221,7 +221,7 @@ computer use 能力翻译成套件的 8 个工具（`list_apps` / `get_app_state
 
 ### 开工预检：哪些程序还没批（`preflight-human-steps.mjs`）
 
-应用访问授权由 harness 记账：打包 `.app` 按包标识记，裸二进制按解析软链后的完整路径记。worktree 里新构建的裸二进制每次都是新路径、新身份。预检只读授权记录，列出本次要操作的每个程序的状态，不替人批，也不发起申请。
+应用访问授权由当前 harness 记账，按什么算程序身份（包标识、路径或别的）见其附录（[docs/process/harness/](../../docs/process/harness/)）。按路径算身份时，worktree 里新构建的程序每次都是新身份。预检只读授权记录，列出本次要操作的每个程序的状态，不替人批，也不发起申请。
 
 ```bash
 node scripts/acceptance/preflight-human-steps.mjs --tasks openspec/changes/<change>/tasks.md
@@ -359,9 +359,8 @@ Info.plist 校验 id，最后核产物形状（主程序是含隔离入口的 Ma
 UN 通知授权会直接返回 denied（启动日志 `通知权限被拒绝`）——横幅根本不出现，场景在
 `waitForNotification` 就红，形态与「点击回调坏掉」无法区分。
 
-**测试版固定身份（change add-preflight-human-steps-jan01）**：真机验收的测试版只用两个固定身份，批一次以后不再问。
-打包 `.app` 只用包标识 `com.lumir.app.acceptance`，不用 `LUMIR_ACCEPTANCE_BUNDLE_ID` 的随机后缀形态；裸二进制开发版只从固定路径起，不从 worktree 路径直接起。
-worktree 照常构建，启动前把产物拷到主仓的固定位置：
+**测试版固定身份（change add-preflight-human-steps-jan01）**：真机验收的打包测试版只用包标识 `com.lumir.app.acceptance`，开发版只从主仓已批路径起；不用随机后缀标识（`LUMIR_ACCEPTANCE_BUNDLE_ID` 的随机后缀形态），不从 worktree 路径直接起。批一次以后不再问。
+打包测试版由 worktree 照常构建，启动前拷到主仓的固定位置：
 
 ```bash
 node scripts/acceptance/build-bundle.mjs                    # 末尾在 Lumir.app 旁写 Lumir.app.fingerprint.json
@@ -369,10 +368,10 @@ node scripts/acceptance/stage-test-build.mjs --from "$PWD"   # .app 档；裸二
 LUMIR_ACCEPTANCE_BUNDLE="<主仓>/.local/acceptance/test-build/Lumir.app" node scripts/acceptance/run.mjs 170 171 213
 ```
 
-`stage-test-build.mjs` 依次核：产物包标识是验收标识且不是产品标识；构建指纹与 `build-bundle.mjs` 写下的记录一致；先 `lsregister -u` 撤销旧位置的登记，再拷入（`ditto`）、`lsregister -f` 登记新位置；最后写 `fingerprint.json`（来源、提交、指纹、拷入时间）。任一步不合格退出码 2，且不写入固定位置。产物不在缺省 target dir 时用 `--app <…/Lumir.app>` / `--bin <…/lumir>` 直接指定。
-指纹 = sha256(主程序) + sha256(`Contents/Resources` 逐文件清单)，不用签名（ad-hoc 签名每次都变）。
-套件从固定位置起 `.app` 时，`launchApp` 在身份门之后再算一次指纹，与 `fingerprint.json` 比对，不一致拒绝启动（`InfraError`，退出码 2）；固定位置以外的 `.app` 不受此闸管辖。
-风险：`.app` 的授权按包标识记、不核签名，同标识的任何副本都算已批——所以该标识只给测试版用；指纹只防「拷错了 / 之后被替换」，不防恶意构建。dev 档的二进制不能带 `acceptance-bundle` feature（在 `.app` 外会以退出码 78 拒绝启动）。
+`stage-test-build.mjs` 依次核：产物包标识是验收标识且不是产品标识；构建指纹与 `build-bundle.mjs` 写下的记录一致；把产物拷进固定位置下的临时目录（`ditto`）并重算指纹。全部通过后才动固定位置：`lsregister -u` 撤销旧位置的登记，原子替换 `Lumir.app`，`lsregister -f` 登记新位置，写 `Lumir.app.fingerprint.json`（来源、提交、指纹、拷入时间）。任一步不合格退出码 2，固定位置里原有的副本、记录与系统登记原样不动。`--kind dev` 同样先校验后替换，写 `lumir.fingerprint.json`；两份记录互不覆盖。产物不在缺省 target dir 时用 `--app <…/Lumir.app>` / `--bin <…/lumir>` 直接指定。
+指纹 = sha256(主程序) + sha256(`Contents/` 逐项清单：Info.plist、MacOS 下全部文件、Frameworks（含软链指向）、Resources；只排除 `_CodeSignature`)，不用签名（ad-hoc 签名每次都变）。
+套件从固定位置起 `.app` 时，`launchApp` 在身份门之后再算一次指纹，与 `Lumir.app.fingerprint.json` 比对，不一致拒绝启动（`InfraError`，退出码 2）；固定位置以外的 `.app` 不受此闸管辖。
+风险：授权若按包标识记（当前 harness 的方式见其附录），同标识的任何副本都算已批——所以该标识只给测试版用；指纹只防「拷错了 / 之后被替换」，不防恶意构建。dev 档的二进制不能带 `acceptance-bundle` feature（在 `.app` 外会以退出码 78 拒绝启动）。
 撤销：在当前 harness 的授权设置里撤掉该身份的「总是允许」，下次又会问。
 
 **同一台机器上可能同时存在多份同 id 副本时（M752）**：`build-bundle.mjs` 支持 opt-in 的
