@@ -364,6 +364,9 @@ export interface FileTree {
    *  路径候选）：只读、同步、不触发取数，与 `hasDir` 同一份模型——候选里出现的目录因此都可定位。
    *  惰性目录本身在列，其下本会话从未取回的子目录不在（模型里没有）。 */
   dirPaths(): string[];
+  /** 模型版本号：条目增删（全量装载、增量事件、惰性取回）时递增。只读、同步；消费者拿它判断
+   *  `dirPaths()` 的结果是否可能变了，不必每次重新遍历（change add-harness-at-path-jan01 评审 r1 P2-2）。 */
+  modelVersion(): number;
   /** 消费 fs:entry_changed 增量：局部更新，保持展开状态。 */
   applyChanges(changes: FsChange[]): void;
   /** 未打开 vault 空态；notice 为 last_vault 恢复失败等的人话提示。 */
@@ -497,6 +500,8 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
    *  （`mergeEntry` 会往全局 `nodes` 里写，混进去就是旧条目出现在新树里，`hasDir` 也会看见
    *  孤儿目录）。与 `revealSeq` 同一手法，区别只在守卫的对象是整个模型而不是一次定位。 */
   let modelGeneration = 0;
+  /** 条目增删的版本号（见 `FileTree.modelVersion`）：与 `modelGeneration` 不同，惰性取回与增量事件也推进它。 */
+  let modelVersion = 0;
   let vaultName = "";
   /** 树头部的切换器入口（形态 A）：未装载 vault 时不存在（空态整块替换）。 */
   let entryEl: HTMLButtonElement | undefined;
@@ -867,6 +872,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       existing.entry = entry;
       existing.lazy = entry.lazy === true;
       if (entry.kind === "dir" && existing.children === null) existing.children = new Map();
+      modelVersion += 1;
       return;
     }
     const node: Node = {
@@ -875,6 +881,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       lazy: entry.lazy === true,
     };
     nodes.set(entry.path, node);
+    modelVersion += 1;
     parent.children?.set(baseName(entry.path), node);
   }
 
@@ -901,6 +908,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
 
   function renderAll(entries: FsEntry[]) {
     nodes.clear();
+    modelVersion += 1;
     const root: Node = {
       entry: { path: "", kind: "dir", size: 0, mtime_ms: null, lazy: false },
       children: new Map(),
@@ -1379,6 +1387,10 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       return nodes.get(path)?.entry.kind === "dir";
     },
 
+    modelVersion() {
+      return modelVersion;
+    },
+
     dirPaths() {
       const out: string[] = [];
       for (const [path, node] of nodes) {
@@ -1512,6 +1524,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
                 nodes.delete(key);
               }
             }
+            modelVersion += 1;
             pruneExpanded(change.path);
             pruneLazyFetched(change.path);
           }
@@ -1537,6 +1550,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
             lazy: change.lazy === true,
           };
           existing.lazy = change.lazy === true;
+          modelVersion += 1;
           continue; // 树不展示 size/mtime，modified 无视觉变化
         }
         const node: Node = {
@@ -1551,6 +1565,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
           lazy: change.lazy === true,
         };
         nodes.set(change.path, node);
+        modelVersion += 1;
         parent.children?.set(name, node);
         // 父目录已展开才插 DOM；折叠的等用户展开时从模型渲染
         if (parentPath === "" || expanded.has(parentPath)) {

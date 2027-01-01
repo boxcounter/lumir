@@ -195,6 +195,7 @@ import { elementClickOutcome, elementKeyOutcome, elementPressOf, elementReleaseO
 import type { ElementPress } from "./pointer-gesture";
 import type { SkillMenuState } from "./skill-menu";
 import {
+  createPathMentionIndexCache,
   hoverPathMention,
   movePathMention,
   pathMentionNavigationDelta,
@@ -202,7 +203,7 @@ import {
   samePathMentionState,
   syncPathMentionState,
 } from "./path-mention";
-import type { PathMentionSources, PathMentionState } from "./path-mention";
+import type { PathMentionSourceHandle, PathMentionState } from "./path-mention";
 import { skillCatalogRefreshEffect, skillChips } from "./skill-chips";
 import type { SkillSummary } from "./bindings/SkillSummary";
 import {
@@ -391,10 +392,11 @@ export interface HarnessPanelDeps {
   revealVaultDir(path: string): void;
   /**
    * composer 里 `@` 路径候选的来源（change add-harness-at-path-jan01）：文件 = 快速打开的同一份
-   * vault 文件索引，目录 = 文件树模型里的目录（与 `isVaultDir` 同一份）。面板只在同步候选时读，
-   * 不缓存、不另建索引。缺省（单测替身）= 无候选。
+   * vault 文件索引，目录 = 文件树模型里的目录（与 `isVaultDir` 同一份）。返回一个惰性句柄：`key`
+   * 是两份清单的版本（便宜），`load` 才取清单。面板只在文本里有 `@` 查询时调它，按 `key` 缓存
+   * 折叠排序后的索引（评审 r1 P2-2）。缺省（单测替身）= 无候选。
    */
-  mentionSources?(): PathMentionSources;
+  mentionSources?(): PathMentionSourceHandle;
   /** 「去设置」的落面（design §8）：打开设置面板（与 ⌘, 同一条命令路径；面板本体、写通道与
    *  焦点交还全在 settings-panel / 装配层，面板不自己实现第二套设置入口）。 */
   openSettings(): void;
@@ -6581,6 +6583,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   pathMenuList.setAttribute("aria-label", t("D1580"));
   pathMenuEl.append(pathMenuList);
   let pathMenuState: PathMentionState | null = null;
+  const pathMentionIndex = createPathMentionIndexCache();
 
   function closePathMenu(): void {
     if (pathMenuState === null && pathMenuEl.hidden) return;
@@ -6592,8 +6595,26 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     composerView?.contentDOM.removeAttribute("aria-activedescendant");
   }
 
-  function pathMentionSources(): PathMentionSources {
-    return deps.mentionSources?.() ?? { files: [], dirs: [] };
+  const NO_MENTION_SOURCES: PathMentionSourceHandle = { key: "none", load: () => ({ files: [], dirs: [] }) };
+  /** 只在已确认有 `@` 查询时被调用（`syncPathMentionState` 先判 token）。 */
+  function lookupPathMention(query: string) {
+    return pathMentionIndex.query(deps.mentionSources?.() ?? NO_MENTION_SOURCES, query);
+  }
+  /** 空闲预热：composer 持焦、来源版本变了时排一次空闲任务重建索引，让打 @ 那一键不付重建代价。
+   *  只比版本号（O(1)），不取清单；同一时刻最多排一个。 */
+  let pathMentionWarmPending = false;
+  function schedulePathMentionWarm(): void {
+    const source = deps.mentionSources;
+    if (pathMentionWarmPending || source === undefined) return;
+    if (source().key === pathMentionIndex.builtKey) return;
+    pathMentionWarmPending = true;
+    const run = (): void => {
+      pathMentionWarmPending = false;
+      pathMentionIndex.warm(source());
+    };
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof idle === "function") idle(run, { timeout: 1000 });
+    else setTimeout(run, 50);
   }
 
   function renderPathMenu(): void {
@@ -6685,12 +6706,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       closePathMenu();
       return;
     }
-    const next = syncPathMentionState(
-      pathMenuState,
-      composerView.state.doc.toString(),
-      composerView.state.selection.main.head,
-      pathMentionSources(),
-    );
+    schedulePathMentionWarm();
+    // 只取光标所在行：token 不跨空白、跨不出一行；不在每键上 doc.toString() 整篇。
+    const head = composerView.state.selection.main.head;
+    const line = composerView.state.doc.lineAt(head);
+    const next = syncPathMentionState(pathMenuState, line.text, head - line.from, lookupPathMention, line.from);
     if (next === null) {
       closePathMenu();
       return;
@@ -14436,6 +14456,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   }, true);
   composer.addEventListener("focusin", () => {
     refreshChip();
+    schedulePathMentionWarm();
     // 人手改了策略文件（`sandbox` / `grants`）后回到输入框：提示随之更新。
     refreshSandboxState();
   });

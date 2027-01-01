@@ -64,8 +64,11 @@ test("@ 弹出文件与目录候选，Enter 只插入纯路径 + 空格，不触
   await expect(menu(page)).toBeHidden();
   await page.keyboard.type("x");
   await expect(composer(page)).toHaveText("别读 notes/plan.md x");
+  // 白名单（评审 r1 P3-1）：接受前后新增的 IPC 只允许草稿落盘。黑名单正则拦不住 fs_scan_dir / fs_paths_exist 这类命令。
+  const ALLOWED_AFTER_ACCEPT = new Set(["harness_draft_put"]);
+  await page.waitForTimeout(400);
   const after = (await invokes(page)).slice(before);
-  expect(after.filter((cmd) => /read|open|send/.test(cmd)), "接受路径不读文件、不发送").toEqual([]);
+  expect(after.filter((cmd) => !ALLOWED_AFTER_ACCEPT.has(cmd)), "接受路径只允许草稿落盘，不读文件、不列目录、不发送").toEqual([]);
   await expect(composer(page)).toBeFocused();
 });
 
@@ -88,11 +91,13 @@ test("目录带单个尾斜杠插入；含空白的路径整段包进反引号",
   await expect(composer(page)).toBeFocused();
 });
 
-test("邮箱形态不弹候选；零命中不弹；Esc 只收候选、不收面板、不改原文", async ({ page }) => {
+test("邮箱与 URL 里的 @ 不弹候选；零命中不弹；Esc 只收候选、不收面板、不改原文", async ({ page }) => {
   await setup(page);
-  await page.keyboard.type("me@notes");
-  await page.waitForTimeout(120);
-  await expect(menu(page)).toBeHidden();
+  for (const text of ["me@notes", " https://medium.com/@no", " x.com/@no", " @@no"]) {
+    await page.keyboard.type(text);
+    await page.waitForTimeout(120);
+    await expect(menu(page), text).toBeHidden();
+  }
   await page.keyboard.type(" @zzz");
   await page.waitForTimeout(120);
   await expect(menu(page)).toBeHidden();

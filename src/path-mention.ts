@@ -8,7 +8,8 @@
 //   1. **候选来源复用既有两份数据**：文件 = 快速打开的同一份索引（装配层的 `vaultFilePaths`），
 //      目录 = 文件树模型里的目录（与目录路径链接同一份）。本模块不持索引、不另建第二份目录表；
 //   2. **匹配复用 list-filter**（大小写折叠子串，与快速打开同一判据），结果按显示文本排序，至多
-//      `PATH_MENTION_LIMIT` 条；
+//      `PATH_MENTION_LIMIT` 条。折叠与排序只在候选来源变化时做一次（`createPathMentionIndexCache`），
+//      按键只在预排好的索引上筛；没有 `@` 查询时根本不取来源（评审 r1 P2-2：10 万文件规模）；
 //   3. **插入形态按 harness 路径链接口径**：文件插纯路径、目录带单个尾斜杠（两者都被面板的路径链接
 //      识别）；路径含空白时整段包进行内代码（Alex 经编排方 2027-01-01 裁决：让模型看清路径的起止；
 //      这类路径点不了是路径链接的既有边界，不改识别规则）。接受后补一个空格（与 Skill 候选同一先例）。
@@ -51,12 +52,17 @@ export interface PathMentionSources {
   dirs: readonly string[];
 }
 
-/** `@` 之前的字符若是这些，就不是提及（避开邮箱 `a@b.com` 与 `x@y` 一类写法）；中文可紧贴。 */
-const WORD_BEFORE = /[A-Za-z0-9_.\-]/;
+/**
+ * `@` 前一个字符的**放行集**（评审 r1 P2-1：排除集会漏掉 URL 里的 `/@alice`、`:@` 与 `@@`）：
+ * 空白、CJK 文字与 CJK / 全角标点（中文行文紧贴）、开括号与引号。其余一律不触发——邮箱 `a@b`、
+ * URL 路径 `medium.com/@alice`、`x.com/@a`、连写 `@@a` 都在此列。行首 / 串首另行放行。
+ */
+const OPENER_BEFORE =
+  /[\s([{<"'\u201C\u2018\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303F\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B\uFF5B]/u;
 
 /**
  * 光标处的提及 token：从光标往回找 `@`，中间不得有空白或另一个 `@`；`@` 在行首 / 串首，或其前一个
- * 字符不是 ASCII 字母数字与 `_` `.` `-`。不成立返回 null。
+ * 字符在放行集里（见 `OPENER_BEFORE`）。不成立返回 null。
  */
 export function pathMentionTokenAt(text: string, caret: number): PathMentionToken | null {
   if (!Number.isInteger(caret) || caret < 0 || caret > text.length) return null;
@@ -68,7 +74,7 @@ export function pathMentionTokenAt(text: string, caret: number): PathMentionToke
     at -= 1;
   }
   if (at < 0) return null;
-  if (at > 0 && WORD_BEFORE.test(text[at - 1] as string)) return null;
+  if (at > 0 && !OPENER_BEFORE.test(text[at - 1] as string)) return null;
   return { from: at, to: caret, query: text.slice(at + 1, caret) };
 }
 
@@ -76,9 +82,14 @@ function labelOf(path: string, kind: PathMentionKind): string {
   return kind === "dir" ? `${path}/` : path;
 }
 
-/** 候选：文件与目录合并、按显示文本的码元序排序（目录 `a/` 排在它的子项之前），查询为空即全量。 */
-export function buildPathMentionItems(sources: PathMentionSources, query: string): PathMentionItem[] {
-  const foldedQuery = foldCase(query);
+/** 预处理后的候选索引：文件与目录合并、去重、按显示文本的码元序排好（目录 `a/` 排在它的子项之前），
+ *  每项的折叠文本算好一次。只随候选来源变化重建。 */
+export interface PathMentionIndex {
+  readonly items: readonly PathMentionItem[];
+  readonly folded: readonly string[];
+}
+
+export function buildPathMentionIndex(sources: PathMentionSources): PathMentionIndex {
   const seen = new Set<string>();
   const items: PathMentionItem[] = [];
   const push = (path: string, kind: PathMentionKind): void => {
@@ -86,13 +97,81 @@ export function buildPathMentionItems(sources: PathMentionSources, query: string
     const label = labelOf(path, kind);
     if (seen.has(label)) return;
     seen.add(label);
-    if (query !== "" && !isFoldedMatch(foldCase(label), foldedQuery)) return;
     items.push({ path, kind, label });
   };
   for (const dir of sources.dirs) push(dir, "dir");
   for (const file of sources.files) push(file, "file");
   items.sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
-  return items.slice(0, PATH_MENTION_LIMIT);
+  return { items, folded: items.map((item) => foldCase(item.label)) };
+}
+
+/** 在索引里筛：查询为空即前 `PATH_MENTION_LIMIT` 条；否则按序扫，攒够上限即停。 */
+export function queryPathMentionIndex(index: PathMentionIndex, query: string): PathMentionItem[] {
+  if (query === "") return index.items.slice(0, PATH_MENTION_LIMIT);
+  const foldedQuery = foldCase(query);
+  const out: PathMentionItem[] = [];
+  for (let i = 0; i < index.folded.length && out.length < PATH_MENTION_LIMIT; i += 1) {
+    if (isFoldedMatch(index.folded[i] as string, foldedQuery)) out.push(index.items[i] as PathMentionItem);
+  }
+  return out;
+}
+
+/** 一次性口径（单测与小规模调用）：建索引再筛。面板走缓存，不用它。 */
+export function buildPathMentionItems(sources: PathMentionSources, query: string): PathMentionItem[] {
+  return queryPathMentionIndex(buildPathMentionIndex(sources), query);
+}
+
+/** 候选来源的惰性句柄：`key` 便宜（版本号拼串），`load` 才真正取清单。 */
+export interface PathMentionSourceHandle {
+  key: string;
+  load(): PathMentionSources;
+}
+
+export interface PathMentionIndexCache {
+  /** 同一 `key` 复用上次建好的索引；`key` 变了才 `load` 并重建。 */
+  query(handle: PathMentionSourceHandle, query: string): PathMentionItem[];
+  /** 只建索引、不查询（空闲时预热用）：key 未变时空动作，返回是否真的重建了。 */
+  warm(handle: PathMentionSourceHandle): boolean;
+  /** 只读：上次重建用的 key（测试与读数用）。 */
+  readonly builtKey: string | null;
+}
+
+/**
+ * 索引缓存（评审 r1 P2-2）：每键只在预排好的索引上筛，不重新折叠、不重新排序。重建（10 万条约 28ms）
+ * 由面板在空闲时 `warm` 掉，不落在按键上；`@` 恰好打在预热之前时 `query` 同步补建（正确性兜底）。查询在上一次查询之后
+ * 加字（`startsWith`）且上一轮没攒满上限时，结果只可能是上一轮结果的子集，直接在它里面筛——
+ * 「零命中之后继续打字」因此不再扫全表。
+ */
+export function createPathMentionIndexCache(): PathMentionIndexCache {
+  let key: string | null = null;
+  let index: PathMentionIndex | null = null;
+  let lastQuery: string | null = null;
+  let lastItems: PathMentionItem[] = [];
+  return {
+    get builtKey() {
+      return key;
+    },
+    warm(handle) {
+      if (index !== null && handle.key === key) return false;
+      index = buildPathMentionIndex(handle.load());
+      key = handle.key;
+      lastQuery = null;
+      return true;
+    },
+    query(handle, query) {
+      this.warm(handle);
+      let items: PathMentionItem[];
+      if (lastQuery !== null && lastQuery !== "" && query.startsWith(lastQuery) && lastItems.length < PATH_MENTION_LIMIT) {
+        const foldedQuery = foldCase(query);
+        items = lastItems.filter((item) => isFoldedMatch(foldCase(item.label), foldedQuery));
+      } else {
+        items = queryPathMentionIndex(index as PathMentionIndex, query);
+      }
+      lastQuery = query;
+      lastItems = items;
+      return items;
+    },
+  };
 }
 
 /**
@@ -105,16 +184,22 @@ export function pathMentionInsertText(item: Pick<PathMentionItem, "path" | "kind
   return text.includes("`") ? `\`\` ${text} \`\`` : `\`${text}\``;
 }
 
-/** 状态同步（文档 / 选区变化与候选源变化共用）：游标按显示文本保留上一项，否则落首项；零命中 = null。 */
+/**
+ * 状态同步（文档 / 选区变化与候选源变化共用）：先判 token，没有 `@` 查询时 MUST NOT 求候选
+ * （`lookup` 不被调用）；游标按显示文本保留上一项，否则落首项；零命中 = null。
+ * `text` / `caret` 可以只是光标所在行（token 不跨空白，跨不出一行），`offset` 把行内位置换回文档位置。
+ */
 export function syncPathMentionState(
   previous: PathMentionState | null,
   text: string,
   caret: number,
-  sources: PathMentionSources,
+  lookup: PathMentionSources | ((query: string) => PathMentionItem[]),
+  offset = 0,
 ): PathMentionState | null {
-  const token = pathMentionTokenAt(text, caret);
-  if (token === null) return null;
-  const items = buildPathMentionItems(sources, token.query);
+  const local = pathMentionTokenAt(text, caret);
+  if (local === null) return null;
+  const token = { from: local.from + offset, to: local.to + offset, query: local.query };
+  const items = typeof lookup === "function" ? lookup(token.query) : buildPathMentionItems(lookup, token.query);
   if (items.length === 0) return null;
   const previousLabel = previous?.items[previous.highlighted]?.label ?? null;
   const sameToken = previous !== null && previous.token.from === token.from && previous.token.query === token.query;
@@ -136,7 +221,8 @@ export function movePathMention(state: PathMentionState, direction: 1 | -1): Pat
   return highlighted === state.highlighted ? state : { ...state, highlighted };
 }
 
-/** 指针选意（真实移动的坐标判据在面板侧，与 Skill 候选同一份 `pointerCoordsChanged`）。 */
+/** 点击接受前把游标挪到被点的那一行。指针悬停不改游标（与 wikilink 候选一致：面板只接 mousedown / click，
+ *  不接 mousemove）。 */
 export function hoverPathMention(state: PathMentionState, index: number): PathMentionState {
   if (index < 0 || index >= state.items.length || index === state.highlighted) return state;
   return { ...state, highlighted: index };
