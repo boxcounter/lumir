@@ -8,12 +8,13 @@
 
 ## 2. 合同
 
-- [x] 2.1 ui-design-system「应用骨架布局」：对齐写成不变量（≤ 1px，扫窗口宽 / DPR / 比例 / 侧栏），机制改为「分隔条实测位置」，加场景
+- [x] 2.1 ui-design-system「应用骨架布局」：对齐写成不变量（≤ 1px，扫窗口宽 / DPR / 比例 / 侧栏），机制改为「分隔条实测位置」，加场景；首段与「分栏后的容器几何」场景里的「槽宽比例」改为「两槽分界随分隔条」
+- [x] 2.2 multi-tabs「标签栏的显示与形态」：「两槽宽度比例与 `pane_split_ratio` 同源」改为「两槽分界跟随分隔条」，场景同步（评审 r1 P2-1）
 
 ## 3. 实现
 
-- [x] 3.1 `src/main.ts`：`applySplitRatio` 只管 pane 比例；`alignTitlebarSlots` 按分隔条中线给左槽定宽；ResizeObserver 观察 pane 容器与 traffic 区
-- [x] 3.2 `src/shell.ts` 暴露 `titlebarTraffic`；旧「同一份 splitRatio 对齐」注释清扫（style.css / harness-panel.ts / harness-panel.css / m303 场景注释）
+- [x] 3.1 `src/main.ts`：`applySplitRatio` 只管 pane 比例、不读布局；`alignTitlebarSlots` 按分隔条中线给左槽定宽；ResizeObserver 观察左 pane 挂载元素与 traffic 区（拖拽的每次移动不再同步强制布局，评审 r1 P3-2）；分栏开合时 `applySplitChrome` 同步对齐一次
+- [x] 3.2 `src/shell.ts` 暴露 `titlebarTraffic`；旧「同一份 splitRatio 对齐」注释清扫（style.css / harness-panel.ts / harness-panel.css 两处 / m303 场景注释）；偏差读数统一为「约 traffic 宽 ×（1 − 比例）：1:1 约 80px、0.72 约 42px」
 
 ## 4. 机器断言
 

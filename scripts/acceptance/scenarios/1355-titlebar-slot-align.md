@@ -5,7 +5,7 @@
 # 对齐的机器判据在视觉层：`tests/visual/scenes/titlebar-slot-align-jan01.spec.ts` 对窗口宽 ×
 # 分隔条比例 × 侧栏宽度 × 侧栏收起扫一遍，chromium（DPR 1）与 webkit（DPR 2）各判一次，偏差 ≤ 1px。
 # 真机套件没有「两个节点左缘之差」这类跨节点几何断言，本场景只在真实 WKWebView 上留截图证据，
-# 并判 harness 段与分隔条在场：大窗口 + 默认比例、侧栏收起（修前偏 ~42px 的形态）、再展开。
+# 并判 harness 段与分隔条在场：大窗口 + 默认比例、侧栏收起（修前默认 1:1 下偏约 80px 的形态）、再展开。
 # 截图里看「会话名钮左侧留白起点」是否落在分隔条那条竖线上。
 id: "1355-titlebar-slot-align"
 item: 1355
@@ -32,7 +32,7 @@ steps:
         node: { role: AXButton, name: "^新会话$", present: true }
       - shot: 02-大窗口-harness-默认比例
 
-  - name: ⌘B 收起侧栏（修前此形态下 harness 段整段右偏约 42px）
+  - name: ⌘B 收起侧栏（修前此形态下 harness 段整段右偏约 80px：偏差约为 traffic 宽 ×（1 − 比例），1:1 时约 80px、0.72 时约 42px）
     do: keys
     keys: ["cmd+b"]
     expect:

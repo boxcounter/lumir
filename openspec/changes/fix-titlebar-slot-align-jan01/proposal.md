@@ -29,22 +29,23 @@ Alex 2027-01-01 对齐会话逐条确认本批事项后说：「开工，全部�
 
 - pane 行里有分隔条，净占 1px；
 - 两个标签槽各带 6px `padding-left`，`flex-basis: 0` 时 padding 不参与按比例分配，比例偏离 0.5 时两槽的 padding 差被放大；
-- 侧栏收起时，网格首列归 0，而标题栏 traffic 区按内容取宽（约 159px），两条行的起点差 ~159px，再按比例分配就偏 ~42px。
+- 侧栏收起时，网格首列归 0，而标题栏 traffic 区按内容取宽（约 159px），两条行的起点差 ~159px，再按比例分配就偏约 159 ×（1 − 比例）：1:1 时约 80px、0.72 时约 42px。
 
 ## What Changes
 
+- **multi-tabs「标签栏的显示与形态」**：「两槽宽度比例 SHALL 跟随分隔条位置（与 `pane_split_ratio` 同源）」改为「两槽分界 SHALL 跟随分隔条」，同名场景同步改写。侧栏收起时两槽宽度比必然不等于 pane 比，旧句与新不变量冲突。
 - **ui-design-system「应用骨架布局」**：harness 段（及双文档 pane 的右槽）左缘与分隔条中线偏差 ≤ 1px，写成对窗口宽、DPR、比例、侧栏宽度、侧栏收起恒成立的不变量；机制改为「两槽分界取分隔条实测位置」，删去「挂同一份 splitRatio」的旧机制表述；新增一条大窗口 + 非默认比例 + 侧栏收起的场景。
-- 实现：装配层在施加比例后、以及 pane 容器或 traffic 区尺寸变化时，把左槽宽设为「分隔条中线 − traffic 区右缘」，右槽吃满余宽。单 pane 形态不变。
+- 实现：左 pane 挂载元素或 traffic 区尺寸变化时（ResizeObserver，布局后、绘制前），以及分栏开合时，把左槽宽设为「分隔条中线 − traffic 区右缘」，右槽吃满余宽。拖拽路径只写 pane 比例、不读布局。单 pane 形态不变。
 
 ## Non-goals
 
 - 不改分隔条比例的语义、钳制区间、持久化，不改 pane 宽度。
 - 不改标签、harness 段的外观与内边距。
-- 不处理「极窄窗 + 侧栏收起、分隔条落到 traffic 区左侧」这个域（左槽宽取 0，不保证对齐）。
+- 不处理「分隔条距 traffic 区右缘不足左槽左内边距（6px）」这个域：左槽是 border-box，宽度不会小于它的 padding，此时最多差 6px。只在侧栏收起且窗口很窄时出现（比例 0.2 时窗口宽约小于 800px）；那片区域被系统交通灯和产品标识占着。
 
 ## Impact
 
-- 影响的 specs：ui-design-system（应用骨架布局）。
+- 影响的 specs：ui-design-system（应用骨架布局）、multi-tabs（标签栏的显示与形态：两槽分界跟随分隔条，替掉「两槽宽度比例与 `pane_split_ratio` 同源」）。
 - 影响的代码：`src/main.ts`（`applySplitRatio` / 新增 `alignTitlebarSlots` 与 ResizeObserver）、`src/shell.ts`（暴露 traffic 区元素）；相关注释同步（`src/style.css`、`src/harness-panel.ts`、`src/harness-panel.css`）。
 - 测试：新增 `tests/visual/scenes/titlebar-slot-align-jan01.spec.ts`（chromium + webkit DPR 2）；新增真机验收场景 1355（截图证据）。
 - 视觉：默认比例 + 侧栏展开时两槽几何与修前逐像素相同，既有基线不应变化；只有拖过分隔条或侧栏收起的画面会变（harness 段回到分隔条处）。

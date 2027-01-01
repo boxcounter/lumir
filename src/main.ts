@@ -928,9 +928,11 @@ function wireDividerDrag(divider: HTMLElement): void {
   });
 }
 
-/** 分隔条比例的施加：pane 挂载元素的 inline flexGrow 取 splitRatio（比例的唯一作用点），
- *  标题栏两槽的分界随后按**实测的分隔条位置**对齐（见 alignTitlebarSlots）；单 pane 时清空
- *  inline 样式，回落 CSS 默认——几何与 M316 之前逐像素一致。
+/** 分隔条比例的施加：pane 挂载元素的 inline flexGrow 取 splitRatio（比例的唯一作用点）；单 pane
+ *  时清空 inline 样式，回落 CSS 默认——几何与 M316 之前逐像素一致。
+ *  本函数**不读布局**：拖拽每次 pointermove 都走这里，同步读矩形会在每次移动上多一次强制布局。
+ *  标题栏两槽随后由 titlebarSlotObserver 对齐（左 pane 宽度变了 ⇒ 布局后、绘制前回调）；
+ *  分栏开合这类结构变化由 applySplitChrome 同步对齐一次。
  *  细节：doc 标签槽的 margin-right（M257 的单 pane 间距）在分栏态归零——视觉间距由右槽
  *  自身的 padding-left 承担。 */
 function applySplitRatio(): void {
@@ -945,7 +947,6 @@ function applySplitRatio(): void {
     assembly.mountEl.style.flexGrow = String(index === 0 ? splitRatio : 1 - splitRatio);
     if (assembly.handle.kind === "doc") assembly.stripEl.style.marginRight = "0";
   }
-  alignTitlebarSlots();
 }
 
 /** 标题栏两槽与 pane 分隔条的对齐（change fix-titlebar-slot-align-jan01）：左槽宽 = 分隔条
@@ -954,11 +955,11 @@ function applySplitRatio(): void {
  *  为什么量而不按比例算：旧做法让两槽与两 pane 挂同一份 flexGrow，但两边的参与者不同——
  *  pane 行里有分隔条（净占 1px），标签槽各带 6px padding-left（flex-basis 0 时 padding 不参与
  *  按比例分配），侧栏收起时 traffic 区按内容取宽（约 159px）而网格首列归 0。于是偏差随比例
- *  变化（0.3 时 +1.7px、0.72 时 −2.9px），侧栏收起时整段偏 ~42px，与窗口宽度、DPR 无关。
+ *  变化（0.3 时 +1.7px、0.72 时 −2.9px）；侧栏收起时偏差约为 traffic 宽 ×（1 − 比例）——
+ *  1:1 时约 80px、0.72 时约 42px；与窗口宽度、DPR 无关。
  *  分隔条的实测位置是唯一真源，不再有第二份「按比例推算」的几何。
- *  触发点：比例施加（含拖拽每一帧）同步调用；窗口 / 侧栏宽度 / 侧栏收起 / traffic 区内容
- *  变化经 ResizeObserver（见 titlebarSlotObserver）补一次。分隔条落在 traffic 区右缘之左
- *  （极窄窗 + 侧栏收起）时左槽宽取 0，右槽从 traffic 右缘起——该域内无法对齐。 */
+ *  已知边界：左槽是 border-box，宽度不会小于它的 6px padding-left。分隔条距 traffic 区右缘
+ *  不足 6px 时（只在侧栏收起且窗口很窄时出现）左槽不能再窄，该域不保证对齐。 */
 function alignTitlebarSlots(): void {
   const assemblies = [...paneAssemblies.values()];
   if (!paneLayout.isSplit() || assemblies.length < 2 || dividerEl === null) return;
@@ -970,11 +971,12 @@ function alignTitlebarSlots(): void {
   right.stripEl.style.flex = "1 1 0px";
 }
 
-/** 标题栏两槽对齐的几何变化源：pane 容器（窗口宽、侧栏宽、侧栏收起）与 traffic 区（侧栏
- *  收起时按内容取宽，产品标识块装载后会变宽）。回调只写标题栏槽的 flex，不改被观察元素的
- *  尺寸，不会自激。 */
+/** 标题栏两槽对齐的几何变化源（回调在布局后、绘制前执行，不在事件处理里强制布局）：
+ *  - 左 pane 挂载元素（root pane 恒在左）：分隔条拖拽、窗口宽、侧栏宽度与收起都会改它的宽度；
+ *  - traffic 区：侧栏收起时按内容取宽，产品标识块装载或换语言后会变宽，而 pane 行不动。
+ *  回调只写标题栏槽的 flex，不改被观察元素的尺寸，不会自激。 */
 const titlebarSlotObserver = new ResizeObserver(() => alignTitlebarSlots());
-titlebarSlotObserver.observe(shell.editor);
+titlebarSlotObserver.observe(shell.editorPane);
 titlebarSlotObserver.observe(shell.titlebarTraffic);
 
 /** 分栏态的 chrome 切换：右簇退让（harness toggle 钮隐藏——HP1 后双 pane 恒含 harness，
@@ -985,6 +987,8 @@ function applySplitChrome(): void {
   harnessPanel.setChromeRetreat(split);
   applySplitRatio();
   renderAllTabStrips();
+  // 分栏开合是结构变化（槽与分隔条刚进出 DOM）：同步对齐一次，首帧即对齐，不等观察回调。
+  alignTitlebarSlots();
 }
 
 /** 自动分栏的默认宽度比（harness:文档 = 1:1，Alex 2026-10-10 裁决；原 1:2 系 2026-10-05
