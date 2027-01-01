@@ -67,9 +67,21 @@ steps:
       - label: 焦点回到编辑器（正文持焦）
         ax: { focused: { role: AXTextArea } }
 
+  # 有标记时只读：键入注定不落地。`do: type` / `do: keys` 的落地自验会把「被拒」判成动作失败，
+  # 所以用只读宿主的负向注入（`allowNoLanding`：只接受「目标未变」），由下面三条断言判「被拒」。
+  # 2027-01-01 首轮真机：前两种写法都在这一步判了动作失败（测试 oracle 缺陷，非产品）。
   - name: 有标记时键入一个字
-    do: type
+    do: typeInNode
+    target: { role: AXTextArea, name: "ECM-BASE" }
     text: "z"
+    allowNoLanding: true
+    # type_text 对不落地的注入直接报错，负向注入走真实 Unicode 事件（同 885 的先例）。
+    channel: cgevent
+    # 只注入一次（2027-01-01 第二轮真机「出现只读提示」判红的归因）：typeInNode 判「未变」时会再注两次，
+    # 每次约 1.5s（注后 800ms + 复读 700ms）。提示是瞬态 toast（neutral 无动作 3.5s 自动消失，
+    # src/toast-stack.ts 的 LIFETIME_MS），且每段有标记期间只提示一次（去重正确，第 2、3 次注入不会再弹）——
+    # 三次注完约 4.5s 才读 AX，提示早已消失。文档未变已由下面两条断言判定，重注不增加区分度。
+    retries: 1
     expect:
       - label: 出现只读提示
         ax: { has: "有改动标记时只读" }
@@ -116,6 +128,23 @@ steps:
   - name: 点「看过了」清掉，准备后台标签段
     do: click
     target: { role: AXButton, name: "^看过了$" }
+
+  # 先让 ecm-side.md 装载一次再切回（2027-01-01 第二轮真机「后台标签出圈 / 切过去有改动条」判红的归因）：
+  # 场景从会话恢复起步，ecm-side.md 是从未成为前台的壳标签（createShellSession，loaded=false，也没有登记
+  # 磁盘 revision）。外部改动到它时 save-controller 的 reloadDocument 因 saveBaseline 为空直接不重载，
+  # 按 spec「未装载的标签没有内存内容，SHALL NOT 建立基准」本就不该出标记——旧写法是测试 oracle 缺陷。
+  - name: 切到 ecm-side.md 让它装载
+    do: click
+    target: { role: AXRadioButton, name: "^ecm-side\\.md" }
+    expect:
+      - label: ecm-side.md 已装载（正文是磁盘内容）
+        editor: { has: "ECM-SIDE-KEEP 正文。" }
+  - name: 切回 ecm-note.md（ecm-side.md 成为已装载的后台标签）
+    do: click
+    target: { role: AXRadioButton, name: "^ecm-note\\.md" }
+    expect:
+      - label: 前台回到 ecm-note.md
+        editor: { has: "ECM-BASE 改动标记场景" }
 
   - name: 外部改写后台标签 ecm-side.md
     do: vaultWrite
