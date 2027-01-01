@@ -101,6 +101,14 @@ class FakeEl {
     this.attrs.set(name, value);
   }
 
+  removeAttribute(name: string): void {
+    this.attrs.delete(name);
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attrs.get(name) ?? null;
+  }
+
   append(child: FakeEl): void {
     child.parentElement?.children.splice(child.parentElement.children.indexOf(child), 1);
     child.parentElement = this;
@@ -350,7 +358,7 @@ test("消息钮：真实拖拽中立即消失、抬起后选区仍有效则重�
 // 编辑器侧（createQuoteGesture）—— 同构同病（tower 补充），同一契约
 // ---------------------------------------------------------------------------
 
-function editorDeps() {
+function editorDeps(options: { external?: () => boolean } = {}) {
   const cmDoc = EditorState.create({ doc: "# 标题\nalpha beta gamma" }).doc;
   const contentDOM = new FakeEl("div", "cm-content");
   const textNode = new FakeEl("span", "", TEXT_NODE);
@@ -373,7 +381,9 @@ function editorDeps() {
   const gesture = createQuoteGesture({
     activeView: () => view as never,
     activeMount: () => mount as unknown as HTMLElement,
-    activePath: () => "/note.md",
+    // vault 外只读会话的装配口径与 src/main.ts 同：activePath 恒 undefined、activeExternal 为真。
+    activePath: () => (options.external?.() === true ? undefined : "/note.md"),
+    activeExternal: () => options.external?.() === true,
     sessionForPath: (path: string) => (path === "/note.md" ? (session as never) : undefined),
     viewOfSession: () => view as never,
     activateSession: () => {},
@@ -415,4 +425,62 @@ test("编辑器钮：AXPress 形态下 click 仍产出卡片，且 press 全程�
   assert.deepEqual(view.state.selection.main, { anchor: from, head: to }, "点击时恢复最后选区");
   gesture.dispose();
   assert.equal(button!.parentElement, null);
+});
+
+
+// ---------------------------------------------------------------------------
+// vault 外只读会话的禁用态（change disable-external-quote-jan01）
+// ---------------------------------------------------------------------------
+
+/** 真实用户路径：有效选区 + 拖拽抬起 ⇒ 钮浮现；返回钮。 */
+function editorDragReveal(fx: ReturnType<typeof editorDeps>): FakeEl {
+  const from = "# 标题\n".length;
+  const to = from + "alpha beta".length;
+  setSelection({ anchorNode: fx.textNode, anchorOffset: from, focusNode: fx.textNode, focusOffset: to });
+  docDispatch("mousedown", { target: fx.textNode, isTrusted: true });
+  docDispatch("selectionchange");
+  docDispatch("mouseup", { target: fx.textNode, isTrusted: true });
+  const button = fx.mount.children.find((child) => child.tagName.toUpperCase() === "BUTTON");
+  assert.notEqual(button, undefined, "拖选抬起后钮应已挂载");
+  return button!;
+}
+
+test("vault 外只读会话：选区完成后钮照样浮现，处于 aria-disabled 禁用态并写明原因", () => {
+  const fx = editorDeps({ external: () => true });
+  const button = editorDragReveal(fx);
+  assert.equal(button.hidden, false, "vault 外只读会话里钮 MUST 照样浮现（旧实现此处不浮现）");
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  assert.equal(button.textContent, "摘录到对话", "可见文字不变（D370）");
+  assert.equal(button.getAttribute("aria-label"), "摘录到对话（vault 外的只读文件不能摘录）");
+  assert.equal((button as unknown as { title: string }).title, "vault 外的只读文件不能摘录到对话");
+  fx.gesture.dispose();
+});
+
+test("vault 外只读会话：点击（含 AXPress / 键盘触发的 click）不产出卡片、不恢复选区", () => {
+  const fx = editorDeps({ external: () => true });
+  const button = editorDragReveal(fx);
+  const before = { ...fx.view.state.selection.main };
+  docDispatch("mousedown", { target: button, isTrusted: true });
+  docDispatch("mouseup", { target: button, isTrusted: true });
+  button.dispatch("click", { target: button, isTrusted: true });
+  assert.equal(fx.inserted.length, 0, "禁用钮的 click MUST NOT 产出卡片");
+  assert.deepEqual(fx.view.state.selection.main, before, "禁用钮的 click 不 dispatch 选区");
+  fx.gesture.dispose();
+});
+
+test("禁用态随前台会话翻转：vault 内会话的钮回到可用态（无 aria-disabled、无 title、读屏名 = D370）", () => {
+  let external = true;
+  const fx = editorDeps({ external: () => external });
+  const button = editorDragReveal(fx);
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  external = false;
+  docDispatch("selectionchange");
+  docDispatch("mouseup", { target: fx.textNode, isTrusted: true });
+  assert.equal(button.hidden, false);
+  assert.equal(button.getAttribute("aria-disabled"), null, "vault 内会话 MUST NOT 残留禁用态");
+  assert.equal(button.getAttribute("aria-label"), "摘录到对话");
+  assert.equal(button.getAttribute("title"), null);
+  button.dispatch("click", { target: button, isTrusted: true });
+  assert.equal(fx.inserted.length, 1, "可用态的 click 照常产出卡片");
+  fx.gesture.dispose();
 });

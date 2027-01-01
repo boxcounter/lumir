@@ -4870,13 +4870,15 @@ function quoteImageFromImageButton(key: string, rawRef: string): void {
 const quoteGesture = createQuoteGesture({
   activeView: () => editor.view,
   activeMount: () => paneAssemblies.get(activeDocPane().id)?.mountEl,
-  // vault 外只读会话不参与摘录（M655）：卡片按**vault 相对路径**寻址，外部文档的绝对路径
-  // 在下游的链接解析里没有基准（点击卡片会落到「已失锚」）。`undefined` 是既有的关闸口
-  //（手势在取选区时直接返回 null）——与「没有前台文档」同一条出口，不新增第二个开关。
+  // vault 外只读会话不能摘录（M655）：卡片按**vault 相对路径**寻址，外部文档的绝对路径
+  // 在下游的链接解析里没有基准（点击卡片会落到「已失锚」）。因此 activePath 对它恒为
+  // undefined（卡片永不产出）；但选区手势照常浮现浮动钮、处于禁用态并说明原因
+  //（change disable-external-quote-jan01：不弹钮让人以为是 bug）——由 activeExternal 告知。
   activePath: () => {
     const session = editor.activeSession();
     return session.external === true ? undefined : session.path;
   },
+  activeExternal: () => editor.activeSession().external === true,
   sessionForPath: (path) => editor.sessionForPath(path),
   viewOfSession: (session) => {
     const handle = paneEntryOfSession(session)?.[1].handle;

@@ -1538,6 +1538,14 @@ body {
   color: var(--text);
   cursor: pointer;
 }
+/* 禁用态（change disable-external-quote-jan01）：vault 外只读会话上照样浮现、但不能摘录。
+   变灰只换字色到 --text-3（与 .lumir-link-suggest-item[aria-disabled] 同一配方，三主题都有
+   该 token），面 / 描边 / 阴影不变——钮仍是同一颗钮，只是「不可用」；指针退为 default。
+   用 aria-disabled 而不是 :disabled：原生 disabled 不接收指针事件，悬停原因（title）出不来。 */
+.quote-gesture-btn[aria-disabled="true"] {
+  color: var(--text-3);
+  cursor: default;
+}
 /* 分栏分隔条（M316）：hairline 1px 取既有 --border（零新配色），命中区加宽到 7px
   （与侧栏分隔条「视觉线细、命中区宽」同族形态）。只在双栏时在场（装配层动态创建 / 移除），
    单栏 DOM 里没有它——默认样式对单栏零影响。读屏名归后续 mission（6.2），本版不做
