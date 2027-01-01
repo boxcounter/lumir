@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, generate, loadQuestions, parseDefault, parseRange, problems, actionValue } from "./gen-questions.mjs";
-import { readCommandLabels, readKeyBindings, readWritable } from "./lib.mjs";
+import { readCommandLabels, readKeyBindings, readKeylessCommands, readWritable } from "./lib.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -65,4 +65,14 @@ test("真源读取：键位表含已知条目，标签与可写表非空", () =>
   assert.deepEqual(readKeyBindings(repo).get("editor.line-end"), ["Ctrl-e"]);
   assert.ok(readCommandLabels(repo).get("editor.select-all"));
   assert.ok(readWritable(repo).some((w) => w.pattern === "log.level"));
+});
+
+test("补位池：无键命令只在主候选凑不够时补位，已有 capability 的选题不变", () => {
+  const qs = JSON.parse(generate(repo)).questions;
+  const ecm = qs.filter((q) => q.capability === "external-change-marks");
+  assert.ok(ecm.length >= 3, "external-change-marks 有 3 题以上");
+  assert.ok(ecm.every((q) => q.id.includes(".keyless.")));
+  // 反向：multi-tabs / settings 也有无键命令（tab.toggle-pin / view.toggle-line-numbers），主候选够配额，MUST NOT 混入补位题。
+  assert.ok(readKeylessCommands(repo).includes("tab.toggle-pin"));
+  assert.ok(!qs.some((q) => q.id.includes(".keyless.") && q.capability !== "external-change-marks"));
 });

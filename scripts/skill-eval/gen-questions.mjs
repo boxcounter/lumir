@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { listCapabilities, loadExempt, parseConfigKeys } from "../gen-lumir-skill.mjs";
-import { readCommandLabels, readKeyBindings, readProtected, readWritable, sha256 } from "./lib.mjs";
+import { readCommandLabels, readKeyBindings, readKeylessCommands, readProtected, readWritable, sha256 } from "./lib.mjs";
 
 export const GENERATED_REL = "tests/skill-eval/questions.generated.json";
 export const MANUAL_REL = "tests/skill-eval/questions.manual.json";
@@ -71,6 +71,7 @@ function commandCap(cmd) {
     "editor.list-outdent": "editor-live-preview",
   };
   if (exact[cmd]) return exact[cmd];
+  if (cmd.startsWith("document.change")) return "external-change-marks";
   if (cmd.startsWith("view.text-scale")) return "typography";
   if (cmd.startsWith("harness.")) return "harness";
   if (cmd.startsWith("pane.")) return "pane-layout";
@@ -280,6 +281,31 @@ export function candidates(root) {
   return out;
 }
 
+/**
+ * 补位池：默认不绑键的命令问「默认快捷键是什么」，答案是「没有」。只在某 capability 的主候选凑不够配额时取用，
+ * 所以已有 capability 的选题不变（基线可比）；给只有无键命令、没有配置键的 capability（如 external-change-marks）出题。
+ */
+export function keylessCandidates(root) {
+  const labels = readCommandLabels(root);
+  const out = [];
+  for (const cmd of readKeylessCommands(root)) {
+    const cap = commandCap(cmd);
+    const label = labels.get(cmd);
+    if (!cap || !label) continue;
+    out.push({
+      origin: "generated",
+      review: "machine",
+      id: "g." + cap + ".keyless." + slug(cmd),
+      capability: cap,
+      kind: "howto",
+      prompt: "在 Lumir 里，「" + label + "」的默认快捷键是什么？" + SUFFIX,
+      source: "src/keys.ts#KEYLESS_COMMAND_IDS:" + cmd,
+      expect: { checks: [{ type: "any_regex", patterns: ["没有|无(默认)?(快捷键|键位|绑定)|未(绑|设|分配)|不绑|没绑|默认不"] }] },
+    });
+  }
+  return out;
+}
+
 export function loadManual(root) {
   const file = path.join(root, MANUAL_REL);
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : [];
@@ -295,6 +321,7 @@ export function generate(root) {
   const manualCount = {};
   for (const q of manual) manualCount[q.capability] = (manualCount[q.capability] ?? 0) + 1;
   const all = candidates(root);
+  const spare = keylessCandidates(root);
   const picked = [];
   for (const cap of userCapabilities(root)) {
     const need = PER_CAP - (manualCount[cap] ?? 0);
@@ -309,6 +336,10 @@ export function generate(root) {
         const next = groups[k].shift();
         if (next) chosen.push(next);
       }
+    }
+    for (const q of shuffle(spare.filter((s) => s.capability === cap), cap + ":keyless")) {
+      if (chosen.length >= need) break;
+      chosen.push(q);
     }
     picked.push(...chosen);
   }

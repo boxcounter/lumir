@@ -90,8 +90,26 @@ harness 的批准卡和工具卡里有 diff，但那只覆盖 harness 自己的�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 待实现 |
-| released | 否 | 待实现 |
-| machine PASS | 否 | 待实现 |
-| native PASS | 否 | 待实现 |
-| archived | 否 | 待归档 |
+| implemented | 是 | 实现合并 `8d01e289`（分支 tip `4ec88d54`）；真机场景修正合并 `46fdff4c`（分支 tip `2be7a3da`，只改场景与 fixture，`src` / `src-tauri` 零改动） |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | `gate.sh all`（tip `d48e98f4`）：`GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）` 退出码 0；r2 返修后（tip `e839ca51`）quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0、visual `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0；场景修正分支（tip `2be7a3da`）quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0。远端 CI（`8d01e289`）：rust / visual / perf / docs-check 均 success（run 53146497068 / 53146496974 / 53146497047 / 53146497191）；`46fdff4c` 只触发 docs-check，success（run 53154948898），rust / visual / perf 的路径过滤不覆盖 `scripts/acceptance/**`，记「不适用」 |
+| native PASS | 是 | 1349 `PASS`：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-external-change-marks/1349-external-change-marks/status.txt`；回归 07-recovery-paths、07c-external-reload、07c-external-reload@bg、112-paste-image-to-vault、119s-toast-stack-two-sticky、14-tabs、19-vault-switch-guard、47d-dirty-tab-linkage、50-tab-context-menu 均 `PASS`，status.txt 同目录。测试版 `com.lumir.app.acceptance` 从 `8d01e289` 构建（与最终 tip 的产品代码相同） |
+| archived | 是 | 归档提交 `0931d0e8`（2027-01-01）；有序链前两环 slim-modeline-path-jan01 → fix-titlebar-slot-align-jan01 已由其会话归档（merge `1ec16de2`），本 change 随后归档。`--archived` 审计 PASS，读数见下「归档后」 |
+
+### 归档前（五要件）
+
+1. **方案已批准**：节点 1 Alex 2027-01-01 通过（P1 删除内容按原文、P2 三条命令默认不绑键、P3 有标记时只读，原话见「节点 1 裁决记录」）。实施期追加的裁决：整句改写「保持现状（整句加深）」，Alex 2027-01-01 22:2x 原话「按整句加深保持现状来」；原型外视觉变化由编排方代裁，Alex 同时授权「修的过程中如果出现原型里没有的后面变化，你来帮我裁定吧」。
+2. **独立评审**：r1 `changes-requested`（绑定 `0476422e`，`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-external-change-marks-jan01/review.md`）；r2 `changes-requested`（绑定 `1183d23f`）→ 复审 `clean` / merge（绑定 `e839ca51`，`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-external-change-marks-jan01/review-2.md` 末尾小节）；增量复审（绑定 `46fdff4c`，只看 design 措辞与真机场景修正）见同文件最后一节。
+3. **tasks**：除 6.1（能力索引行：生成器只认已归档的 capability，归档后补）与 7.4（归档时补 Purpose）外全部勾选；两项均为归档期动作，就地写明理由。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS。真机失败全部归「测试 oracle 缺陷」（负向键入的注入写法、未装载后台标签不建基准、mock patch 指向旧尾行、07c 按新合同改判），首轮另有 1 次「环境 INVALID」（读窗口超时）；产品缺陷 0。
+5. **规格对账**：`node scripts/openspec-archive-check.mjs` 与 `validate --all --strict` 读数见本提交的 docs-check；归档跟踪队列条目 1 条（`docs/backlog.md`「归档跟踪队列」）。
+
+放行：机器 + 独立评审放行（本节要件）；归档时机受有序链约束，见上表 archived 一行。
+
+**归档后**
+
+- 包装器：`Totals: + 6, ~ 2, - 0, → 0`；`归档后修链 0 处（扫过 6 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 845 条相对链接，全部可达）`。首跑 lumir skill 生成按预期报「capability 无条目且未豁免：external-change-marks」（归档前加不进，见 tasks 6.1），补能力索引行后 `gen-lumir-skill --check: PASS`。
+- 评测题集：新 capability 只有三条默认不绑键的命令，原生成器凑不出 3 题；补「无键命令补位池」（只在主候选不够时取用，已有 capability 选题不变，反向必红两例红 / 恢复后绿），题集 `skill-eval: 题集一致（102 题，手写 29）`。
+- 归档提交 `0931d0e8`；`--archived` 审计：`openspec-archive-check: PASS（openspec/changes/archive/2027-01-01-add-external-change-marks-jan01：2 条 MODIFIED，对比 47 段；人工恢复 0 段，声明认领 0 段）`（2027-01-01）。
+- 归档分支 quick：`GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）` 退出码 0（SKIP 为 tsc-visual：worktree 未装 tests/visual 依赖）。
+- 增量复审（绑定 `46fdff4c`）clean；其 P3 建议（07c 注释与步骤名过时）已随本分支改准。

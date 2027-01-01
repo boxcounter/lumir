@@ -1009,7 +1009,7 @@ MUST 拒绝退出并返回稳定错误码。普通退出守卫 MUST NOT 因本�
 
 标签 SHALL 采用 Stage 1 + Stage 2 的紧凑静止态：左内边距 12px（保留按住 Command 的序号槽位）、
 右内边距 8px、标签与关闭钮之间的 gap 5px、`.tab-open` 内图标 / dirty 点与文件名之间的 gap 5px。
-MUST NOT 缩小字号、29px 高度、16×16 关闭钮、dirty 点 / 只读锁图标 / pin 图标或 `max-width: 230px`；
+MUST NOT 缩小字号、29px 高度、16×16 关闭钮、dirty 点 / 只读锁图标 / pin 图标 / 未看改动圈或 `max-width: 230px`；
 MUST NOT 缩小标签之间的 4px 间隔（保留标签间辨识）。
 
 空间足够时 `flex-basis: auto` 取内容宽；空间不足时标签 SHALL 用 flex 收缩，但 MUST NOT 低于
@@ -1022,10 +1022,14 @@ MUST NOT 缩小标签之间的 4px 间隔（保留标签间辨识）。
 - pin（vault 内标签可 pin，与 dirty 可叠加；lock 是 vault 外只读标签、不能 pin）：每叠加一枚
   pin 图标 SHALL 加 15px（10px 图标 + `.tab-open` 内 gap 5）——clean + pin
   `calc(58px + 2.5em)`、dirty + pin `calc(69px + 2.5em)`；
+- 未看改动圈（见 `external-change-marks` 的「标签上的未看改动标记」）：每叠加一枚圈 SHALL 加 13px
+  （8px 圈 + `.tab-open` 内 gap 5）——clean + 圈 `calc(56px + 2.5em)`、pin + 圈 `calc(71px + 2.5em)`。
+  圈只出现在干净的非前台 vault 内标签上，因此与 dirty 点、只读锁当前互斥；若未来同时出现，最小宽度
+  SHALL 取各项 chrome 之和；
 - dirty 与 lock 当前互斥；若未来同时出现，最小宽度 SHALL 取两者 chrome 之和
   `calc(69px + 2.5em)`，不得被 dirty 规则错误覆盖。
 
-收缩时 `.tab-name` SHALL 保持 `min-width: 0` 与 ellipsis；dirty 点、只读锁图标、pin 图标与关闭钮 MUST
+收缩时 `.tab-name` SHALL 保持 `min-width: 0` 与 ellipsis；dirty 点、只读锁图标、pin 图标、未看改动圈与关闭钮 MUST
 完整可见、不得相互压叠，关闭钮 MUST 仍是可点击的真实目标。实现 MUST 使用 CSS flex 与
 min-width，MUST NOT 引入 JS 量宽、容器查询或新断点。
 
@@ -1074,6 +1078,12 @@ min-width，MUST NOT 引入 JS 量宽、容器查询或新断点。
 - **THEN** 它仍显示文件名（超长时 ellipsis）与 pin 图标，`max-width: 230px` 不变，宽度按同一 flex
   规则收缩但不低于 clean + pin 的 min-width；MUST NOT 变成仅图标或首字的窄槽；pin 图标、文件名、
   dirty 点 / 锁图标、关闭钮互不压叠
+
+#### Scenario: 未看改动圈按同一宽度规则收缩
+
+- **WHEN** 一个长文件名的后台标签出现未看改动圈（单独出现，或叠加在 pin 标签上），且标签栏空间不足
+- **THEN** 它仍显示文件名（超长时 ellipsis）与圈，宽度不低于 clean + 圈 `calc(56px + 2.5em)` 或 pin + 圈
+  `calc(71px + 2.5em)`；圈、pin 图标、文件名、关闭钮互不压叠，关闭钮仍是可点击的真实目标
 
 ### Requirement: 每标签的文档访问历史
 

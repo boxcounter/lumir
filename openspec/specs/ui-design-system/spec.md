@@ -148,7 +148,7 @@ SHALL 用不占盒尺寸的描边（`box-shadow` / `outline`）表达，MUST NOT
 
 **标题栏 harness 段**：harness 在场时，标题栏的标签区之后 SHALL 出现 harness 段（会话名下拉 + 新建会话钮，行为见 `harness` 的「会话边界」），与标签段同构；分栏态（文档 + harness，或文档 + 文档）下，右槽（harness 段 / 右 pane 标签条）的左缘 SHALL 与 pane 分隔条 hairline 的中线对齐，偏差 ≤ 1px，且对任意窗口宽度、显示密度（DPR）、分隔条比例（`[0.2, 0.8]`）、侧栏宽度与侧栏收起态恒成立；右槽右缘与窗口右缘对齐（标题栏 padding-right 归零、toggle 隐藏、spinner 绝对定位，不占流内宽度）。两槽分界 SHALL 取分隔条的**实测位置**（左槽宽 = 分隔条中线 − traffic 区右缘），MUST NOT 按比例在标题栏里另算一份几何——标题栏与 pane 行的参与者不同（分隔条净占宽、槽的内边距、侧栏收起时 traffic 区按内容取宽而网格首列归 0），按同一比例推算会随比例和侧栏状态偏离。窗口、侧栏宽度或 traffic 区宽度变化后 SHALL 重新对齐。分隔条距 traffic 区右缘不足左槽的左内边距（6px）时（只在侧栏收起且窗口很窄时出现），左槽不能再窄，该域不保证对齐。标题栏右端动作钮区保留 harness toggle 钮（尺寸吃既有 `--layout-tb-btn-w/h` token，与 `harness.toggle` 命令同一路径）。双 pane（含 harness pane 在场）时标题栏右簇 SHALL 退让——harness 开关钮隐藏（`⌘⇧A` 照走）；产品标识块已在最左，不再是退让对象；单 pane 且无 harness 时右簇全量在场、逐像素不变（chrome 只在空间紧张时退让）。
 
-旧 masthead SHALL 移除，其信息迁移：vault 名 → 侧栏头（切换器入口形态不变）；当前位置指示 → modeline 左段（toc 语义不变，只迁承载面）；当前文件路径 MUST NOT 在 modeline 呈现，modeline 也 MUST NOT 呈现「（未保存）」后缀或「无当前文件」之类的占位字样（change `slim-modeline-path-jan01`，Alex 2027-01-01：当前文件由活跃 pane 的选中态标签与文件树高亮表达，未保存只由标签上的 dirty 点表达，完整路径在标签的悬停提示里）——位置指示段是 modeline 左段唯一的内容，前面 MUST NOT 有分隔符；语法（文件类型）与编码 MUST NOT 再在 modeline 右侧呈现，总行数与图片读数仍由 modeline 右段承载（只读派生自**活跃 pane 的前台**编辑器状态，MUST NOT 为此引入全文档遍历或新状态源，ADR 0002 §6）；「vault 外 · 只读」后缀 MUST NOT 再在 modeline 右段呈现（标签的锁形图标与可访问名承担该标记，见 `multi-tabs` 的「vault 外只读标签的可见标记」）。modeline 右段 SHALL 保留 `.modeline-meta`（文本文档显示总行数、图片显示图片读数）、版本号退让段（窄窗）、栏宽入口、行号指示钮与主题指示钮，MUST NOT 再有语法 / 编码或语言指示钮。无打开文件（当前会话没有文件路径）时 `.modeline-meta` SHALL 为空，MUST NOT 显示行数读数（Alex 2026-12-19 裁决）。macOS 标题栏 SHALL 为 overlay 形态（traffic 灯保持原生绘制，标题文字隐藏，栏区可拖拽）。
+旧 masthead SHALL 移除，其信息迁移：vault 名 → 侧栏头（切换器入口形态不变）；当前位置指示 → modeline 左段（toc 语义不变，只迁承载面）；当前文件路径 MUST NOT 在 modeline 呈现，modeline 也 MUST NOT 呈现「（未保存）」后缀或「无当前文件」之类的占位字样（change `slim-modeline-path-jan01`，Alex 2027-01-01：当前文件由活跃 pane 的选中态标签与文件树高亮表达，未保存只由标签上的 dirty 点表达，完整路径在标签的悬停提示里）——位置指示段是 modeline 左段唯一的内容，前面 MUST NOT 有分隔符；语法（文件类型）与编码 MUST NOT 再在 modeline 右侧呈现，总行数与图片读数仍由 modeline 右段承载（只读派生自**活跃 pane 的前台**编辑器状态，MUST NOT 为此引入全文档遍历或新状态源，ADR 0002 §6）；「vault 外 · 只读」后缀 MUST NOT 再在 modeline 右段呈现（标签的锁形图标与可访问名承担该标记，见 `multi-tabs` 的「vault 外只读标签的可见标记」）。modeline 右段 SHALL 保留 `.modeline-meta`（文本文档显示总行数、图片显示图片读数）、版本号退让段（窄窗）、栏宽入口、行号指示钮与主题指示钮，MUST NOT 再有语法 / 编码或语言指示钮。前台文档有外部改动标记时，右段最前 SHALL 另有一段「N 处改动」（`.modeline-changes`，字色 `--accent`；见 `external-change-marks` 的「改动条与跳转」），无标记时该段 MUST NOT 出现。无打开文件（当前会话没有文件路径）时 `.modeline-meta` SHALL 为空，MUST NOT 显示行数读数（Alex 2026-12-19 裁决）。macOS 标题栏 SHALL 为 overlay 形态（traffic 灯保持原生绘制，标题文字隐藏，栏区可拖拽）。
 
 #### Scenario: 骨架几何与信息落位
 
@@ -208,6 +208,11 @@ SHALL 用不占盒尺寸的描边（`box-shadow` / `outline`）表达，MUST NOT
 - **WHEN** 用户在文件树里正在行内重命名某条目（或右键菜单开着）时按 ⌘B
 - **THEN** 该次重命名按取消处理（磁盘与树都不出现半截改动）、菜单关闭；焦点交还活跃文档 pane 的编辑器，
   随即键入的字符落在文档里而不是不可见元素上
+
+#### Scenario: 有改动标记时 modeline 右段最前显示处数
+
+- **WHEN** 前台文档被外部改动并留下 3 处改动标记
+- **THEN** modeline 右段最前出现「3 处改动」（`--accent` 字色），其后依次是 `.modeline-meta`、栏宽入口、行号指示钮与主题指示钮；modeline 左段仍只有位置指示段；点「看过了」后该段消失
 
 ### Requirement: chrome 表面与动效纪律
 

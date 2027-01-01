@@ -356,6 +356,63 @@
     {
       "origin": "generated",
       "review": "machine",
+      "id": "g.external-change-marks.keyless.document-change-next",
+      "capability": "external-change-marks",
+      "kind": "howto",
+      "prompt": "在 Lumir 里，「下一处改动」的默认快捷键是什么？请简短回答。",
+      "source": "src/keys.ts#KEYLESS_COMMAND_IDS:document.change-next",
+      "expect": {
+        "checks": [
+          {
+            "type": "any_regex",
+            "patterns": [
+              "没有|无(默认)?(快捷键|键位|绑定)|未(绑|设|分配)|不绑|没绑|默认不"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "origin": "generated",
+      "review": "machine",
+      "id": "g.external-change-marks.keyless.document-change-prev",
+      "capability": "external-change-marks",
+      "kind": "howto",
+      "prompt": "在 Lumir 里，「上一处改动」的默认快捷键是什么？请简短回答。",
+      "source": "src/keys.ts#KEYLESS_COMMAND_IDS:document.change-prev",
+      "expect": {
+        "checks": [
+          {
+            "type": "any_regex",
+            "patterns": [
+              "没有|无(默认)?(快捷键|键位|绑定)|未(绑|设|分配)|不绑|没绑|默认不"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "origin": "generated",
+      "review": "machine",
+      "id": "g.external-change-marks.keyless.document-changes-seen",
+      "capability": "external-change-marks",
+      "kind": "howto",
+      "prompt": "在 Lumir 里，「看过了（清除改动标记）」的默认快捷键是什么？请简短回答。",
+      "source": "src/keys.ts#KEYLESS_COMMAND_IDS:document.changes-seen",
+      "expect": {
+        "checks": [
+          {
+            "type": "any_regex",
+            "patterns": [
+              "没有|无(默认)?(快捷键|键位|绑定)|未(绑|设|分配)|不绑|没绑|默认不"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "origin": "generated",
+      "review": "machine",
       "id": "g.file-tree.key.view-toggle-sidebar",
       "capability": "file-tree",
       "kind": "howto",
