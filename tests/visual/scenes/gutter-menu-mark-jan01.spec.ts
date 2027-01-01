@@ -252,7 +252,10 @@ test("菜单开着时 ⌃Tab 切到另一标签，再 Esc 关菜单：两份文�
 
   await page.keyboard.press("Control+Tab");
   await expect(page.locator(".cm-content")).toContainText("const mark1");
-  // 菜单若随切标签已被动关闭，Esc 是空操作；没关的话 Esc 关它。两种情况都要求标记清干净。
+  // 钉死路径（评审 r2 P3-6）：切标签后菜单仍开着，随后的 Esc 关闭时菜单所属会话已在后台，
+  // 走的是 markGutterMenuTarget 的「后台会话只换代 state」分支。若以后 ⌃Tab 改成先关菜单，
+  // 这一句会红——那时要另写用例覆盖后台分支，而不是放宽这里。
+  await expect(menu(page), "切标签后菜单仍开着（本用例要测的是后台会话关闭路径）").toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
   expect((await facts(page, 3, 5)).markedLines, "切到的那份文档不带标记").toEqual([]);
