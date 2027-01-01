@@ -15,9 +15,10 @@
 //      成功结果与被丢弃轮、连续污染诊断件都不丢字段；
 //   8) 外来 helper 判别（2026-11-28）：late+survived 才排除（正常 2/3、晚到外部、app 退出后存活、
 //      真实晚建 helper、慢 runner 窗口），诊断字段齐全；早到但存活仍判污染、晚建但随 app 退出仍计数
-//      （不洗绿）；阈值/maxHelpers/contract 不变。
+//      （不洗绿）；阈值/maxHelpers/contract 不变（contract 后于 2027-01-01 随合同值改为 150，见 10）。
 //   9) phys_footprint 门禁口径（2027-01-01）：footprint 输出解析、逐 pid 求和、RSS 只作诊断、
 //      取不到读数（命令缺失 / 漏报 pid / 非零退出）判不可测且不回退 RSS、外来 helper 按 footprint 扣减。
+//  10) 合同值与门禁合一（2027-01-01）：结果的 contract 字段 = 150 = thresholds.json 的门禁阈值。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -30,6 +31,7 @@ import {
   buildContaminatedPayload,
   buildMeta,
   classifyForeignHelpers,
+  CONTRACT_MB,
   evaluateRound,
   excludeForeignHelpers,
   filterAliveIdentities,
@@ -771,12 +773,14 @@ test("生产接线 assessRound：慢 runner（ready 8s ⇒ 窗口 9s）不误伤
   assert.equal(round.contaminated, false);
 });
 
-test("结果与阈值口径：maxHelpers=3、resident-memory 150MB（footprint）/absolute/max、contract 200", () => {
+test("结果与阈值口径：maxHelpers=3、resident-memory 150MB（footprint）/absolute/max、contract 150 与门禁阈值同数", () => {
   assert.equal(MAX_HELPERS, 3);
   assert.equal(SURVIVAL_GRACE_MS, 5_000);
   const thresholds = JSON.parse(readFileSync(path.resolve(here, "../../tests/perf/thresholds.json"), "utf8"));
   const mem = thresholds.metrics["resident-memory"];
   assert.equal(mem.threshold, 150);
+  assert.equal(CONTRACT_MB, 150);
+  assert.equal(CONTRACT_MB, mem.threshold);
   assert.match(mem._comment, /phys_footprint/);
   assert.equal(mem.mode, "absolute");
   assert.equal(mem.gate, "max");
@@ -1055,4 +1059,3 @@ test("meta 标注门禁口径 phys_footprint，并带 RSS 诊断序列", () => {
   assert.ok(meta.attributed.every((p) => typeof p.footprintBytes === "number" && typeof p.rssKB === "number"));
   assert.equal(meta.helperRssBySample[0][0].footprintBytes, 83707296);
 });
-

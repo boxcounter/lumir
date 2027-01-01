@@ -19,7 +19,7 @@ Lumir：本地文本工作台，当前阶段定位为 Emacs keybinding PKM（ADR
 
 ## 关键约束（起草制品时不得违背）
 
-- 性能合同（ADR 0002 第 6 条）：冷启动 <300ms、keypress-to-paint <16ms、打开 1MB Markdown <100ms、常驻内存 <200MB。任何 spec 不得隐含突破这些阈值的行为。
+- 性能合同（ADR 0002 第 6 条）：冷启动 <300ms、keypress-to-paint <16ms、打开 1MB Markdown <100ms、常驻内存 phys_footprint 合计 <150MB（常驻内存一项 2027-01-01 经 ADR 0019 由 <200MB 改定）。任何 spec 不得隐含突破这些阈值的行为。
 - Lumir 永不改写源文件格式（ADR 0003 第 3 条铁律）。
 - 非目标（ADR 0001 第 3 条）：IDE 能力、团队实时协同、移动端、插件市场。
 - 配置即数据，带 schema 校验（ADR 0002 第 5 条）。

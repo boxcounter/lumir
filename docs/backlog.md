@@ -49,7 +49,7 @@
 - **`vault-open-ignore-set` 未完成项**（M327）：7.2 / 9.3①②⑤ 真机反向验证、10.4 visual 门禁、8.3 残余档复采；下一动作：并成一个小验收 mission。
 - **UX 重做批（攒批）**：demo 探针栏去留、宽表横向溢出裁切是否预期、Emacs 档 3 与全产品键位、会话名钮可发现性；下一动作：随 UX 重做会话一起做。
 - **dogfood 性能专项（攒批）**：`open-1mb-file` 端点仍是占位口径、vault 打开 / 切换仍同步；下一动作：专项立项时拍板。（内存一项已由 change `trim-resident-memory-jan01` 处理，见下条。）
-- **常驻内存：合同值待定**（门禁口径已由 change `resident-memory-footprint-jan01` 改为 phys_footprint 合计、阈值 150MB；拆账见 `docs/specs/perf-measurement.md` §4「2026-12-31 拆账结论」）：剩一件归 Alex——ADR 0002 的 200MB 合同值怎么定（9-05 的 110MB 校准值是空白页读数，不可作基线）。另有可省项候选：代码大纲的 8 个 lezer 解析器懒加载（footprint 约 −6MB）、代码块着色 legacy-modes 懒加载（约 −3MB）。下一动作：Alex 裁决合同值。
+- **常驻内存可省项候选**（合同值已由 ADR 0019 裁为 phys_footprint 合计 <150MB，与门禁同数；拆账见 `docs/specs/perf-measurement.md` §4「2026-12-31 拆账结论」）：代码大纲的 8 个 lezer 解析器懒加载（footprint 约 −6MB）、代码块着色 legacy-modes 懒加载（约 −3MB）。出口：本机读数逼近 150MB 或做内存专项时立项。
 - **输入法组合结束后的分片耗时是否迁入性能测量**（Alex 2026-12-11 裁决暂缓）：`tests/visual/scenes/editing-oracle.spec.ts` 现要求本地解析分片扣除 dispatch 后最大耗时 <30ms，整链 dispatch 至多一次；旧整回调 60ms 不再适用。出口：负载复核后仍持续误报，或需在 CI 执行墙钟预算时再议。
 - `#fix` **输入来源追踪的修饰键清单不含 CapsLock / Fn / AltGraph**（unify-selection-focus-style-dec16 评审 r2 P3-a，low）→ 下一动作：给 `src/input-source.ts` 的修饰键集合补 CapsLock / Fn / AltGraph（先确认各键的 `event.key` 形态并补单测）；现状是 macOS WKWebView 上单按它们会把 `data-input-source` 切成 keyboard，只让已持焦按钮显 1px 框。
 - `#hygiene` **非交互持焦容器缺指针来源的独立视觉断言** → 下一动作：在 `tests/visual/scenes/selection-focus-style-dec16.spec.ts` 补指针来源下 `[tabindex]` 非交互容器无默认焦点框的断言；对照 `src/style.css` 的 `data-input-source="pointer"` 规则。

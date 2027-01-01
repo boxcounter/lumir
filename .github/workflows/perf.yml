@@ -107,7 +107,7 @@ jobs:
         # 与 tests/perf/thresholds.json 的 resident-memory._comment。本步骤没有 continue-on-error：runner 上
         # 取不到 footprint 时 memory.mjs 以 reason=unmeasurable 退出码 1，本步骤红、perf job 失败。
         # 历史（RSS 口径，已停用）：M174 把 RSS 门禁阈值 200→250MB。
-        # ADR 0002 §6 合同值 200MB 不动；artifact 的 contract 字段仍记 200，门禁阈值见 thresholds.json / gate-status.json。
+        # 合同值与门禁合一：ADR 0002 §6（常驻内存一项经 ADR 0019 改为 phys_footprint 合计 <150MB）；artifact 的 contract 字段记 150，门禁阈值见 thresholds.json / gate-status.json。
         run: node scripts/perf/memory.mjs
 
       - name: 阈值比较（enforce：超阈/相对回归超容忍线/结果缺失即红；判据落盘 .local/perf/gate-status.json）
