@@ -368,7 +368,7 @@ node scripts/acceptance/stage-test-build.mjs --from "$PWD"   # .app 档；裸二
 LUMIR_ACCEPTANCE_BUNDLE="<主仓>/.local/acceptance/test-build/Lumir.app" node scripts/acceptance/run.mjs 170 171 213
 ```
 
-`stage-test-build.mjs` 依次核：产物包标识是验收标识且不是产品标识；构建指纹与 `build-bundle.mjs` 写下的记录一致；把产物拷进固定位置下的临时目录（`ditto`）并重算指纹。全部通过后才动固定位置：`lsregister -u` 撤销旧位置的登记，原子替换 `Lumir.app`，`lsregister -f` 登记新位置，写 `Lumir.app.fingerprint.json`（来源、提交、指纹、拷入时间）。任一步不合格退出码 2，固定位置里原有的副本、记录与系统登记原样不动。`--kind dev` 同样先校验后替换，写 `lumir.fingerprint.json`；两份记录互不覆盖。产物不在缺省 target dir 时用 `--app <…/Lumir.app>` / `--bin <…/lumir>` 直接指定。
+`stage-test-build.mjs` 依次核：产物包标识是验收标识且不是产品标识；构建指纹与 `build-bundle.mjs` 写下的记录一致；把产物拷进固定位置下的临时目录（`ditto`）并重算指纹。全部通过后才动固定位置：`lsregister -u` 撤销旧位置的登记，替换 `Lumir.app`（先校验、后替换，失败回滚），`lsregister -f` 登记新位置，写 `Lumir.app.fingerprint.json`（来源、提交、指纹、拷入时间）。任一步不合格退出码 2，固定位置里原有的副本、记录与系统登记原样不动。`--kind dev` 同样先校验后替换，写 `lumir.fingerprint.json`；两份记录互不覆盖。产物不在缺省 target dir 时用 `--app <…/Lumir.app>` / `--bin <…/lumir>` 直接指定。
 指纹 = sha256(主程序) + sha256(`Contents/` 逐项清单：Info.plist、MacOS 下全部文件、Frameworks（含软链指向）、Resources；只排除 `_CodeSignature`)，不用签名（ad-hoc 签名每次都变）。
 套件从固定位置起 `.app` 时，`launchApp` 在身份门之后再算一次指纹，与 `Lumir.app.fingerprint.json` 比对，不一致拒绝启动（`InfraError`，退出码 2）；固定位置以外的 `.app` 不受此闸管辖。
 风险：授权若按包标识记（当前 harness 的方式见其附录），同标识的任何副本都算已批——所以该标识只给测试版用；指纹只防「拷错了 / 之后被替换」，不防恶意构建。dev 档的二进制不能带 `acceptance-bundle` feature（在 `.app` 外会以退出码 78 拒绝启动）。

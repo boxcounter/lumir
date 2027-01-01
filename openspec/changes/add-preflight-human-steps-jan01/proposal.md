@@ -39,13 +39,14 @@ DSH 专有细节（读哪个文件、身份公式、分组规则）只写进 `do
 - **指纹范围**：原型写「主程序 + 嵌入 dist 清单」。实现是「主程序 + `Contents/` 下逐项清单」（Info.plist、MacOS 下全部文件、Frameworks 含软链指向、Resources；只排除 `_CodeSignature`）；裸二进制只有它本身。理由：前端 dist 编译期嵌进主程序，主程序哈希已覆盖；其余文件替换也应判不一致。
 - **指纹记录按目标分文件**：原型写一份 `fingerprint.json`。实现写 `Lumir.app.fingerprint.json` 与 `lumir.fingerprint.json` 两份；`build-bundle.mjs` 在构建产物旁写同名记录。理由：两种测试版共用一份记录时，拷入开发版会让打包测试版起不来。
 - **开发版拷到固定位置**：原型目录图里有 `test-build/lumir`，但 AGENTS.md 那句写的是「开发版只从主仓已批路径起」。实现提供 `--kind dev` 把裸二进制拷到 `test-build/lumir`，作为可选路径；AGENTS.md 那句保持原型原文（主仓已批路径），套件的 dev flavour 启动路径不变。
-- **拷入先校验后替换**：原型写「撤销旧登记 → 拷入 → 登记新位置」。实现先拷进固定位置下的临时目录并校验指纹，全部通过后才撤旧登记、原子替换、登记新位置、写记录；任一步失败，固定位置与系统登记原样不动。
+- **拷入先校验后替换**：原型写「撤销旧登记 → 拷入 → 登记新位置」。实现先拷进固定位置下的临时目录并校验指纹，全部通过后才撤旧登记、替换、登记新位置、写记录（先校验、后替换，失败回滚）；任一步失败，固定位置与系统登记原样不动。
 - **固定位置在主仓**：`.local/acceptance/test-build/` 取主仓根（git common dir 的父目录），在 worktree 里跑也落主仓，worktree 清掉后固定身份仍在。原型没说落在哪个仓。
 - **指纹判据单独成文件** `scripts/acceptance/lib/test-build.mjs`：`app.mjs` 要用它，而 `stage-test-build.mjs` 引用了 `app.mjs`，放进 stage 脚本会循环引用。
 - **stage 多两个参数** `--app` / `--bin`：产物不在缺省 target dir 时直接指定。
-- **AGENTS.md 那句**：照原型 3c 原文，只把「DSH 按包标识记、不核签名」换成「当前 harness 的授权方式见其附录」（主干不出现 harness 专有名词，也不把某个 harness 的记账方式写成通用事实）。
+- **AGENTS.md 那句**：照原型 3c 原文，改了一处：括号里的「DSH 按包标识记、不核签名」整句换成「当前 harness 的授权方式见其附录」，附 `docs/process/harness/` 链接。这不只是去掉专有名词：「按包标识记、不核签名」这条事实也一并挪进 DSH 附录，因为它是某个 harness 的记账方式，不是通用事实。句末照原型 3c 之后的撤销说明补一句「撤销：在当前 harness 的授权设置里撤掉该身份的总是允许」（原型写的是 DSH 设置，同样换成中性说法）。
 - **勾了别的 change 的任务**：`trim-resident-memory-jan01` 的 5.3（真机：公式文档渲染、首启面观感）已于 2027-01-01 真机 PASS（证据主仓 `.local/acceptance/2027-01-01-trim-resident-memory/status.txt`），本 change 把它勾上并补「人工步骤」段。勾上后它的任务全部完成，现有归档队列门禁要求它在 `docs/backlog.md` 有一条跟踪条目，因此同批加了「归档跟踪队列」一节一行。原型只写了「补段」。
 - **存储校验**：除原型列的缺文件 / 坏 JSON / 两份文件 / 版本不对外，还按 DSH schema 的三条附加约束判「未知」：记录里的 id 与所在键不一致、同一记录既总是允许又总是拒绝、`migrated` 不是布尔值。
+
 ## Non-goals
 
 - 不替人批准、不发起授权申请；预检只读。

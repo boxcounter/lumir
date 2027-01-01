@@ -15,7 +15,7 @@
 // app 档五步：
 //   1 读产物 Info.plist：包标识必须是 com.lumir.app.acceptance；2 且不是产品标识；
 //   3 算构建指纹，与 build-bundle.mjs 写下的记录比对，不一致拒绝；
-//   4 先拷进固定位置下的临时目录并校验指纹，通过后才撤销旧登记（lsregister -u）、原子替换、登记新位置（lsregister -f）；
+//   4 先拷进固定位置下的临时目录并校验指纹，通过后才撤销旧登记（lsregister -u）、替换（先校验、后替换，失败回滚）、登记新位置（lsregister -f）；
 //   5 写 Lumir.app.fingerprint.json（来源、提交、指纹、拷入时间）。任一步不合格，固定位置原样不动。
 // dev 档：同样先临时目录校验，再替换 <固定位置>/lumir 并写 lumir.fingerprint.json。两份记录互不覆盖。注意 dev 档的二进制不带 acceptance-bundle
 // feature 才能在 .app 外启动（带了会以退出码 78 拒绝，见 README「实例 flavour」）。
@@ -63,7 +63,7 @@ export const systemOps = {
   now: () => new Date().toISOString(),
 };
 
-/** 把 tmp 原子换到 dst：旧的先改名挪开，新的 rename 进位置，成功后删旧的；rename 失败就把旧的放回去。 */
+/** 把 tmp 换到 dst（先校验、后替换，失败回滚）：旧的先改名挪开，新的 rename 进位置，成功后删旧的；rename 失败就把旧的放回去。 */
 function swapIn(tmp, dst) {
   const old = `${dst}.old-${process.pid}-${Date.now()}`;
   const had = existsSync(dst);
@@ -78,7 +78,7 @@ function swapIn(tmp, dst) {
 }
 
 /**
- * 执行拷入：先在固定位置下的临时目录里拷好、校验指纹，全部通过后才原子替换目标与它的记录。
+ * 执行拷入：先在固定位置下的临时目录里拷好、校验指纹，全部通过后才替换目标与它的记录（先校验、后替换，失败回滚）。
  * 任何一步不合格抛 InfraError，此时固定位置里原有的目标与记录原样不动（临时目录随之删除）。
  * app 与 dev 各写各的记录（`Lumir.app.fingerprint.json` / `lumir.fingerprint.json`），互不覆盖。
  * @param {{ from: string, kind?: "app" | "dev", app?: string, bin?: string, stage?: string, ops?: typeof systemOps }} o
