@@ -113,6 +113,10 @@ test("触发负例：标准 Link / Image 与未闭合 label / alt，Enter 不得
     "![alt [[alp](image.png) tail",
     "[see [[alp]",
     "![alt [[alp]",
+    // 上面六个都先被 insideUnclosedLabel 的字符串扫描拦下，走不到 Link 节点判据（评审 r1 P3-1）。
+    // 下面两个的 `[[` 在 URL 里：label 已闭合，只有 insideStandardLink 认得出它在 Link 节点内。
+    "[x](https://e.invalid/[[alp)",
+    "[x](<[[alp>)",
   ];
   for (const doc of docs) {
     const head = doc.indexOf("alp") + 3;
