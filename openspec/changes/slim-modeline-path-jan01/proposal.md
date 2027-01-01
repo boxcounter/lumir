@@ -45,8 +45,8 @@ modeline 左段原是「文件路径（+「（未保存）」后缀）› 当前
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 待提交 |
+| implemented | 是（分支 feat/modeline-slim-jan01，待合并） | 实现提交「feat(modeline): 左段只留大纲指示段」与两次基线提交，见分支 git log |
 | released | 否 | 本批不打包 |
-| machine PASS | 否 | 待 gate visual |
+| machine PASS | 部分 | 整档 `scripts/gate.sh visual`（HEAD e2154ea3）：`GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，退出码 1；唯一红项 visual-regression 是 master 上已过期的 9 张整页基线，追加更新后只重跑那两个 spec：`66 passed`、`5 skipped`，退出码 0；零容差复核同读数。合并树整档由编排方统一跑。日志 `.local/missions/jan01/modeline-slim/` |
 | native PASS | 否 | 待 lead 合并后统一真机跑批 |
 | archived | 否 | 待归档 |
