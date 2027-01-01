@@ -50,12 +50,24 @@ Alex 2027-01-01 对齐会话逐条确认本批事项后说：「开工，全部�
 - 测试：新增 `tests/visual/scenes/titlebar-slot-align-jan01.spec.ts`（chromium + webkit DPR 2）；新增真机验收场景 1355（截图证据）。
 - 视觉：默认比例 + 侧栏展开时两槽几何与修前逐像素相同，既有基线不应变化；只有拖过分隔条或侧栏收起的画面会变（harness 段回到分隔条处）。修前 / 修后对照图（左栏收起、分隔条 0.72，light / dark）在 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-tab-align/`，Alex 2027-01-01 13:00 过目：「两组截图都可以」。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」「失败与 finding 归类」「证据可复核性」。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 待合并 |
+| implemented | 是 | 合并提交 `aec48fab`（分支 `fix/harness-tab-align-jan01` @ `d403e5db`） |
 | released | 否 | 本批不打包 |
-| machine PASS | 是 | 3f97914a：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/tab-align/gate-visual.log` |
-| native PASS | 否 | 场景 1355 待 lead 合并后统一跑 |
-| archived | 否 | 待归档 |
+| machine PASS | 是（含一项环境类放行） | 合并树整档 `scripts/gate.sh visual`：`94af53f3`（本批第一批合入后的集成树）上 `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/visual-r2.log`；最终合并树 `5ac21f72`（第二批合入后）上 `GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，退出码 1，唯一红项是 `tests/visual/scenes/lists.spec.ts`「100k密集项完整回调预算与最终标记」30.0s 超时（不属本批改动面），负载降到 1 分钟 < 4 后单跑 3 次全过（29.1s / 28.5s / 29.1s），编排方按**环境 INVALID（负载敏感）**放行，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/SUMMARY.md`、`visual-r3.log`、`100k-reruns.log`（同目录）；同树 `gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0（`m8-quick.log`）。该用例已按 Alex 2027-01-01 22:35「挪到性能档」另行处理。分支提交 `3f97914a` 上的 `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/tab-align/gate-visual.log`）是 r1 返修与 rebase 前的读数，之后 `src/main.ts` 改过，**不作最终证据** |
+| native PASS | 是 | 打包测试版 `com.lumir.app.acceptance`（构建自 master `8d01e289`，`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/test-build/Lumir.app.fingerprint.json` 的 `commit` 字段；2027-01-01 21:37–22:25 跑批）；逐个读过 `status.txt`：1355 PASS（大窗口三态截图在该目录 `shots/`）；同时触及的 14、79、79@bg 也为 PASS；目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-jan01/<场景 id>/status.txt`，汇总 `summary.md` / `results.json` |
+| archived | 是 | 见下「归档后」 |
+
+**归档前（五要件）**
+
+1. 方案已批准：Alex 2027-01-01 对齐会话裁决表 B 项，原话「开工，全部都可以安排了」（见上文节点 1；`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/brief.md`）。已复现，按缺陷修，不改产品设定。修前 / 修后截图 Alex 13:00「两组截图都可以」（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-tab-align/index.md`「Alex 裁决」段）。
+2. 独立评审：r2（tip `b8e9f78b`）verdict nits，合并建议 hold，条件为整档 visual 全绿（已由集成树读数满足，见上表）（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-tab-align/review-r2.md`）；r2 之后分支多一个提交 `d403e5db`（delta multi-tabs 改一句，即 r2 P3-1 的建议文字），r3 增量复审 `b8e9f78b..d403e5db` verdict **clean**、合并建议 **merge**，**评审 tip `d403e5db`** = 合并的分支 tip（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-tab-align/review-r3.md`）。
+3. tasks：全部勾选。
+4. 门禁与真机：见上表。反向必红读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/tab-align/revred-*.log`（均退出码 1，恢复后主包哈希回到变异前）。远端 CI（2027-01-01 22:3x 用 `gh run list --branch master` 现读）：`d901329d` 的 rust / docs-check / visual / perf 四条均 `completed success`；`8402fbeb` 的 docs-check / visual / perf 均 `success`（未改 rust.yml 路径，rust 不适用）；`8d01e289` 四条均 `success`（如 [rust](https://github.com/boxcounter/lumir/actions/runs/53146497068)、[docs-check](https://github.com/boxcounter/lumir/actions/runs/53146497191)）。
+5. 规格对账：归档前（分支 `chore/archive-jan01-batch`）`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`docs/backlog.md` 归档跟踪队列恰一条本 change 条目。读数见下「归档后」前的提交说明与批次报告。有序链位置：ui-design-system「应用骨架布局」链的第二环，前一环 `slim-modeline-path-jan01` 已归档（`e2bcd865`，`--archived` PASS），本 delta 以 slim 的块为底重抄，归档前逐行核对 slim 的增改行全部在场；后一环是 `add-external-change-marks-jan01`（不在本批归档范围）。multi-tabs「标签栏的显示与形态」只有本 change 改。
+
+机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。

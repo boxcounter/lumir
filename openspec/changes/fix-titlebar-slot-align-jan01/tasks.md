@@ -26,8 +26,8 @@
 ## 5. 验证
 
 - [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`：36 passed, 0 failed
-- [x] 5.2 `scripts/gate.sh visual`（提交 3f97914a）：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0（`gate-visual.log`）；既有基线零更新
-- [ ] 5.3 真机：场景 1355（lead 合并后统一跑）
+- [x] 5.2 `scripts/gate.sh visual`：最终证据取集成树——`94af53f3` 上 `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/visual-r2.log`）；最终合并树 `5ac21f72` 上 `GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）` 退出码 1，唯一红为 100k 列表用例，按环境类放行（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/SUMMARY.md`）。分支提交 `3f97914a` 上的 19/19（`gate-visual.log`）是 r1 返修与 rebase 前的读数，不作最终证据。既有基线零更新
+- [x] 5.3 真机：场景 1355 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-jan01/1355-titlebar-slot-align/status.txt`）
 
 ## 人工步骤
 
