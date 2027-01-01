@@ -16,6 +16,8 @@
 //   8) 外来 helper 判别（2026-11-28）：late+survived 才排除（正常 2/3、晚到外部、app 退出后存活、
 //      真实晚建 helper、慢 runner 窗口），诊断字段齐全；早到但存活仍判污染、晚建但随 app 退出仍计数
 //      （不洗绿）；阈值/maxHelpers/contract 不变。
+//   9) phys_footprint 门禁口径（2027-01-01）：footprint 输出解析、逐 pid 求和、RSS 只作诊断、
+//      取不到读数（命令缺失 / 漏报 pid / 非零退出）判不可测且不回退 RSS、外来 helper 按 footprint 扣减。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -23,6 +25,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   assessRound,
+  attachFootprint,
   attribute,
   buildContaminatedPayload,
   buildMeta,
@@ -33,12 +36,15 @@ import {
   mergeProcessDetails,
   nextStep,
   parseLstartEpochMs,
+  parseFootprintOutput,
   parseProcTable,
+  readFootprints,
   resolveRun,
   sampleInvalidReasons,
   summarizeAttempt,
   waitForPidsGone,
   CONTAMINATION_REASON,
+  GATE_METRIC,
   UNMEASURABLE_REASON,
   EARLY_WINDOW_MS,
   MAX_ATTEMPTS,
@@ -765,12 +771,13 @@ test("生产接线 assessRound：慢 runner（ready 8s ⇒ 窗口 9s）不误伤
   assert.equal(round.contaminated, false);
 });
 
-test("结果与阈值口径不变：maxHelpers=3、resident-memory 250MB/absolute/max、contract 200", () => {
+test("结果与阈值口径：maxHelpers=3、resident-memory 150MB（footprint）/absolute/max、contract 200", () => {
   assert.equal(MAX_HELPERS, 3);
   assert.equal(SURVIVAL_GRACE_MS, 5_000);
   const thresholds = JSON.parse(readFileSync(path.resolve(here, "../../tests/perf/thresholds.json"), "utf8"));
   const mem = thresholds.metrics["resident-memory"];
-  assert.equal(mem.threshold, 250);
+  assert.equal(mem.threshold, 150);
+  assert.match(mem._comment, /phys_footprint/);
   assert.equal(mem.mode, "absolute");
   assert.equal(mem.gate, "max");
   const meta = buildMeta({
@@ -867,3 +874,182 @@ test("不可测读数（0 / 主进程未归因 / 空样本）一律判污染，�
   assert.equal(buildContaminatedPayload({ metric: "resident-memory", attempts: [], reason: UNMEASURABLE_REASON }).status, UNMEASURABLE_REASON);
   assert.equal(buildContaminatedPayload({ metric: "resident-memory", attempts: [], reason: CONTAMINATION_REASON }).status, "contaminated");
 });
+
+// --- phys_footprint 门禁口径（2027-01-01，change resident-memory-footprint-jan01） ---
+
+// 本机 `footprint -f bytes --noCategories -p A -p B ...` 实际输出形状（pid 与读数为合成值）。
+const FOOTPRINT_STDOUT = [
+  "======================================================================",
+  "com.apple.WebKit.WebContent [4101]: 64-bit    Footprint: 83707296 B (16384 bytes per page)",
+  "======================================================================",
+  "",
+  "Auxiliary data:",
+  "    phys_footprint: 83707296 B",
+  "    phys_footprint_peak: 275940624 B",
+  "",
+  "======================================================================",
+  "lumir [4100]: 64-bit    Footprint: 41943040 B (16384 bytes per page)",
+  "======================================================================",
+  "",
+  "Auxiliary data:",
+  "    phys_footprint: 41943040 B",
+  "    phys_footprint_peak: 52428800 B",
+  "",
+  "======================================================================",
+  "Some [odd] App [4102]: 64-bit    Footprint: 1622400 B (16384 bytes per page)",
+  "======================================================================",
+  "",
+  "======================================================================",
+  "Summary Footprint: 127272736 B",
+  "======================================================================",
+  "",
+].join("\n");
+
+test("parseFootprintOutput：逐进程段头取 Footprint，Summary 行与 auxiliary 行不计入", () => {
+  const byPid = parseFootprintOutput(FOOTPRINT_STDOUT);
+  assert.deepEqual([...byPid.entries()].sort((a, b) => a[0] - b[0]), [
+    [4100, 41943040],
+    [4101, 83707296],
+    [4102, 1622400],
+  ]);
+  // formatted 单位也能换算（-f 忘了带 bytes 时不至于差 1024 倍）
+  const formatted = parseFootprintOutput("lumir [7]: 64-bit    Footprint: 12 MB (16384 bytes per page)\nx [8]: 64-bit    Footprint: 512 KB (16384 bytes per page)");
+  assert.equal(formatted.get(7), 12 * 1048576);
+  assert.equal(formatted.get(8), 512 * 1024);
+  // 垃圾 / 空输出 / 只有 Summary ⇒ 空表（由调用方判不可测）
+  for (const bad of ["", "garbage", "Summary Footprint: 100 B", null, undefined]) {
+    assert.equal(parseFootprintOutput(bad).size, 0, `应为空：${JSON.stringify(bad)}`);
+  }
+});
+
+const fpAppRow = { pid: 4100, ppid: 1, rssKB: 120 * 1024, lstart: "Fri Jan  1 09:00:00 2027", comm: "/repo/src-tauri/target/release/lumir" };
+const fpWebRow = { pid: 4101, ppid: 1, rssKB: 110 * 1024, lstart: "Fri Jan  1 09:00:01 2027", comm: "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent" };
+
+test("attachFootprint：门禁值 = 被归因进程 footprint 合计；RSS 合计另存为诊断", () => {
+  const attribution = attribute([fpAppRow, fpWebRow], 4100, new Set());
+  const sample = attachFootprint(attribution, parseFootprintOutput(FOOTPRINT_STDOUT));
+  // 4102 不在被归因集合里：即使 footprint 报了它也不进合计
+  assert.equal(sample.mb, (41943040 + 83707296) / 1048576);
+  assert.equal(sample.rssMb, (120 + 110));
+  assert.notEqual(sample.mb, sample.rssMb);
+  assert.deepEqual(sample.footprintMissingPids, []);
+  assert.deepEqual(sample.helperFootprintBytes, { 4101: 83707296 });
+  assert.deepEqual(sample.processes.map((p) => [p.pid, p.rssKB, p.footprintBytes]), [
+    [4100, 120 * 1024, 41943040],
+    [4101, 110 * 1024, 83707296],
+  ]);
+  assert.deepEqual(sampleInvalidReasons(sample, 4100), []);
+});
+
+test("取不到 footprint 读数 ⇒ footprint-unavailable，合计不拿 RSS 补缺", () => {
+  const attribution = attribute([fpAppRow, fpWebRow], 4100, new Set());
+  const partial = attachFootprint(attribution, new Map([[4100, 41943040]])); // 4101 漏报
+  assert.deepEqual(partial.footprintMissingPids, [4101]);
+  assert.equal(partial.mb, 41943040 / 1048576, "缺失进程按 0 计、不回退 RSS（110MB）");
+  assert.equal(partial.processes.find((p) => p.pid === 4101).footprintBytes, null);
+  assert.deepEqual(sampleInvalidReasons(partial, 4100), [
+    { kind: "footprint-unavailable", detail: { pids: [4101] } },
+  ]);
+  // footprint 命令整体不可用 ⇒ 空表 ⇒ 全部缺失
+  const none = attachFootprint(attribution, new Map());
+  assert.deepEqual(none.footprintMissingPids, [4100, 4101]);
+  const kinds = sampleInvalidReasons(none, 4100).map((r) => r.kind);
+  assert.deepEqual(kinds, ["zero-reading", "footprint-unavailable"]);
+});
+
+test("assessRound + resolveRun：footprint 缺读数的轮整轮丢弃，连续两轮报 unmeasurable", () => {
+  const attribution = attribute([fpAppRow, fpWebRow], 4100, new Set());
+  const good = attachFootprint(attribution, parseFootprintOutput(FOOTPRINT_STDOUT));
+  const bad = attachFootprint(attribution, new Map([[4100, 41943040]]));
+  const round = (samples) =>
+    assessRound({
+      attempt: 1,
+      samples,
+      unionHelpers: [fpWebRow],
+      appStartMs: parseLstartEpochMs(fpAppRow.lstart),
+      readyElapsedMs: 500,
+      survivors: [],
+      staleHelperPids: [],
+      appPid: 4100,
+    });
+  const clean = round([good, good, good]);
+  assert.equal(clean.contaminated, false);
+  assert.deepEqual(clean.samples.map((s) => s.mb), [good.mb, good.mb, good.mb]);
+  assert.deepEqual(clean.rssSamples, [230, 230, 230]);
+  // 只有第 2 个样本缺读数：整轮也不可用
+  const dirty = round([good, bad, good]);
+  assert.equal(dirty.contaminated, true);
+  assert.deepEqual(dirty.reasons.map((r) => [r.sample, r.kind]), [[2, "footprint-unavailable"]]);
+  assert.equal(isUnmeasurableKind(dirty.reasons), true);
+  const resolved = resolveRun([dirty, { ...dirty, attempt: 2 }]);
+  assert.equal(resolved.status, UNMEASURABLE_REASON);
+  assert.deepEqual(resolved.samples, []);
+  // 首轮缺读数、重测干净 ⇒ 只采信干净轮的 footprint 读数
+  const recovered = resolveRun([dirty, { ...clean, attempt: 2 }]);
+  assert.equal(recovered.status, "ok");
+  assert.deepEqual(recovered.samples, [good.mb, good.mb, good.mb]);
+});
+
+function isUnmeasurableKind(reasons) {
+  return reasons.length > 0 && reasons.every((r) => r.kind === "footprint-unavailable");
+}
+
+test("readFootprints：一次调用带全部 pid；命令缺失 / 非零退出只采信解析到的读数", async () => {
+  const calls = [];
+  const ok = await readFootprints([4100, 4101], async (cmd, args) => {
+    calls.push([cmd, args]);
+    return { stdout: FOOTPRINT_STDOUT };
+  });
+  assert.deepEqual(calls, [["footprint", ["-f", "bytes", "--noCategories", "-p", "4100", "-p", "4101"]]]);
+  assert.equal(ok.error, null);
+  assert.equal(ok.byPid.get(4100), 41943040);
+  // 命令不存在（ENOENT）⇒ 空表 + error
+  const missing = await readFootprints([4100], async () => {
+    throw Object.assign(new Error("spawn footprint ENOENT"), { code: "ENOENT" });
+  });
+  assert.equal(missing.byPid.size, 0);
+  assert.match(missing.error, /ENOENT/);
+  // 非零退出但 stdout 里有部分读数 ⇒ 只留解析到的
+  const partial = await readFootprints([4100, 4101], async () => {
+    throw Object.assign(new Error("Command failed"), { stdout: "lumir [4100]: 64-bit    Footprint: 100 B (16384 bytes per page)" });
+  });
+  assert.deepEqual([...partial.byPid.keys()], [4100]);
+  // 空 pid 列表不调用命令
+  const empty = await readFootprints([], async () => { throw new Error("不应调用"); });
+  assert.equal(empty.byPid.size, 0);
+});
+
+test("excludeForeignHelpers：footprint 样本按 footprint 扣门禁值、按 RSS 扣诊断值", () => {
+  const sample = {
+    mb: 200,
+    rssMb: 300,
+    helperPids: [4101, 4105],
+    helperRssKB: { 4101: 110 * 1024, 4105: 40 * 1024 },
+    helperFootprintBytes: { 4101: 80 * 1048576, 4105: 25 * 1048576 },
+    processes: [{ pid: 4101, lstart: "a" }, { pid: 4105, lstart: "late" }],
+  };
+  const adjusted = excludeForeignHelpers(sample, [{ pid: 4105, lstart: "late" }]);
+  assert.equal(adjusted.mb, 200 - 25);
+  assert.equal(adjusted.rssMb, 300 - 40);
+  assert.deepEqual(adjusted.helperPids, [4101]);
+});
+
+test("meta 标注门禁口径 phys_footprint，并带 RSS 诊断序列", () => {
+  assert.equal(GATE_METRIC, "phys_footprint");
+  const attribution = attribute([fpAppRow, fpWebRow], 4100, new Set());
+  const good = attachFootprint(attribution, parseFootprintOutput(FOOTPRINT_STDOUT));
+  const round = assessRound({ attempt: 1, samples: [good], unionHelpers: [fpWebRow], appStartMs: parseLstartEpochMs(fpAppRow.lstart), appPid: 4100 });
+  const meta = buildMeta({
+    attempts: [{ ...round, helperPidsAtExit: [], leftoverHelperPids: [], attributedPids: [4100, 4101], attributed: good.processes, excludedBaselineWebKit: [] }],
+    acceptedAttempt: 1,
+    panes: 0,
+    xdgConfigHome: "/tmp/xdg",
+    home: "/tmp/home",
+  });
+  assert.equal(meta.gateMetric, "phys_footprint");
+  assert.deepEqual(meta.rssSamples, [230]);
+  assert.match(meta.note, /phys_footprint/);
+  assert.ok(meta.attributed.every((p) => typeof p.footprintBytes === "number" && typeof p.rssKB === "number"));
+  assert.equal(meta.helperRssBySample[0][0].footprintBytes, 83707296);
+});
+

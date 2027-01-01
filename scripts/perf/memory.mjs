@@ -1,4 +1,7 @@
-// 常驻内存测量（spec §4）：ready 后 idle 10s，每 2s 采样一次 RSS 合计，共 5 个样本。
+// 常驻内存测量（spec §4）：ready 后 idle 10s，每 2s 采样一次，共 5 个样本。
+// 门禁样本值（2027-01-01 口径修订）：被归因进程的 phys_footprint 合计（`footprint -f bytes` 一次取多 pid）。
+// RSS 合计照常计算，只落 meta（rssSamples、逐进程 rssKB），不参与门禁；任一被归因进程取不到
+// footprint 读数 ⇒ 该样本不可测（footprint-unavailable），与 0 读数同路径整轮丢弃，不回退 RSS。
 // 本地与 CI 缺省均使用每次运行独立的合成 HOME/XDG（无 last_vault），不得继承宿主配置/vault。
 //
 // 归因口径：app 的 ppid 子孙进程 + 基线差集归因的 com.apple.WebKit.* XPC 进程
@@ -13,7 +16,7 @@
 //      抬窗口，避免把慢启动的本 app helper 误判为外来。
 //   2) **app 退出后存活**：本 app 的 WebKit helper 随主进程退出（实测 <1s）；kill 后 5s 仍存活的
 //      helper 属于另一个仍活着的客户端。两个证据同时成立才排除（late && survived）。
-// 排除只影响 RSS 合计与 helper 计数，进程明细（pid/ppid/lstart/comm）照常落进 attributed 与
+// 排除只影响合计（footprint 门禁值与 RSS 诊断值各按各的逐 pid 读数扣减）与 helper 计数，进程明细（pid/ppid/lstart/comm）照常落进 attributed 与
 // foreignHelpers 诊断；early helper 存活（无法判别）仍判污染，不洗绿。
 //
 // 污染护栏（M723，依据 .local/reports/perf-memory-ci-oct24/report.md）：
@@ -25,8 +28,8 @@
 // （不进 max），整轮最多重测 1 次（合计 ≤ MAX_ATTEMPTS 轮）；两轮都污染则以 reason=contaminated
 // 非零退出，且**不写**门禁结果文件——check-thresholds 因此报「结果缺失」而不是「超阈」。
 //
-// 不可测读数护栏（2026-12-10，假绿现场：归因不到进程时 max=0.00MB，0 < 250 直接通过）：
-// 样本 RSS 合计 ≤ 0 / 非有限，或样本里没有 app 主进程（采样前已退出 / ps 表漏项）都不可当读数——
+// 不可测读数护栏（2026-12-10，假绿现场：归因不到进程时 max=0.00MB，0 < 当时阈值 250 直接通过）：
+// 样本门禁合计 ≤ 0 / 非有限、被归因进程取不到 footprint（footprint-unavailable），或样本里没有 app 主进程（采样前已退出 / ps 表漏项）都不可当读数——
 // 与污染轮同路径整轮丢弃（重测 1 次；连续不可测则非零退出且不写结果文件）。attribute() 也只在
 // 主进程真实存在于进程表时才把它计入 appPids，日志不再把缺失进程数报成 1。
 //
@@ -36,7 +39,8 @@
 // 外来 WebKit pid 被复用给窗口内的新进程时，仍可能被当成基线排除（既有残余，本次未改）；
 // 分类/扣减/stale 等待已全部按 pid+lstart 身份对匹配，不受 pid 复用影响。
 //
-// 口径缺陷（spec 已声明）：RSS 含 shared pages，合计系统性偏高；门禁取 max 而非 p95。
+// 口径：门禁用 phys_footprint（不重复计共享页，同版本跨次差 ≤1MB）；RSS 含 shared pages、合计系统性偏高，
+// 只作诊断。门禁取 max 而非 p95。
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -79,7 +83,7 @@ export const CONTAMINATION_REASON = "contaminated";
 /** 连续两轮都「不可测」（0 读数 / 主进程未归因 / 空样本）时的退出原因：报告层与污染分开。 */
 export const UNMEASURABLE_REASON = "unmeasurable";
 /** 判据种类 → 归属：这些是「测量没拿到有效读数」，其余是「拿到读数但被污染」。 */
-export const UNMEASURABLE_REASON_KINDS = new Set(["zero-reading", "app-unattributed", "no-samples"]);
+export const UNMEASURABLE_REASON_KINDS = new Set(["zero-reading", "app-unattributed", "no-samples", "footprint-unavailable"]);
 /** 一组轮级理由是否全部属于不可测（空数组不算——clean 轮不是失败原因）。 */
 export function isUnmeasurableReasons(reasons) {
   return reasons.length > 0 && reasons.every((r) => UNMEASURABLE_REASON_KINDS.has(r.kind));
@@ -93,6 +97,9 @@ const RESIDUAL_RISK =
   "④ 基线差集仍是 pid-only（既有残余，本次未改）：启动前已存在的 WebKit pid 若在窗口内被复用给新进程，" +
   "仍可能被基线快照误排除；pid+lstart 身份匹配只覆盖外来分类、逐样本扣减与 stale 等待。" +
   "meta.attributed / meta.excludedBaselineWebKit 的 pid/ppid/lstart/rssKB/comm 供事后指名 owner。";
+
+/** 门禁样本值的口径（落进 meta，读 artifact 时不必猜）。 */
+export const GATE_METRIC = "phys_footprint";
 
 const CONTAMINATION_POLICY = {
   maxHelpers: MAX_HELPERS,
@@ -130,6 +137,54 @@ export function parseProcTable(stdout) {
 }
 
 export const isWebKit = (p) => p.comm.includes("com.apple.WebKit.");
+
+const FOOTPRINT_UNIT_BYTES = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 };
+// footprint 每个进程一段，段头形如 `name [pid]: 64-bit    Footprint: 83707296 B (16384 bytes per page)`。
+// 进程名可含空格与方括号，故取行内**最后一个** `[pid]:` 之后紧跟的 Footprint 字段。
+const FOOTPRINT_LINE_RE = /\[(\d+)\]:\s+\S+\s+Footprint:\s+([\d.]+)\s*(B|KB|MB|GB)\b/;
+
+/**
+ * 解析 `footprint -f bytes --noCategories -p <pid> ...` 的 stdout（纯函数）→ Map<pid, bytes>。
+ * 只认每个进程段头的 `Footprint:` 行；`Summary Footprint` 行没有 `[pid]:`，不会被误读。
+ * 同 pid 重复出现取首次；读数非有限或为负的行丢弃（等价于「没取到」，由调用方判不可测）。
+ */
+export function parseFootprintOutput(stdout) {
+  const out = new Map();
+  for (const line of String(stdout ?? "").split("\n")) {
+    const m = line.match(FOOTPRINT_LINE_RE);
+    if (!m) continue;
+    const pid = +m[1];
+    const bytes = +m[2] * FOOTPRINT_UNIT_BYTES[m[3]];
+    if (!Number.isFinite(bytes) || bytes < 0 || out.has(pid)) continue;
+    out.set(pid, bytes);
+  }
+  return out;
+}
+
+/**
+ * 把逐 pid 的 footprint 读数挂到一次归因结果上，得到门禁样本（纯函数）。
+ * - `mb`：被归因进程（attribution.pids）的 footprint 合计，门禁比较值；
+ * - `rssMb`：同一组进程的 RSS 合计（诊断，不参与门禁）；
+ * - `footprintMissingPids`：被归因但取不到 footprint 的 pid——非空即该样本不可测
+ *   （sampleInvalidReasons 判 footprint-unavailable），**不**用 RSS 补缺；
+ * - processes 明细逐进程带 `footprintBytes`（取不到为 null）。
+ */
+export function attachFootprint(attribution, footprintByPid) {
+  const missing = attribution.pids.filter((pid) => !footprintByPid.has(pid));
+  const totalBytes = attribution.pids.reduce((sum, pid) => sum + (footprintByPid.get(pid) ?? 0), 0);
+  const helperFootprintBytes = Object.fromEntries(
+    attribution.helperPids.map((pid) => [pid, footprintByPid.get(pid) ?? null])
+  );
+  return {
+    mb: totalBytes / 1048576,
+    rssMb: attribution.mb,
+    helperPids: attribution.helperPids,
+    helperRssKB: attribution.helperRssKB,
+    helperFootprintBytes,
+    footprintMissingPids: missing,
+    processes: attribution.processes.map((p) => ({ ...p, footprintBytes: footprintByPid.get(p.pid) ?? null })),
+  };
+}
 
 const MONTH_INDEX = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
 
@@ -181,7 +236,11 @@ export function classifyForeignHelpers({ helpers, appStartMs, earlyWindowMs, sur
     }
     const startedAfterAppMs = startedAtMs - appStartMs;
     const late = startedAfterAppMs > earlyWindowMs;
-    const detail = { pid: h.pid, lstart: h.lstart, comm: h.comm, rssKB: h.rssKB, startedAfterAppMs, survivedAfterAppExit };
+    const detail = {
+      pid: h.pid, lstart: h.lstart, comm: h.comm, rssKB: h.rssKB,
+      ...(h.footprintBytes === undefined ? {} : { footprintBytes: h.footprintBytes }),
+      startedAfterAppMs, survivedAfterAppExit,
+    };
     if (late) lateHelpers.push(detail);
     if (late && survivedAfterAppExit) foreign.push(detail);
     else if (!late && survivedAfterAppExit) unexplainedSurvivors.push(detail);
@@ -190,9 +249,11 @@ export function classifyForeignHelpers({ helpers, appStartMs, earlyWindowMs, sur
 }
 
 /**
- * 从单个样本里剔除外来 helper 的 RSS 与 pid（纯函数）。
+ * 从单个样本里剔除外来 helper 的读数与 pid（纯函数）。
  * **按身份（pid+lstart）匹配**：样本里同 pid 但 lstart 不同的进程是另一个进程，不得误扣。
- * `mb` 是 KB/1024 的合计，按 helperRssKB 逐 pid 扣减；样本里没有匹配身份时扣 0（幂等）。
+ * `mb` 按与它同口径的逐 pid 表扣减：样本带 `helperFootprintBytes`（生产样本恒带，mb 即 footprint 合计）
+ * 就按 footprint 扣；只带 `helperRssKB` 的 RSS 形状样本（夹具）按 RSS 扣。`rssMb`（诊断值）若在，
+ * 另按 helperRssKB 扣。样本里没有匹配身份时扣 0（幂等）。
  * processes 明细不删：attributed 仍要保留外来进程供事后复核。
  */
 export function excludeForeignHelpers(sample, foreignHelpers = []) {
@@ -203,10 +264,14 @@ export function excludeForeignHelpers(sample, foreignHelpers = []) {
     dropKeys.has(`${pid}\u0000${lstartByPid.get(pid)}`)
   );
   if (removed.length === 0) return sample;
-  const removedKB = removed.reduce((sum, pid) => sum + (sample.helperRssKB?.[pid] ?? 0), 0);
+  const removedRssKB = removed.reduce((sum, pid) => sum + (sample.helperRssKB?.[pid] ?? 0), 0);
+  const removedGateMB = sample.helperFootprintBytes
+    ? removed.reduce((sum, pid) => sum + (sample.helperFootprintBytes[pid] ?? 0), 0) / 1048576
+    : removedRssKB / 1024;
   return {
     ...sample,
-    mb: sample.mb - removedKB / 1024,
+    mb: sample.mb - removedGateMB,
+    ...(sample.rssMb === undefined ? {} : { rssMb: sample.rssMb - removedRssKB / 1024 }),
     helperPids: sample.helperPids.filter((pid) => !removed.includes(pid)),
   };
 }
@@ -280,13 +345,19 @@ export function attribute(table, rootPid, webkitBaseline) {
  *   `value < threshold` 的绝对门禁里恒过（2026-12-10 的假绿形态：归因不到进程 → 0.00MB → PASS）；
  * - app-unattributed：样本 processes 里没有 app 主进程（采样前已退出 / ps 表漏项）。attribute()
  *   只在主进程真实存在时才把它计入 pids，这种样本的读数同样不可信。
- * 返回违规列表（空 = 可测）。生产接线必须传 appPid；夹具测试不传时只查 zero-reading。
+ * - footprint-unavailable：被归因进程里有 pid 取不到 phys_footprint（`footprint` 不存在 / 失败 /
+ *   漏报某 pid）。门禁值是 footprint 合计，缺一个进程就是假低，MUST NOT 拿 RSS 补缺。
+ * 返回违规列表（空 = 可测）。生产接线必须传 appPid；夹具测试不传时只查 zero-reading 与 footprint 缺失。
  */
 export function sampleInvalidReasons(sample, appPid) {
   const reasons = [];
   const mb = sample?.mb;
   if (!Number.isFinite(mb) || mb <= 0) {
     reasons.push({ kind: "zero-reading", detail: { mb: Number.isFinite(mb) ? mb : null } });
+  }
+  const missing = sample?.footprintMissingPids ?? [];
+  if (missing.length > 0) {
+    reasons.push({ kind: "footprint-unavailable", detail: { pids: [...missing].sort((a, b) => a - b) } });
   }
   if (appPid !== undefined && !(sample?.processes ?? []).some((p) => p.pid === appPid)) {
     reasons.push({ kind: "app-unattributed", detail: { appPid } });
@@ -396,6 +467,24 @@ async function procTable() {
 }
 
 /**
+ * 一次调用取一组 pid 的 phys_footprint（bytes）。`footprint` 对找不到的 pid 只在 stderr 提示、
+ * 其余照常输出（全部找不到时退出码 66），所以逐 pid 核对由 attachFootprint 完成；命令不存在或失败
+ * 返回空 Map ⇒ 全部缺失 ⇒ 样本不可测（fail-closed）。与 ps 同一时刻先后调用，间隔 <0.1s，
+ * 不再按 lstart 复核身份（pid 在这段间隔内被复用的概率可忽略）。
+ */
+export async function readFootprints(pids, runFn = execFileP) {
+  if (pids.length === 0) return { byPid: new Map(), error: null };
+  const args = ["-f", "bytes", "--noCategories", ...pids.flatMap((pid) => ["-p", String(pid)])];
+  try {
+    const { stdout } = await runFn("footprint", args, { maxBuffer: 1 << 24, env: { ...process.env, LC_ALL: "C" } });
+    return { byPid: parseFootprintOutput(stdout), error: null };
+  } catch (err) {
+    // 退出码非零时 stdout 可能仍含部分进程的读数；只采信解析到的，缺的由调用方判不可测。
+    return { byPid: parseFootprintOutput(err?.stdout ?? ""), error: String(err?.message ?? err).split("\n")[0] };
+  }
+}
+
+/**
  * 等一组进程身份（pid+lstart）全部退出；返回超时后仍存活的 pid（空数组 = 已清干净）。
  * 按身份匹配：pid 被别的进程复用时不算「还活着」，避免假 stale 等待 15 秒。
  * `tableFn` 可注入（夹具测试用假进程表驱动，不碰真实 ps）。
@@ -446,8 +535,17 @@ async function measureRound({ attempt, bin, spawnEnv, previousAppHelperIdentitie
     await ready;
     await sleep(SETTLE_MS);
     for (let i = 0; i < SAMPLES; i++) {
-      const attribution = attribute(await procTable(), appPid, baselinePids);
+      const rssAttribution = attribute(await procTable(), appPid, baselinePids);
+      const footprint = await readFootprints(rssAttribution.pids);
+      const attribution = attachFootprint(rssAttribution, footprint.byPid);
       lastAttribution = attribution;
+      if (attribution.footprintMissingPids.length > 0) {
+        console.log(
+          `::warning::[perf] memory footprint 缺读数 ${i + 1}/${SAMPLES} (attempt ${attempt}): ` +
+            `[${attribution.footprintMissingPids.join(",")}]（样本判不可测，不回退 RSS）` +
+            (footprint.error ? `；footprint: ${footprint.error}` : "")
+        );
+      }
       if (i === 0) {
         const appRow = attribution.processes.find((p) => p.pid === appPid);
         appStartMs = parseLstartEpochMs(appRow?.lstart) ?? spawnedAtMs;
@@ -455,14 +553,18 @@ async function measureRound({ attempt, bin, spawnEnv, previousAppHelperIdentitie
       // processes 是逐样本明细：整轮并集（mergeProcessDetails）靠它保留中途出现后又退出的 helper。
       samples.push({
         mb: attribution.mb,
+        rssMb: attribution.rssMb,
         helperPids: attribution.helperPids,
         helperRssKB: attribution.helperRssKB,
+        helperFootprintBytes: attribution.helperFootprintBytes,
+        footprintMissingPids: attribution.footprintMissingPids,
         processes: attribution.processes,
       });
-      // 这一行的形状是 CI 日志解析的历史口径（report §2 的 dataset 抓取），保持逐字节不变。
+      // 前半段是 CI 日志解析的历史口径（report §2 的 dataset 抓取：RSS MB + 进程数），逐字节不变；
+      // footprint 门禁值追加在行尾，旧抓取正则照旧只取到 RSS。
       console.log(
-        `[perf] memory sample ${i + 1}/${SAMPLES}: ${attribution.mb.toFixed(1)}MB ` +
-          `(${attribution.pids.length} processes attributed)`
+        `[perf] memory sample ${i + 1}/${SAMPLES}: ${rssAttribution.mb.toFixed(1)}MB ` +
+          `(${rssAttribution.pids.length} processes attributed) footprint ${attribution.mb.toFixed(1)}MB (gate)`
       );
       console.log(
         `[perf] memory helpers ${i + 1}/${SAMPLES} (attempt ${attempt}): ` +
@@ -583,7 +685,12 @@ export function assessRound({
   const helperRssBySample = samples.map((sample) =>
     (sample.processes ?? [])
       .filter((p) => sample.helperPids.includes(p.pid))
-      .map((p) => ({ pid: p.pid, lstart: p.lstart, rssKB: p.rssKB }))
+      .map((p) => ({
+        pid: p.pid,
+        lstart: p.lstart,
+        rssKB: p.rssKB,
+        ...(p.footprintBytes === undefined ? {} : { footprintBytes: p.footprintBytes }),
+      }))
   );
   return {
     attempt,
@@ -592,6 +699,8 @@ export function assessRound({
     helperCounts: adjusted.map((s) => s.helperPids.length),
     sampleHelperPids: adjusted.map((s) => s.helperPids),
     rawSamples: samples.map((s) => s.mb),
+    rawRssSamples: samples.map((s) => s.rssMb ?? null),
+    rssSamples: adjusted.map((s) => s.rssMb ?? null),
     samples: adjusted,
     helperRssBySample,
     foreignHelperPids: classified.foreign.map((p) => p.pid),
@@ -628,6 +737,8 @@ export function summarizeAttempt(a) {
     // samples 是剔除后的（门禁口径）；rawSamples 是剔除前，配合 helperRssBySample 可独立重算扣减。
     samples: a.samples.map((s) => s.mb),
     rawSamples: (a.rawSamples ?? a.samples.map((s) => s.mb)),
+    rssSamples: a.rssSamples ?? [],
+    rawRssSamples: a.rawRssSamples ?? [],
     helperRssBySample: a.helperRssBySample ?? [],
     helperCounts: a.helperCounts,
     sampleHelperPids: a.sampleHelperPids,
@@ -655,7 +766,10 @@ export function buildMeta({ attempts, acceptedAttempt, panes, xdgConfigHome, hom
     attributedPids: accepted.attributedPids,
     attributed: accepted.attributed,
     excludedBaselineWebKit: accepted.excludedBaselineWebKit,
+    gateMetric: GATE_METRIC,
     rawSamples: accepted.rawSamples ?? [],
+    rssSamples: accepted.rssSamples ?? [],
+    rawRssSamples: accepted.rawRssSamples ?? [],
     helperRssBySample: accepted.helperRssBySample ?? [],
     foreignHelperPids: accepted.foreignHelperPids ?? [],
     foreignHelpers: accepted.foreignHelpers ?? [],
@@ -671,8 +785,10 @@ export function buildMeta({ attempts, acceptedAttempt, panes, xdgConfigHome, hom
     xdgConfigHome,
     home,
     note:
-      "RSS 合计（app 子孙 + 基线差集归因的 WebKit XPC），含 shared pages（系统性偏高）；门禁比较值为 max" +
-      "；late+survived 的外来 helper 已从 RSS 与 helper 计数中剔除（明细见 foreignHelpers），" +
+      "门禁样本值 = 被归因进程（app 子孙 + 基线差集归因的 WebKit XPC）的 phys_footprint 合计（footprint -f bytes），" +
+      "门禁比较值为 max；RSS 合计只作诊断（rssSamples，含 shared pages、系统性偏高），逐进程 rssKB / footprintBytes 见 attributed" +
+      "；任一被归因进程取不到 footprint ⇒ 该样本不可测、不回退 RSS" +
+      "；late+survived 的外来 helper 已从两种合计与 helper 计数中剔除（明细见 foreignHelpers），" +
       "早到但存活、无法判别归属的 helper 仍判污染；污染轮读数整轮丢弃、不进统计（诊断见 meta.attempts）" +
       `；合成隔离 fixture：独立 HOME/XDG，panes=${panes}（0=无 vault，1/2=合成 vault 启动恢复）`,
   };
