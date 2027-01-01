@@ -227,8 +227,9 @@ export function scrollTreeRowIntoView(row: HTMLElement, landing: TreeRowLanding 
  *  指针下，用户已经看见它，只把被裁掉的那一截补进来，不整行滚走——否则双击的第二下会落到别的行上。 */
 export type TreeRowLanding = "center" | "nearest";
 
-/** 惰性取数由谁发起（评审 r2 N-4）：`manual` = 用户手点展开（以及新建落点的展开）；`locate` = 定位 / 自动跟随
- *  的可达性确认。装配层只对 `locate` 的失败提示去重，手点展开失败照常每次提示。 */
+/** 惰性取数由谁发起（评审 r2 N-4、r3 R-2）：`locate` 只指**自动跟随**的可达性确认；用户主动发起的取数——手点
+ *  展开、新建落点的展开、菜单「在文件树中显示」、harness 目录链接——一律 `manual`。装配层只对 `locate` 的失败
+ *  提示去重，用户动作失败照常每次提示（与 master 一致）。 */
 export type LazyFetchOrigin = "manual" | "locate";
 
 /** 树点击记下的路径在多久内算「这一次打开来自树点击」（打开要读盘装载，跟随晚于点击到达）。 */
@@ -1391,7 +1392,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
 
   /** 路径在树里可达时返回它的**祖先链**（由外到内，不含目标自己）；不可达返回 undefined。
    *  惰性祖先在这里按需取回一层（只进模型、不进 DOM，见 revealPath 的说明）。 */
-  async function ancestorChain(path: string): Promise<Node[] | undefined> {
+  async function ancestorChain(path: string, origin: LazyFetchOrigin = "manual"): Promise<Node[] | undefined> {
     const segments = path.split("/");
     const chain: Node[] = [];
     for (let depth = 1; depth < segments.length; depth += 1) {
@@ -1401,7 +1402,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       if (ancestor === undefined || ancestor.entry.kind !== "dir") return undefined;
       chain.push(ancestor);
       if (ancestor.lazy && !lazyFetched.has(prefix)) {
-        await fetchLazyChildren(ancestor, "locate");
+        await fetchLazyChildren(ancestor, origin);
         if (!lazyFetched.has(prefix)) return undefined; // 取数失败：不假装可达
       }
     }
@@ -1413,8 +1414,9 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
     path: string,
     stillWanted: () => boolean = () => true,
     landing: TreeRowLanding = "center",
+    origin: LazyFetchOrigin = "manual",
   ): Promise<boolean> {
-    const chain = await ancestorChain(path);
+    const chain = await ancestorChain(path, origin);
     if (chain === undefined || !stillWanted()) return false;
     for (const ancestor of chain) {
       if (!expanded.has(ancestor.entry.path)) expandNode(ancestor);
@@ -1439,7 +1441,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
     const seq = (followSeq += 1);
     afterNextPaint(() => {
       if (seq !== followSeq) return;
-      void reveal(path, () => seq === followSeq && currentPath === path, landing).then((landed) => {
+      void reveal(path, () => seq === followSeq && currentPath === path, landing, "locate").then((landed) => {
         if (seq !== followSeq) return; // 已被后一次跟随 / 换树接管：它的记账归后者
         followingPath = undefined;
         if (landed) followedPath = path;
@@ -1495,7 +1497,11 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       syncCurrent();
       // 同一前台的重复同步：不再跟随（用户手动折叠 / 滚走之后不被拽回）。当时不可达的路径之后进入
       // 模型时由 applyChanges 补跟随，不靠这里重试。
-      if (path === activePath) return;
+      if (path === activePath) {
+        // 点的是已在前台的文件：这条点击记录不会再被消费，清掉它——否则 2s 内切走再切回会误用补齐档（评审 r3 R-3）。
+        if (treeClick?.path === path) treeClick = undefined;
+        return;
+      }
       activePath = path;
       // 前台换了：在途的菜单定位作废（P3-4），旧的在途跟随由 followSeq 作废；新前台跟随一次。
       menuRevealSeq += 1;

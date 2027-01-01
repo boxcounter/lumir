@@ -822,12 +822,15 @@ test("树点击发起的打开（评审 r2 N-1）：跟随只补齐（nearest）
 
 test("菜单定位截走在途跟随后（评审 r2 N-3），watch 补跟随不把当前行抢回前台", async () => {
   let release: (() => void) | undefined;
-  const r = rig([entry("lz", "dir", true), entry("m.md", "file"), entry("top.md", "file")], {
-    onExpandLazyDir: () =>
-      new Promise<FsEntry[]>((resolve) => {
-        release = () => resolve([{ ...entry("lz/f.md", "file"), lazy: true }]);
-      }),
-  });
+  const r = rig(
+    [entry("lz", "dir", true), entry("m.md", "file"), entry("d", "dir"), entry("d/next.md", "file")],
+    {
+      onExpandLazyDir: () =>
+        new Promise<FsEntry[]>((resolve) => {
+          release = () => resolve([{ ...entry("lz/f.md", "file"), lazy: true }]);
+        }),
+    },
+  );
   r.tree.followActive("lz/f.md"); // 跟随卡在惰性取数
   await flush();
   r.tree.revealPath("m.md"); // 用户做了菜单定位，先落地
@@ -842,23 +845,35 @@ test("菜单定位截走在途跟随后（评审 r2 N-3），watch 补跟随不�
   for (let i = 0; i < 4; i++) await flush();
   assert.equal(r.visible().includes("lz/f.md"), false, "补跟随不把左栏拽去前台文件（不展开 lz）");
   assert.equal(r.scrolled().some((c) => c.path === "lz/f.md"), false, "补跟随不滚动");
-  // 下一次前台变化照常跟随
-  r.tree.followActive("top.md");
-  await flush();
-  assert.deepEqual(r.current(), ["top.md"]);
+  // 下一次前台变化照常跟随：折叠目录里的文件 ⇒ 祖先展开、有一次滚动（不只看当前行——它是同步写的）
+  assert.equal(r.visible().includes("d/next.md"), false, "现场：d 折叠");
+  r.tree.followActive("d/next.md");
+  for (let i = 0; i < 3; i++) await flush();
+  assert.ok(r.visible().includes("d/next.md"), "祖先 d 已展开");
+  assert.deepEqual(r.scrolled().filter((c) => c.path === "d/next.md"), [{ path: "d/next.md", options: { block: "center" } }]);
+  assert.deepEqual(r.current(), ["d/next.md"]);
 });
 
-test("惰性取数的发起方（评审 r2 N-4）：手点展开报 manual，定位 / 跟随报 locate", async () => {
+test("惰性取数的发起方（评审 r2 N-4、r3 R-2）：只有自动跟随报 locate；手点展开、菜单定位、目录定位都报 manual", async () => {
   const seen: Array<[string, string | undefined]> = [];
-  const r = rig([entry("lz", "dir", true), entry("lz2", "dir", true)], {
+  const kids: Record<string, FsEntry[]> = {
+    lz2: [{ ...entry("lz2/t.md", "file"), lazy: true }],
+    lz3: [{ ...entry("lz3/sub", "dir"), lazy: true }],
+    lz4: [{ ...entry("lz4/u.md", "file"), lazy: true }],
+  };
+  const r = rig([entry("lz", "dir", true), entry("lz2", "dir", true), entry("lz3", "dir", true), entry("lz4", "dir", true)], {
     onExpandLazyDir: (path: string, origin?: string) => {
       seen.push([path, origin]);
-      return Promise.resolve(path === "lz2" ? [{ ...entry("lz2/t.md", "file"), lazy: true }] : []);
+      return Promise.resolve(kids[path] ?? []);
     },
   });
-  r.rowOf("lz").fire("click");
+  r.rowOf("lz").fire("click"); // 手点展开
   await flush();
-  r.tree.revealPath("lz2/t.md");
+  r.tree.revealPath("lz2/t.md"); // 菜单「在文件树中显示」
   for (let i = 0; i < 3; i++) await flush();
-  assert.deepEqual(seen, [["lz", "manual"], ["lz2", "locate"]]);
+  r.tree.revealDir("lz3/sub"); // harness 目录链接
+  for (let i = 0; i < 3; i++) await flush();
+  r.tree.followActive("lz4/u.md"); // 自动跟随
+  for (let i = 0; i < 4; i++) await flush();
+  assert.deepEqual(seen, [["lz", "manual"], ["lz2", "manual"], ["lz3", "manual"], ["lz4", "locate"]]);
 });

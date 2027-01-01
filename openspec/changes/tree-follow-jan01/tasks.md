@@ -59,6 +59,12 @@
 - [x] 3c.5 N-6：文档里 rebase 前的提交号换成分支上真实存在的提交号
 - [x] 3c.6 P2-4 的裁决原话照抄进 design §1 与 proposal
 
+## 3d. 评审 r3 返修
+
+- [x] 3d.1 R-2：只有自动跟随报 `locate`，菜单定位与目录链接改报 `manual`（失败每次提示）；发起方单测覆盖四种入口；反向必红 r3-r2-origin-revred.log
+- [x] 3d.2 R-1：N-3 单测末步改为折叠目录里的文件，断言祖先展开并有一次滚动；反向必红（去掉跟随）该条判红，r3-r1-nofollow-revred.log
+- [x] 3d.3 R-3 / R-4：design 写明已知边界；R-3 顺手在「前台没变」分支清掉点击记录
+
 ## 人工步骤
 
 - 无：本 change 不起、不操作任何 Lumir 实例；场景 1350 的真机跑批由编排方合并后统一做，只用已批的测试版。开工预检（`node scripts/acceptance/preflight-human-steps.mjs --tasks openspec/changes/tree-follow-jan01/tasks.md`，2027-01-01 12:05）读数：`PREFLIGHT RESULT 已批 0 · 仅某会话 0 · 未批 0 · 未知 0  退出码 0`
