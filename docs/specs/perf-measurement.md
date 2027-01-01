@@ -9,16 +9,17 @@
 
 ### 门禁口径与校准条款
 
-- ADR 0002 第 6 条只锁定数字与阈值：冷启动 <300ms、keypress-to-paint <16ms、打开 1MB Markdown <100ms、常驻内存 <200MB。本 spec 定义这四个数字的**测量端点、工具链、采样口径、fixture 规格**。
+- ADR 0002 第 6 条只锁定数字与阈值：冷启动 <300ms、keypress-to-paint <16ms、打开 1MB Markdown <100ms、常驻内存 phys_footprint 合计 <150MB（常驻内存一项 2027-01-01 经 [ADR 0019](../adr/0019-resident-memory-footprint-contract.md) 由未写口径的 <200MB 改定）。本 spec 定义这四个数字的**测量端点、工具链、采样口径、fixture 规格**。
 - **空壳 app 阶段（M0）的绝对值不代表达标**：keypress-to-paint 以 headless 注入近似测量，是下界；打开 1MB 文件以占位 fixture 计时。M0 末的一次性校准已于 2026-09-05 使用（修订 ADR 0002，仅此一次，额度已用尽），校准结论见下条。
 - **CI 门禁分两种模式**（校准结论，ADR 0002 第 6 条）：
   - **相对回归**（冷启动、keypress-to-paint）：CI runner 对这两项重指标的实测噪声达 3-4 倍（两次全量实测冷启动 p95 284ms vs 809ms、keypress-to-paint p95 70ms vs 255ms），绝对阈值在 CI 上不可执行。CI 门禁用滚动基线相对回归（口径见「相对回归门禁」一节）；绝对合同值（<300ms、<16ms）保留，在标准化环境（裁决者本机）按 ADR 0002 第 6 条既有口径裁决。
-  - **绝对阈值**（打开 1MB 文件 <100ms、常驻内存 <200MB）：两项轻指标 CI 两次实测几乎一致（约 2.6ms、约 110MB），噪声未淹没信号，保持 CI 绝对阈值门禁，超阈即拒合。**唯一例外**：常驻内存的 CI **门禁阈值**不等于合同值。2026-09-18 M174 把 RSS 口径的门禁阈值改为 250MB（当时 9 次 master run 稳定落在 206.50–215.28MB）；**2027-01-01 起门禁改用 phys_footprint 口径、阈值 150MB**（`tests/perf/thresholds.json`，change `resident-memory-footprint-jan01`，Alex 批准）。依据、余量与性质声明见 §4。
+  - **绝对阈值**（打开 1MB 文件 <100ms、常驻内存 phys_footprint 合计 <150MB）：两项轻指标 CI 两次实测几乎一致（约 2.6ms、约 110MB；后者是 2026-09-05 的 RSS 空白页读数，不可作基线，见 §4「2026-12-31 拆账结论」），噪声未淹没信号，保持 CI 绝对阈值门禁，超阈即拒合。**常驻内存的合同值与门禁阈值已合一（2027-01-01）**：门禁 2027-01-01 改用 phys_footprint 口径、阈值 150MB（`tests/perf/thresholds.json`，change `resident-memory-footprint-jan01`）；同日 Alex 把合同值也改为 phys_footprint 合计 <150MB（[ADR 0019](../adr/0019-resident-memory-footprint-contract.md)）。历史：2026-09-18 M174 曾把 RSS 口径的门禁阈值改为 250MB（当时 9 次 master run 稳定落在 206.50–215.28MB），当时合同（200MB）与门禁分叉。依据、余量与性质声明见 §4。
 - **门禁已启用拒合**：`tests/perf/thresholds.json` 的 `enforce` 为 `true`；超阈（绝对模式）或回退超**该指标容忍线**（相对模式；默认 40%、`keypress-to-paint` 60%，并随基线窗口实测散布浮动，见「相对回归门禁」一节）即 CI 红。enforce 后任一指标的本次结果文件缺失或不可读同样拒合（exit 1，缺数据即红，不得静默跳过）。
 - **性质声明（2026-09-18 M174）——与 2026-09-05 口径修正的范式对照，须分清两类**：
   - **同类**（沿用第 41 行的范式，仅改 CI 判据口径、不动 ADR 0002 合同数字，不占用 ADR 0002 的一次性校准额度）：相对回归的容忍线逐指标化与随窗口散布浮动、基线样本下限 `minRuns`、基线推进逐指标解耦。
-  - **不同类**（M174 新增，如实标注）：常驻内存的 CI 门禁阈值 200→250MB **改动了 ADR 0002 §6 的数字之一**。它是按实测稳态做的阈值修订（不是重新校准：未做标准化环境测量、未改 ADR 文件），但 **ADR 0002 §6 的文本因此需要修订**。本 spec 与 `thresholds.json` 已标出该分叉，ADR 文本修订登记为 follow-up；在修订落地前，常驻内存一项上「ADR 0002 合同值（200MB）」≠「CI 门禁阈值（M174 时为 RSS 口径 250MB；2027-01-01 起为 phys_footprint 口径 150MB，量纲已不同，见 §4）」，且 artifact 的 `contract` 字段仍记 200MB、门禁阈值记在 `.local/perf/gate-status.json`。
-  - **另一类（2027-01-01）**：常驻内存门禁由 RSS 合计改为 phys_footprint 合计、阈值 250→150MB，属**测量方法学修订**（§4「口径缺陷声明」预授权），不是合同校准：不动 ADR 0002 的 200MB、不占一次性校准额度。
+  - **不同类**（M174 新增，如实标注；**历史，分叉已于 2027-01-01 由 ADR 0019 消除**）：常驻内存的 CI 门禁阈值 200→250MB **改动了 ADR 0002 §6 的数字之一**。它是按实测稳态做的阈值修订（不是重新校准：未做标准化环境测量、未改 ADR 文件），但 **ADR 0002 §6 的文本因此需要修订**。本 spec 与 `thresholds.json` 已标出该分叉，ADR 文本修订登记为 follow-up；在修订落地前，常驻内存一项上「ADR 0002 合同值（200MB）」≠「CI 门禁阈值（M174 时为 RSS 口径 250MB；2027-01-01 起为 phys_footprint 口径 150MB，量纲已不同，见 §4）」，且 artifact 的 `contract` 字段仍记 200MB、门禁阈值记在 `.local/perf/gate-status.json`。（以上为当时状态。2027-01-01 起合同值与门禁同为 phys_footprint 合计 150MB，`contract` 字段记 150。）
+  - **另一类（2027-01-01）**：常驻内存门禁由 RSS 合计改为 phys_footprint 合计、阈值 250→150MB，属**测量方法学修订**（§4「口径缺陷声明」预授权），不是合同校准，不占一次性校准额度；该修订本身没有动合同值。
+  - **合同值改定（2027-01-01，[ADR 0019](../adr/0019-resident-memory-footprint-contract.md)）**：Alex 原话「好，目标改成Footprint 150MB」。常驻内存合同值由未写口径的 <200MB（历史按 RSS 合计测量）改为 phys_footprint 合计 <150MB，与门禁阈值合为一个数、一把尺子。性质：裁决者直接改合同数字，经 supersede ADR 落地；不是一次性校准（额度仍为已用尽），也不属 §4 预授权的测量方法学修订。其余三项合同值不动。
 - 判定口径（门禁比较值的统计量，按模式区分）：
   - **绝对模式**（打开 1MB 文件）：该次运行的 **p95**；常驻内存取 max（样本值为 phys_footprint 合计，见 §4）。
   - **相对回归模式**（冷启动、keypress-to-paint）：该次运行的 **median**（2026-09-05 口径修正，修正前为 p95；证据与声明见「相对回归门禁」一节）。
@@ -179,7 +180,7 @@
 - `tests/perf/fixtures/markdown-1mb.md`：**恰好 1,048,576 字节**（ADR 0002 的"1MB"在此钉死为 1 MiB，避免 SI/IEC 歧义），UTF-8 纯 ASCII，确定性内容：循环节包含标题、列表、代码围栏、wikilink、frontmatter 片段，覆盖真实 Markdown 的混合结构；末段以注释行填充至精确字节数。
 - fixture 提交入库；内容变更只能通过 `tests/perf/fixtures/gen-fixture.mjs` 再生成（输出字节级确定），保证历史读数可比较。
 
-## 4. 常驻内存 <200MB
+## 4. 常驻内存 <150MB（phys_footprint 合计）
 
 ### 端点定义
 
@@ -201,14 +202,14 @@
 - **不可测读数（2026-12-10 假绿修复；2027-01-01 增 `footprint-unavailable`）**：样本门禁合计 ≤ 0 / 非有限（`zero-reading`）、被归因进程取不到 footprint（`footprint-unavailable`，见「"内存"」条）、样本里没有 app 主进程（`app-unattributed`：采样前已退出 / ps 表漏项）、或一个样本都没拿到（`no-samples`）一律视为不可测，与污染轮同路径整轮丢弃、重测，连续两次不写 `resident-memory.json`（check-thresholds 判结果缺失）。两轮都只有不可测理由时以 `reason=unmeasurable` 非零退出、诊断件为 `resident-memory-unmeasurable.json`；只要有一轮含污染理由，仍按 `reason=contaminated` / `resident-memory-contaminated.json` 报告——报告层把「没测到」与「测到但被污染」分开。`attribute()` 只在主进程真实存在于进程表时才把它计入 `appPids`，日志的 `N processes attributed` 不再把缺失进程报成 1。阈值比较侧另有最后一道防线：`check-thresholds.mjs` 对任何 ≤0 / 非有限的读数判 `fail`/`invalid-reading`（不判 pass、也不降级为 skip），避免 `0 < 阈值` 这类恒定假绿。
 - **诊断落盘**：`result.meta` 记录每个被归因进程与基线排除进程的 `pid/ppid/lstart/comm`：`attributed`（被接受轮**全部样本的并集**，按 `pid+lstart` 去重——窗口中途出现、末样本前已退出的 helper 也保留四字段，**含被剔除的外来 helper**）、`excludedBaselineWebKit`（启动前就存在、被差集排除的 WebKit 进程）、`foreignHelperPids` / `foreignHelpers` / `survivedAfterAppExit` / `unparsableHelpers` / `earlyWindowMs`（外来判别的输入与结论）、`rawSamples`（剔除前 MB）与 `helperRssBySample`（逐样本、按 pid+lstart 键控的 helper RSS，可独立重算每个样本扣了多少）、`attempts[]`（每轮摘要：污染判据、逐样本 helper pid 集合与读数、该轮的 `attributed` 并集与 `excludedBaselineWebKit`，以及上述外来字段）。进程明细带 `rssKB`。成功结果与被丢弃轮、连续污染诊断件（`resident-memory-contaminated.json`）共用同一份摘要形状，被丢弃轮不丢字段。污染现场可直接从 `lstart` + `ppid` + `comm` 指名 helper 的 owner。
 - **残余归属风险（必须随读数一起引用）**：用户态没有可靠的 helper→client 归属信号（`ps args` / `env` / `lsof` / `launchctl print` 均不携带；`launchctl procinfo` 需 root），外来判别依赖两条间接证据，仍有三种残余：① 本 app 的 helper 若在 app 退出后仍存活 >5s（罕见）会被误排除，读数偏低；② 外来 helper 若在 `earlyWindow` 内出现（早到），会走「无法判别」分支 ⇒ 整轮污染（保守，不洗绿）；③ 外来 helper 若在本 app 启动之前就存在，仍由基线快照排除。排除的每个 pid 都落在 `foreignHelpers` / `foreignHelperPids`，可复核是否误伤；本机制不声称能「精确归因」。
-- **本护栏不改阈值、不改量纲**：外来 helper 判别（2026-11-28）当时不动门禁阈值、ADR 0002 §6 的 200MB 合同值与计数口径；`maxHelpers=3` 也不动（外来 helper 靠证据剔除，不靠放宽上限）。量纲后来由 2027-01-01 的 phys_footprint 修订单独改过（见「口径修订（2027-01-01）」），护栏规则本身未变。
+- **本护栏不改阈值、不改量纲**：外来 helper 判别（2026-11-28）当时不动门禁阈值、ADR 0002 §6 当时的 200MB 合同值（2027-01-01 经 ADR 0019 改为 footprint 合计 150MB）与计数口径；`maxHelpers=3` 也不动（外来 helper 靠证据剔除，不靠放宽上限）。量纲后来由 2027-01-01 的 phys_footprint 修订单独改过（见「口径修订（2027-01-01）」），护栏规则本身未变。
 - **"常驻"（settle 条件）**：ready 信号出现后 idle 10 秒（无输入、无窗口操作），随后进入采样窗口。
 - **口径缺陷声明（修订前的 RSS 口径）**：RSS 含 shared pages，多进程合计会重复计数共享区，读数系统性偏高（虚高方向，即偏保守）；`vmmap -summary` 的 Physical footprint 是更准的口径，但单进程采样耗时数秒、不适合 CI 高频采样。校准期若发现 RSS 口径把阈值顶死，允许以 OpenSpec 循环将口径修订为 phys_footprint——这属于测量方法学修订，不属于 ADR 0002 的一次性数字校准。（2027-01-01 已按本条修订，取数改用 `footprint` 而非 `vmmap`，见下条。）
 - **口径修订（2027-01-01，change `resident-memory-footprint-jan01`，Alex 原话「同意换footprint，门禁设置为150M」）**：
   - **依据**：同一版本 RSS 合计跨次差 10–13MB，phys_footprint 合计跨次差 ≤1MB；RSS 把共享页面按进程各算一次，合计系统性偏高。证据 `.local/reports/resident-memory-dec31/`。
   - **取数**：`footprint -f bytes --noCategories -p <pid> -p <pid> …` 一次取全部被归因进程，逐进程段头的 `Footprint: N B` 即 phys_footprint；本机实测 4 个 pid 约 56ms。`footprint` 对找不到的 pid 只在 stderr 提示、其余照常输出（全部找不到时退出码 66），所以逐 pid 核对，缺一个即判不可测。
   - **修前修后读数**（本机，同一夹具，master 拆账修复后）：RSS 合计 max 约 226–229MB，footprint 合计 max 约 127–128MB（5 样本中第 1 个最高、之后回落）；修订后本机 gate all 读数：footprint 合计 max 131.08MB（门禁），同轮 RSS 合计 max 236.69MB（诊断）。
-  - **阈值**：150MB，相对 128MB 留约 17% 余量。ADR 0002 §6 的 200MB 合同值不动，artifact 的 `contract` 字段仍记 200。
+  - **阈值**：150MB，相对 128MB 留约 17% 余量。本修订当时未动 ADR 0002 §6 的 200MB 合同值、`contract` 字段仍记 200；同日合同值经 ADR 0019 改为 phys_footprint 合计 150MB，与本阈值合一，`contract` 字段改记 150（见总约定「合同值改定」）。
   - **性质**：测量方法学修订，不占 ADR 0002 一次性校准额度；不改归因、外来 helper 判别与污染护栏。
   - **CI 依赖与失败后果**：`macos-15` runner 须自带 `/usr/bin/footprint`。本机有该工具；**runner 上有无尚未在 CI 验证**，合并后第一次 perf run 即验证点（观察项）。缺失或取不到读数时：`memory.mjs` 两轮不可测，以 `reason=unmeasurable` 退出码 1、不写 `resident-memory.json`（只写 `resident-memory-unmeasurable.json` 诊断件）；`perf.yml` 的内存步骤没有 `continue-on-error`，**该步骤红、perf job 失败**；随后阈值比较步骤（`continue-on-error`）把该项记为 `result-missing`。
 - **2026-12-31 拆账结论（change `trim-resident-memory-jan01`，证据 `.local/reports/resident-memory-dec31/`）**：
@@ -218,7 +219,7 @@
   - **RSS 与 phys_footprint 对照**（同进程集，本机）：同一版本 RSS 跨次差 10–13MB，phys_footprint（第 5 样本）跨次差 ≤1MB；修前 145MB、修后 127MB。口径已于 2027-01-01 换成 footprint（见上条「口径修订」）。
 - **CI 门禁阈值（2027-01-01 起）**：`tests/perf/thresholds.json` 的 `resident-memory.threshold` = **150MB**（phys_footprint 口径，依据见上条「口径修订」）。以下是 RSS 口径时期的历史记录。
 - **历史：RSS 口径门禁阈值（2026-09-18 M174 提阈为 250MB，2027-01-01 停用）**：当时 `resident-memory.threshold` = **250MB**。依据：2026-09-16~18 抽样 9 次 master perf run，该项 **9/9 确定性超阈**、读数 206.50–215.28MB（非抖动；另见 backlog「承接残项」的「dogfood 性能专项」条——其中的「内存合同存量超标」记 2026-09-06 读数 218–222MB），而 2026-09-05 校准实测约 110MB——稳态相对校准值翻了一倍。250MB 相对实测最高读数 215.28MB 留 ≥16% 余量（稳态再涨 16% 即报警）。
-- **提阈的性质（如实标注，勿混同于本 spec 的其他口径修正）**：这是改到了 ADR 0002 §6 的**数字之一**（常驻内存 200MB），不是「只改 CI 判据、不动合同值」那一类（对照总约定「性质声明（2026-09-18 M174）」）。它按 Alex 2026-09-18 的裁决落地，**不占用** 2026-09-05 的一次性校准额度（未在标准化环境重新测量），但也**不解除**「稳态为何翻倍」这个产品问题——提阈只让 CI 重新可用；归因与治理（或按上条改用 phys_footprint 口径）是独立议题。artifact 的 `contract` 字段仍记 200MB（ADR 合同值），CI 实际使用的门禁阈值记在 `.local/perf/gate-status.json` 的 `threshold` 字段；ADR 0002 §6 的文本修订登记为 follow-up。
+- **提阈的性质（历史；如实标注，勿混同于本 spec 的其他口径修正）**：这是改到了 ADR 0002 §6 的**数字之一**（常驻内存 200MB），不是「只改 CI 判据、不动合同值」那一类（对照总约定「性质声明（2026-09-18 M174）」）。它按 Alex 2026-09-18 的裁决落地，**不占用** 2026-09-05 的一次性校准额度（未在标准化环境重新测量），但也**不解除**「稳态为何翻倍」这个产品问题——提阈只让 CI 重新可用；归因与治理（或按上条改用 phys_footprint 口径）是独立议题。artifact 的 `contract` 字段仍记 200MB（ADR 合同值），CI 实际使用的门禁阈值记在 `.local/perf/gate-status.json` 的 `threshold` 字段；ADR 0002 §6 的文本修订登记为 follow-up。（该 follow-up 已由 2027-01-01 的 ADR 0019 了结：合同值与门禁同为 phys_footprint 合计 150MB，`contract` 字段记 150。）
 
 ### 工具链
 

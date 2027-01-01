@@ -34,7 +34,7 @@
 | 编号 | 标题 | 状态 |
 |---|---|---|
 | [0001](0001-product-positioning-and-boundaries.md) | 定位与边界 | accepted（§1/§2 经 0006 deferred） |
-| [0002](0002-technical-route.md) | 技术路线 | accepted |
+| [0002](0002-technical-route.md) | 技术路线 | accepted（§6 常驻内存一项经 0019 取代） |
 | [0003](0003-obsidian-compatibility-scope.md) | Obsidian 兼容范围 | accepted |
 | [0004](0004-development-and-openness-strategy.md) | 开发与开放策略 | accepted（M2 经 0006 deferred） |
 | [0005](0005-product-ontology-object-model.md) | 产品本体对象模型 | deferred（见 0006） |
@@ -51,3 +51,4 @@
 | [0016](0016-script-executor-approval-dec22.md) | 无人值守脚本执行——按能力清单授权、运行期不再逐次送审 | accepted |
 | [0017](0017-ci-observation.md) | 远端 CI——保留观察责任，把等待从收尾口径里分离出来（取代 0014） | accepted |
 | [0018](0018-document-operation-ownership.md) | 文档操作必须能识别其发起对象 | accepted |
+| [0019](0019-resident-memory-footprint-contract.md) | 常驻内存合同改为 phys_footprint 合计 <150MB（取代 0002 §6 常驻内存一项） | accepted |

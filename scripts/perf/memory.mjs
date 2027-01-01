@@ -102,6 +102,8 @@ const RESIDUAL_RISK =
 
 /** 门禁样本值的口径（落进 meta，读 artifact 时不必猜）。 */
 export const GATE_METRIC = "phys_footprint";
+/** ADR 0002 §6 常驻内存合同值（MB，phys_footprint 合计）；2027-01-01 起与门禁阈值同为 150，结果的 contract 字段记它。 */
+export const CONTRACT_MB = 150;
 
 const CONTAMINATION_POLICY = {
   maxHelpers: MAX_HELPERS,
@@ -890,7 +892,7 @@ async function main() {
       await writeResult({
         metric,
         unit: "MB",
-        contract: 200,
+        contract: CONTRACT_MB,
         samples: resolved.samples,
         meta: buildMeta({
           attempts,

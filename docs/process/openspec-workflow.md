@@ -249,5 +249,5 @@ ADR 0004 第 4 条指定 OpenSpec 的首个全循环验证对象为 M8（feat/pe
 
 - **change-id**：`add-perf-measurement-methodology`。
 - **capability**：`perf-measurement`（living spec 落在 `openspec/specs/perf-measurement/spec.md`）。
-- **proposal 内容要点**：为 ADR 0002 第 6 条的四个性能数字（冷启动 <300ms、keypress-to-paint <16ms、打开 1MB Markdown <100ms、常驻内存 <200MB）各写一节测量方法学——测量端点、工具链、采样口径、fixture 规格；注明空壳 app 阶段的口径（headless CI 注入近似为下界、占位 fixture），绝对值仅用于 ADR 0002 revisit 的一次性校准，不代表达标。
+- **proposal 内容要点**：为 ADR 0002 第 6 条的四个性能数字（冷启动 <300ms、keypress-to-paint <16ms、打开 1MB Markdown <100ms、常驻内存 <200MB；此为当时的合同值，2027-01-01 起常驻内存一项经 ADR 0019 改为 phys_footprint 合计 <150MB）各写一节测量方法学——测量端点、工具链、采样口径、fixture 规格；注明空壳 app 阶段的口径（headless CI 注入近似为下界、占位 fixture），绝对值仅用于 ADR 0002 revisit 的一次性校准，不代表达标。
 - **本 mission（M10）提供的衔接物**：上述模板 + 本流程文档即 M8 的操作依据。M8 worker 启动后，如有制品格式分歧，通过当前 harness 的 agent 间消息通道对齐；模板改动的所有权在 M10 归档后的 repo 现状，谁改谁负责同步更新本文件。

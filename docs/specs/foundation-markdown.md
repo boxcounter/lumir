@@ -72,7 +72,7 @@ Foundation 性能测量必须区分：
 - **现有 IO 子指标**：`open-file.mjs` 的 `fs.readFile → UTF-8 decode` 仅证明 IO+解码，不能宣布真实打开达标。
 - **keypress 近似**：现有 headless CDP `keypress-to-paint` 是下界，不等价于 WKWebView 真实按键；不得凭单次 40ms 读数诊断或宣布产品达标。
 
-ADR 0002 的冷启动 `<300ms`、keypress-to-paint `<16ms`、1MB 打开 `<100ms`、常驻内存 `<200MB` 继续有效。Foundation 不擅自发明新的绝对阈值。F0/F1 的 fixture 分层、样本数、p95 目标和预算须在真实路径可测后由独立裁决节点确定；在此之前只报告分布、端点完整性和回归，不把旧占位值当产品合同。
+ADR 0002 的冷启动 `<300ms`、keypress-to-paint `<16ms`、1MB 打开 `<100ms`、常驻内存 phys_footprint 合计 `<150MB`（该项 2027-01-01 经 ADR 0019 由 `<200MB` 改定）继续有效。Foundation 不擅自发明新的绝对阈值。F0/F1 的 fixture 分层、样本数、p95 目标和预算须在真实路径可测后由独立裁决节点确定；在此之前只报告分布、端点完整性和回归，不把旧占位值当产品合同。
 
 性能实现必须保持可见区域增量 decoration；不得因大文件或大表在打开时全量物化。超过预算时先区分路径、解析、装饰、paint 和资源 settle 的归因，禁止仅凭总耗时猜测。
 

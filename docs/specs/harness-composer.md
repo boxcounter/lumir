@@ -168,4 +168,4 @@ composer 行的首个字形若属于会被悬挂的标点（如直双引号）�
 - **真机 scoped AX**：只在 composer 子树判序与负向 value；编辑器原文作为合法对照。scope 不可读、
   不唯一或顺序反转都必须判红。
 - **性能**：最小 CM 实例 keypress-to-paint `<16ms`；卡片在场连续 200 字无长帧、无逐键 IPC。
-  常驻内存对照项目 `<200MB`，浏览器读数不得冒充整个 Tauri app。
+  常驻内存对照项目合同（ADR 0002 §6（常驻内存一项经 ADR 0019 改为 phys_footprint 合计 <150MB）），浏览器读数不得冒充整个 Tauri app。

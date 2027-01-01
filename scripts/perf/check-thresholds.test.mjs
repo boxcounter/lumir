@@ -30,7 +30,7 @@ const otherResults = {
   "open-1mb-file.json": { metric: "open-1mb-file", unit: "ms", median: 1, p95: 1, max: 2 },
 };
 
-const resident = (fields) => ({ metric: "resident-memory", unit: "MB", contract: 200, ...fields });
+const resident = (fields) => ({ metric: "resident-memory", unit: "MB", contract: 150, ...fields });
 
 async function runThresholds(residentResult) {
   const dir = await mkdtemp(path.join(tmpdir(), "lumir-perf-thresholds-"));
