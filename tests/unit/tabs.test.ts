@@ -227,6 +227,8 @@ function createRig(
   const fakeEditor = {
     sessions: () => editorState.sessions,
     activeSession: () => editorState.active,
+    // change add-external-change-marks-jan01：标签的未看改动圈读数（替身恒无）。
+    hasUnseenChanges: () => false,
     activateSession: (target: EditorSession) => {
       order.push("activateSession");
       editorState.active = target;

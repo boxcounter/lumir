@@ -548,7 +548,8 @@ export function createTabs(deps: TabsDeps): TabsHandle {
         // （D1115「文件不在当前 vault，因此只读」）——只看到锁形图标时，用户不知道只读是
         // 因为文件不在当前 vault，容易以为应用坏了。读屏名（D579）不变，原因只进悬停提示。
         const externalReason = session.external === true ? ` — ${t("D1115")}` : "";
-        open.title = `${path}${unseenSuffix}${backupSuffix}${externalReason}`;
+        open.title = `${path}${backupSuffix}${externalReason}`;
+        if (unseen) open.title += unseenSuffix;
         // 按钮上的这条与 M149 起逐字相同（点标签不该抢编辑器焦点、不拖出选区）。它不在
         // 拖拽问题的那条路径上（拖拽落点在标题栏右端的标识块），保留原样。
         open.addEventListener("mousedown", (event) => event.preventDefault());

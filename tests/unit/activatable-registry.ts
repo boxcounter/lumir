@@ -115,6 +115,7 @@ export const CONTROLS: readonly Control[] = [
     ".lumir-link-suggest-item", ".lumir-toc-item", ".lumir-qo-item", ".lumir-link-menu-item", ".lumir-gutter-copy-menu-item", ".lumir-quit-btn",
   ]),
   ...controls("查找面板的按钮", [".lumir-search-button"]),
+  ...controls("改动条的上一处 / 下一处 / 看过了按钮（change add-external-change-marks-jan01）", [".lumir-chg-bar-btn"]),
   ...controls("设置面板的按钮 / 开关 / 滑块 / 行", [
     ".content-width-range-row input[type=\"range\"]", ".lumir-set-close", ".lumir-set-provider-row", ".lumir-set-add", ".lumir-set-range", ".lumir-set-btn",
     ".lumir-set-btn-link", ".lumir-set-icon-btn", ".lumir-set-preset", ".lumir-set-adv-toggle", ".lumir-set-switch", ".lumir-set-summary-link", ".lumir-set-web-backend",
