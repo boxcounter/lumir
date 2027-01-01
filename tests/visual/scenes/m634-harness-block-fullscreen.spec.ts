@@ -514,7 +514,9 @@ test("表格快照里的路径链接：沿用面板正文的打开出口（未�
   await openLinkTableOverlay(page);
   const overlay = page.locator(".lumir-table-fs-overlay");
   const pathLink = overlay.locator(".lumir-table-fs-snapshot .lumir-hp-pathlink");
-  await expect(pathLink).toHaveText("notes/other.md");
+  // 可见文本是短名，完整路径在 title（change harness-path-shorthand-jan01；快照深克隆带着它）。
+  await expect(pathLink).toHaveText("other.md");
+  await expect(pathLink).toHaveAttribute("title", "notes/other.md");
   await expect(page.locator(".tab")).toHaveCount(1);
   await pathLink.click();
   await expect(overlay).toBeHidden();
@@ -538,7 +540,7 @@ test("表格快照里的链接可用键盘到达：Tab / ⇧Tab 在两个元素�
     expect(r.inside).toBe(true);
     seen.push(r.text);
   }
-  expect(seen).toEqual(["站点", "notes/other.md", "站点"]);
+  expect(seen).toEqual(["站点", "other.md", "站点"]);
   await page.keyboard.press("Enter");
   await expect(page.locator(".lumir-link-menu")).toBeVisible();
   await page.keyboard.press("Escape");

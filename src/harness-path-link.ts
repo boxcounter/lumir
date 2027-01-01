@@ -271,6 +271,87 @@ export function findPathCandidates(text: string, index: PathTargetIndex): PathCa
 }
 
 // ---------------------------------------------------------------------------
+// 正文的行号简写与短显示（change harness-path-shorthand-jan01）
+// ---------------------------------------------------------------------------
+
+/** 一处行号简写（单独的 `:行号` / `:行号:列号` / `:起-止`）。绑定对象由调用方按消息内文档序给出。 */
+export interface ShorthandCandidate {
+  line: number;
+  lineEnd?: number;
+  column?: number;
+  /** 可点范围（相对传入文本）。 */
+  from: number;
+  to: number;
+  /** 原文（如 `:16`），可见文本逐字保留。 */
+  text: string;
+}
+
+/**
+ * 纯文本里的行号简写：后缀之前一字符是空白或块首才认（`10:30`、`参数:3`、`a.md:12` 都不认）。
+ * `prevChar` 是传入文本第 0 个字符之前那一个源字符（块首传 `""`）。后缀合法性只用
+ * {@link lineSuffixAt}——MUST NOT 另写正则（两份判据一分叉，同一串在路径后能点、单独写却不能点）。
+ */
+export function findShorthandSuffixes(text: string, prevChar: string): ShorthandCandidate[] {
+  const out: ShorthandCandidate[] = [];
+  let at = text.indexOf(":");
+  while (at >= 0) {
+    const prev = at === 0 ? prevChar : text[at - 1];
+    if (prev === "" || /\s/u.test(prev)) {
+      const suffix = lineSuffixAt(text, at);
+      if (suffix.line !== undefined && suffix.end > at) {
+        out.push({
+          line: suffix.line,
+          lineEnd: suffix.lineEnd,
+          column: suffix.column,
+          from: at,
+          to: suffix.end,
+          text: text.slice(at, suffix.end),
+        });
+        at = text.indexOf(":", suffix.end);
+        continue;
+      }
+    }
+    at = text.indexOf(":", at + 1);
+  }
+  return out;
+}
+
+/** 行内代码的全部内容恰好是一个合法后缀（`` `:35` `` / `` `:120-140` ``）时返回它，否则 null。 */
+export function wholeShorthand(text: string): ShorthandCandidate | null {
+  if (!text.startsWith(":")) return null;
+  const suffix = lineSuffixAt(text, 0);
+  if (suffix.line === undefined || suffix.end !== text.length) return null;
+  return {
+    line: suffix.line,
+    lineEnd: suffix.lineEnd,
+    column: suffix.column,
+    from: 0,
+    to: text.length,
+    text,
+  };
+}
+
+/**
+ * 一条消息里路径链接的短名：文件 / 目录取最后一级；两个以上**不同**路径短名相同时，逐级加父目录
+ * 直到彼此可区分（同一路径出现多次不算重名）。入参是去掉尾斜杠的 vault 相对路径。
+ */
+export function shortPathLabels(paths: Iterable<string>): Map<string, string> {
+  const unique = [...new Set(paths)];
+  const segmentsOf = new Map(unique.map((path) => [path, path.split("/")]));
+  const tail = (path: string, n: number): string => segmentsOf.get(path)!.slice(-n).join("/");
+  const labels = new Map<string, string>();
+  for (const path of unique) {
+    const segments = segmentsOf.get(path)!;
+    let n = 1;
+    while (n < segments.length && unique.some((other) => other !== path && tail(other, n) === tail(path, n))) {
+      n += 1;
+    }
+    labels.set(path, tail(path, n));
+  }
+  return labels;
+}
+
+// ---------------------------------------------------------------------------
 // 工具卡片的路径目标（结构化参数，零正则）
 // ---------------------------------------------------------------------------
 

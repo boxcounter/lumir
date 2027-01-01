@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "简写链接验收：定义在 `sh-a/dup.md:2`；同名的另一份是 sh-b/dup.md。回到 goto-line-long.md:12 之后，`:39` 是调用处。会议 10:30 不是行号。",
+      "usage": {
+        "input_tokens": 1000,
+        "cached_tokens": 100,
+        "output_tokens": 10
+      }
+    }
+  ]
+}
