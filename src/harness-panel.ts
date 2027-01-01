@@ -3161,12 +3161,14 @@ export function readWithFullPaths(links: readonly HTMLElement[], read: () => str
 }
 
 /** 纯文本落地：有上下文时按候选切段（未命中的部分仍是文本节点），否则原样一个文本节点。
- *  `prevChar` = 该文本之前的那一个源字符（块首为 `""`），只用于行号简写的边界判据。 */
+ *  `prevChar` = 该文本之前的那一个源字符（块首为 `""`），只用于行号简写的边界判据。
+ *  `shorthand = false`：不扫行号简写（行内代码只认「全部内容恰好是后缀」，见 renderInlineNode）。 */
 function appendText(
   container: HTMLElement,
   text: string,
   ctx?: PathLinkRenderContext,
   prevChar = "",
+  shorthand = true,
 ): void {
   if (ctx === undefined) {
     container.append(document.createTextNode(text));
@@ -3175,7 +3177,7 @@ function appendText(
   const cursor = ctx.cursor;
   const paths = findPathCandidates(text, ctx);
   const shorthands =
-    cursor === undefined
+    cursor === undefined || !shorthand
       ? []
       : findShorthandSuffixes(text, prevChar).filter(
           (s) => !paths.some((p) => s.from < p.to && p.from < s.to),
@@ -3491,10 +3493,10 @@ function renderInlineNode(
       const codeText = node.getChild("CodeText");
       const inner = codeText !== null ? textOf(doc, codeText) : textOf(doc, node).replace(/^`|`$/g, "");
       // 行内代码的全部内容恰好是一个行号后缀（`:35`）= 行号简写（change harness-path-shorthand-jan01）；
-      // 否则按正文同口径切段，代码内部以「块首」起算（反引号不是行文）。
+      // 否则只切路径候选（文件链接照常推进游标），不扫简写：`a :35`、`:35 行` 都不认。
       const whole = ctx?.cursor !== undefined ? wholeShorthand(inner) : null;
       if (whole !== null) appendShorthand(el, whole, ctx!);
-      else appendText(el, inner, ctx, "`");
+      else appendText(el, inner, ctx, "`", false);
       container.append(el);
       return;
     }

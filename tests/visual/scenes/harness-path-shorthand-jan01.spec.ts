@@ -188,6 +188,9 @@ test("流式：已定稿块里的文件、工具之后第二段的尾块简写�
     undefined,
     { timeout: 3000, polling: 20 },
   );
+  // 收尾全量重渲之后同样成立（重渲换了元素，按位置重新取）。
   await fireLive(page, { type: "done" });
-  await expect(shorthand.or(live.locator(".lumir-hp-body").nth(1).locator(".lumir-hp-pathlink"))).toHaveAttribute("title", `${FULL}:35`);
+  const after = live.locator(".lumir-hp-body").nth(1).locator(".lumir-hp-pathlink");
+  await expect(after).toHaveText(":35");
+  await expect(after).toHaveAttribute("title", `${FULL}:35`);
 });

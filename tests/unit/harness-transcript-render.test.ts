@@ -988,6 +988,7 @@ test("没有对象或位置不符时保持纯文本", () => {
     "[notes/a.md](https://example.com) 然后 `:12`",
     "notes/a.md 然后 `:12x` 与 `x:12`",
     "notes/a.md 然后 `:12 行`",
+    "notes/a.md 然后 `a :12`",
   ]) {
     const host = render(source, ctx);
     const shorthand = host.find("lumir-hp-pathlink").filter((el) => el.textContent.startsWith(":"));
