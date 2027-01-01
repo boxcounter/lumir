@@ -26,6 +26,10 @@
 - [x] 5.2 `scripts/gate.sh visual`（提交 3f97914a）：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0（`gate-visual.log`）；既有基线零更新
 - [ ] 5.3 真机：场景 1355（lead 合并后统一跑）
 
+## 人工步骤
+
+- 无：本 change 不起、不操作任何 Lumir 实例；5.3 的真机跑批由编排方合并后统一执行，沿用已批的测试版身份，不声明新程序。开工预检 `node scripts/acceptance/preflight-human-steps.mjs --tasks openspec/changes/fix-titlebar-slot-align-jan01/tasks.md`（2027-01-01，rebase 到 7190fb57 后）读数：`PREFLIGHT RESULT 已批 0 · 仅某会话 0 · 未批 0 · 未知 0  退出码 0`
+
 ## 6. 验收场景
 
 - [x] 6.1 新增 `scripts/acceptance/scenarios/1355-titlebar-slot-align.md`（大窗口三态截图 + 在场判据），`run.mjs --check` 通过，COVERAGE.md 重新生成
