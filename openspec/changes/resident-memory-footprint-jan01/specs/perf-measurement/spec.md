@@ -75,7 +75,7 @@
 #### Scenario: 常驻内存门禁阈值 150MB（footprint 口径）
 
 - **WHEN** `resident-memory` 的 max 读数（phys_footprint 合计）< 150MB
-- **THEN** 该项通过（本机 master 读数约 127–128MB 落在阈值内）；≥ 150MB 即超阈拒合，RSS 合计再高也不参与判定
+- **THEN** 该项通过；≥ 150MB 即超阈拒合，RSS 合计再高也不参与判定
 
 #### Scenario: 基线缺失不拒合
 

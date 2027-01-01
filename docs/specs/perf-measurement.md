@@ -210,6 +210,7 @@
   - **修前修后读数**（本机，同一夹具，master 拆账修复后）：RSS 合计 max 约 226–229MB，footprint 合计 max 约 127–128MB（5 样本中第 1 个最高、之后回落）；修订后本机 gate all 读数：footprint 合计 max 131.08MB（门禁），同轮 RSS 合计 max 236.69MB（诊断）。
   - **阈值**：150MB，相对 128MB 留约 17% 余量。ADR 0002 §6 的 200MB 合同值不动，artifact 的 `contract` 字段仍记 200。
   - **性质**：测量方法学修订，不占 ADR 0002 一次性校准额度；不改归因、外来 helper 判别与污染护栏。
+  - **CI 依赖与失败后果**：`macos-15` runner 须自带 `/usr/bin/footprint`。本机有该工具；**runner 上有无尚未在 CI 验证**，合并后第一次 perf run 即验证点（观察项）。缺失或取不到读数时：`memory.mjs` 两轮不可测，以 `reason=unmeasurable` 退出码 1、不写 `resident-memory.json`（只写 `resident-memory-unmeasurable.json` 诊断件）；`perf.yml` 的内存步骤没有 `continue-on-error`，**该步骤红、perf job 失败**；随后阈值比较步骤（`continue-on-error`）把该项记为 `result-missing`。
 - **2026-12-31 拆账结论（change `trim-resident-memory-jan01`，证据 `.local/reports/resident-memory-dec31/`）**：
   - **9-05 的「约 110MB 校准值」不可作基线**：那次 perf 构建没带 `custom-protocol`（`a4918dd5` 才加），窗口加载的是 devUrl、页面空白；带 feature 的同提交本机复测 RSS 202–214MB。「稳态翻倍」大半是这次口径切换，不是产品增长。
   - **本机比 CI 高约 40MB 是机器差异**：本机多一个 WebKit GPU 进程（约 22MB RSS）、主进程 RSS 大约 24MB；WebContent 两边相近（133 vs 130MB）。

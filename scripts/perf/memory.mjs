@@ -37,7 +37,9 @@
 // ② 外来 helper 若在 earlyWindow 内出现（早到），计数/集合判据仍会把它当成本 app 的——存活检查
 // 判它「无法判别」⇒ 整轮污染（保守，不洗绿）；③ **baseline 差集仍是 pid-only**：启动前已存在的
 // 外来 WebKit pid 被复用给窗口内的新进程时，仍可能被当成基线排除（既有残余，本次未改）；
-// 分类/扣减/stale 等待已全部按 pid+lstart 身份对匹配，不受 pid 复用影响。
+// 分类/扣减/stale 等待已全部按 pid+lstart 身份对匹配，不受 pid 复用影响；④ footprint 读数按 pid 取，
+// 不复核 lstart：ps 与 footprint 两次调用之间（<0.1s）若某 pid 退出并被复用，footprint 读到的是新进程
+// （概率可忽略；被归因进程在采样窗口内退出本身会由集合稳定性 / app-unattributed 判据兜底）。
 //
 // 口径：门禁用 phys_footprint（不重复计共享页，同版本跨次差 ≤1MB）；RSS 含 shared pages、合计系统性偏高，
 // 只作诊断。门禁取 max 而非 p95。
@@ -140,8 +142,9 @@ export const isWebKit = (p) => p.comm.includes("com.apple.WebKit.");
 
 const FOOTPRINT_UNIT_BYTES = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 };
 // footprint 每个进程一段，段头形如 `name [pid]: 64-bit    Footprint: 83707296 B (16384 bytes per page)`。
-// 进程名可含空格与方括号，故取行内**最后一个** `[pid]:` 之后紧跟的 Footprint 字段。
-const FOOTPRINT_LINE_RE = /\[(\d+)\]:\s+\S+\s+Footprint:\s+([\d.]+)\s*(B|KB|MB|GB)\b/;
+// 进程名可含空格与方括号，故用贪婪前缀 `.*` 取行内**最后一个** `[pid]: <arch> Footprint:` 片段
+// （段头的 pid 与读数总在行尾一侧；进程名里即使出现同形片段也不会被误取）。
+const FOOTPRINT_LINE_RE = /.*\[(\d+)\]:\s+\S+\s+Footprint:\s+([\d.]+)\s*(B|KB|MB|GB)\b/;
 
 /**
  * 解析 `footprint -f bytes --noCategories -p <pid> ...` 的 stdout（纯函数）→ Map<pid, bytes>。

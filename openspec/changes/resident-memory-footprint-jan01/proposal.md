@@ -38,7 +38,7 @@ RSS 合计做门禁有两个问题，都有实测（证据目录 `.local/reports
 - 影响的代码：`scripts/perf/memory.mjs`、`scripts/perf/memory.test.mjs`、`tests/perf/thresholds.json`、`docs/specs/perf-measurement.md`。
 - 关联约束：ADR 0002 §6 性能合同（常驻内存 200MB 不动）。
 - 采样开销：footprint 一次取全部被归因进程，本机实测 4 个 pid 约 56ms，不改变 2s 采样节奏。
-- CI：`macos-15` runner 需自带 `/usr/bin/footprint`（macOS 系统自带工具）。若 runner 上缺失，内存一项会判不可测、不产出结果文件；ADR 0014 下 CI 阈值比较本就不判红，该情形只表现为「结果缺失」注解。
+- CI：`macos-15` runner 需自带 `/usr/bin/footprint`（macOS 系统自带工具，本机有；**runner 上有无尚未在 CI 验证**）。若 runner 上缺失或取不到读数：`memory.mjs` 两轮不可测，以 `reason=unmeasurable` 退出码 1、不写 `resident-memory.json`；`perf.yml` 的内存步骤没有 `continue-on-error`，该步骤红、perf job 失败；随后阈值比较步骤（`continue-on-error`）记 `result-missing`。合并后第一次 perf run 即验证点（观察项）。
 
 ## 读数（本机，同一夹具）
 

@@ -912,6 +912,9 @@ test("parseFootprintOutput：逐进程段头取 Footprint，Summary 行与 auxil
     [4101, 83707296],
     [4102, 1622400],
   ]);
+  // 行内出现两个同形片段时取最后一个（段头的 pid 与读数在行尾一侧）
+  const twice = parseFootprintOutput("evil [9]: 64-bit    Footprint: 1 B name [4103]: 64-bit    Footprint: 2048 B (16384 bytes per page)");
+  assert.deepEqual([...twice.entries()], [[4103, 2048]]);
   // formatted 单位也能换算（-f 忘了带 bytes 时不至于差 1024 倍）
   const formatted = parseFootprintOutput("lumir [7]: 64-bit    Footprint: 12 MB (16384 bytes per page)\nx [8]: 64-bit    Footprint: 512 KB (16384 bytes per page)");
   assert.equal(formatted.get(7), 12 * 1048576);
