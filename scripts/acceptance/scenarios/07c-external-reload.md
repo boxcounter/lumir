@@ -20,7 +20,7 @@ steps:
     expect:
       - label: 磁盘已按外部内容改写
         file: { path: plain.md, has: "只存在于磁盘" }
-  - name: 等 watch 事件与自动重载（读的时刻要落在 toast 生命周期内）
+  - name: 等 watch 事件与自动重载
     do: sleep
     ms: 2000
     expect:
@@ -29,7 +29,7 @@ steps:
         editor: { has: "只存在于磁盘" }
       # change add-external-change-marks-jan01 起：干净缓冲的自动重载会留下改动标记——删掉的旧行以原文
       # 显示在原位（只在装饰层，不在文档里），「已自动重载」提示由改动条替代。AX 只读得到屏上文本，
-      # 因此「旧内容不在文档里」改由改动条在场 + 保存链判据（下一步 ⌘S 不写旧内容）间接证明。
+      # 因此「旧内容不在文档里」放到下一步「看过了」清掉标记之后再判。
       - label: 给出改动反馈（改动条替代「已自动重载」提示）
         node: { role: AXButton, name: "^看过了$", present: true }
       - label: 不再弹「已自动重载」提示
