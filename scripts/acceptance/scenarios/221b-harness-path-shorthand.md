@@ -64,7 +64,7 @@ steps:
         ax: { has: '/AXButton \(sh-b\/dup\.md\)/' }
       - label: 时间 10:30 不成简写（反向判据）
         ax: { not: '/AXButton \([^)]*:30\)/' }
-      - shot: 01-短名与简写（可见文本应为 a/dup.md:2、b/dup.md、goto-line-long.md:12、:39）
+      - shot: 01-短名与简写（可见文本应为 sh-a/dup.md:2、sh-b/dup.md、goto-line-long.md:12、:39）
 
   - name: 点行号简写（新标签打开 goto-line-long.md 并落到第 39 行）；截图紧跟点击、不 settle
     do: click
@@ -94,7 +94,7 @@ Alex 2027-01-01 的困扰：模型先写一次完整路径，之后同一文件�
 
 mock 回复一次铺开：
 
-1. `sh-a/dup.md:2` 与 `sh-b/dup.md`：同名不同路径，可见文本应分别是 `a/dup.md:2` 与 `b/dup.md`（截图判读）。
+1. `sh-a/dup.md:2` 与 `sh-b/dup.md`：同名不同路径，可见文本应分别是 `sh-a/dup.md:2` 与 `sh-b/dup.md`（短名按整段目录名加父目录）（截图判读）。
 2. `goto-line-long.md:12` 之后的行内代码 `:39`：绑到 `goto-line-long.md`（最近的文件，不是前面的 dup.md），
    可访问名 `goto-line-long.md:39`，点击新标签打开并落到第 39 行（`JUMP-TARGET-39`）。
 3. `10:30`：前一字符是数字，不成简写。

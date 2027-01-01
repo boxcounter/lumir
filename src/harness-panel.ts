@@ -3494,7 +3494,7 @@ function renderInlineNode(
       // 否则按正文同口径切段，代码内部以「块首」起算（反引号不是行文）。
       const whole = ctx?.cursor !== undefined ? wholeShorthand(inner) : null;
       if (whole !== null) appendShorthand(el, whole, ctx!);
-      else appendText(el, inner, ctx);
+      else appendText(el, inner, ctx, "`");
       container.append(el);
       return;
     }

@@ -26,8 +26,8 @@ const FULL = "specs/feature-x/proposal.md";
 const OTHER = "specs/feature-y/proposal.md";
 
 /** 第一条 assistant：完整路径 → 工具调用 → 第二段里的简写；同名文件与目录；没有对象的简写在另一条消息。 */
-const FIRST_A = `依据在 \`${FULL}:13\` 那句。`;
-const FIRST_B = `第二段：\`:35\` 说的是作者；另一份 ${OTHER}:3 与目录 specs/feature-x/ 都不动。`;
+const FIRST_A = `定义在 \`${FULL}:13\`。`;
+const FIRST_B = `第二段：\`:35\` 是一处调用；另一份 ${OTHER}:3 与目录 specs/feature-x/ 都不动。`;
 const SECOND = "下一条：`:35` 不跨消息，会议 10:30 也不是行号。";
 
 const VAULT: VaultFixture = {
@@ -47,7 +47,7 @@ async function openPanel(page: Page): Promise<void> {
   const ts = Math.floor(Date.now() / 1000) - 30;
   const snapshot = {
     messages: [
-      { role: "user", text: "谁是作者？", ts: ts - 10 },
+      { role: "user", text: "函数在哪里被调用？", ts: ts - 10 },
       { role: "assistant", text: FIRST_A, ts },
       { role: "tool", name: "vault_read", summary: JSON.stringify({ path: FULL }), ts },
       { role: "assistant", text: FIRST_B, ts },
@@ -133,4 +133,61 @@ test("正文划选后复制：剪贴板里的链接是完整路径，可见文�
   expect(copied.text).toContain(`${OTHER}:3`);
   expect(copied.text).toContain("specs/feature-x/");
   await expect(bodyLinks(page)).toHaveText(["feature-x/proposal.md:13", ":35", "feature-y/proposal.md:3", "feature-x/"]);
+});
+
+// 流式路径（评审 r1 P2-1）：live 事件序 正文 → 工具 → 第二段简写，断言落在收尾**之前**——
+// 收尾全量重渲会用新游标覆盖逐帧结果，只测恢复 / 终态测不到 flushChunks 里的 bodyCursorOf。
+async function openLive(page: Page): Promise<void> {
+  await stubTauri(page, VAULT);
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, any>;
+    const internals = w.__TAURI_INTERNALS__;
+    const origInvoke = internals.invoke;
+    w.__harnessEventHandlerIds = [];
+    internals.invoke = async (cmd: string, args: any) => {
+      if (cmd === "harness_send" || cmd === "harness_abort") return null;
+      if (cmd === "harness_list_sessions") return [];
+      if (cmd === "harness_state") {
+        return JSON.stringify({ messages: [], usage: { ctx_pct: 0, cache_pct_session: 0 }, pending_approvals: [], live_subruns: [], subrun_runs: [], warn_ctx_pct: 85 });
+      }
+      if (cmd === "plugin:event|listen" && args.event === "harness:event") w.__harnessEventHandlerIds.push(args.handler ?? 0);
+      return origInvoke(cmd, args);
+    };
+    w.__fireHarnessEvent = (payload: unknown) => {
+      for (const id of w.__harnessEventHandlerIds) internals.runCallback(id, { event: "harness:event", id, payload });
+    };
+  });
+  await page.goto("/");
+  await page.locator('.ft-row[title="harness-note.md"]').click();
+  await expect(page.locator(".editor-pane:not(:has(.lumir-harness)) .cm-content")).toContainText("简写验收笔记");
+  await page.locator(".lumir-hp-toggle").click();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+}
+
+const fireLive = (page: Page, payload: unknown) =>
+  page.evaluate((value) => (window as unknown as { __fireHarnessEvent: (x: unknown) => void }).__fireHarnessEvent(value), payload);
+
+test("流式：已定稿块里的文件、工具之后第二段的尾块简写在收尾前就绑定并可点", async ({ page }) => {
+  await openLive(page);
+  await page.locator(".lumir-hp-composer .cm-content").fill("合成提问");
+  await page.locator(".lumir-hp-send").click();
+  await fireLive(page, { type: "text_chunk", text: `定义在 \`${FULL}:13\`。\n\n` });
+  await fireLive(page, { type: "tool_call", name: "vault_read", status: "started", summary: JSON.stringify({ path: FULL }), call_id: "sh-1" });
+  await fireLive(page, { type: "tool_call", name: "vault_read", status: "done", summary: JSON.stringify({ path: FULL }), call_id: "sh-1" });
+  // 第二段只有尾块（无空行 → 不定稿），简写的对象在前一段里。
+  await fireLive(page, { type: "text_chunk", text: "第二段：`:35` 是一处调用" });
+  const live = page.locator(".lumir-hp-msg-assistant").first();
+  await expect(live.locator(".lumir-hp-body")).toHaveCount(2);
+  const shorthand = live.locator(".lumir-hp-body").nth(1).locator(".lumir-hp-pathlink");
+  await expect(shorthand).toHaveText(":35");
+  await expect(shorthand).toHaveAttribute("title", `${FULL}:35`);
+  await expect(live.locator(".lumir-hp-body").first().locator(".lumir-hp-pathlink")).toHaveText("proposal.md:13");
+  await shorthand.click();
+  await page.waitForFunction(
+    () => [...document.querySelectorAll(".cm-line.cm-line-highlight")].map((el) => el.textContent).join("|") === "SH-L35-TARGET",
+    undefined,
+    { timeout: 3000, polling: 20 },
+  );
+  await fireLive(page, { type: "done" });
+  await expect(shorthand.or(live.locator(".lumir-hp-body").nth(1).locator(".lumir-hp-pathlink"))).toHaveAttribute("title", `${FULL}:35`);
 });

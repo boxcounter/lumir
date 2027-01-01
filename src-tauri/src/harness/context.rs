@@ -795,10 +795,22 @@ mod tests {
             PATH_REFERENCE.contains("提到 vault 内的具体内容或位置时"),
             "{PATH_REFERENCE}"
         );
-        assert!(PATH_REFERENCE.contains("写完整路径始终可以"), "{PATH_REFERENCE}");
-        assert!(PATH_REFERENCE.contains("也允许只在行内代码里写行号"), "{PATH_REFERENCE}");
-        assert!(PATH_REFERENCE.contains("要重新写完整路径"), "{PATH_REFERENCE}");
-        assert!(PATH_REFERENCE.contains("不要跨回复这样简写"), "{PATH_REFERENCE}");
+        assert!(
+            PATH_REFERENCE.contains("写完整路径始终可以"),
+            "{PATH_REFERENCE}"
+        );
+        assert!(
+            PATH_REFERENCE.contains("也允许只在行内代码里写行号"),
+            "{PATH_REFERENCE}"
+        );
+        assert!(
+            PATH_REFERENCE.contains("要重新写完整路径"),
+            "{PATH_REFERENCE}"
+        );
+        assert!(
+            PATH_REFERENCE.contains("不要跨回复这样简写"),
+            "{PATH_REFERENCE}"
+        );
         assert!(
             !PATH_REFERENCE.contains("每次引用都写独立的完整路径"),
             "{PATH_REFERENCE}"

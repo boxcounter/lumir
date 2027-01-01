@@ -957,7 +957,7 @@ test("算法：边界筛选的顶层节点访问随输入线性增长", () => {
 
 test("行内代码里的简写绑定到前一个文件：可见文本保持原文，悬停 / 读屏为完整路径，点击同一出口", () => {
   const { ctx, opened } = pathCtx("notes/plan/proposal.md");
-  const host = render("见 `notes/plan/proposal.md:13` 那句。\n\n- `:35` 说的是作者", ctx);
+  const host = render("见 `notes/plan/proposal.md:13` 那句。\n\n- `:35` 是第二处调用", ctx);
   const links = host.find("lumir-hp-pathlink");
   assert.equal(links.length, 2);
   assert.equal(links[0].textContent, "proposal.md:13", "文件链接只显示文件名 + 行号后缀");
@@ -987,6 +987,7 @@ test("没有对象或位置不符时保持纯文本", () => {
     "```\nnotes/a.md:4\n```\n\n然后 `:12`",
     "[notes/a.md](https://example.com) 然后 `:12`",
     "notes/a.md 然后 `:12x` 与 `x:12`",
+    "notes/a.md 然后 `:12 行`",
   ]) {
     const host = render(source, ctx);
     const shorthand = host.find("lumir-hp-pathlink").filter((el) => el.textContent.startsWith(":"));
