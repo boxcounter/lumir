@@ -158,7 +158,8 @@ for (const closePath of CLOSE_PATHS) {
     if (closePath === "点菜单外正文") {
       // 点正文本身会移动光标（那是点击的既有行为，不是标记造成的）：只核文档、dirty 与滚动。
       expect(editorAfter.doc).toBe(editorBefore.doc);
-      expect(editorAfter.dirty).toBe(editorBefore.dirty);
+      // dirty 是 { dot, cls } 两面读数（对象），按值比较。
+      expect(editorAfter.dirty).toEqual(editorBefore.dirty);
       expect(editorAfter.scrollTop).toBe(editorBefore.scrollTop);
     } else {
       expect(editorAfter, "文档、选区、dirty、滚动位置全程不变").toEqual(editorBefore);
