@@ -72,5 +72,5 @@
 ## 5. 验证
 
 - [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 5.2 `scripts/gate.sh visual` 整档：由编排方在合并树上跑并回填 `GATE RESULT` 原文；勾选时一并落归档队列条目（全勾即触发归档队列判据）
+- [x] 5.2 `scripts/gate.sh visual` 整档：合并树 `5ac21f72`（本 change 合入后）上 `GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）` 退出码 1，唯一红为 100k 列表用例，按环境类放行（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/SUMMARY.md`）；归档队列条目随节点 2 记录同提交落
 - [x] 5.3 新增断言逐条反向必红（见 1.3 / 2.5）
