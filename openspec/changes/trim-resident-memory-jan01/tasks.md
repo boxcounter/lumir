@@ -28,4 +28,8 @@
 
 - [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（35 passed）
 - [x] 5.2 `scripts/gate.sh all`：32592833 与 616822f8 均 `GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）` 退出码 0，内存 max 226.56 / 229.09MB（gate-all-br1.log、gate-all-br2.log）；最终 tip 见 gate-all-br3.log
-- [ ] 5.3 真机：公式文档渲染、首启面观感
+- [x] 5.3 真机：公式文档渲染、首启面观感（2027-01-01 08:58 完成，PASS；证据主仓 `.local/acceptance/2027-01-01-trim-resident-memory/`：status.txt、math-rendered.webp、first-run.webp）
+
+## 人工步骤
+
+- [x] H1 批准测试版应用访问。时点：实际 2027-01-01 08:58 申请，Alex 在场批准。对应 5.3。备注：前一夜无人值守时申请过一次，无人点同意、超时未批，故改到 Alex 在场时重新申请

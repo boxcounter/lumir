@@ -214,10 +214,33 @@ computer use 能力翻译成套件的 8 个工具（`list_apps` / `get_app_state
 既定安全边界内，开发 agent 直接在工作会话使用专用测试版并按需扩展同类场景。使用、重建、换批不逐次征询，不另开验收会话让用户传递结果。批准的技术范围不替代宿主对目标应用的许可，也不意味着可以占用用户正在使用的桌面。只在确需协调独占时按整个队列申报，见[机器窗口申报口径](../../AGENTS.md#操作流程机器--工具--协作通道的使用)。
 
 1. **先分离不用桌面的工作**。源码、编译、自测、静态验收、独立评审按自身依赖执行。宿主锁屏或无权限，停止界面操作而非整个任务。不得代答授权、改系统设置、绕过拒绝或盲等。
-2. **尽早区分三层就绪**。检查桌面、磁盘和构建；再检查具体驱动及目标授权；最后是场景真实运行。系统可访问性和录屏许可不能证明已获得具体应用许可。`NEEDS_LIVE_CHECK` 不算运行成功。已获准且具备条件时立即用最短的实际受审场景验证通道，不以另起一个不同身份的试点替代。授权不明及时报告具体目标；超时、拒绝或撤销不能自动重试。
+2. **尽早区分三层就绪**。开工先跑 `node scripts/acceptance/preflight-human-steps.mjs --tasks <本 change 的 tasks.md>`（或 `--target <程序路径>`），输出里「未批 / 仅某会话 / 未知」各项在 Alex 在场时当场申请，或改用已批身份（见下文「测试版固定身份」）；读数抄进 tasks.md「人工步骤」段（写法见 [openspec-workflow.md](../../docs/process/openspec-workflow.md)「人工步骤」节）。再检查桌面、磁盘和构建；再检查具体驱动及目标授权；最后是场景真实运行。系统可访问性和录屏许可不能证明已获得具体应用许可。`NEEDS_LIVE_CHECK` 不算运行成功。已获准且具备条件时立即用最短的实际受审场景验证通道，不以另起一个不同身份的试点替代。授权不明及时报告具体目标；超时、拒绝或撤销不能自动重试。
 3. **先共存、最后才独占**。仅对彼此独立的场景分批。已对照后台场景优先执行；首次双条件对照的两半仍属同一组。未经当前驱动、版本及场景指纹验证的能力不得继承。受限宿主不能通过改用 CLI 绕过限制。
 4. **确需暂停时由 agent 选择**。已获准的外部驱动使用 `--pause-installed`。非授权宿主遇安装版在场仍停止，并具体报告能力缺口。未请求时不触碰安装版。暂停前核授权、驱动、场景、构建、磁盘和锁；有其他阻碍时不先关应用。当前驱动不提供暂停能力时（经会话转接的驱动只放行测试版，Alex 2026-12-31 裁决不在其上补暂停），先跑完可共存部分，再把需独占的队列一次申报，请 Alex 自行关闭日常版；不放宽闸口、不改道操作日常版。
 5. **分开报告**。分列已经完成、仍需现场和因权限无法执行的工作；记录阻塞阶段、可恢复条件和未跑项。没有接手者不能宣称会自动续跑。下一次使用同类入口时，以能否无须 Alex 补做例行操作为验效标准。
+
+### 开工预检：哪些程序还没批（`preflight-human-steps.mjs`）
+
+应用访问授权由 harness 记账：打包 `.app` 按包标识记，裸二进制按解析软链后的完整路径记。worktree 里新构建的裸二进制每次都是新路径、新身份。预检只读授权记录，列出本次要操作的每个程序的状态，不替人批，也不发起申请。
+
+```bash
+node scripts/acceptance/preflight-human-steps.mjs --tasks openspec/changes/<change>/tasks.md
+node scripts/acceptance/preflight-human-steps.mjs --target .local/acceptance/test-build/Lumir.app --label 验收测试版
+```
+
+目标来自 `--target`，或 tasks.md「人工步骤」段里的 `程序：<路径>` 与任务行里的 `LUMIR_ACCEPTANCE_BUNDLE=<路径>`。每个目标一行状态：
+
+| 状态 | 含义 | 下一步 |
+|---|---|---|
+| 总是允许 / 本会话允许 | 已批 | 无 |
+| 仅某会话 | 只在某个会话批过；脚本分不清是不是当前会话 | 换会话即失效：当场重批，或改用已批身份 |
+| 未批 | 没有任何批准记录 | 开工即申请（Alex 在场时） |
+| 未知 | 当前 harness 没有适配，或授权记录读不懂 | 按需人工确认；绝不当成已批 |
+| 已拒绝 | 被永久拒绝 | 不申请，报给 Alex |
+
+末两行机器可读：`PREFLIGHT HUMAN …`（要人做的项）与 `PREFLIGHT RESULT 已批 a · 仅某会话 b · 未批 c · 未知 d`。退出码：0 全部已批且「人工步骤」段无未完成项；3 有需要人的项（不是失败）；2 参数或环境错误。
+
+边界：只看 harness 的应用访问授权；系统级授权（通知权限、控制 Finder）看不到，写进「人工步骤」段。没声明的程序脚本不会知道。读授权记录是适配层的事（`drivers/<harness>/consent.mjs`，经 `drivers/index.mjs` 注册），主干只认 `lib/consent-port.mjs` 的形状；各 harness 读哪个文件、按什么规则算身份见 [docs/process/harness/](../../docs/process/harness/)。
 
 ### 独立场景拆批（仅已获准使用独立外部驱动的环境）
 
@@ -336,11 +359,27 @@ Info.plist 校验 id，最后核产物形状（主程序是含隔离入口的 Ma
 UN 通知授权会直接返回 denied（启动日志 `通知权限被拒绝`）——横幅根本不出现，场景在
 `waitForNotification` 就红，形态与「点击回调坏掉」无法区分。
 
+**测试版固定身份（change add-preflight-human-steps-jan01）**：真机验收的测试版只用两个固定身份，批一次以后不再问。
+打包 `.app` 只用包标识 `com.lumir.app.acceptance`，不用 `LUMIR_ACCEPTANCE_BUNDLE_ID` 的随机后缀形态；裸二进制开发版只从固定路径起，不从 worktree 路径直接起。
+worktree 照常构建，启动前把产物拷到主仓的固定位置：
+
+```bash
+node scripts/acceptance/build-bundle.mjs                    # 末尾在 Lumir.app 旁写 Lumir.app.fingerprint.json
+node scripts/acceptance/stage-test-build.mjs --from "$PWD"   # .app 档；裸二进制用 --kind dev
+LUMIR_ACCEPTANCE_BUNDLE="<主仓>/.local/acceptance/test-build/Lumir.app" node scripts/acceptance/run.mjs 170 171 213
+```
+
+`stage-test-build.mjs` 依次核：产物包标识是验收标识且不是产品标识；构建指纹与 `build-bundle.mjs` 写下的记录一致；先 `lsregister -u` 撤销旧位置的登记，再拷入（`ditto`）、`lsregister -f` 登记新位置；最后写 `fingerprint.json`（来源、提交、指纹、拷入时间）。任一步不合格退出码 2，且不写入固定位置。产物不在缺省 target dir 时用 `--app <…/Lumir.app>` / `--bin <…/lumir>` 直接指定。
+指纹 = sha256(主程序) + sha256(`Contents/Resources` 逐文件清单)，不用签名（ad-hoc 签名每次都变）。
+套件从固定位置起 `.app` 时，`launchApp` 在身份门之后再算一次指纹，与 `fingerprint.json` 比对，不一致拒绝启动（`InfraError`，退出码 2）；固定位置以外的 `.app` 不受此闸管辖。
+风险：`.app` 的授权按包标识记、不核签名，同标识的任何副本都算已批——所以该标识只给测试版用；指纹只防「拷错了 / 之后被替换」，不防恶意构建。dev 档的二进制不能带 `acceptance-bundle` feature（在 `.app` 外会以退出码 78 拒绝启动）。
+撤销：在当前 harness 的授权设置里撤掉该身份的「总是允许」，下次又会问。
+
 **同一台机器上可能同时存在多份同 id 副本时（M752）**：`build-bundle.mjs` 支持 opt-in 的
 `LUMIR_ACCEPTANCE_BUNDLE_ID=<独立 id>`。默认不设，产物仍是 `com.lumir.app.acceptance`（套件行为
 一字不变）；设了就用该 id 构建——用于「手工验证 / 人肉点击」这类场合，避免点击被另一份同 id 副本
 接走（M619/M622 的路由问题）。该 id 是**通知授权身份**，必须固定不要每次变（换 id 等于换身份，系统
-要重新授权一次，需人工允许）；并且**同一份 `.app` 产物会被覆盖**，跑套件前请用默认 id 重建。
+要重新授权一次，需人工允许）；并且**同一份 `.app` 产物会被覆盖**，跑套件前请用默认 id 重建。无人值守的真机验收不用它（见上文「测试版固定身份」），`stage-test-build.mjs` 也拒绝拷入该形态的产物。
 
 **验收隔离由验收构建自己在启动最早期建立，不是事后探测**（change fix-acceptance-bundle-main-binary-dec20）：
 `build-bundle.mjs` 带 `--features acceptance-bundle` 构建，验收二进制的 `main()` 在 `run()` 之前（单线程、任何

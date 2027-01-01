@@ -43,7 +43,7 @@
 // 这是重 cargo 构建：按 tower 纪律先持 /tmp/lumir-cargo-build.lock（`mkdir` 判持有，退出码 0 =
 // 持有），跑完释放；跨 worktree 共享主仓 target 见 REVIEW.md「并行 worktree 的 target 纪律」。
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -53,6 +53,7 @@ import {
   productBundleId,
   readBundleId,
 } from "./lib/app.mjs";
+import { buildFingerprint, buildRecordPath } from "./lib/test-build.mjs";
 import { log, repoRoot } from "./lib/util.mjs";
 
 function run(cmd, args, env = process.env) {
@@ -141,6 +142,17 @@ export function assertBuiltBundle({ appPath, bundleId, exec, codesign = codesign
   return { ...shape, identifier };
 }
 
+/**
+ * 构建末尾写指纹记录（change add-preflight-human-steps-jan01）：`<…/Lumir.app>.fingerprint.json`。
+ * `stage-test-build.mjs` 拷入固定位置前拿它比对，确认拷的就是这次构建出来、之后没被改过的那份。
+ * 只在签名之后写：签名会改主程序字节，签名前算的指纹对不上。
+ */
+export function writeBuildRecord(appPath, { bundleId, now = () => new Date().toISOString() } = {}) {
+  const record = { bundleId, ...buildFingerprint(appPath), builtAt: now() };
+  writeFileSync(buildRecordPath(appPath), JSON.stringify(record, null, 2) + "\n");
+  return record;
+}
+
 function codesignDisplay(appPath) {
   const r = spawnSync("codesign", ["-dv", appPath], { encoding: "utf8" });
   return `${r.stdout ?? ""}${r.stderr ?? ""}`;
@@ -224,9 +236,18 @@ function main() {
     fail(e.message);
   }
 
+  let record;
+  try {
+    record = writeBuildRecord(appPath, { bundleId });
+  } catch (e) {
+    fail(`写构建指纹失败：${e.message}`);
+  }
+
   log("");
   log(`产物：${appPath}`);
   log(`bundle id：${identity.bundleId}（产品 id ${identity.productBundleId}——身份已隔离）`);
+  log(`构建指纹：${record.fingerprint.slice(0, 12)}…（记录 ${buildRecordPath(appPath)}）`);
+  log(`拷到固定位置：node scripts/acceptance/stage-test-build.mjs --app "${appPath}" --from "${root}"`);
   if (overrideBundleId !== "") {
     log("");
     log(`注意：本次用的是**隔离 id**（LUMIR_ACCEPTANCE_BUNDLE_ID=${overrideBundleId}）。`);
