@@ -101,12 +101,13 @@ jobs:
         # 阈值有效、数字稳定，但不代表用户可感知的打开耗时；修订义务在脚本文件头。
         run: node scripts/perf/open-file.mjs
 
-      - name: 常驻内存 <250MB（门禁阈值）
-        # M174 提阈：200→250MB。依据 = 抽样 9 次 master perf run，该项 9/9 确定性超阈、读数
-        # 206.50–215.28MB（非抖动；2026-09-05 校准值约 110MB，稳态翻倍），250 给 ≥16% 头顶余量。
-        # 性质：这是「门禁阈值」的修订，不占用 ADR 0002 §6 的一次性校准额度；ADR 0002 §6 的文本
-        # 仍写 200MB，其修订是本 change 的显式后续项（记在 spec §4 与 review-request）。artifact 的
-        # contract 字段仍记合同值 200MB，门禁阈值见 thresholds.json / gate-status.json。
+      - name: 常驻内存 <150MB（门禁阈值，phys_footprint）
+        # 口径（2027-01-01）：门禁样本值 = 被归因进程的 phys_footprint 合计（每样本一次 footprint 调用），
+        # 阈值 150MB；RSS 合计只作诊断。依据与读数见 docs/specs/perf-measurement.md §4「口径修订（2027-01-01）」
+        # 与 tests/perf/thresholds.json 的 resident-memory._comment。本步骤没有 continue-on-error：runner 上
+        # 取不到 footprint 时 memory.mjs 以 reason=unmeasurable 退出码 1，本步骤红、perf job 失败。
+        # 历史（RSS 口径，已停用）：M174 把 RSS 门禁阈值 200→250MB。
+        # ADR 0002 §6 合同值 200MB 不动；artifact 的 contract 字段仍记 200，门禁阈值见 thresholds.json / gate-status.json。
         run: node scripts/perf/memory.mjs
 
       - name: 阈值比较（enforce：超阈/相对回归超容忍线/结果缺失即红；判据落盘 .local/perf/gate-status.json）
