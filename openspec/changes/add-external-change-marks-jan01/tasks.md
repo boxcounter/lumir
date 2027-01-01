@@ -42,10 +42,13 @@
 
 ## 5. 验收场景
 
-- [ ] 5.1 新增真机验收场景（id 按套件规则分配）：外部进程改写打开中的 md 两次 → 正文标记为首尾差；
+- [x] 5.1 新增真机验收场景（id 按套件规则分配）：外部进程改写打开中的 md 两次 → 正文标记为首尾差；
       下一处跳转；有标记时键入被拒并出提示；看过了后清除并恢复可编辑；再改一次只标新处；后台标签出圈、切过去消失；`vault_patch` 同样出标记。
       用 `node scripts/acceptance/run.mjs` 在测试版上执行，证据落 `.local/acceptance/...`。
-      场景已写：`scripts/acceptance/scenarios/1349-external-change-marks.md`（`--check` PASS）。**执行部分待编排方真机执行**。
+      场景已写：`scripts/acceptance/scenarios/1349-external-change-marks.md`（`--check` PASS）。
+      真机执行（2027-01-01 22:4x，测试版 `com.lumir.app.acceptance` 从 master `8d01e289` 构建，会话转接驱动）：`PASS 30.4s`，`结论：1/1 PASS`，`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-external-change-marks/1349-external-change-marks/status.txt`。
+      首跑到第 5 轮之间的失败全部归「测试 oracle 缺陷」，修在 merge `46fdff4c`：负向键入需 `typeInNode` + `allowNoLanding` + `channel: cgevent` + `retries: 1`（瞬态提示 3.5s 内读）；后台标签须先装载（未装载标签按 spec 不建基准）；mock 的 `vault_patch` old_string 指向已被外部改掉的旧尾行（命中 0 次被拒）。首轮另有 1 次「运行环境无效」（读窗口超时）。
+      回归（同一测试版）：07-recovery-paths、07c-external-reload（含后台跑道）、112-paste-image-to-vault、119s-toast-stack-two-sticky、14-tabs、19-vault-switch-guard、47d-dirty-tab-linkage、50-tab-context-menu 全部 PASS，status.txt 在 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-external-change-marks/` 下。07c 按本 change 的新合同改判（改动条替代「已自动重载」提示，旧内容在「看过了」之后判），归「测试 oracle 缺陷」。
 - [x] 5.2 `node scripts/acceptance/coverage.mjs` 与 `bash scripts/acceptance/check-suite.sh` 通过。
       读数：coverage 438 个场景 / 367 个 item；check-suite 667 pass / 0 fail。
 
@@ -63,12 +66,12 @@
 - [x] 7.3 新增 / 修改的断言逐条做**反向必红**实测（如关掉有标记时的只读、把删除 widget 放进文档、
       把 eink 的 `+` / `−` 去掉），实测判红，恢复后判绿；两次读数记进证据。
       读数见 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/external-change-marks-jan01/mutation/`（单测层 A/C/D 与视觉层三条，各自变异红、恢复绿，详见下方「反向必红读数」）。
-- [ ] 7.4 归档时给新 spec 补 `## Purpose`。
-- [ ] 7.5 节点 2 记录按 `proposal.md` 的五态表填写。
+- [ ] 7.4 归档时给新 spec 补 `## Purpose`（归档期执行；本 change 排在 slim-modeline-path-jan01 → fix-titlebar-slot-align-jan01 之后，见 proposal Impact）。
+- [x] 7.5 节点 2 记录按 `proposal.md` 的五态表填写。
 
 ## 人工步骤
 
-- [ ] H1 真机验收只用已批的测试版，开工时跑预检确认它仍是「已批」；不是就在 Alex 在场时申请。程序：.local/acceptance/test-build/Lumir.app。时点：开工即申请。对应 5.1。起草时预检读数（2027-01-01）：`已批 0 · 仅某会话 0 · 未批 0 · 未知 1`，未知项是该路径当下还没有构建产物、读不到包标识；开工构建后重跑
+- [x] H1 真机验收只用已批的测试版，开工时跑预检确认它仍是「已批」；不是就在 Alex 在场时申请。程序：.local/acceptance/test-build/Lumir.app。时点：开工即申请。对应 5.1。起草时预检读数（2027-01-01）：`已批 0 · 仅某会话 0 · 未批 0 · 未知 1`，未知项是该路径当下还没有构建产物、读不到包标识；开工构建后重跑。执行时读数（2027-01-01 21:46，stage 后）：`PREFLIGHT RESULT 已批 1 · 仅某会话 0 · 未批 0 · 未知 0  退出码 0`（验收测试版「总是允许」，按包标识）。
 
 ## 反向必红读数（7.3）
 
