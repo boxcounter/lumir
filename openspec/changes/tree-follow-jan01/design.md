@@ -29,22 +29,30 @@ Alex 2027-01-01 反馈已复现不了，推测当时文件在 `.local/` 这类�
 目录，上表惰性祖先那 4 格在桩上同样成立；真机侧没有新证据。处置：A 按「未复现」收，矩阵作回归断言保留；
 E 的跟随对惰性目录同样生效，真机推测现场由 E 覆盖。
 
+被忽略的目录还有一档：不显示档（`.git`、`.DS_Store`、用户配成 `hidden` 的名字）。这一档的条目不在树模型里，
+定位与跟随按合同都是静默空动作：不展开、不标当前行、不弹提示，现象与报告相同。若 Alex 当时的文件属于这一档，
+那是合同行为，不是缺陷；不加「定位不到」的提示（Alex 2027-01-01 15:07 裁决）。矩阵补了这一格（`.git` 下的文件，
+断言无半截展开、无当前行、无提示）。
+
 反向必红：去掉 `switchToVaultAndReveal` 切换后的 `tree.revealPath`，12 格中 10 格判红（根级首屏内 2 格靠
 打开后的当前行同步天然成立，其余都要展开或滚动）；恢复后 12 格全绿。日志在主仓
-`.local/missions/jan01/tree-follow/a-revred.log` / `a-green.log`。
+`.local/missions/jan01/tree-follow/a-revred.log` / `a-green.log`。这组读数取自 A 的回归提交 `f14d50b7`（E 落地之前）。
+E 落地后，切换并定位最后一步打开目标文件本身会触发跟随，去掉那一行 `revealPath` 矩阵仍会全绿：矩阵仍是有效的
+结果级不变量，但在当前 tip 上不再对那一行敏感。
 
 ## 2. 自动跟随（E）
 
 ### 不变量
 
 任意前台文档变化（打开、切标签、跨 pane 切换、关标签后的相邻激活、会话恢复的激活），其路径 p 在树模型里
-可达时：p 的全部祖先展开；p 的行是唯一当前行；p 的行以 `block: "nearest"` 滚进左栏可视区。祖先里有惰性
+可达时：p 的全部祖先展开；p 的行是唯一当前行；p 的行按 §3 的落点滚动（完整可见不动，否则居中）。祖先里有惰性
 目录时按需逐层取回（与 `revealPath` 同一份 `reveal`）。p 不可达（vault 外只读、已删除、不显示档）时不展开、
-不滚动，只按现状写当前行。
+不滚动，只按现状写当前行；「已跟随」只在落地后才记，p 之后经 `applyChanges` 进入模型且仍是前台时补一次跟随
+（评审 r1 P2-1：新建后立即打开、另存为、拖拽移动到折叠目录时，watcher 回响晚于打开）。
 
-同一前台路径的重复同步（pin / dirty / 关后台标签都会经 `syncActiveDocument`）MUST NOT 再展开或滚动：
-用户手动折叠或滚走之后不被拽回。判据是「前台路径与上一次跟随过的不同」，换树（`setVault` / `showEmpty`）
-时复位。
+同一前台路径的重复同步（pin / unpin、关后台标签都会经 `syncActiveDocument`；编辑正文不经它）MUST NOT 再展开
+或滚动：用户手动折叠或滚走之后不被拽回。判据是「`followActive` 收到的前台路径变了没有」（不看 `currentPath`，
+它会被菜单定位临时改写）；每次前台变化都重新跟随一次，换树（`setVault` / `showEmpty`）时复位。
 
 ### 实现
 
@@ -53,13 +61,17 @@ E 的跟随对惰性目录同样生效，真机推测现场由 E 覆盖。
   换走，旧的那次落地时不展开、不抢当前行。
 - `syncActiveDocument` 的 `tree.setCurrentPath(session.path)` 改为 `tree.followActive(session.path)`；
   `syncActiveDocument` 仍是唯一同步点，不新增第二条通道。
-- 「定位请求的显式例外」不变：`revealPath` 直接调 `reveal`，不经 `followActive`，不改跟随记录。
+- 「定位请求的显式例外」不变：`revealPath` 调 `reveal`，不经 `followActive`，不改跟随记录。菜单定位带自己的代次
+  （`menuRevealSeq`），前台一变就作废在途的那次（评审 r1 P3-4）：惰性取数在途时用户切了标签，过期的菜单定位不再
+  把当前行改到非前台文件。
+- 跟随挪到首帧之后（`afterNextPaint`：rAF 里再套一个宏任务），读数见 §5。
+- 惰性取数失败的提示对同一路径只弹一次（`src/main.ts` 的 `lazyDirFailureToasted`，换 vault 清空；评审 r1 P3-5）。
 
 ### 属性测试
 
 - 单测（`tests/unit/tree-reveal.test.ts`）：深度 0..3 × 惰性祖先位置（无 / 第 k 层）共 10 格，断言祖先展开、
-  唯一当前行、只对目标滚一次 nearest、惰性层逐层恰取一次；另有重复同步不拽回、不可达不动、换 vault 复位、
-  取数在途前台换走四条。
+  唯一当前行、只对目标滚一次（居中落点）、惰性层逐层恰取一次；另有重复同步不拽回、不可达不动、换 vault 复位、
+  取数在途前台换走、回响进树后补跟随、回响的不是前台不展开、A → 外部 → A 重新跟随、菜单定位代次守卫各一条。
 - 视觉（`tests/visual/scenes/tree-follow-jan01.spec.ts` 第二节）：首屏外折叠目录、切标签拉回、惰性目录、重复
   同步不拽回四条，用真实几何判「完整落在可视区」。
 
@@ -72,7 +84,8 @@ E 的跟随对惰性目录同样生效，真机推测现场由 E 覆盖。
 
 不变量：目标行完整落在左栏可视区内 ⇒ 左栏滚动位置不变；否则 ⇒ 行中心落在左栏可视区中线附近（偏差 ≤ 1 行高），
 滚动到头时落在可达的一端。唯一实现 `scrollTreeRowIntoView`（`src/tree.ts`）：判定用纯函数 `treeRowFullyVisible`
-（行矩形 vs 滚动容器矩形，半像素容差），不满足时 `scrollIntoView({ block: "center" })`。菜单定位、自动跟随、目录
+（行矩形 vs 滚动容器的可视区：上缘 + `clientTop`、高 `clientHeight`，不含滚动条；半像素容差），不满足时
+`scrollIntoView({ block: "center" })`。菜单定位、自动跟随、目录
 定位三处都只调它。
 
 测试：单测扫行相对视口 0..600px 的位置判 `treeRowFullyVisible`；视觉三条（自动跟随居中、菜单定位居中、完整可见
@@ -82,8 +95,30 @@ E 的跟随对惰性目录同样生效，真机推测现场由 E 覆盖。
 
 `.filetree` 的底部内边距改为 `calc(3 * var(--layout-tree-row-h))`。这段空白在末行行带之下，右键与拖拽落根都由
 既有 `rootDropBandHit`（「不在任何行带内」）判定，不新增几何。`.filetree` 是 border-box 且 `min-height: 100%`，
-列表比 pane 短时高度仍等于 pane，不出现滚动。
+高度 = max(pane，头 + 行 + 底距)。列表**加上 3 行尾部空白**仍短于 pane 时不出现滚动；行比 pane 短、但差距不到
+3 行时会新出现少量滚动（旧底距 12px 时这一段约 2.5 行不滚）——这正是「底部留 3 行空白」的结果，不改代码
+（评审 r1 P2-2）。边界用例把行的总高放在 pane − 2 行处，断言可滚且滚到底尾部空白 ≥ 3 行高。
 
 真机场景不扩：套件没有滚动通道（scripts/acceptance/README.md「没有滚动动作，也滚不动」），滚不到长列表底部；
 右键非左键走坐标路径，也要求目标在可视区内。该条由 chromium 层三条断言承担：滚到底后末行下缘到左栏底 ≥ 3 行高、
-该空白右键出根级菜单、短列表不出现滚动。
+该空白右键出根级菜单（点在末行下 2 行高处：旧 12px 底距时那一点已在左栏之外，断言对旧底距必红）、
+短列表不出现滚动、差距不到 3 行时出现滚动。
+
+## 5. 性能读数（评审 r1 P2-3，对照 `openspec/project.md` 性能合同「打开 1MB Markdown <100ms」）
+
+场景：合成 vault，惰性目录 `lz/` 下 2000 个文件，经快速打开打开其中一个 1MB Markdown（`tests/perf/fixtures/markdown-1mb.md`）。
+跟随要先按需取回 `lz` 一层、再挂 2000 行、再滚动。chromium 视觉桩（非真机），1280×800。测量脚本
+`.local/missions/jan01/tree-follow/perf-probe.spec.ts` + `perf-run.sh`：从 Enter 起逐帧 rAF 检查，记录「带正文的第一帧」
+与「目标行带当前行标记的那一帧」。对照组是 master（没有跟随）上的同一探针；A/B 交替三轮、每轮 9 次。
+
+| 版本 | 打开 → 首帧 | 打开 → 跟随落地 |
+|---|---|---|
+| 修前（跟随同帧、逐个 `mountNode`） | 约 370ms（7 次 364–383） | 与首帧同帧 |
+| 改批量挂行后（跟随仍同帧） | 约 90ms（7 次 76–124） | 与首帧同帧 |
+| 现行（批量挂行 + 跟随挪到首帧之后） | median 36.6 / p95 51.2 / max 52.5 ms（n=27） | median 66.7 / p95 86.5 / max 91.2 ms（n=27） |
+| master（无跟随） | median 36.1 / p95 56.4 / max 59.7 ms（n=27） | — |
+
+结论：修前超预算，根因是整层挂载逐个 `mountNode`（每挂一行扫一遍兄弟，O(n²)）。两处改动：
+`renderChildren` 改为按已排好的树序一次 `replaceChildren`（手动展开大目录同样受益）；跟随挪到首帧之后。
+现行首帧与 master 相当，跟随在其后约 30ms 落地。读数文件 `perf-ab-summary.json`（汇总）与 `perf-ab-*.json`（逐次）。
+真机 WKWebView 的读数没有做；合同的正式端点（`scripts/perf/open-file.mjs`）仍是「读盘 + 解码」的占位口径，不含本路径。

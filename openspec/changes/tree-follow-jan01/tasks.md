@@ -6,7 +6,8 @@
 
 - [x] 1.1 复现：chromium 桩 12 格矩阵修前全绿，记录见 design.md §1（未复现）
 - [x] 1.2 回归断言：`tests/visual/scenes/tree-follow-jan01.spec.ts` 第一节保留为落点不变量矩阵（单独 fix 提交）
-- [x] 1.3 反向必红：去掉切换后的 revealPath ⇒ 10/12 判红（a-revred.log），恢复 12/12 绿（a-green.log）
+- [x] 1.3 反向必红：去掉切换后的 revealPath ⇒ 10/12 判红（a-revred.log），恢复 12/12 绿（a-green.log）；读数取自 `f14d50b7`（E 落地前），见 design §1
+- [x] 1.4 矩阵补不显示档一格（`.git` 下的文件 ⇒ 静默空动作），design §1 补说明（评审 r1 P2-4）
 
 ## 2. 自动跟随（E）
 
@@ -36,6 +37,18 @@
 ## 4. AI 入口
 
 - [x] 4.1 `scripts/lumir-skill-capabilities.json` 的 file-tree 条目补「打开文件时左栏自动跟随」，重新生成 lumir skill
+
+## 3b. 评审 r1 返修
+
+- [x] 3b.1 P1-1：multi-tabs「文件树联动与空态」以 slim-modeline-path-jan01 的 delta（`b1bf79da`，与 integrate/jan01-batch 逐字相同）为底整块重抄，三处 modeline 口径逐字在场；本 change 的跟随段与场景保留。归档顺序：modeline 先、本 change 后
+- [x] 3b.2 P2-1：「已跟随」只在落地后记；前台路径经 `applyChanges` 进入模型时补跟随。单测三条；反向必红：去掉补跟随 / 去掉「落地才记」各判红 1 条（r1-catchup-revred.log、r1-landed-revred.log）
+- [x] 3b.3 P2-2：spec 与 design 改准尾部空白的滚动口径；视觉补边界用例（差不到 3 行 ⇒ 可滚、gap ≥ 3 行高）
+- [x] 3b.4 P2-3：性能读数见 design §5；`renderChildren` 改一次挂载（去 O(n²)），跟随挪到首帧之后；脚本 `.local/missions/jan01/tree-follow/perf-probe.spec.ts`、`perf-run.sh`
+- [x] 3b.5 P3-2：尾部右键用例改点在末行下 2 行高处（旧底距必红：r1-tail-revred.log 3/4 红，余下一条是短列表用例）；删掉键入空步骤；spec / design 删掉 dirty 例子
+- [x] 3b.6 P3-3：完整可见判定用 `clientTop` + `clientHeight`
+- [x] 3b.7 P3-4：菜单定位带代次，前台变化即作废；单测 1 条，反向必红（r1-menuguard-revred.log）
+- [x] 3b.8 P3-5：同一惰性目录的取数失败提示只弹一次（换 vault 清空）
+- [x] 3b.9 P3-6：注释与 design 的 nearest 残留改准
 
 ## 人工步骤
 

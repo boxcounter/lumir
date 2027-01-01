@@ -134,6 +134,41 @@ for (const opts of A_MATRIX) {
 }
 
 
+test("切换并定位：不显示档（.git 下）的文件 ⇒ 静默空动作（不半截展开、无当前行、无提示）", async ({ page }) => {
+  const b = followVault({ depth: 0, below: false, lazy: false }).fixture;
+  // 不显示档的条目不在枚举里（fs-io「全类型递归枚举」），只在磁盘上：files 里有，entries 里没有
+  (b.files as Record<string, string>)[".git/notes.md"] = TARGET_TEXT;
+  const ext = `${ROOT_B}/.git/notes.md`;
+  await stubTauri(page, {
+    root: ROOT_A,
+    vault_id: "va",
+    entries: [{ path: "alpha.md", kind: "file", size: ALPHA.length, mtime_ms: 0 }],
+    files: { "alpha.md": ALPHA },
+    links: {},
+    externalFiles: { [ext]: "# ext\n" },
+    vaults: [
+      { id: "va", path: ROOT_A, name: "demo-vault", available: true, last_opened_at: null, tab_count: 0 },
+      { id: "vb", path: ROOT_B, name: "follow-vault-b", available: true, last_opened_at: 1, tab_count: 0 },
+    ],
+    switchTo: b as VaultFixture & { root: string },
+  } as VaultFixture);
+  await page.goto("/");
+  await page.locator('.ft-row[title="alpha.md"]').click();
+  await page.keyboard.press("Meta+p");
+  await expect(page.locator(".lumir-qo")).toBeVisible();
+  await page.keyboard.type(ext);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".tab.is-active.is-readonly")).toHaveCount(1);
+  await page.locator(".tab.is-readonly").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Switch to Its Vault and Reveal…", exact: true }).click();
+  await expect(page.locator(".ft-vault-name")).toHaveText("follow-vault-b");
+  await page.waitForTimeout(500);
+  await expect(page.locator('.ft-item[data-path=".git"]')).toHaveCount(0);
+  await expect(page.locator(".ft-row.is-current")).toHaveCount(0);
+  await expect(page.locator(".ft-caret.is-open")).toHaveCount(0);
+  await expect(page.locator(".lumir-toast")).toHaveCount(0);
+});
+
 // ---------------------------------------------------------------------------
 // 二、自动跟随
 // ---------------------------------------------------------------------------
@@ -240,9 +275,6 @@ test("自动跟随：同一前台的重复同步不把手动折叠拽回（只�
     await page.locator(".tab", { hasText: "deep.md" }).click({ button: "right" });
     await page.getByRole("menuitem", { name: label, exact: true }).click();
   }
-  // 编辑也会经同步点（dirty 镜像）
-  await page.locator(".cm-content").click();
-  await page.keyboard.type("x");
   await page.waitForTimeout(300);
   await expect(row).toBeHidden();
 });
@@ -325,7 +357,8 @@ async function tailGap(page: Page) {
     pane.scrollTop = pane.scrollHeight;
     const rows = [...document.querySelectorAll<HTMLElement>(".filetree .ft-row")].filter((r) => r.offsetParent !== null);
     const last = rows[rows.length - 1].getBoundingClientRect();
-    const view = pane.getBoundingClientRect();
+    const box = pane.getBoundingClientRect();
+    const view = { left: box.left, bottom: box.top + pane.clientTop + pane.clientHeight };
     const rowH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--layout-tree-row-h"));
     return { gap: view.bottom - last.bottom, rowH, scrolls: pane.scrollHeight > pane.clientHeight + 1, lastBottom: last.bottom, viewBottom: view.bottom, viewLeft: view.left };
   });
@@ -346,14 +379,16 @@ test("长列表尾部空白右键 ⇒ 根级菜单（新建文件 / 新建子目
   await page.goto("/");
   await expect(page.locator(".ft-row").first()).toBeVisible();
   const t = await tailGap(page);
-  // 点在末行之下、左栏底之上的正中：这一带只可能是新加的尾部空白
-  const y = Math.round((t.lastBottom + t.viewBottom) / 2);
+  // 点在末行下缘之下 2 个行高处：新尾部空白（3 行高）里有这一点；旧 12px 底距时这一点已在左栏可视区
+  // 之外（落到 modeline 上），不会弹根级菜单——断言因此对「改回旧底距」必红。
+  const y = Math.round(t.lastBottom + 2 * t.rowH);
+  expect(y, "点击点须在左栏可视区内").toBeLessThan(t.viewBottom - 1);
   await page.mouse.click(t.viewLeft + 60, y, { button: "right" });
   const items = page.locator(".ft-menu .ft-menu-item");
   await expect(items).toHaveText(["新建文件…", "新建子目录…"]);
 });
 
-test("短列表：尾部空白不制造滚动（列表比 pane 短时现状不变）", async ({ page }) => {
+test("短列表：列表加上尾部空白仍短于 pane 时不出现滚动", async ({ page }) => {
   await stubTauri(page, {
     root: ROOT_A,
     vault_id: "va",
@@ -365,4 +400,46 @@ test("短列表：尾部空白不制造滚动（列表比 pane 短时现状不�
   await expect(page.locator(".ft-row").first()).toBeVisible();
   const s = await page.locator(".tree-pane").evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }));
   expect(s.sh, "短列表不出现滚动").toBeLessThanOrEqual(s.ch + 1);
+});
+
+/** n 个根级文件的 vault（尾部空白边界用）。 */
+function rootFiles(n: number): VaultFixture {
+  const entries: Entry[] = [];
+  const files: Record<string, string> = {};
+  for (let i = 0; i < n; i++) {
+    const p = `f${String(i).padStart(3, "0")}.md`;
+    entries.push({ path: p, kind: "file", size: DOC.length, mtime_ms: 0 });
+    files[p] = DOC;
+  }
+  return { root: ROOT_A, vault_id: "va", entries, files, links: {} } as VaultFixture;
+}
+
+test("边界（评审 r1 P2-2）：行比 pane 短、但差不到 3 行 ⇒ 出现滚动，滚到底尾部空白 ≥ 3 行高", async ({ page }) => {
+  // 第一遍量几何：2 个文件时末行下缘相对左栏可视区上缘的位置、行高与可视高
+  await stubTauri(page, rootFiles(2));
+  await page.goto("/");
+  await expect(page.locator(".ft-row").first()).toBeVisible();
+  const g = await page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>(".tree-pane")!;
+    const rows = [...document.querySelectorAll<HTMLElement>(".filetree .ft-row")];
+    const top = pane.getBoundingClientRect().top + pane.clientTop;
+    const rowH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--layout-tree-row-h"));
+    return { last: rows[rows.length - 1].getBoundingClientRect().bottom - top, rowH, ch: pane.clientHeight };
+  });
+  // 让行的总高落在 pane 高 − 2 行处：列表本身比 pane 短 2 行，加上 3 行空白就超出
+  const n = 2 + Math.floor((g.ch - 2 * g.rowH - g.last) / g.rowH);
+  await stubTauri(page, rootFiles(n));
+  await page.goto("/");
+  await expect(page.locator(".ft-row")).toHaveCount(n);
+  const before = await page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>(".tree-pane")!;
+    const rows = [...document.querySelectorAll<HTMLElement>(".filetree .ft-row")];
+    const top = pane.getBoundingClientRect().top + pane.clientTop;
+    return { last: rows[rows.length - 1].getBoundingClientRect().bottom - top, ch: pane.clientHeight };
+  });
+  expect(before.last, "现场：行本身比左栏短").toBeLessThan(before.ch);
+  expect(before.ch - before.last, "现场：差距不到 3 行").toBeLessThan(3 * g.rowH);
+  const t = await tailGap(page);
+  expect(t.scrolls, "加上尾部空白后可滚").toBe(true);
+  expect(t.gap).toBeGreaterThanOrEqual(3 * t.rowH - 0.5);
 });

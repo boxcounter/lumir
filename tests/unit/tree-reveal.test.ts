@@ -737,3 +737,65 @@ test("落点判定 treeRowFullyVisible：行与视口的相对位置扫一遍，
   assert.equal(treeRowFullyVisible({ top: 99.6, bottom: 123.6 }, view), true);
   assert.equal(treeRowFullyVisible({ top: 99, bottom: 123 }, view), false);
 });
+
+test("补跟随（评审 r1 P2-1）：打开时还不在模型里的前台文件，回响进树后补一次跟随", async () => {
+  const r = rig([entry("a", "dir"), entry("a/b", "dir"), entry("top.md", "file")]);
+  r.tree.followActive("a/b/new.md");
+  await flush();
+  assert.deepEqual(r.visible(), ["a", "top.md"], "不可达：不展开");
+  assert.deepEqual(r.scrolled(), [], "不可达：不滚动");
+  // watcher 回响把文件加进模型（前台没变）
+  r.tree.applyChanges([{ kind: "created", path: "a/b/new.md", entry_kind: "file", lazy: false }]);
+  await flush();
+  assert.deepEqual(r.visible(), ["a", "a/b", "a/b/new.md", "top.md"], "回响后祖先展开");
+  assert.deepEqual(r.current(), ["a/b/new.md"]);
+  assert.deepEqual(r.scrolled(), [{ path: "a/b/new.md", options: { block: "center" } }]);
+  // 落地后再来一批无关回响：不再重复滚动
+  r.tree.applyChanges([{ kind: "created", path: "a/other.md", entry_kind: "file", lazy: false }]);
+  await flush();
+  assert.equal(r.scrolled().length, 1, "已落地的不重复跟随");
+});
+
+test("补跟随只认前台：回响进来的不是前台文件时不展开", async () => {
+  const r = rig([entry("a", "dir"), entry("a/b", "dir"), entry("top.md", "file")]);
+  r.tree.followActive("top.md");
+  await flush();
+  const scrolls = r.scrolled().length;
+  r.tree.applyChanges([{ kind: "created", path: "a/b/x.md", entry_kind: "file", lazy: false }]);
+  await flush();
+  assert.deepEqual(r.visible(), ["a", "top.md"]);
+  assert.equal(r.scrolled().length, scrolls);
+});
+
+test("前台 A → 不可达的外部文件 → A：回到 A 照常跟随（每次前台变化都重新跟随一次）", async () => {
+  const c = followCase(2, null);
+  const r = rig(c.eager);
+  r.tree.followActive(c.target);
+  await flush();
+  r.rowOf("d0").fire("click"); // 用户折起
+  r.tree.followActive("/Users/alex/elsewhere/x.md");
+  await flush();
+  r.tree.followActive(c.target);
+  await flush();
+  assert.ok(r.visible().includes(c.target), "回到 A 时重新展开");
+});
+
+test("菜单定位的代次守卫（评审 r1 P3-4）：惰性取数在途时前台换走，过期的菜单定位不落地", async () => {
+  let release: (() => void) | undefined;
+  const r = rig([entry("lz", "dir", true), entry("top.md", "file"), entry("other.md", "file")], {
+    onExpandLazyDir: () =>
+      new Promise<FsEntry[]>((resolve) => {
+        release = () => resolve([{ ...entry("lz/x.md", "file"), lazy: true }]);
+      }),
+  });
+  r.tree.followActive("top.md");
+  await flush();
+  r.tree.revealPath("lz/x.md"); // 菜单定位，卡在惰性取数
+  await flush();
+  r.tree.followActive("other.md"); // 用户切了标签
+  await flush();
+  release?.();
+  for (let i = 0; i < 4; i++) await flush();
+  assert.deepEqual(r.current(), ["other.md"], "当前行留在新前台");
+  assert.equal(r.visible().includes("lz/x.md"), false, "过期的菜单定位不展开");
+});

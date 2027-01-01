@@ -5910,9 +5910,16 @@ tree = createFileTree(shell.treeMount, {
   // 树据此不把它标记成「已取回」——吞成空数组会把一次失败渲染成「空目录」。
   onExpandLazyDir: async (path) => {
     try {
-      return await fsScanDir(path);
+      const entries = await fsScanDir(path);
+      lazyDirFailureToasted.delete(path);
+      return entries;
     } catch (e) {
-      errorToast(errorMessage(e));
+      // 同一路径的失败提示只弹一次（评审 r1 P3-5）：失败不入已取回集合、切回该标签的跟随会重试，
+      // 每次都弹会刷屏。成功一次即复位；换 vault 时整表清空（见 applyVault）。
+      if (!lazyDirFailureToasted.has(path)) {
+        lazyDirFailureToasted.add(path);
+        errorToast(errorMessage(e));
+      }
       throw e;
     }
   },
@@ -5923,6 +5930,9 @@ treeReady = true;
 /** 装载 vault 的最后防线版（空态打开 / 启动恢复）：dirty 时拦下并就地给出三条出口，出口
  *  执行时经同一个 proceed 继续装载——守卫不清除 dirty，那三条出口必须能把它带过去（否则
  *  用户选了「放弃修改并切换」还会再被拦一次，等于把他的决定无声作废）。 */
+/** 已经弹过取数失败提示的惰性目录（vault 相对路径）：同一路径只弹一次，换 vault 时清空。 */
+const lazyDirFailureToasted = new Set<string>();
+
 function loadVault(info: VaultInfo): void {
   guardVaultSwitch(() => applyVault(info.root, info.entries, info.vault_id, true, info.generation));
 }
@@ -5985,6 +5995,7 @@ async function applyVault(
   // 这一步是同步的整树重建，也是装载路径上**唯一**的主线程重活（大 vault 上可能数百 ms）：
   // 单独量一条读数，好与 Rust 侧的打开、会话恢复分开看（M252 的阶段定位）。
   const treeAt = performance.now();
+  lazyDirFailureToasted.clear();
   tree.setVault(root, entries);
   adoptVaultGeneration(generation);
   phaseMs(treeAt, "vault_load_tree");
