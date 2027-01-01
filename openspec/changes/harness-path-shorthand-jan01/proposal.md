@@ -79,8 +79,8 @@ harness 面板会把回复正文里的 vault 文件路径变成可点链接，`�
 |---|---|---|
 | implemented | 是 | 分支 `feat/harness-path-shorthand-jan01`，实现提交 `aa3390af`，评审返修 `2e6bb9f5` / `7f814ec5` / `157f2a51`（合并后补 merge hash） |
 | released | 否 | 本批不打包 |
-| machine PASS | 是 | 在 `157f2a51` 上 `scripts/gate.sh all`：`GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）`，退出码 0；日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-shorthand-r2/gate-all.log` |
-| native PASS | 是 | 打包测试版 `com.lumir.app.acceptance`（构建自 `157f2a51`）上场景 221b / 161 / 161g / 221 四个 PASS；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-shorthand-r2/<场景 id>/status.txt`；221b 截图已核：短名 `sh-a/dup.md:2` / `sh-b/dup.md` / `goto-line-long.md:12` / `:39`，点 `:39` 后第 39 行带高亮 |
+| machine PASS | 是 | rebase 到 master `8402fbeb` 后在 `210271c7` 上 `scripts/gate.sh all`：`GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）`，退出码 0；日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-shorthand-r2/gate-all-rebased.log`（rebase 前在 `157f2a51` 上同样 26/26，`gate-all.log`） |
+| native PASS | 是 | 打包测试版 `com.lumir.app.acceptance`（构建自 rebase 前的 `157f2a51`；rebase 只带进 master 上无关的空态 tips 改动）上场景 221b / 161 / 161g / 221 四个 PASS；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-shorthand-r2/<场景 id>/status.txt`；221b 截图已核：短名 `sh-a/dup.md:2` / `sh-b/dup.md` / `goto-line-long.md:12` / `:39`，点 `:39` 后第 39 行带高亮 |
 | archived | 否 | 否：待归档 |
 
 **归档前（五要件）**
