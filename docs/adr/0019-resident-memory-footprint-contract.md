@@ -41,7 +41,7 @@ Alex 2027-01-01 原话：「好，目标改成Footprint 150MB」。
 
 - 本机余量只有约 19MB。再加一个常驻的 CodeMirror 实例或急加载的大依赖，就可能越线。
 - **性质**：这是裁决者直接改合同数字，Alex 原话即批准依据。它不是 ADR 0002 的一次性校准（额度已于 2026-09-05 用尽），也不属 perf-measurement §4 预授权的测量方法学修订。它不恢复、也不占用校准额度。
-- CI runner 读数（82.68MB）比本机低约 45MB，原因是机器差异（见 perf-measurement §4「本机比 CI 高约 40MB」）。所以 CI 绿不代表本机也在 150MB 内。
+- CI runner 的 footprint 读数（82.68MB）比本机（131MB）低约 48MB，原因是机器差异（本机多一个 WebKit GPU 进程，见 perf-measurement §4 拆账结论；那里的「约 40MB」是 RSS 口径）。所以 CI 绿不代表本机也在 150MB 内。
 
 ## Revisit 条件
 
