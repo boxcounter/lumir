@@ -17,10 +17,10 @@
 
 import { Chunk } from "@codemirror/merge";
 import { syntaxTree } from "@codemirror/language";
-import { EditorState, Prec, RangeSet, StateEffect, StateField } from "@codemirror/state";
+import { EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
 import type { Extension, Range, Text, Transaction } from "@codemirror/state";
-import { BlockWrapper, Decoration, EditorView, WidgetType, showPanel } from "@codemirror/view";
-import type { DecorationSet, Panel, ViewUpdate } from "@codemirror/view";
+import { Decoration, EditorView, RectangleMarker, WidgetType, layer, showPanel } from "@codemirror/view";
+import type { DecorationSet, LayerMarker, Panel, ViewUpdate } from "@codemirror/view";
 import { appRewrite, trustedLoad } from "./editor-annotations";
 import { allowMarkedChange } from "./change-filter";
 import { detectFrontmatter } from "./preview/frontmatter";
@@ -71,7 +71,16 @@ export interface ChangeMarksValue {
   /** 跳转焦点所在的差异块序号。 */
   readonly focus: number | null;
   readonly decorations: DecorationSet;
-  readonly wrappers: RangeSet<BlockWrapper>;
+  /** 底色层要画的行段（当前文档位置，行首 / 行尾闭区间）：新加的行与整块标记的块。 */
+  readonly bands: readonly Band[];
+}
+
+/** 底色层的一段：`ins` = 新加的行，`block` = 整块标记（表格 / 代码块 / 公式块 / frontmatter）。 */
+export interface Band {
+  readonly from: number;
+  readonly to: number;
+  readonly kind: "ins" | "block";
+  readonly chunk: number;
 }
 
 const EMPTY: ChangeMarksValue = {
@@ -79,7 +88,7 @@ const EMPTY: ChangeMarksValue = {
   chunks: [],
   focus: null,
   decorations: Decoration.none,
-  wrappers: RangeSet.empty,
+  bands: [],
 };
 
 // ---------------------------------------------------------------------------
@@ -178,12 +187,6 @@ class DeletionWidget extends WidgetType {
 const insertLine = Decoration.line({ class: "lumir-chg-ins" });
 const insertLineFocused = Decoration.line({ class: "lumir-chg-ins lumir-chg-focus" });
 const insertStrong = Decoration.mark({ class: "lumir-chg-ins-strong" });
-const blockWrapper = BlockWrapper.create({ tagName: "div", attributes: { class: "lumir-chg-block" }, rank: 90 });
-const blockWrapperFocused = BlockWrapper.create({
-  tagName: "div",
-  attributes: { class: "lumir-chg-block lumir-chg-focus" },
-  rank: 90,
-});
 
 /** 一段文字范围按行切开，行内改动字按行裁剪。 */
 function deletedLines(doc: Text, from: number, to: number, changes: readonly (readonly [number, number])[]): DeletedLine[] {
@@ -198,7 +201,9 @@ function deletedLines(doc: Text, from: number, to: number, changes: readonly (re
       const e = Math.min(cTo, line.to);
       if (e > s) strong.push([s - line.from, e - line.from]);
     }
-    lines.push({ text: line.text, strong });
+    // 整行都变了就不再加深：加深只表达「一行里改了哪几个字」（spec「行内改动」）。
+    const whole = strong.length === 1 && strong[0][0] === 0 && strong[0][1] >= line.text.length;
+    lines.push({ text: line.text, strong: whole ? [] : strong });
   }
   return lines;
 }
@@ -208,13 +213,20 @@ function buildDecorations(
   baseline: Text,
   chunks: readonly Chunk[],
   focus: number | null,
-): { decorations: DecorationSet; wrappers: RangeSet<BlockWrapper> } {
+): { decorations: DecorationSet; bands: Band[] } {
   const doc = state.doc;
   const regions = blockRegions(state);
   const decos: Range<Decoration>[] = [];
-  const marked = new Map<BlockRegion, boolean>();
-  const markRegion = (region: BlockRegion, focused: boolean) => marked.set(region, (marked.get(region) ?? false) || focused);
+  const bands: Band[] = [];
+  const markedRegions = new Set<BlockRegion>();
+  let current = 0;
+  const markRegion = (region: BlockRegion, _focused: boolean) => {
+    if (markedRegions.has(region)) return;
+    markedRegions.add(region);
+    bands.push({ from: region.from, to: region.to, kind: "block", chunk: current });
+  };
   chunks.forEach((chunk, index) => {
+    current = index;
     const focused = focus === index;
     const hasA = chunk.toA > chunk.fromA;
     const hasB = chunk.toB > chunk.fromB;
@@ -247,11 +259,16 @@ function buildDecorations(
           continue;
         }
         decos.push((focused ? insertLineFocused : insertLine).range(line.from));
+        bands.push({ from: line.from, to: line.to, kind: "ins", chunk: index });
+        const parts: [number, number][] = [];
         for (const [s, e] of strongB) {
           const from = Math.max(s, line.from);
           const to = Math.min(e, line.to);
-          if (to > from) decos.push(insertStrong.range(from, to));
+          if (to > from) parts.push([from, to]);
         }
+        // 整行都是新字就不再加深（同 deletedLines）。
+        const whole = parts.length === 1 && parts[0][0] <= line.from && parts[0][1] >= line.to;
+        if (!whole) for (const [from, to] of parts) decos.push(insertStrong.range(from, to));
       }
     }
     if (hasA && region === undefined) {
@@ -273,13 +290,7 @@ function buildDecorations(
       decos.push(Decoration.widget({ widget: new DeletionWidget(lines, focused), block: true, side }).range(pos));
     }
   });
-  const wrapperRanges = [...marked.entries()].map(([r, focused]) =>
-    (focused ? blockWrapperFocused : blockWrapper).range(r.from, r.to),
-  );
-  return {
-    decorations: Decoration.set(decos, true),
-    wrappers: BlockWrapper.set(wrapperRanges, true),
-  };
+  return { decorations: Decoration.set(decos, true), bands };
 }
 
 function withChunks(state: EditorState, baseline: Text): ChangeMarksValue {
@@ -288,6 +299,88 @@ function withChunks(state: EditorState, baseline: Text): ChangeMarksValue {
   if (chunks.length === 0) return EMPTY;
   return { baseline, chunks, focus: null, ...buildDecorations(state, baseline, chunks, null) };
 }
+
+// ---------------------------------------------------------------------------
+// 底色层：画在文字与选区之下（CM layer；本层在 drawSelection 之后装配，z 序更低），所以有标记的行里
+// 选区照样可见——给 .cm-line 直接上背景会盖住 drawSelection 画在负 z 层的选区（M288 同一陷阱）。
+// 标记行左右各外扩 8px（design §7.2），不改行高与折行：几何只读，不写回任何行盒。
+// ---------------------------------------------------------------------------
+
+const BAND_OUTSET = 8;
+
+function textColumn(view: EditorView): { left: number; right: number } {
+  const rect = view.contentDOM.getBoundingClientRect();
+  const style = getComputedStyle(view.contentDOM);
+  return {
+    left: rect.left + parseFloat(style.paddingLeft || "0"),
+    right: rect.right - parseFloat(style.paddingRight || "0"),
+  };
+}
+
+function layerBase(view: EditorView): { left: number; top: number } {
+  const rect = view.scrollDOM.getBoundingClientRect();
+  return { left: rect.left - view.scrollDOM.scrollLeft, top: rect.top - view.scrollDOM.scrollTop };
+}
+
+function bandMarkers(view: EditorView, focusOnly: boolean): LayerMarker[] {
+  const value = view.state.field(changeMarksField, false);
+  if (value === undefined || value.bands.length === 0) return [];
+  const { from: vFrom, to: vTo } = view.viewport;
+  const base = layerBase(view);
+  const column = textColumn(view);
+  const left = column.left - BAND_OUTSET - base.left;
+  const width = column.right - column.left + BAND_OUTSET * 2;
+  const markers: LayerMarker[] = [];
+  // 焦点框：同一处改动的所有行段（含删除 widget）合成一个外框。
+  let focusTop = Infinity;
+  let focusBottom = -Infinity;
+  for (const band of value.bands) {
+    if (band.to < vFrom || band.from > vTo) continue;
+    const top = view.lineBlockAt(band.from).top + view.documentTop - base.top;
+    const bottom = view.lineBlockAt(band.to).bottom + view.documentTop - base.top;
+    if (band.chunk === value.focus) {
+      focusTop = Math.min(focusTop, top);
+      focusBottom = Math.max(focusBottom, bottom);
+    }
+    if (focusOnly) continue;
+    const cls = band.kind === "ins" ? "lumir-chg-band lumir-chg-band-ins" : "lumir-chg-band lumir-chg-band-block";
+    markers.push(new RectangleMarker(cls, left, top, width, bottom - top));
+  }
+  if (!focusOnly) return markers;
+  if (value.focus === null) return [];
+  const deleted = view.contentDOM.querySelector(".lumir-chg-del-block.lumir-chg-focus");
+  if (deleted !== null) {
+    const rect = deleted.getBoundingClientRect();
+    focusTop = Math.min(focusTop, rect.top - base.top);
+    focusBottom = Math.max(focusBottom, rect.bottom - base.top);
+  }
+  if (!Number.isFinite(focusTop)) return [];
+  return [new RectangleMarker("lumir-chg-focus-ring", left, focusTop, width, focusBottom - focusTop)];
+}
+
+function bandsChanged(update: ViewUpdate): boolean {
+  return (
+    update.docChanged ||
+    update.viewportChanged ||
+    update.geometryChanged ||
+    update.startState.field(changeMarksField, false) !== update.state.field(changeMarksField, false)
+  );
+}
+
+const changeBandLayer = layer({
+  above: false,
+  class: "lumir-chg-layer",
+  update: bandsChanged,
+  markers: (view) => bandMarkers(view, false),
+});
+
+/** 焦点框画在文字之上（它是外框，不遮字）：2px --accent，外偏移 3px（design §7.2）。 */
+const changeFocusLayer = layer({
+  above: true,
+  class: "lumir-chg-focus-layer",
+  update: bandsChanged,
+  markers: (view) => bandMarkers(view, true),
+});
 
 export const changeMarksField = StateField.define<ChangeMarksValue>({
   create: () => EMPTY,
@@ -305,7 +398,6 @@ export const changeMarksField = StateField.define<ChangeMarksValue>({
       if (tr.annotation(appRewrite) === true && tr.annotation(trustedLoad) !== true) return EMPTY;
       return withChunks(tr.state, next.baseline);
     }
-    if (next !== value && next.chunks.length === 0) return withChunks(tr.state, next.baseline);
     let focus: number | null | undefined;
     for (const effect of tr.effects) if (effect.is(setChangeFocus)) focus = effect.value;
     if (focus !== undefined && focus !== next.focus && next.chunks.length > 0) {
@@ -315,7 +407,8 @@ export const changeMarksField = StateField.define<ChangeMarksValue>({
   },
   provide: (field) => [
     EditorView.decorations.from(field, (value) => value.decorations),
-    EditorView.blockWrappers.from(field, (value) => value.wrappers),
+    changeBandLayer,
+    changeFocusLayer,
     Prec.highest(EditorView.editable.computeN([field], (s) => (s.field(field).baseline !== null ? [false] : []))),
     Prec.highest(EditorState.readOnly.computeN([field], (s) => (s.field(field).baseline !== null ? [true] : []))),
     Prec.highest(

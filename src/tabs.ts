@@ -479,6 +479,10 @@ export function createTabs(deps: TabsDeps): TabsHandle {
         tab.classList.toggle("is-dirty", session.dirty);
         tab.classList.toggle("is-readonly", session.external === true);
         tab.classList.toggle("is-pinned", isPinned(session));
+        // 未看改动圈（change add-external-change-marks-jan01 design §6）：后台被外部改动、还没成为过前台。
+        // 前台标签不出圈（成为前台即清，见 editor.ts 的 activate）；判据只在编辑器层一处。
+        const unseen = !isActive && editor.hasUnseenChanges(session);
+        tab.classList.toggle("is-unseen", unseen);
         // 闪烁态按会话对象重新施加：`renderTabs` 是全量重建，不能只靠上一次挂上的 class。
         if (session === flashed) tab.classList.add("is-flash");
         tabEls.set(session, tab);
@@ -533,7 +537,10 @@ export function createTabs(deps: TabsDeps): TabsHandle {
         const stateLabel =
           session.external === true ? t("D579", { name }) : session.dirty ? t("D90", { name }) : name;
         // 已固定后缀（D1357）：pin 只进读屏名（图标 aria-hidden），可见文字不加后缀。
-        const baseLabel = isPinned(session) ? `${stateLabel} ${t("D1357")}` : stateLabel;
+        const pinnedLabel = isPinned(session) ? `${stateLabel} ${t("D1357")}` : stateLabel;
+        // 未看改动后缀（D1562）：读屏名与悬停提示同加（design §6）；圈本身 aria-hidden。
+        const unseenSuffix = unseen ? t("D1562") : "";
+        const baseLabel = `${pinnedLabel}${unseenSuffix}`;
         open.setAttribute("aria-label", `${baseLabel}${backupSuffix}`);
         // 悬停提示给完整路径（同名文件分散在不同目录时要能分辨，文案 D91）。vault 外只读会话的
         // path 就是**绝对路径**：这条 tooltip 因此天然满足「hover 显示完整绝对路径」。
@@ -541,7 +548,7 @@ export function createTabs(deps: TabsDeps): TabsHandle {
         // （D1115「文件不在当前 vault，因此只读」）——只看到锁形图标时，用户不知道只读是
         // 因为文件不在当前 vault，容易以为应用坏了。读屏名（D579）不变，原因只进悬停提示。
         const externalReason = session.external === true ? ` — ${t("D1115")}` : "";
-        open.title = `${path}${backupSuffix}${externalReason}`;
+        open.title = `${path}${unseenSuffix}${backupSuffix}${externalReason}`;
         // 按钮上的这条与 M149 起逐字相同（点标签不该抢编辑器焦点、不拖出选区）。它不在
         // 拖拽问题的那条路径上（拖拽落点在标题栏右端的标识块），保留原样。
         open.addEventListener("mousedown", (event) => event.preventDefault());
@@ -574,6 +581,13 @@ export function createTabs(deps: TabsDeps): TabsHandle {
           open.append(pin);
         }
         if (lock !== null) open.append(lock);
+        // 空心圈排在文件名之前、pin 图标之后（design §7.4）。
+        if (unseen) {
+          const ring = document.createElement("span");
+          ring.className = "tab-unseen";
+          ring.setAttribute("aria-hidden", "true");
+          open.append(ring);
+        }
         open.append(label);
 
         const close = document.createElement("button");

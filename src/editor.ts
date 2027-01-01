@@ -55,6 +55,7 @@ import { appRewrite, trustedLoad } from "./editor-annotations";
 import { allowSessionChange } from "./change-filter";
 import {
   CHANGE_MARK_LIMIT_BYTES,
+  changeMarksField,
   changeBaselineOf,
   changeMarkCount,
   changeMarks,
@@ -3117,6 +3118,10 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         // 前台会话的 state 回写（M149）：装配层与保存链路都按会话读文档全文与选区，
         // 会话对象因此必须始终持有最新那一份（setState 不触发本监听，激活时另写）。
         active.state = update.state;
+        // 改动标记状态变了（改动条按钮 / 命令 / 差异归零）：通知装配层重绘 modeline 与标签条。
+        if (update.startState.field(changeMarksField, false) !== update.state.field(changeMarksField, false)) {
+          notifyChangeMarks(active);
+        }
         if (update.docChanged) {
           updateDirty(update.state.doc.toString() !== active.cleanDoc);
           docChangedListeners.forEach((listener) => listener());
