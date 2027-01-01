@@ -175,6 +175,66 @@ export const REVEALED_CLASS = "is-revealed";
 /** 高亮时长：约 1.2s 后由树自己摘类（归 Alex 手感裁决，不进机器判据）。 */
 export const REVEALED_MS = 1200;
 
+/** 一行是否**完整**落在滚动容器的可视区内（纵向；半像素容差吸收亚像素取整）。纯函数，单测直接扫。 */
+export function treeRowFullyVisible(
+  row: { top: number; bottom: number },
+  view: { top: number; bottom: number },
+): boolean {
+  return row.top >= view.top - 0.5 && row.bottom <= view.bottom + 0.5;
+}
+
+/** 在下一次绘制**之后**执行（rAF 回调在绘制前跑，再套一层宏任务才落到绘制之后）。无 rAF 的环境
+ *  （单测的 DOM 替身）退化为一个宏任务。 */
+function afterNextPaint(run: () => void): void {
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(run, 0));
+  else setTimeout(run, 0);
+}
+
+/** 滚动容器的可视区（纵向）：上缘 = 边框盒上缘 + `clientTop`，下缘 = 上缘 + `clientHeight`。不用边框盒：
+ *  经典滚动条占住的那一条不属于可视区，压在横向滚动条下的行 MUST NOT 被判成完整可见。 */
+function scrollportOf(view: HTMLElement): { top: number; bottom: number } {
+  const top = view.getBoundingClientRect().top + view.clientTop;
+  return { top, bottom: top + view.clientHeight };
+}
+
+/** 行所在的纵向滚动容器（左栏是 `.tree-pane`，`overflow: auto`）。找不到时返回 null。 */
+function scrollParentOf(el: HTMLElement): HTMLElement | null {
+  let node = el.parentElement;
+  while (node !== null && node !== undefined) {
+    const overflow = getComputedStyle(node).overflowY;
+    if (overflow === "auto" || overflow === "scroll") return node;
+    node = node.parentElement;
+  }
+  return null;
+}
+
+/**
+ * 树行「定位落点」的**唯一**滚动出口（change tree-follow-jan01）：菜单定位（`revealPath`）、前台变化时的
+ * 自动跟随（`followActive`）与目录定位（`revealDir`）都经这里把目标行滚进左栏，MUST NOT 在调用点
+ * 各写一次 `scrollIntoView`。改落点口径只改本函数。
+ *
+ * 口径（Alex 2027-01-01 裁决「看不见就滚到正中间吧」）：目标行已**完整**落在左栏可视区内时一个像素
+ * 都不动；否则（整行或部分在可视区外）滚到左栏**垂直居中**。旧口径 `block: "nearest"` 会把行贴在
+ * 左栏最底部，目录深时不容易看到。读不到几何（无滚动容器 / 非浏览器环境）时按「不在可视区」处理。
+ */
+export function scrollTreeRowIntoView(row: HTMLElement, landing: TreeRowLanding = "center"): void {
+  const view = typeof row.getBoundingClientRect === "function" ? scrollParentOf(row) : null;
+  if (view !== null && treeRowFullyVisible(row.getBoundingClientRect(), scrollportOf(view))) return;
+  row.scrollIntoView({ block: landing });
+}
+
+/** 落点档位。`center` 是定位与跟随的口径；`nearest` 只给「由树点击发起的打开」（评审 r2 N-1）：那一行就在
+ *  指针下，用户已经看见它，只把被裁掉的那一截补进来，不整行滚走——否则双击的第二下会落到别的行上。 */
+export type TreeRowLanding = "center" | "nearest";
+
+/** 惰性取数由谁发起（评审 r2 N-4、r3 R-2）：`locate` 只指**自动跟随**的可达性确认；用户主动发起的取数——手点
+ *  展开、新建落点的展开、菜单「在文件树中显示」、harness 目录链接——一律 `manual`。装配层只对 `locate` 的失败
+ *  提示去重，用户动作失败照常每次提示（与 master 一致）。 */
+export type LazyFetchOrigin = "manual" | "locate";
+
+/** 树点击记下的路径在多久内算「这一次打开来自树点击」（打开要读盘装载，跟随晚于点击到达）。 */
+export const TREE_CLICK_FOLLOW_WINDOW_MS = 2000;
+
 /** 拖拽源的数据类型（M530）：dragstart 写入 dataTransfer 的自定义类型。本应用内的 drop
  *  走 dragSource 闭包（dragover 阶段 dataTransfer 数据是保护模式、读不到），自定义类型
  *  只为「数据真的进了拖拽通道」这件事在场——MUST NOT 用它做跨应用拖拽的落点（树外 drop
@@ -341,7 +401,7 @@ export interface FileTreeCallbacks {
    * 失败时**必须 reject**（装配层已负责提示）：树只在成功时把该目录标记成「已取回」，
    * 失败留给下次展开重试；MUST NOT 吞成空数组，那会把一次失败渲染成「空目录」。
    */
-  onExpandLazyDir(path: string): Promise<FsEntry[]>;
+  onExpandLazyDir(path: string, origin?: LazyFetchOrigin): Promise<FsEntry[]>;
 }
 
 /** 内联编辑的提交请求（树 → 装配层）。 */
@@ -362,6 +422,15 @@ export interface FileTree {
   /** 打开 vault 成功：全量装载条目。 */
   setVault(root: string, entries: FsEntry[]): void;
   setCurrentPath(path: string | undefined): void;
+  /**
+   * 前台文档同步（change tree-follow-jan01，装配层 `syncActiveDocument` 每拍调用）：先按
+   * `setCurrentPath` 写当前行；**仅当前台路径与上一次跟随落地的不同时**再自动跟随——展开全部祖先、
+   * 按 `scrollTreeRowIntoView` 的落点滚动（完整可见不动，否则居中），实现即 `revealPath` 的同一份
+   * 定位（惰性祖先按需取数）。同一前台重复同步（pin / unpin、关后台标签）在跟随落地之后 MUST NOT 再
+   * 滚动，用户手动折叠或滚走之后不被拽回。不在模型里的路径（vault 外只读、已删除、不显示档）只写
+   * 当前行、不展开不滚动；「已跟随」只在落地后才记，该路径之后经 `applyChanges` 进入模型时补一次跟随。
+   */
+  followActive(path: string | undefined): void;
   /** 把一个 vault 相对路径在树里**显现出来**（M300，标签右键菜单的定位项）：展开它的全部祖先、
    *  把该行滚进视口、并标成当前行。路径不在模型里时是空动作（不展开、不改当前行、不滚动）；
    *  展开是异步的（惰性祖先要按需取回一层），因此本方法立即返回，落地由树自己收口。 */
@@ -761,9 +830,11 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       // 双击不另设监听：浏览器在 dblclick 之前会先派发两次 click，两次都按「当前标签」落点，
       // 第一次就地打开、第二次命中「同一个文件已经打开 → 切到既有标签」的短路，可观察结果
       // 仍是就地打开。Shift / Alt / Ctrl 同理不分支（与普通点击同义）。
-      row.addEventListener("click", (event) =>
-        cb.onOpenFile(node.entry.path, openKind(node.entry.path), treeOpenIntent(event)),
-      );
+      row.addEventListener("click", (event) => {
+        // 记下「这一次打开来自树点击」（评审 r2 N-1）：随后的前台变化跟随只补齐被裁的那一截，不居中。
+        treeClick = { path: node.entry.path, at: Date.now() };
+        cb.onOpenFile(node.entry.path, openKind(node.entry.path), treeOpenIntent(event));
+      });
     }
     return row;
   }
@@ -808,8 +879,10 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       editing !== null && editing.tempLi !== undefined && editing.parentRel === node.entry.path
         ? editing.tempLi
         : undefined;
-    ul.replaceChildren();
-    for (const child of sortedChildren(node)) mountNode(child, ul);
+    // 整层一次挂载（评审 r1 P2-3）：子项已按树序排好，直接按序 append 进一个片段再一次放回——
+    // 不经 mountNode（它为增量插入逐个扫兄弟找插入点，整层挂载时是 O(n²)，2000 子项的惰性目录被
+    // 自动跟随展开时曾把打开文件拖到 ~370ms）。
+    ul.replaceChildren(...sortedChildren(node).map((child) => renderRow(child)));
     if (keep !== undefined) ul.prepend(keep);
   }
 
@@ -819,6 +892,9 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
     if (node.childrenUl === undefined) return;
     expanded.add(node.entry.path);
     node.childrenUl.hidden = false;
+    // 展开态的唯一可见标记（chevron 旋转）与展开同一处写：定位 / 自动跟随 / 新建落点都经这里展开，
+    // 只在 toggle 里同步会让它们展开出来的目录仍显示折叠箭头（change tree-follow-jan01 截图现场）。
+    syncCaret(node);
     if (node.lazy && !lazyFetched.has(node.entry.path)) {
       void fetchLazyChildren(node);
       return; // 取数在途：这一拍子列表本来就空（子孙不在枚举结果里，不是「空目录」）
@@ -844,7 +920,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
    * 冒成 unhandled。失败时的重试语义与返回值形态互不干扰——失败不入 `lazyFetched`，下次展开
    * 照旧重发。
    */
-  function fetchLazyChildren(node: Node): Promise<void> {
+  function fetchLazyChildren(node: Node, origin: LazyFetchOrigin = "manual"): Promise<void> {
     const path = node.entry.path;
     const inFlight = lazyFetching.get(path);
     if (inFlight !== undefined) return inFlight;
@@ -854,7 +930,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       // 同步抛错的实现在这里就地收口：这一次取数当场结束、**不进登记表**（下次展开重试，
       // 与异步失败同一条口径）。放进 async 体里做不到——那儿的第一段是同步跑完的，catch
       // 会赶在下面的 `lazyFetching.set` 之前把表擦干净，留下一个「已结束」的登记。
-      pending = Promise.resolve(cb.onExpandLazyDir(path));
+      pending = Promise.resolve(cb.onExpandLazyDir(path, origin));
     } catch {
       return Promise.resolve();
     }
@@ -1259,6 +1335,25 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
     });
   }
 
+  /** 上一次自动跟随**落地**的前台路径（change tree-follow-jan01）：只在前台路径与它不同时跟随。
+   *  定位真正落地（祖先展开、当前行、滚动）后才写——不可达时不记，之后该路径进入模型（watcher
+   *  回响、按需取数）或再次同步时还会再试（评审 r1 P2-1）。换树（`setVault` / `showEmpty`）时复位。 */
+  let followedPath: string | undefined;
+  /** 正在途中的跟随目标（惰性取数可能要等）：同一路径在途时不重发。 */
+  let followingPath: string | undefined;
+  /** 上一次 `followActive` 收到的前台路径：判「前台变了没有」只看它（`currentPath` 会被菜单定位临时改写）。
+   *  每次前台变化都清掉 `followedPath` 再跟随一次——A → 不可达的外部标签 → A 时，回到 A 照常跟随。 */
+  let activePath: string | undefined;
+  /** 菜单定位的代际号（评审 r1 P3-4）：前台路径一变即作废在途的菜单定位——惰性取数在途时用户切了
+   *  标签，跟随先落地，过期的菜单定位 MUST NOT 随后把当前行改到非前台文件并滚过去。 */
+  let menuRevealSeq = 0;
+  /** 最近一次树点击打开的路径与时刻（N-1）：`followActive` 消费一次即清。 */
+  let treeClick: { path: string; at: number } | undefined;
+
+  /** 跟随代际号：惰性祖先要等按需取数，前台连换两次时只让最后一次落地（旧的那次在 await 之后
+   *  发现过期即返回：不展开、不改当前行、不滚动）。 */
+  let followSeq = 0;
+
   /** 目录定位的高亮行与计时器（M553）：同一时刻至多一行带高亮（与 is-menu-target /
    *  is-drop-target 的「至多一行」同形态），在场期由 `REVEALED_MS` 定义。 */
   let revealedRow: HTMLElement | null = null;
@@ -1311,12 +1406,21 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
    *  空态」把这条例外写成了规格）。
    */
   function revealPath(path: string): void {
-    void reveal(path);
+    const seq = (menuRevealSeq += 1);
+    void reveal(path, () => seq === menuRevealSeq).then((landed) => {
+      if (!landed || seq !== menuRevealSeq) return;
+      // 菜单定位落地即接管本次前台的跟随（评审 r2 N-3）：作废在途的跟随，并把当前前台记为已跟随——
+      // 否则之后前台文件或祖先的一条 watch 事件会经 applyChanges 补跟随，把当前行从菜单目标抢回。
+      // 下一次前台变化照常跟随（followActive 会清掉这条记录）。
+      followSeq += 1;
+      followingPath = undefined;
+      followedPath = activePath;
+    });
   }
 
   /** 路径在树里可达时返回它的**祖先链**（由外到内，不含目标自己）；不可达返回 undefined。
    *  惰性祖先在这里按需取回一层（只进模型、不进 DOM，见 revealPath 的说明）。 */
-  async function ancestorChain(path: string): Promise<Node[] | undefined> {
+  async function ancestorChain(path: string, origin: LazyFetchOrigin = "manual"): Promise<Node[] | undefined> {
     const segments = path.split("/");
     const chain: Node[] = [];
     for (let depth = 1; depth < segments.length; depth += 1) {
@@ -1326,24 +1430,51 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       if (ancestor === undefined || ancestor.entry.kind !== "dir") return undefined;
       chain.push(ancestor);
       if (ancestor.lazy && !lazyFetched.has(prefix)) {
-        await fetchLazyChildren(ancestor);
+        await fetchLazyChildren(ancestor, origin);
         if (!lazyFetched.has(prefix)) return undefined; // 取数失败：不假装可达
       }
     }
     return nodes.has(path) ? chain : undefined;
   }
 
-  async function reveal(path: string): Promise<void> {
-    const chain = await ancestorChain(path);
-    if (chain === undefined) return;
+  /** 返回值 = 是否真正落地（可达且仍被需要）。自动跟随据此决定要不要记「已跟随」。 */
+  async function reveal(
+    path: string,
+    stillWanted: () => boolean = () => true,
+    landing: TreeRowLanding = "center",
+    origin: LazyFetchOrigin = "manual",
+  ): Promise<boolean> {
+    const chain = await ancestorChain(path, origin);
+    if (chain === undefined || !stillWanted()) return false;
     for (const ancestor of chain) {
       if (!expanded.has(ancestor.entry.path)) expandNode(ancestor);
     }
     currentPath = path;
     syncCurrent();
-    // `block: "nearest"`：目标行已在视口内时一个像素都不动——定位 MUST NOT 把用户手动滚出来的
-    // 位置抹掉（与 tabs.ts 的 ensureActiveVisible 同一条口径）。
-    nodes.get(path)?.li?.querySelector<HTMLElement>(".ft-row")?.scrollIntoView({ block: "nearest" });
+    // 落点见 scrollTreeRowIntoView：已完整可见时一个像素都不动（定位 MUST NOT 把用户手动滚出来的
+    // 位置抹掉），否则滚到左栏垂直居中。
+    const row = nodes.get(path)?.li?.querySelector<HTMLElement>(".ft-row");
+    if (row !== null && row !== undefined) scrollTreeRowIntoView(row, landing);
+    return true;
+  }
+
+  /** 自动跟随的发起点（`followActive` 与 `applyChanges` 的补跟随共用）。
+   *
+   *  **挪到首帧之后**（评审 r1 P2-3）：跟随要展开目录、挂行、读几何，放在打开文件的同一帧里会把
+   *  「打开 → 首帧」拖长（惰性目录 2000 子项时实测 +40ms 以上，读数见 design §5）。打开的首帧先画
+   *  正文，跟随在下一帧落地；过期判定（`seq` / 当前行）在真正动手前照常复核。 */
+  function startFollow(path: string, landing: TreeRowLanding = "center"): void {
+    if (path === followedPath || path === followingPath) return;
+    followingPath = path;
+    const seq = (followSeq += 1);
+    afterNextPaint(() => {
+      if (seq !== followSeq) return;
+      void reveal(path, () => seq === followSeq && currentPath === path, landing, "locate").then((landed) => {
+        if (seq !== followSeq) return; // 已被后一次跟随 / 换树接管：它的记账归后者
+        followingPath = undefined;
+        if (landed) followedPath = path;
+      });
+    });
   }
 
   /**
@@ -1379,7 +1510,7 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       flashRevealed(null);
       return;
     }
-    row.scrollIntoView({ block: "nearest" });
+    scrollTreeRowIntoView(row);
     flashRevealed(row.classList.contains("is-editing") ? null : row);
   }
 
@@ -1387,6 +1518,36 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
     setCurrentPath(path) {
       currentPath = path;
       syncCurrent();
+    },
+
+    followActive(path) {
+      currentPath = path;
+      syncCurrent();
+      // 同一前台的重复同步：不再跟随（用户手动折叠 / 滚走之后不被拽回）。当时不可达的路径之后进入
+      // 模型时由 applyChanges 补跟随，不靠这里重试。
+      if (path === activePath) {
+        // 点的是已在前台的文件：这条点击记录不会再被消费，清掉它——否则 2s 内切走再切回会误用补齐档（评审 r3 R-3）。
+        if (treeClick?.path === path) treeClick = undefined;
+        return;
+      }
+      activePath = path;
+      // 前台换了：在途的菜单定位作废（P3-4），旧的在途跟随由 followSeq 作废；新前台跟随一次。
+      menuRevealSeq += 1;
+      followedPath = undefined;
+      if (path === undefined) {
+        followingPath = undefined;
+        followSeq += 1;
+        return;
+      }
+      // 跟随 = 同一份定位（`reveal`）：惰性祖先照常按需取回一层再展开（Alex 2027-01-01 裁决：
+      // 「去掉例外，全部跟随」）。不在模型里的路径（vault 外只读、已删除、hidden 档）由 reveal
+      // 判不可达，空动作、且不记「已跟随」。由树点击发起的这一次打开只补齐被裁的那一截（N-1）；
+      // 点击记录用一次即清，其余入口（快速打开、链接、标签切换、菜单定位）照旧居中。
+      const click = treeClick;
+      treeClick = undefined;
+      const fromTreeClick =
+        click !== undefined && click.path === path && Date.now() - click.at <= TREE_CLICK_FOLLOW_WINDOW_MS;
+      startFollow(path, fromTreeClick ? "nearest" : "center");
     },
 
     revealPath(path) {
@@ -1435,6 +1596,13 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       // 否则慢的惰性取数返回后会在新 vault 里闪一个同名目录。
       revealSeq += 1;
       clearRevealed();
+      // 自动跟随同样换代：新树从零跟随，在途的跟随（等惰性取数的）作废。
+      followedPath = undefined;
+      followingPath = undefined;
+      activePath = undefined;
+      treeClick = undefined;
+      followSeq += 1;
+      menuRevealSeq += 1;
       renderAll(entries);
       mount.replaceChildren(rootEl);
     },
@@ -1595,6 +1763,16 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
           if (ul && !ul.hidden) mountNode(node, ul);
         }
       }
+      // 补跟随（评审 r1 P2-1）：前台路径打开时还不在模型里（新建后立即打开、另存为、拖拽移动到折叠
+      // 目录，watcher 回响晚到），这一批把它（或它的祖先）加进了模型 ⇒ 现在补一次跟随。已落地过的
+      // 不再重复（startFollow 自己判）。
+      const target = activePath;
+      if (target !== undefined && target !== followedPath && target !== followingPath && nodes.has(target)) {
+        const added = sorted.some(
+          (c) => c.kind !== "deleted" && (c.path === target || target.startsWith(c.path + "/")),
+        );
+        if (added) startFollow(target);
+      }
     },
 
     showEmpty(notice) {
@@ -1611,6 +1789,12 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
       clearDropTarget();
       revealSeq += 1;
       clearRevealed();
+      followedPath = undefined;
+      followingPath = undefined;
+      activePath = undefined;
+      treeClick = undefined;
+      followSeq += 1;
+      menuRevealSeq += 1;
       const empty = document.createElement("div");
       empty.className = "ft-empty";
       if (notice) {

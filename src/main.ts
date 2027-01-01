@@ -3442,7 +3442,8 @@ function syncActiveDocument({ passiveOverlayClose = false }: DocumentSwitchOptio
   toc.refresh();
   // 大纲浮层打开期间活跃 pane / 前台文档变化 ⇒ 内容源即时换源（M317 2.1；未打开时 no-op）。
   toc.sourceChanged();
-  tree.setCurrentPath(session.path);
+  // 当前行 + 前台变化时的自动跟随（change tree-follow-jan01；判据与惰性例外都在 tree.ts）。
+  tree.followActive(session.path);
   // 标签账本与各 pane 会话表对齐（M317 标签级接线）：这是「标签集合 / 归属变化」的唯一同步点，
   // 开 / 关 / 移动标签与实例内部建会话都汇到这里。
   reconcilePaneLedger();
@@ -5942,17 +5943,31 @@ tree = createFileTree(shell.treeMount, {
   onMoveEntry: (from, to) => void moveTreeEntry(from, to),
   // 惰性目录展开取数（design §4.3）：一次一层。失败**必须**透出去（提示 + reject），
   // 树据此不把它标记成「已取回」——吞成空数组会把一次失败渲染成「空目录」。
-  onExpandLazyDir: async (path) => {
+  onExpandLazyDir: async (path, origin) => {
     try {
-      return await fsScanDir(path);
+      const entries = await fsScanDir(path);
+      lazyDirFailureToasted.delete(path);
+      return entries;
     } catch (e) {
-      errorToast(errorMessage(e));
+      // 定位 / 自动跟随发起的取数，失败提示对同一路径只弹一次（评审 r1 P3-5）：失败不入已取回集合，
+      // 切回该标签的跟随会重试，每次都弹会刷屏。用户手点展开（origin 为 manual）照常每次提示——
+      // 那是一次明确的用户动作（评审 r2 N-4）。成功一次即复位；换 vault 时整表清空（见 applyVault）。
+      if (origin !== "locate") {
+        errorToast(errorMessage(e));
+      } else if (!lazyDirFailureToasted.has(path)) {
+        lazyDirFailureToasted.add(path);
+        errorToast(errorMessage(e));
+      }
       throw e;
     }
   },
 });
 // 树已就绪：面板的目录判定从这一行起可回答（见 `treeReady` 的注释）。
 treeReady = true;
+
+/** 定位 / 自动跟随发起的取数里，已经弹过失败提示的惰性目录（vault 相对路径）：同一路径只弹一次，
+ *  换 vault 时清空。手点展开不查这张表。 */
+const lazyDirFailureToasted = new Set<string>();
 
 /** 装载 vault 的最后防线版（空态打开 / 启动恢复）：dirty 时拦下并就地给出三条出口，出口
  *  执行时经同一个 proceed 继续装载——守卫不清除 dirty，那三条出口必须能把它带过去（否则
@@ -6020,6 +6035,7 @@ async function applyVault(
   // 这一步是同步的整树重建，也是装载路径上**唯一**的主线程重活（大 vault 上可能数百 ms）：
   // 单独量一条读数，好与 Rust 侧的打开、会话恢复分开看（M252 的阶段定位）。
   const treeAt = performance.now();
+  lazyDirFailureToasted.clear();
   tree.setVault(root, entries);
   adoptVaultGeneration(generation);
   phaseMs(treeAt, "vault_load_tree");
