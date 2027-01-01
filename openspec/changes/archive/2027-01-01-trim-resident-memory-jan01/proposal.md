@@ -63,4 +63,10 @@ Alex 2026-12-31 委托本专项：「修好是定位到根因，根据根因来�
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | gate all at f65312ab：`GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）` 退出码 0（主仓 `.local/reports/resident-memory-dec31/gate-all-br3.log`）；fb54b8a9 quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（`gate-quick-fb54b8a9.log`）；远端 docs-check / visual / perf 均 success（runs 53026544855 / 53026544873 / 53026544882） |
 | native PASS | 是 | 真机：公式渲染、首启面，2027-01-01 08:58 PASS（主仓 `.local/acceptance/2027-01-01-trim-resident-memory/status.txt`） |
-| archived | 否 | 待归档（归档后补提交与 `--archived` 读数） |
+| archived | 是 | 归档提交 82ed5474；`--archived` PASS（2027-01-01） |
+
+**归档后**
+
+- 归档提交：82ed5474。
+- 包装器输出：`app-startup` 与 `editor-live-preview` 各 `+ 1 added`；`归档后修链 0 处`；`openspec-links: PASS`；`openspec-archive: lumir skill 无变化`。
+- `--archived`：`openspec-archive-check: PASS（…：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`，2027-01-01。

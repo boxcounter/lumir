@@ -67,4 +67,10 @@ RSS 合计做门禁有两个问题，都有实测（证据目录 `.local/reports
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | gate all at 49a9b9c9：`GATE RESULT: 26/26 PASS（SKIP 0，沿用 0）` 退出码 0（主仓 `.local/reports/resident-memory-footprint-jan01/gate-all.log`）；f53ad916 quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（`gate-quick-r2b.log`）；远端 perf success，CI runner 上 footprint 可用，读数 max 82.68MB < 150（run 53078070687），docs-check success（run 53078070744） |
 | native PASS | 不适用 | 测量脚本口径修订，无真机行为项 |
-| archived | 否 | 待归档（归档后补提交与 `--archived` 读数） |
+| archived | 是 | 归档提交 0d41a7a0；`--archived` PASS（2027-01-01） |
+
+**归档后**
+
+- 归档提交：0d41a7a0。
+- 包装器输出：`perf-measurement`：`+ 1 added` / `~ 1 modified` / `- 1 removed` / `→ 1 renamed`；`归档后修链 0 处`；`openspec-links: PASS`；`openspec-archive: lumir skill 无变化`。
+- `--archived`：`openspec-archive-check: PASS（…：2 条 MODIFIED，对比 24 段；人工恢复 0 段，声明认领 0 段）`，2027-01-01。

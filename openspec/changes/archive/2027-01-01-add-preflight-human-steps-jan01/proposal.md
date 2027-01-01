@@ -76,4 +76,10 @@ DSH 专有细节（读哪个文件、身份公式、分组规则）只写进 `do
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | fe768395 quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（主仓 `.local/missions/preflight-human-steps-jan01/gate-quick-r3.log`）；合并后 master quick 同结果、退出码 0（`gate-quick-master-merged.log`）；远端 docs-check success（run 53079899837） |
 | native PASS | 不适用 | 只改验收工具与文档门禁，不碰桌面；真实授权存储只读冒烟见 `real-store-smoke.txt` |
-| archived | 否 | 待归档（归档后补提交与 `--archived` 读数） |
+| archived | 是 | 归档提交 60d5f352；`--archived` PASS（2027-01-01） |
+
+**归档后**
+
+- 归档提交：60d5f352。
+- 包装器输出：无 specs/ 增量（`skip_specs: true`），`Task status: ✓ Complete`；`归档后修链 0 处`；`openspec-links: PASS`；`openspec-archive: lumir skill 无变化`。
+- `--archived`：`openspec-archive-check: PASS（… 没有 specs/ 增量，无需对账）`，2027-01-01。
