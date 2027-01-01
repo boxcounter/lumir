@@ -1633,12 +1633,12 @@ MUST NOT 改动文档、选区、dirty、撤销栈、模式或阅读位置。
 已切换状态，并以 toast 告知「重启后将回到配置文件值」，另记一条诊断日志（与 `ui.theme` /
 `ui.language` 同一条降级口径）。开关是全局持久偏好，MUST NOT 按 pane、MUST NOT 按 vault。
 
-**默认键位**：SHALL 是 `⌘⇧N`（token `Cmd-Shift-N`，单段、无空白——用户可经 `[keys]` 重绑 /
-解绑；MUST NOT 采用含空白的多段 chord 作默认键位）。键位占用 SHALL 按三条独立来源核实并写进
-绑定对象的 `doc`：① 表内（`src/keys.ts` 即真源，⌘⇧N 不在现表）；② 原生菜单 accelerator 集合
-（muda 预置项：⌘C / ⌘X / ⌘V / ⌘Z / ⇧⌘Z / ⌘A / ⌘M / ⌃⌘F / ⌘H / ⌥⌘H / ⌘W / ⌘Q，不含 ⌘⇧N）；
-③ macOS 系统级。第③条 MUST 在实现前实机复核并记录结论；若被系统占用，MUST 停手上报裁决，
-MUST NOT 自行改用备选键位。该命令默认有绑定，因此 MUST NOT 进 `KEYLESS_COMMAND_IDS`。
+**默认键位**：本命令 SHALL **默认不绑键**（change add-harness-new-session-key-jan01，Alex 2027-01-01
+裁决：原默认键 `⌘⇧N` 让给 `harness.new-session`，见 `harness` 的「新建会话的键盘入口」），SHALL 登记进
+`KEYLESS_COMMAND_IDS`，`KEY_BINDINGS` 里 MUST NOT 有指向本命令的默认绑定。命令本身 SHALL 保留：
+鼠标入口是 modeline 行号指示钮；用户 SHALL 可经 `[keys]` 把任一单段组合（含 `⌘⇧N` 本身）绑到本命令，
+绑定后作用域仍机械派生为 `global`。键位面板（`⌘/`）里本命令 SHALL 成行并标注「未绑定」（默认不绑键
+的成因）。
 
 **命令元数据**：`COMMAND_META` SHALL 收录本命令的标签与别名（键位面板与查找共用同一份元数据，
 `COMMAND_IDS` 与 `COMMAND_META` 的键集相等由单测守住）。命令标签与指示钮文案 SHALL 走界面文案
@@ -1651,32 +1651,32 @@ MUST NOT 自行改用备选键位。该命令默认有绑定，因此 MUST NOT �
 
 #### Scenario: 无标签 pane 切开关仍不出行号
 
-- **WHEN** 单 pane 空态 scratch（或分栏空 pane）时按 `⌘⇧N` 从 `off` 切到 `on`，再切回 `off`；随后在该 pane 打开一份带路径文档
+- **WHEN** 单 pane 空态 scratch（或分栏空 pane）时执行本命令（经 `[keys]` 绑定的键或指示钮）从 `off` 切到 `on`，再切回 `off`；随后在该 pane 打开一份带路径文档
 - **THEN** 两次切换的属性、指示钮文本与配置回写照常变化，但空 pane 始终没有行号 gutter（`on` 档不覆盖 per-pane 的「无标签」条件）；打开文档后 `on` 档的行号立即出现在该 pane，再切 `off` 时随之消失；切换全程不改文档、dirty、选区或滚动位置
 
 #### Scenario: 命令切换即时生效
 
-- **WHEN** 焦点在编辑器内按 `⌘⇧N`（当前为 `off`）
+- **WHEN** `[keys]` 把某个单段组合绑到本命令，焦点在编辑器内按该键（当前为 `off`）
 - **THEN** md 与 code 的 gutter 立即出现、行号 = 源文档逻辑行号；`<html data-line-numbers>` 变为 `"on"`；指示钮文本同步变为 `on`；再按一次，gutter 立即消失、属性与钮文本回到 `"off"`；两次切换都不重启、不整窗 reload，文档字节 / dirty / 选区 / 滚动位置不变
 
 #### Scenario: 开关与跳转临时 gutter 的交叉态
 
-- **WHEN** ① 当前 `"on"`，按 `⌥G` 打开输入条后按 `⌘⇧N` 切到 `"off"`，再收起输入条；② 当前 `"off"`，按 `⌥G` 打开输入条后按 `⌘⇧N` 切到 `"on"`，再收起输入条
+- **WHEN** ① 当前 `"on"`，按 `⌥G` 打开输入条后按绑定键切到 `"off"`，再收起输入条；② 当前 `"off"`，按 `⌥G` 打开输入条后按绑定键切到 `"on"`，再收起输入条
 - **THEN** ① 切到 `"off"` 的瞬间 gutter 仍在场（输入条还开着），收起输入条后卸除；② 切到 `"on"` 后 gutter 保持在场，收起输入条后仍常驻（不因收起而消失）；两种顺序都不改变文档字节、选区与滚动位置
 
 #### Scenario: 焦点不在编辑器内同样命中
 
-- **WHEN** 焦点在左栏文件树、搜索框、大纲浮层或 harness composer 内按 `⌘⇧N`
+- **WHEN** 焦点在左栏文件树、搜索框、大纲浮层或 harness composer 内按 `[keys]` 绑定到本命令的键
 - **THEN** 开关照常切换（作用域为 `global` 的绑定与焦点无关），当前文档 pane 的 gutter 随之变化
 
 #### Scenario: 指示钮与命令同一条实现
 
 - **WHEN** 点击 modeline 右段的行号指示钮
-- **THEN** 与按 `⌘⇧N` 产生逐项相同的效果（属性、gutter、钮文本、配置回写都相同）；改经 `[keys]` 重绑 / 解绑后钮仍可用（它是另一条同源入口）
+- **THEN** 与按绑定键执行本命令产生逐项相同的效果（属性、gutter、钮文本、配置回写都相同）；没有任何键位绑定时钮仍可用（它是默认入口）
 
 #### Scenario: 全部 pane 与后台会话同步
 
-- **WHEN** 双 pane（各有一个 md 或 code 前台会话）时按 `⌘⇧N`；或切到标签 A 按 `⌘⇧N` 后再切到后台标签 B
+- **WHEN** 双 pane（各有一个 md 或 code 前台会话）时执行本命令；或切到标签 A 执行本命令后再切到后台标签 B
 - **THEN** 两个 pane 的前台会话同时变化；切回后台标签 B 时它已是新状态（后台会话经 state 重配，不是切回时才补）
 
 #### Scenario: 新 pane 继承当前值
@@ -1691,13 +1691,13 @@ MUST NOT 自行改用备选键位。该命令默认有绑定，因此 MUST NOT �
 
 #### Scenario: 写回失败不回滚
 
-- **WHEN** 配置写通道失败（磁盘只读 / 权限拒绝）时按 `⌘⇧N` 切到 `"on"`
+- **WHEN** 配置写通道失败（磁盘只读 / 权限拒绝）时执行本命令切到 `"on"`
 - **THEN** gutter 保持在场、指示钮保持 `on`、`<html data-line-numbers>` 为 `"on"`；出现 toast 说明「已生效、未写入配置、重启后回落到配置文件值」，并记一条诊断日志；应用其他行为不受影响；再次切换照常工作
 
 #### Scenario: 可重绑与解绑
 
-- **WHEN** 在 `[keys]` 里把 `⌘⇧N` 重绑到另一组合，或把 `view.toggle-line-numbers` 解绑
-- **THEN** 重绑后新组合生效、`⌘⇧N` 不再触发；解绑后 `⌘⇧N` 无操作，键位面板（`⌘/`）里该命令显示「未绑定」并给出成因；指示钮仍可用
+- **WHEN** 默认配置下按 `⌘⇧N`；另一轮在 `[keys]` 里把某个组合（例如 `⌘⇧N` 本身）绑到 `view.toggle-line-numbers`
+- **THEN** 默认配置下 `⌘⇧N` 不切换行号（它归 `harness.new-session`），键位面板（`⌘/`）里本命令显示「未绑定」并给出「默认不占键位」成因；绑定后该组合切换行号、作用域为 `global`（绑回 `⌘⇧N` 时该键只指向本命令，`harness.new-session` 随之无默认键）；两轮里指示钮都可用
 
 #### Scenario: 旧键退场与非法值回落
 
@@ -1707,7 +1707,7 @@ MUST NOT 自行改用备选键位。该命令默认有绑定，因此 MUST NOT �
 #### Scenario: 无孤儿命令对账不变
 
 - **WHEN** 对账 `COMMAND_IDS` / `KEY_BINDINGS` / `KEYLESS_COMMAND_IDS` / `COMMAND_META` 四者
-- **THEN** 新命令有默认绑定、不在默认不绑键清单里、在 `COMMAND_META` 里有标签与别名；键位面板的分组里恰有一行（「全局」组经 `NON_TAB_GLOBAL_COMMAND_IDS` 自动收纳，没有落进兜底「其他」组）
+- **THEN** 本命令在 `COMMAND_IDS` 里、在 `COMMAND_META` 里有标签与别名、登记在默认不绑键清单（`KEYLESS_COMMAND_IDS`）里，`KEY_BINDINGS` 里没有指向它的绑定；键位面板的「全局」组里恰有一行（经 `NON_TAB_GLOBAL_COMMAND_IDS` 自动收纳，没有落进兜底「其他」组）并标注「未绑定」
 
 ### Requirement: 列表行缩进键与有序编号重排（TAB / SHIFT+TAB）
 

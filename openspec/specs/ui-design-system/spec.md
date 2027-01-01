@@ -488,7 +488,7 @@ SHALL 全部在场且不互相遮挡、不越出窗口右缘；MUST NOT 用隐�
 
 #### Scenario: 点击与命令同源、文本同步
 
-- **WHEN** 点击行号钮；随后按 `⌘⇧N`
+- **WHEN** 点击行号钮；随后按 `[keys]` 绑定到 `view.toggle-line-numbers` 的键
 - **THEN** 两次切换的效果逐项相同：`<html data-line-numbers>`、两种模式的 gutter、钮文本、配置回写
   全部同步；钮文本在 `on` / `off` 之间切换，不出现中间态或空文本
 
