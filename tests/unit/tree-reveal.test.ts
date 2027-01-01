@@ -640,6 +640,9 @@ for (const depth of [0, 1, 2, 3]) {
       // 惰性与否同一条不变量：全部祖先展开、目标唯一当前行、只对目标滚一次 nearest
       if (depth > 0) assert.notDeepEqual(r.visible(), before, "树形状变了（祖先被展开）");
       for (const dir of c.ancestors) assert.ok(r.visible().includes(dir), `${dir} 在场`);
+      for (const dir of c.ancestors) {
+        assert.equal(r.rowOf(dir).querySelector(".ft-caret")?.classes.has("is-open"), true, `${dir} 的箭头显示为展开`);
+      }
       assert.ok(r.visible().includes(c.target), "目标行在场（祖先已展开）");
       assert.deepEqual(r.current(), [c.target]);
       assert.deepEqual(r.scrolled(), [{ path: c.target, options: { block: "nearest" } }]);

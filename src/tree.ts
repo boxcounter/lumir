@@ -814,6 +814,9 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
     if (node.childrenUl === undefined) return;
     expanded.add(node.entry.path);
     node.childrenUl.hidden = false;
+    // 展开态的唯一可见标记（chevron 旋转）与展开同一处写：定位 / 自动跟随 / 新建落点都经这里展开，
+    // 只在 toggle 里同步会让它们展开出来的目录仍显示折叠箭头（change tree-follow-jan01 截图现场）。
+    syncCaret(node);
     if (node.lazy && !lazyFetched.has(node.entry.path)) {
       void fetchLazyChildren(node);
       return; // 取数在途：这一拍子列表本来就空（子孙不在枚举结果里，不是「空目录」）
