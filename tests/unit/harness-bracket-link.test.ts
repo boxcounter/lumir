@@ -100,7 +100,8 @@ function ser(node: Node_): string {
   if (node.tag === "#text") return node.textContent;
   const inner = node.kids.map(ser).join("");
   if (node.tag === "a") return `<a href="${node.href}">${inner}</a>`;
-  if (node.className === "lumir-hp-pathlink") return `<path>${inner}</path>`;
+  // 路径按钮记完整路径（`title`）：可见文本是短名（change harness-path-shorthand-jan01），这里守的是候选切段口径。
+  if (node.className === "lumir-hp-pathlink") return `<path>${node.title}</path>`;
   return `<${node.tag}>${inner}</${node.tag}>`;
 }
 

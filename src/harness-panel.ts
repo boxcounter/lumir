@@ -233,12 +233,15 @@ import {
 import type { OverlayTier } from "./overlay-placement";
 import {
   findPathCandidates,
+  findShorthandSuffixes,
+  shortPathLabels,
+  wholeShorthand,
   isWellFormedVaultPath,
   parseToolArgs,
   splitToolText,
   toolPathTargets,
 } from "./harness-path-link";
-import type { PathTargetIndex, ToolPathTarget } from "./harness-path-link";
+import type { PathTargetIndex, ShorthandCandidate, ToolPathTarget } from "./harness-path-link";
 import {
   createMessageQuoteCard,
   createQuoteCard,
@@ -3025,6 +3028,14 @@ function textOf(doc: string, node: MdSyntaxNode): string {
 export interface PathLinkRenderContext extends PathTargetIndex {
   openFile(path: string, line?: number, lineEnd?: number): void;
   revealDir(path: string): void;
+  /** 行号简写的绑定游标（change harness-path-shorthand-jan01）：**每条消息一份**，记文档序上最近一个
+   *  正文文件链接。缺省时 `renderMarkdownInto` 为这一次渲染新建一份（单次渲染 = 一条消息）。 */
+  cursor?: PathLinkCursor;
+}
+
+/** 行号简写的绑定游标：只由正文文件链接推进（目录、工具卡片、代码块、锚内文本都不推进）。 */
+export interface PathLinkCursor {
+  lastFile: string | null;
 }
 
 /** 一次点击的目标：路径 + 类型（目录不带行号）。`lineEnd` 是闭区间止行（单行 / 行列形态等于
@@ -3052,6 +3063,7 @@ function createPathLinkEl(
   text: string,
   target: PathLinkTarget,
   ctx: PathLinkRenderContext,
+  body?: BodyPathLinkDisplay,
 ): HTMLElement {
   const activate = (): void => {
     if (target.kind === "dir") ctx.revealDir(target.path);
@@ -3064,6 +3076,7 @@ function createPathLinkEl(
   el.tabIndex = 0;
   el.textContent = text;
   el.title = text;
+  if (body !== undefined) applyBodyDisplay(el, body);
   // 焦点留在发起点击的 harness composer（change harness-path-link-keep-position-nov23）：路径
   // 元素是 `<button>`，鼠标按下会先把它聚焦，`click` 阶段的 `preventDefault()` 救不回来。
   // 因此按钮级拦下 mousedown 的默认行为（不 `stopPropagation`、MUST NOT 挂容器级监听——
@@ -3097,22 +3110,123 @@ function createPathLinkEl(
   return el;
 }
 
-/** 纯文本落地：有上下文时按候选切段（未命中的部分仍是文本节点），否则原样一个文本节点。 */
-function appendText(container: HTMLElement, text: string, ctx?: PathLinkRenderContext): void {
+/** 正文路径链接的显示口径（change harness-path-shorthand-jan01）：可见文本短、悬停 / 读屏 / 复制完整。
+ *  - `path` 在场 = 参与短名计算的文件 / 目录链接（可见文本 = 短名 + `rest`，`rest` 是原文的行号后缀或尾斜杠）；
+ *  - `path` 缺省 = 行号简写（可见文本保持原文，如 `:16`）。
+ *  `full` = 完整 vault 相对路径 + 原文后缀，悬停提示、可访问名与复制都用它。 */
+interface BodyPathLinkDisplay {
+  full: string;
+  path?: string;
+  rest?: string;
+  kind?: PathLinkTarget["kind"];
+}
+
+function applyBodyDisplay(el: HTMLElement, body: BodyPathLinkDisplay): void {
+  el.title = body.full;
+  el.setAttribute("aria-label", body.full);
+  el.dataset.lumirFull = body.full;
+  if (body.kind !== undefined) el.dataset.lumirKind = body.kind;
+  if (body.path !== undefined) {
+    el.dataset.lumirPath = body.path;
+    el.dataset.lumirRest = body.rest ?? "";
+    el.textContent = (body.path.split("/").pop() ?? body.path) + (body.rest ?? "");
+  }
+  el.dataset.lumirShown = el.textContent ?? "";
+}
+
+/** 按根节点内全部正文路径链接重算短名（同名的不同路径逐级加父目录）。`root` 取**整条消息**时
+ *  才是规格口径；`renderMarkdownInto` 也对自己的容器跑一次，消息级调用随后覆盖。 */
+export function applyShortPathLabels(root: HTMLElement): void {
+  const links = [...root.querySelectorAll<HTMLElement>(".lumir-hp-pathlink")].filter(
+    (el) => el.dataset.lumirPath !== undefined,
+  );
+  if (links.length === 0) return;
+  const labels = shortPathLabels(links.map((el) => el.dataset.lumirPath!));
+  for (const el of links) {
+    const shown = labels.get(el.dataset.lumirPath!)! + (el.dataset.lumirRest ?? "");
+    if (el.textContent !== shown) el.textContent = shown;
+    el.dataset.lumirShown = shown;
+  }
+}
+
+/** 正文复制拿完整路径：把完整落在选区里的链接临时换成完整文本，读出选区纯文本后还原。
+ *  只换链接自己的子文本节点，选区端点在链接之外，读数不受影响；同步完成，中间不重绘。 */
+export function readWithFullPaths(links: readonly HTMLElement[], read: () => string): string {
+  for (const el of links) el.textContent = el.dataset.lumirFull ?? el.textContent;
+  try {
+    return read();
+  } finally {
+    for (const el of links) el.textContent = el.dataset.lumirShown ?? el.textContent;
+  }
+}
+
+/** 纯文本落地：有上下文时按候选切段（未命中的部分仍是文本节点），否则原样一个文本节点。
+ *  `prevChar` = 该文本之前的那一个源字符（块首为 `""`），只用于行号简写的边界判据。 */
+function appendText(
+  container: HTMLElement,
+  text: string,
+  ctx?: PathLinkRenderContext,
+  prevChar = "",
+): void {
   if (ctx === undefined) {
     container.append(document.createTextNode(text));
     return;
   }
-  const candidates = findPathCandidates(text, ctx);
+  const cursor = ctx.cursor;
+  const paths = findPathCandidates(text, ctx);
+  const shorthands =
+    cursor === undefined
+      ? []
+      : findShorthandSuffixes(text, prevChar).filter(
+          (s) => !paths.some((p) => s.from < p.to && p.from < s.to),
+        );
+  const items = [
+    ...paths.map((candidate) => ({ from: candidate.from, to: candidate.to, candidate })),
+    ...shorthands.map((shorthand) => ({ from: shorthand.from, to: shorthand.to, shorthand })),
+  ].sort((a, b) => a.from - b.from);
   let pos = 0;
-  for (const candidate of candidates) {
-    if (candidate.from > pos) {
-      container.append(document.createTextNode(text.slice(pos, candidate.from)));
+  for (const item of items) {
+    if (item.from > pos) {
+      container.append(document.createTextNode(text.slice(pos, item.from)));
     }
-    container.append(createPathLinkEl(candidate.text, candidate, ctx));
-    pos = candidate.to;
+    if ("candidate" in item) {
+      const candidate = item.candidate;
+      container.append(
+        createPathLinkEl(candidate.text, candidate, ctx, {
+          full: candidate.text,
+          path: candidate.path,
+          rest: candidate.text.slice(candidate.path.length),
+          kind: candidate.kind,
+        }),
+      );
+      if (candidate.kind === "file" && cursor !== undefined) cursor.lastFile = candidate.path;
+    } else {
+      appendShorthand(container, item.shorthand, ctx);
+    }
+    pos = item.to;
   }
   if (pos < text.length) container.append(document.createTextNode(text.slice(pos)));
+}
+
+/** 行号简写上屏：绑定到游标上的最近文件；没有对象时保持纯文本。点击与 `路径:行号` 同一个出口。 */
+function appendShorthand(
+  container: HTMLElement,
+  shorthand: ShorthandCandidate,
+  ctx: PathLinkRenderContext,
+): void {
+  const file = ctx.cursor?.lastFile ?? null;
+  if (file === null) {
+    container.append(document.createTextNode(shorthand.text));
+    return;
+  }
+  container.append(
+    createPathLinkEl(
+      shorthand.text,
+      { path: file, kind: "file", line: shorthand.line, lineEnd: shorthand.lineEnd },
+      ctx,
+      { full: file + shorthand.text },
+    ),
+  );
 }
 
 /** 行内渲染：有名子节点逐个交给 renderInlineNode，节点间隙是纯文本直接落地。
@@ -3126,11 +3240,16 @@ function renderInlineChildren(
 ): void {
   let pos = node.from;
   for (let child = node.firstChild; child !== null; child = child.nextSibling) {
-    if (child.from > pos) appendText(container, doc.slice(pos, child.from), ctx);
+    if (child.from > pos) appendText(container, doc.slice(pos, child.from), ctx, charBefore(doc, pos));
     renderInlineNode(container, child, doc, ctx, inAnchor);
     pos = Math.max(pos, child.to);
   }
-  if (node.to > pos) appendText(container, doc.slice(pos, node.to), ctx);
+  if (node.to > pos) appendText(container, doc.slice(pos, node.to), ctx, charBefore(doc, pos));
+}
+
+/** 源里 `pos` 之前的那一个字符（文首为 `""`）：行号简写的边界判据按整段源判，不按文本片段判。 */
+function charBefore(doc: string, pos: number): string {
+  return pos > 0 ? doc[pos - 1] : "";
 }
 
 /** 行内链接 / 图片的 `(target)` 判据——与编辑器同一份（src/preview/links.ts 的 `inlineTargetOf`，change
@@ -3165,7 +3284,7 @@ function appendLiteralUrl(
     el.textContent = url; // 裸 URL 的可见文本就是 URL（没有「显示文本」之说）
     container.append(el);
   }
-  if (url.length < raw.length) appendText(container, raw.slice(url.length), ctx);
+  if (url.length < raw.length) appendText(container, raw.slice(url.length), ctx, raw[url.length - 1] ?? "");
 }
 
 /** 方括号文本（`Link` / `Image` 节点里 `]` 后没有紧跟 `(target)` 的那些：`[S]`、引用点 `[S][r]`、`![S]`……）：
@@ -3180,9 +3299,9 @@ function renderBracketText(
 ): void {
   let pos = node.from;
   for (let child = node.firstChild; child !== null; child = child.nextSibling) {
-    if (child.from > pos) appendText(container, doc.slice(pos, child.from), ctx);
+    if (child.from > pos) appendText(container, doc.slice(pos, child.from), ctx, charBefore(doc, pos));
     if (child.name === "LinkMark" || child.name === "LinkLabel" || child.name === "LinkTitle") {
-      appendText(container, textOf(doc, child), ctx);
+      appendText(container, textOf(doc, child), ctx, charBefore(doc, child.from));
     } else if (child.name === "URL") {
       appendLiteralUrl(container, child, doc, inAnchor, ctx);
     } else {
@@ -3190,7 +3309,7 @@ function renderBracketText(
     }
     pos = Math.max(pos, child.to);
   }
-  if (node.to > pos) appendText(container, doc.slice(pos, node.to), ctx);
+  if (node.to > pos) appendText(container, doc.slice(pos, node.to), ctx, charBefore(doc, pos));
 }
 
 /** 标准链接的显示文本：只渲染 `[` 与 `]` 之间的内容（目标 `(…)` 不上屏）。标签里的 URL 是显示文本的一部分，
@@ -3370,11 +3489,12 @@ function renderInlineNode(
       const el = document.createElement("code");
       el.className = "cm-lp-inline-code";
       const codeText = node.getChild("CodeText");
-      appendText(
-        el,
-        codeText !== null ? textOf(doc, codeText) : textOf(doc, node).replace(/^`|`$/g, ""),
-        ctx,
-      );
+      const inner = codeText !== null ? textOf(doc, codeText) : textOf(doc, node).replace(/^`|`$/g, "");
+      // 行内代码的全部内容恰好是一个行号后缀（`:35`）= 行号简写（change harness-path-shorthand-jan01）；
+      // 否则按正文同口径切段，代码内部以「块首」起算（反引号不是行文）。
+      const whole = ctx?.cursor !== undefined ? wholeShorthand(inner) : null;
+      if (whole !== null) appendShorthand(el, whole, ctx!);
+      else appendText(el, inner, ctx);
       container.append(el);
       return;
     }
@@ -3448,7 +3568,7 @@ function renderInlineNode(
       if (node.firstChild !== null) {
         renderInlineChildren(container, node, doc, ctx);
       } else {
-        appendText(container, textOf(doc, node), ctx);
+        appendText(container, textOf(doc, node), ctx, charBefore(doc, node.from));
       }
     }
   }
@@ -3843,7 +3963,9 @@ export function renderMarkdownInto(
   openers?: HarnessBlockOpeners,
 ): void {
   const tree = mdParser.parse(source);
-  renderBlock(container, tree.topNode, source, ctx, openers);
+  const scoped = ctx !== undefined && ctx.cursor === undefined ? { ...ctx, cursor: { lastFile: null } } : ctx;
+  renderBlock(container, tree.topNode, source, scoped, openers);
+  if (scoped !== undefined) applyShortPathLabels(container);
 }
 
 /**
@@ -5668,6 +5790,18 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   // scroll 监听的唯一用途 = 按几何位置换态（passive：不阻止滚动、不进键盘路径；ADR 0002 §6）。
   // MUST NOT 在事件回调里同步写底——那会把写底挪到 scroll 事件之前（design §3.2）。
   transcript.addEventListener("scroll", () => follow.onScroll(), { passive: true });
+  // 正文复制拿完整路径（change harness-path-shorthand-jan01）：完整落在选区里的正文路径链接以
+  // 「完整路径 + 后缀」写进剪贴板；选区里没有这类链接时不接管（浏览器默认，含富文本）。
+  transcript.addEventListener("copy", (event: ClipboardEvent) => {
+    const selection = document.getSelection();
+    if (event.clipboardData === null || selection === null || selection.isCollapsed) return;
+    const links = [...transcript.querySelectorAll<HTMLElement>(".lumir-hp-body .lumir-hp-pathlink")].filter(
+      (el) => el.dataset.lumirFull !== undefined && selection.containsNode(el, false),
+    );
+    if (links.length === 0) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", readWithFullPaths(links, () => selection.toString()));
+  });
 
   // 视口尺寸变化（窗口缩放 / 分栏拖拽 / 左栏宽度变化引起的重排）：跟随态补一次贴底，脱离态
   // 零写入。观察 transcript **自身的盒**——内容高度增长不改变盒尺寸，因此不与流式 rAF 的
@@ -6209,6 +6343,19 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     openFile: (path, line, lineEnd) => deps.openVaultPath(path, line, lineEnd),
     revealDir: (path) => deps.revealVaultDir(path),
   };
+  /** 行号简写的绑定游标（change harness-path-shorthand-jan01）：取消息正文里**已上屏**的最后一个
+   *  文件链接。调用方保证被渲染的位置之后没有别的正文（流式的当前段恒在消息末尾；尾块先清空再取）。
+   *  工具卡片路径不带 `data-lumir-kind`，天然不计入。 */
+  function bodyCursorOf(msg: HTMLElement | null): PathLinkCursor {
+    let lastFile: string | null = null;
+    if (msg !== null) {
+      for (const el of msg.querySelectorAll<HTMLElement>(".lumir-hp-body .lumir-hp-pathlink")) {
+        if (el.dataset.lumirKind === "file" && el.dataset.lumirPath !== undefined) lastFile = el.dataset.lumirPath;
+      }
+    }
+    return { lastFile };
+  }
+
   /** 工具卡片目标 → 类型（文件先、目录后，与候选层的解析顺序同一口径）。结构化参数里的路径
    *  不做尾斜杠归一（参数是精确值）；目录参数只可能在参数恰好写成目录路径时出现。 */
   function pathKindOf(path: string): PathLinkTarget["kind"] | null {
@@ -11845,16 +11992,19 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 已完成块：渲染过一次就冻结（游标只前进）；进行中的末块整段重渲。逐段进行——
     // 块边界判定只看本段自己的源（段边界 = 工具发生处，跨段的松散结构本来就是两段）。
     const boundary = finalizedUpTo(seg.source);
+    // 尾块先清空再取游标：当前段恒在消息末尾，清空后消息里已上屏的正文都在本次渲染之前。
+    seg.tailEl.replaceChildren();
+    const segLinks: PathLinkRenderContext = { ...pathLinks, cursor: bodyCursorOf(streamingEl) };
     if (boundary > seg.renderedFinalized) {
       const grown = seg.source.slice(seg.renderedFinalized, boundary);
       const finalizedEl = document.createElement("div");
       finalizedEl.className = "lumir-hp-md-final";
-      renderMarkdownInto(finalizedEl, grown, pathLinks, blockOpeners);
+      renderMarkdownInto(finalizedEl, grown, segLinks, blockOpeners);
       seg.el.insertBefore(finalizedEl, seg.tailEl);
       seg.renderedFinalized = boundary;
     }
-    seg.tailEl.replaceChildren();
-    renderMarkdownInto(seg.tailEl, seg.source.slice(seg.renderedFinalized), pathLinks, blockOpeners);
+    renderMarkdownInto(seg.tailEl, seg.source.slice(seg.renderedFinalized), segLinks, blockOpeners);
+    if (streamingEl !== null) applyShortPathLabels(streamingEl);
     follow.contentGrew(); // 分流表 #10：主战场——修前这里每帧无条件写底
   }
 
@@ -11873,10 +12023,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     sealedToolBlocks = [];
     if (streamingEl === null) return null;
     const el = streamingEl;
+    // 全量重渲按段序共用一份游标（简写跨正文段连续、不跨消息），收尾再按整条消息算短名。
+    const messageLinks: PathLinkRenderContext = { ...pathLinks, cursor: { lastFile: null } };
     for (const seg of textSegments) {
       seg.el.replaceChildren();
-      renderMarkdownInto(seg.el, seg.source, pathLinks, blockOpeners);
+      renderMarkdownInto(seg.el, seg.source, messageLinks, blockOpeners);
     }
+    applyShortPathLabels(el);
     // 终态才建操作行（流式期间不渲染 ⇒ 操作行出现即该轮结束信号）；纯工具轮（模型零正文产出）
     // 不挂复制钮——空源复制无意义，但操作行仍保留时间读数（与 appendUserMessage 同口径）。
     ensureMessageActions(el);
@@ -13356,7 +13509,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         const seg = ensureCurrentSegment();
         seg.source = text;
         seg.el.replaceChildren();
-        renderMarkdownInto(seg.el, text, pathLinks, blockOpeners);
+        renderMarkdownInto(seg.el, text, { ...pathLinks, cursor: bodyCursorOf(streamingEl) }, blockOpeners);
         seg.renderedFinalized = text.length;
         streamingText += text; // 复制源 = 模型原始输出（段内正文按记录序拼接）
         currentSeg = null; // 下一条 assistant 记录的正文另开一段

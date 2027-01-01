@@ -612,7 +612,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     category: "path-file",
     element: "路径链接（文件）",
     selector: ".lumir-hp-pathlink",
-    probeText: "notes/other.md",
+    probeText: "other.md", // 正文路径链接可见文本是短名（change harness-path-shorthand-jan01）
     probeExact: true,
     cursorRules: [".lumir-hp-pathlink"],
     gestures: { ...INERT, click: "已开切到否则新标签", cmdClick: "已开切到否则新标签", cmdEnter: "已开切到否则新标签", enter: "已开切到否则新标签" },
@@ -681,7 +681,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     category: "path-file",
     element: "快照里的路径链接（文件）",
     selector: ".lumir-hp-pathlink",
-    probeText: "notes/other.md",
+    probeText: "other.md", // 正文路径链接可见文本是短名（change harness-path-shorthand-jan01）
     probeExact: true,
     cursorRules: [".lumir-hp-pathlink"],
     gestures: { ...INERT, click: "已开切到否则新标签", cmdClick: "已开切到否则新标签", cmdEnter: "已开切到否则新标签", enter: "已开切到否则新标签", drag: "不激活" },

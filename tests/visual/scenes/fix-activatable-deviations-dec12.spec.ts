@@ -104,7 +104,8 @@ const pathLink = (scope: string, text: string) => (page: Page): Locator =>
   page.locator(scope + " .lumir-hp-pathlink").filter({ hasText: new RegExp("^\\s*" + text.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&") + "\\s*$") }).first();
 
 const TARGETS: Target[] = [
-  { id: "路径链接（文件，正文）", driver: HARNESS_BODY_DRIVER, locate: pathLink(".lumir-hp-body", "notes/other.md"), keyboard: true, hand: "pointer" },
+  // 正文路径链接可见文本是短名（change harness-path-shorthand-jan01）：文件显示 other.md、目录显示最后一级 notes/。
+  { id: "路径链接（文件，正文）", driver: HARNESS_BODY_DRIVER, locate: pathLink(".lumir-hp-body", "other.md"), keyboard: true, hand: "pointer" },
   { id: "路径链接（目录，正文）", driver: HARNESS_BODY_DRIVER, locate: pathLink(".lumir-hp-body", "notes/"), keyboard: true, hand: "pointer" },
   { id: "路径链接（文件，工具卡片）", driver: HARNESS_TOOL_DRIVER, locate: pathLink(".lumir-hp-tool-row", "notes/other.md"), keyboard: true, hand: "pointer" },
   { id: "缩略图（transcript）", driver: TRANSCRIPT_THUMB_DRIVER, locate: (p) => p.locator(".lumir-hp-msg-user .lumir-hp-qc-thumb[data-thumb-url]").first(), keyboard: true, hand: "zoom-in" },

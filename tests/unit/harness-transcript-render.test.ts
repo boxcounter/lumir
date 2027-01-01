@@ -28,6 +28,7 @@ import {
   finalizedBoundaryFromTop,
   finalizedUpTo,
   messageClock,
+  readWithFullPaths,
   renderMarkdownInto,
   whenTextOf,
 } from "../../src/harness-panel.ts";
@@ -221,6 +222,14 @@ function pathCtx(...paths: string[]) {
 /** 只有目录模型的上下文。 */
 function dirCtx(...dirs: string[]) {
   return pathCtxWith([], dirs);
+}
+
+/** 按「完整路径」读出的文本（change harness-path-shorthand-jan01）：正文路径链接的可见文本是短名，
+ *  完整路径在 `title` 上；既有「原文逐字不变」的断言按这一口径读，与复制拿完整路径同一份数据。 */
+function fullText(node: FakeEl): string {
+  if (node.nodeType === TEXT_NODE) return node.textContent;
+  if (node.classes.has("lumir-hp-pathlink")) return node.title;
+  return (node as unknown as { nodes: FakeEl[] }).nodes.map(fullText).join("");
 }
 
 const URL_TEXT = "https://example.com/a/b?x=1";
@@ -431,8 +440,8 @@ test("命中文件索引的路径产可点元素，可见文本逐字不变；�
   const links = host.find("lumir-hp-pathlink");
   assert.equal(links.length, 1);
   assert.equal(links[0].tagName, "button");
-  assert.equal(links[0].textContent, "notes/a.md:12", "展示文本含行号后缀，且不重写原文");
-  assert.equal(host.textContent, "见 notes/a.md:12 完", "周围文本逐字不变");
+  assert.equal(links[0].title, "notes/a.md:12", "展示文本含行号后缀，且不重写原文");
+  assert.equal(fullText(host), "见 notes/a.md:12 完", "周围文本逐字不变");
   fire(links[0], "click");
   assert.deepEqual(opened, [["notes/a.md", 12]]);
 });
@@ -441,7 +450,7 @@ test("未命中索引的路径仍是文本节点（反向对照）", () => {
   const { ctx } = pathCtx("notes/other.md");
   const host = render("见 notes/a.md 完", ctx);
   assert.equal(host.find("lumir-hp-pathlink").length, 0);
-  assert.equal(host.textContent, "见 notes/a.md 完");
+  assert.equal(fullText(host), "见 notes/a.md 完");
 });
 
 test("中文行文紧贴路径时只链接路径本身（见路径 / 路径的）", () => {
@@ -449,15 +458,15 @@ test("中文行文紧贴路径时只链接路径本身（见路径 / 路径的�
   const host = render("详见中文/笔记.md的内容", ctx);
   const links = host.find("lumir-hp-pathlink");
   assert.equal(links.length, 1);
-  assert.equal(links[0].textContent, "中文/笔记.md");
-  assert.equal(host.textContent, "详见中文/笔记.md的内容");
+  assert.equal(links[0].title, "中文/笔记.md");
+  assert.equal(fullText(host), "详见中文/笔记.md的内容");
 });
 
 test("行内代码里的路径可点（起草期取值 2）；围栏代码块里的同形文本不可点", () => {
   const { ctx } = pathCtx("notes/a.md");
   const inline = render("见 `notes/a.md` 完", ctx);
   assert.equal(inline.find("lumir-hp-pathlink").length, 1);
-  assert.equal(inline.find("lumir-hp-pathlink")[0].textContent, "notes/a.md");
+  assert.equal(inline.find("lumir-hp-pathlink")[0].title, "notes/a.md");
 
   const fenced = render("```\nnotes/a.md\n```\n", ctx);
   assert.equal(fenced.find("lumir-hp-pathlink").length, 0, "代码块优先保证复制与选择手感");
@@ -489,7 +498,7 @@ test("同一段里的多个路径按出现序产出，行号各自独立", () =>
   const host = render("先 a.md，再看 notes/b.md:3", ctx);
   const links = host.find("lumir-hp-pathlink");
   assert.deepEqual(
-    links.map((el) => el.textContent),
+    links.map((el) => el.title),
     ["a.md", "notes/b.md:3"],
   );
   fire(links[1], "click");
@@ -515,8 +524,8 @@ test("行范围引用渲染成**一个**可点元素，文本逐字不变、点�
   const links = host.find("lumir-hp-pathlink");
   assert.equal(links.length, 1, "整段一个元素，不按 `-` 或 `:` 拆成两个");
   assert.equal(links[0].tagName, "button");
-  assert.equal(links[0].textContent, "notes/a.md:12-40", "展示文本含整个后缀，不重写原文");
-  assert.equal(host.textContent, source, "周围文本逐字不变");
+  assert.equal(links[0].title, "notes/a.md:12-40", "展示文本含整个后缀，不重写原文");
+  assert.equal(fullText(host), source, "周围文本逐字不变");
   fire(links[0], "click");
   assert.deepEqual(opened, [["notes/a.md", 12]], "落点 = 起；止不进装配层");
   fire(links[0], "keydown", { key: "Enter" });
@@ -529,7 +538,7 @@ test("行范围引用渲染成**一个**可点元素，文本逐字不变、点�
   const inline = render("见 `notes/a.md:12-40` 完", ctx);
   const inlineLinks = inline.find("lumir-hp-pathlink");
   assert.equal(inlineLinks.length, 1);
-  assert.equal(inlineLinks[0].textContent, "notes/a.md:12-40");
+  assert.equal(inlineLinks[0].title, "notes/a.md:12-40");
 });
 
 test("畸形行范围只链接路径本身（点击不带行落点）", () => {
@@ -542,8 +551,8 @@ test("畸形行范围只链接路径本身（点击不带行落点）", () => {
     const host = render(source, ctx);
     const links = host.find("lumir-hp-pathlink");
     assert.equal(links.length, 1, `${source}：路径本身可点`);
-    assert.equal(links[0].textContent, "notes/a.md", `${source}：${why} ⇒ 可点范围止于路径`);
-    assert.equal(host.textContent, source, "后缀留作普通文本，逐字不变");
+    assert.equal(links[0].title, "notes/a.md", `${source}：${why} ⇒ 可点范围止于路径`);
+    assert.equal(fullText(host), source, "后缀留作普通文本，逐字不变");
   }
   fire(render("见 notes/a.md:40-12 完", ctx).find("lumir-hp-pathlink")[0], "click");
   assert.deepEqual(opened.at(-1), ["notes/a.md", undefined], "不产行落点");
@@ -555,12 +564,13 @@ test("同一源两次渲染结果一致（流式尾块每帧重渲的确定性�
   const first = render(source, ctx);
   const second = render(source, ctx);
   assert.equal(first.textContent, second.textContent);
+  assert.equal(fullText(first), source);
   assert.deepEqual(
-    first.find("lumir-hp-pathlink").map((el) => el.textContent),
-    second.find("lumir-hp-pathlink").map((el) => el.textContent),
+    first.find("lumir-hp-pathlink").map((el) => el.title),
+    second.find("lumir-hp-pathlink").map((el) => el.title),
   );
   assert.deepEqual(
-    first.find("lumir-hp-pathlink").map((el) => el.textContent),
+    first.find("lumir-hp-pathlink").map((el) => el.title),
     ["notes/a.md:3", "b.md"],
   );
 });
@@ -574,7 +584,7 @@ test("目录模型命中的路径产可点元素，点击走定位（不开文�
   const host = render("见 projects/plans 目录", ctx);
   const links = host.find("lumir-hp-pathlink");
   assert.equal(links.length, 1);
-  assert.equal(links[0].textContent, "projects/plans");
+  assert.equal(links[0].title, "projects/plans");
   fire(links[0], "click");
   assert.deepEqual(revealed, ["projects/plans"], "目录点击只定位");
   assert.deepEqual(opened, [], "目录点击 MUST NOT 打开文档");
@@ -587,7 +597,7 @@ test("尾斜杠目录引用：展示文本逐字保留，定位路径去掉尾�
   const host = render("见 projects/plans/ 目录", ctx);
   const links = host.find("lumir-hp-pathlink");
   assert.equal(links.length, 1);
-  assert.equal(links[0].textContent, "projects/plans/");
+  assert.equal(links[0].title, "projects/plans/");
   fire(links[0], "click");
   assert.deepEqual(revealed, ["projects/plans"]);
 });
@@ -597,8 +607,8 @@ test("目录引用不消费行号后缀：只链接目录本身，:12 留作文�
   const host = render("见 projects/plans:12 结束", ctx);
   const links = host.find("lumir-hp-pathlink");
   assert.equal(links.length, 1);
-  assert.equal(links[0].textContent, "projects/plans");
-  assert.equal(host.textContent, "见 projects/plans:12 结束");
+  assert.equal(links[0].title, "projects/plans");
+  assert.equal(fullText(host), "见 projects/plans:12 结束");
   fire(links[0], "click");
   assert.deepEqual(revealed, ["projects/plans"]);
 });
@@ -939,4 +949,77 @@ test("算法：边界筛选的顶层节点访问随输入线性增长", () => {
   const counts = [20, 40, 80].map(measure);
   assert.ok(counts[1] <= counts[0] * 2 + 4, `20 → 40 的访问次数不是线性：${counts}`);
   assert.ok(counts[2] <= counts[1] * 2 + 4, `40 → 80 的访问次数不是线性：${counts}`);
+});
+
+// ---------------------------------------------------------------------------
+// change harness-path-shorthand-jan01：行号简写绑定到前一个文件；正文链接只显示短名
+// ---------------------------------------------------------------------------
+
+test("行内代码里的简写绑定到前一个文件：可见文本保持原文，悬停 / 读屏为完整路径，点击同一出口", () => {
+  const { ctx, opened } = pathCtx("notes/plan/proposal.md");
+  const host = render("见 `notes/plan/proposal.md:13` 那句。\n\n- `:35` 说的是作者", ctx);
+  const links = host.find("lumir-hp-pathlink");
+  assert.equal(links.length, 2);
+  assert.equal(links[0].textContent, "proposal.md:13", "文件链接只显示文件名 + 行号后缀");
+  assert.equal(links[0].title, "notes/plan/proposal.md:13");
+  assert.equal(links[1].textContent, ":35", "简写可见文本逐字保留");
+  assert.equal(links[1].title, "notes/plan/proposal.md:35");
+  assert.equal(links[1].attrs.get("aria-label"), "notes/plan/proposal.md:35");
+  fire(links[1], "click");
+  assert.deepEqual(opened, [["notes/plan/proposal.md", 35]]);
+});
+
+test("简写绑定文档序上最近的文件；行范围简写同口径", () => {
+  const { ctx, opened } = pathCtx("a/one.md", "b/two.md");
+  const host = render("先 a/one.md:3，再 b/two.md:5，然后 :20 与 `:40-48`", ctx);
+  const links = host.find("lumir-hp-pathlink");
+  assert.deepEqual(links.map((el) => el.title), ["a/one.md:3", "b/two.md:5", "b/two.md:20", "b/two.md:40-48"]);
+  fire(links[3], "click");
+  assert.deepEqual(opened, [["b/two.md", 40]]);
+});
+
+test("没有对象或位置不符时保持纯文本", () => {
+  const { ctx } = pathCtxWith(["notes/a.md"], ["notes/dir"]);
+  for (const source of [
+    "先写 :12 再提 notes/a.md",
+    "notes/a.md 之后：会议 10:30，参数:3，时间12:30",
+    "只有目录 notes/dir 然后 `:12`",
+    "```\nnotes/a.md:4\n```\n\n然后 `:12`",
+    "[notes/a.md](https://example.com) 然后 `:12`",
+    "notes/a.md 然后 `:12x` 与 `x:12`",
+  ]) {
+    const host = render(source, ctx);
+    const shorthand = host.find("lumir-hp-pathlink").filter((el) => el.textContent.startsWith(":"));
+    assert.equal(shorthand.length, 0, source);
+  }
+});
+
+test("同一条消息内的游标跨渲染调用连续（多个正文段）；新消息从零起", () => {
+  const { ctx } = pathCtx("notes/a.md");
+  const cursor = { lastFile: null as string | null };
+  const message = { ...ctx, cursor };
+  render("第一段 notes/a.md:4", message);
+  const second = render("第二段 `:9`", message);
+  assert.equal(second.find("lumir-hp-pathlink")[0].title, "notes/a.md:9");
+  const next = render("下一条 `:9`", ctx);
+  assert.equal(next.find("lumir-hp-pathlink").length, 0, "不跨消息");
+});
+
+test("同名文件逐级加父目录；同一路径多次只显示文件名；目录显示最后一级", () => {
+  const { ctx } = pathCtxWith(["a/x/proposal.md", "b/y/proposal.md", "c/z/spec.md"], ["notes/archive"]);
+  const host = render("a/x/proposal.md:8 与 b/y/proposal.md:12，c/z/spec.md 两次 c/z/spec.md，目录 notes/archive/", ctx);
+  assert.deepEqual(
+    host.find("lumir-hp-pathlink").map((el) => el.textContent),
+    ["x/proposal.md:8", "y/proposal.md:12", "spec.md", "spec.md", "archive/"],
+  );
+  assert.equal(fullText(host), "a/x/proposal.md:8 与 b/y/proposal.md:12，c/z/spec.md 两次 c/z/spec.md，目录 notes/archive/");
+});
+
+test("正文复制拿完整路径：读出时链接临时换成完整文本，读完还原", () => {
+  const { ctx } = pathCtx("notes/plan/proposal.md");
+  const host = render("见 notes/plan/proposal.md:13 与 `:35`", ctx);
+  const links = host.find("lumir-hp-pathlink") as unknown as HTMLElement[];
+  const copied = readWithFullPaths(links, () => host.textContent);
+  assert.equal(copied, "见 notes/plan/proposal.md:13 与 notes/plan/proposal.md:35");
+  assert.equal(host.textContent, "见 proposal.md:13 与 :35", "读完还原为短显示");
 });

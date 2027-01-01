@@ -788,18 +788,23 @@ mod tests {
         // 行范围形态（change add-path-line-range-links design §5 / D3）：识别能力只对模型
         // 写出来的形态起作用，纪律段不写这一句，`:起-止` 的出现率就取决于模型自觉。
         assert!(PATH_REFERENCE.contains(":起-止"), "{PATH_REFERENCE}");
-        // change number-vault-read-lines-dec19：触发面扩到「提到 vault 内具体内容」、每次写独立
-        // 完整路径不用简称、行号取自 vault_read 的行号前缀。
+        // change number-vault-read-lines-dec19：触发面扩到「提到 vault 内具体内容」、行号取自
+        // vault_read 的行号前缀。change harness-path-shorthand-jan01：行号简写「允许但不推荐」——
+        // 完整路径始终可以、简写只在行内代码里、换文件后重写、不跨回复；旧的「每次都写完整路径」不再在场。
         assert!(
             PATH_REFERENCE.contains("提到 vault 内的具体内容或位置时"),
             "{PATH_REFERENCE}"
         );
+        assert!(PATH_REFERENCE.contains("写完整路径始终可以"), "{PATH_REFERENCE}");
+        assert!(PATH_REFERENCE.contains("也允许只在行内代码里写行号"), "{PATH_REFERENCE}");
+        assert!(PATH_REFERENCE.contains("要重新写完整路径"), "{PATH_REFERENCE}");
+        assert!(PATH_REFERENCE.contains("不要跨回复这样简写"), "{PATH_REFERENCE}");
         assert!(
-            PATH_REFERENCE.contains("每次引用都写独立的完整路径"),
+            !PATH_REFERENCE.contains("每次引用都写独立的完整路径"),
             "{PATH_REFERENCE}"
         );
         assert!(
-            PATH_REFERENCE.contains("不要用简称代替路径"),
+            PATH_REFERENCE.contains("不要用简称或只写文件名代替路径"),
             "{PATH_REFERENCE}"
         );
         assert!(PATH_REFERENCE.contains("「行号→」前缀"), "{PATH_REFERENCE}");

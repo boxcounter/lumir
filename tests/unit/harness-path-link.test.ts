@@ -11,13 +11,16 @@ import { EditorState } from "@codemirror/state";
 import {
   MAX_CANDIDATE_RUN,
   findPathCandidates,
+  findShorthandSuffixes,
   isWellFormedVaultPath,
   linkDisposition,
   linkFlashesAfterOpen,
   openPathAtLine,
   parseToolArgs,
+  shortPathLabels,
   splitToolText,
   toolPathTargets,
+  wholeShorthand,
 } from "../../src/harness-path-link.ts";
 import type {
   LinkDisposition,
@@ -844,4 +847,36 @@ test("分档矩阵：只有「已打开 × 前台 × 无行锚」短路成 flash
 test("打开后是否闪：只有已打开才闪，未打开一律不闪", () => {
   assert.equal(linkFlashesAfterOpen(true), true, "已打开：打开 / 切换成功后闪一次");
   assert.equal(linkFlashesAfterOpen(false), false, "未打开：新标签本身即反馈，不闪");
+});
+
+// change harness-path-shorthand-jan01：行号简写识别与短名
+
+test("findShorthandSuffixes：只认空白或块首之后的合法后缀", () => {
+  assert.deepEqual(findShorthandSuffixes("见 :16 与 :12-40。", "").map((s) => [s.text, s.line, s.lineEnd]), [
+    [":16", 16, 16],
+    [":12-40", 12, 40],
+  ]);
+  assert.deepEqual(findShorthandSuffixes(":7 开头", "").map((s) => s.text), [":7"], "块首");
+  assert.deepEqual(findShorthandSuffixes(":7 开头", "a").map((s) => s.text), [], "片段首但源里前一字符是字母");
+  for (const text of ["会议 10:30", "参数:3", "a.md:12", "见：16", "见 :12x", "见 :12/5", "见 :40-12", "见 :0"]) {
+    assert.deepEqual(findShorthandSuffixes(text, ""), [], text);
+  }
+});
+
+test("wholeShorthand：行内代码全部内容恰好是后缀", () => {
+  assert.equal(wholeShorthand(":35")?.line, 35);
+  assert.equal(wholeShorthand(":120-140")?.lineEnd, 140);
+  assert.equal(wholeShorthand(":3:7")?.column, 7);
+  for (const text of [":35 行", "x:35", ":", ":12-", "35"]) assert.equal(wholeShorthand(text), null, text);
+});
+
+test("shortPathLabels：取最后一级，重名逐级加父目录，同一路径多次不算重名", () => {
+  const labels = shortPathLabels(["a/x/p.md", "b/x/p.md", "c/q.md", "c/q.md", "r.md"]);
+  assert.equal(labels.get("a/x/p.md"), "a/x/p.md");
+  assert.equal(labels.get("b/x/p.md"), "b/x/p.md");
+  assert.equal(labels.get("c/q.md"), "q.md");
+  assert.equal(labels.get("r.md"), "r.md");
+  const two = shortPathLabels(["a/x/p.md", "b/y/p.md"]);
+  assert.equal(two.get("a/x/p.md"), "x/p.md");
+  assert.equal(two.get("b/y/p.md"), "y/p.md");
 });
