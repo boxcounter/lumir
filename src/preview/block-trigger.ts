@@ -68,7 +68,7 @@ export const CORNERS_ICON_SVG = {
 } as const;
 
 /** 四角框图标（M235 划稿的 `corners`，1.4px 描边、currentColor）：与 direction-c 的自绘控件
- *  同一手法，形状逐字取自裁决稿 `design/prototypes/table-fs-trigger/index.html`。
+ *  同一手法，形状逐字取自裁决稿 `design/prototypes/table-fs-trigger/index.html`（已删，见 git 历史）。
  *  由 `CORNERS_ICON_SVG` 拼出（属性序即声明序，与 DOM 直建版逐项同值）。 */
 export const CORNERS_ICON =
   `<svg ${Object.entries(CORNERS_ICON_SVG.attrs)

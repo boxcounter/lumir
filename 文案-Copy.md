@@ -109,7 +109,7 @@
 | D122 | modeline 主题指示钮（悬停提示 / 读屏名） | 作者 | 主题：{主题名}（点击切换） | Theme: {theme name} (click to switch) | 指示钮的**可见文本是主题名本身**（`light` / `dark` / `eink` 逐字，即 `[ui] theme` 的配置值）——它不是文案而是读数，因此不进本 deck 的编号：dogfood 时「我这是哪个主题」直接对上配置文件，中间不经一层翻译（与 modeline 右段的 `Markdown` 同口径）。这一句是它的 `title` 与 `aria-label`（同一句话两处共用，D96 同形）：纯一个英文单词看不出可点，提示必须给出动作。 |
 | D123 | toast 主题写盘失败 | 作者 | 主题已切换，但写入配置失败，重启后将回到配置文件里的主题（{原因}） | Theme switched, but saving the config failed; after a restart it falls back to the theme in the config file ({reason}) | 切换即写回 `[ui] theme` 失败时：运行期主题**已生效且不回滚**，只是不持久——措辞必须同时交代「现在生效」与「重启后回落」，否则用户会以为切换失败或以为已存（与 D121 同构，{原因} 在前）。MUST NOT 点名某个具体主题：写失败时运行期态与文件态分叉，前端说不出文件里到底是哪一档（上一档的写回也可能失败过），点名就是伪造一个读不到的读数。 |
 
-| D124 | 表格全屏触发钮的读屏名 | 作者 | 放大查看表格 | View table fullscreen | 触发钮是表格右上角内侧的 hover chrome（M240，change table-fullscreen-view 的 D3 双入口之鼠标侧；形态按 M235 划稿 `design/prototypes/table-fs-trigger/` 的 `inside-corners-hover`）。它是纯图标钮（四角框字形，无可见文字），读屏需要一句说明它干什么；命名为动宾短语（「放大查看」+ 对象），与 D120（「调整内容宽度」）同口径。**同一张表全屏遮罩的读屏名不复用这句**：遮罩复用表格容器既有的 `Markdown 表格 N` 标签（同一字符串单一来源，零新条目）。 |
+| D124 | 表格全屏触发钮的读屏名 | 作者 | 放大查看表格 | View table fullscreen | 触发钮是表格右上角内侧的 hover chrome（M240，change table-fullscreen-view 的 D3 双入口之鼠标侧；形态按 M235 划稿 `design/prototypes/table-fs-trigger/`（已删，见 git 历史）的 `inside-corners-hover`）。它是纯图标钮（四角框字形，无可见文字），读屏需要一句说明它干什么；命名为动宾短语（「放大查看」+ 对象），与 D120（「调整内容宽度」）同口径。**同一张表全屏遮罩的读屏名不复用这句**：遮罩复用表格容器既有的 `Markdown 表格 N` 标签（同一字符串单一来源，零新条目）。 |
 | D125 | 文件树右键菜单的读屏名 | 作者 | 条目操作 | Item actions | 菜单是 `role=menu` 的浮层，读屏需要一句说明它是什么；不叫「右键菜单」（键盘路径也能开、读屏用户没有「右键」这个概念），与 D85/D97 两处列表浮层同口径。 |
 | D126 | 右键菜单项：重命名 | 作者 | 重命名… | Rename… | 省略号预告后面还有一步（行内输入），与 D103/D104 的省略号用法同口径。 |
 | D127 | 右键菜单项：复制完整路径 | 作者 | 复制完整路径 | Copy full path | **无省略号**：点下去动作就完成了（裁决点 4 的绝对路径语义写在「完整」二字上——它才是「拿去终端/别的 app 里能用」的那一份）。 |
@@ -1658,7 +1658,7 @@
 - D100 之余的相对时间档、`{n}` 一类复数档：由 `Intl.RelativeTimeFormat` / `Intl.PluralRules` 产出。
 - 表格 / 代码块全屏遮罩与块级复制的遮罩读屏名（M240 / M277）：复用 `Markdown 表格 N` / `Markdown 代码块 N`（`src/preview/livePreview.ts` 唯一生成处）。M634 起 harness 面板的块级全屏同一条口径——D211 / D212，序号按**消息内**同类块（纯派生读数，不进数据模型）。
 - 键位面板逐条的键位来由：来自 `src/keys.ts` 键位表 `doc` 字段（表即文档）。
-- M163 未进 deck 的 mock 文案（`demo/multi-vault.html` V5/V10/V11/V12/V13/V15_saved/V17/V18/V19）：两拍过渡态属非目标，「已加入」/ 恢复 / 「已保存 {n} 个标签」提示默认不发（主动动作本身即结果；保存留痕走逐标签既有 toast，D55/D56 一族），V5 不可达，V17/V18 是 mock 示意，V19 由系统目录选择器承担。
+- M163 未进 deck 的 mock 文案（`demo/multi-vault.html`，已删，见 git 历史；V5/V10/V11/V12/V13/V15_saved/V17/V18/V19）：两拍过渡态属非目标，「已加入」/ 恢复 / 「已保存 {n} 个标签」提示默认不发（主动动作本身即结果；保存留痕走逐标签既有 toast，D55/D56 一族），V5 不可达，V17/V18 是 mock 示意，V19 由系统目录选择器承担。
 - 编号徽标裸数字、modeline 主题名、provider 名、档位名 Low/High/Max：读数不属措辞。
 - 多串格的格内分档由 `Intl` 产出、callout 类型标签等成组条目见 D159–D320 行。
 

@@ -13,7 +13,7 @@
 //     条目」不留给下一批清理。
 //   - record（标题含 `记录在案` / `承接残项` / `长期口径`）：长期口径必须落到 canonical 居所——
 //     有带内容的出口，或至少一个 canonical 指针（docs/ openspec/ src/ src-tauri/ scripts/ tests/
-//     demo/ .github/ 下的仓内路径），或写带内容的 `复核：` 口径；canonical 指针不存在 ⇒ FAIL
+//     .github/ 下的仓内路径；demo/ 已于 2027-01-01 删除，不再是合法指针目录），或写带内容的 `复核：` 口径；canonical 指针不存在 ⇒ FAIL
 //     （死指针）。空标记（`→ ` / `下一动作：` / `复核：` 后面没有内容）不算合规形态。
 //   - decision（标题含 `待 Alex 裁决` / `#decide`）与 queue（标题含 `归档跟踪队列`）：不判出口。
 //     前者由 Alex 裁，后者由 scripts/openspec-archive-check.mjs 判条目在场。
@@ -55,7 +55,7 @@ const REVIEW_MARKERS = /复核口径[:：]|复核[:：]/g;
 // **整条前导链**（含所有空箭头）后再看有没有内容——否则 `→ →` 里的箭头字符会被当成内容
 //（M692 r2 P2-1）。链只在尾部开头匹配：正文里的 `A → B` 在第一个非标记 token 处停下，不会被剥。
 const MARKER_CHAIN = /^(?:\s*(?:(?:下一动作|出口|关闭条件|复核口径|复核)[:：]|→(?=\s|$)))*\s*/;
-const CANONICAL_ROOTS = /^(docs|openspec|src|src-tauri|scripts|tests|demo|\.github)\//;
+const CANONICAL_ROOTS = /^(docs|openspec|src|src-tauri|scripts|tests|\.github)\//;
 const FINDING_PATH_TOKEN = /`\.tower\/comms\/findings\/([^`]+)`/g;
 const FINDING_SLUG_TOKEN = /\bfinding\s+`([0-9]{8}-[a-z0-9-]+)(?:\.md)?`/g;
 const LOCAL_TOKEN = /`(\.local\/[^`]+)`/g;

@@ -294,7 +294,7 @@ test("relativeTime：分钟 / 小时 / 昨天 / 天 / 绝对日期六档，时�
 });
 
 test("shortPath：路径尾部三段；不足三段原样；samePath 只归一去尾斜杠", () => {
-  // 口径与 demo/multi-vault.html 的 shortPath 逐字一致：「…/」是省略号的占位，其后保留三段
+  // 口径与 demo/multi-vault.html（已删，见 git 历史）的 shortPath 逐字一致：「…/」是省略号的占位，其后保留三段
   assert.equal(shortPath("/Users/alex/Documents/notes-2026"), "…/alex/Documents/notes-2026");
   assert.equal(shortPath("/Users/alex"), "/Users/alex");
   assert.equal(shortPath("a/b/c/d/e", 2), "…/d/e");
