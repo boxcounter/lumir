@@ -61,5 +61,10 @@ modeline 左段原是「文件路径（+「（未保存）」后缀）› 当前
 4. 门禁与真机：见上表 machine PASS / native PASS 两行。视觉基线：34 张因左段变化更新（Alex 12:00 批准，清单 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-modeline-slim/updated-baselines.txt`），另 9 张 master 已过期基线按在先裁决更新（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-modeline-slim/extra-9/README.md`）。反向必红读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/modeline-slim/mut-summary.txt`、`mut-r1-summary.txt`。远端 CI（2027-01-01 22:3x 用 `gh run list --branch master` 现读）：`d901329d` 的 rust / docs-check / visual / perf 四条均 `completed success`；`8402fbeb` 的 docs-check / visual / perf 均 `success`（未改 rust.yml 路径，rust 不适用）；`8d01e289` 四条均 `success`（如 [rust](https://github.com/boxcounter/lumir/actions/runs/53146497068)、[docs-check](https://github.com/boxcounter/lumir/actions/runs/53146497191)）。
 5. 规格对账：归档前（分支 `chore/archive-jan01-batch`）`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`docs/backlog.md` 归档跟踪队列恰一条本 change 条目。读数见下「归档后」前的提交说明与批次报告。本 change 是 multi-tabs「文件树联动与空态」、keymap-commands「行号 gutter 的右键复制」、ui-design-system「应用骨架布局」三条有序链的第一环：`mark-gutter-menu-line-jan01`、`fix-titlebar-slot-align-jan01`、`tree-follow-jan01`、`add-external-change-marks-jan01` 的同名 delta 以本 change 的块为底，须在本 change 归档、`--archived` PASS 后再归档。
 
+**归档后**
+
+- 包装器：`Totals: + 0, ~ 10, - 0, → 0`；`归档后修链 0 处（扫过 7 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 845 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`。
+- 归档提交 `e2bcd865`；`--archived` 审计：`openspec-archive-check: PASS（openspec/changes/archive/2027-01-01-slim-modeline-path-jan01：10 条 MODIFIED，对比 185 段；人工恢复 0 段，声明认领 0 段）`（2027-01-01）。
+
 机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。
 
