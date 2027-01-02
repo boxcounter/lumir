@@ -119,6 +119,18 @@ test("邮箱与 URL 里的 @ 不弹候选；零命中不弹；Esc 只收候选�
   await expect(composer(page)).toContainText("@no");
 });
 
+test("点击非游标行：游标先挪到被点的那一行，再按它接受（评审 v05 缺口）", async ({ page }) => {
+  await setup(page);
+  await page.keyboard.type("@plan");
+  await expect(options(page)).toHaveText(["my notes/plan a.md", "notes/plan.md"]);
+  await expect(options(page).nth(0), "游标初态在首行").toHaveAttribute("aria-selected", "true");
+  await expect(options(page).nth(1), "被点的那一行原先不是游标").toHaveAttribute("aria-selected", "false");
+  await options(page).nth(1).click();
+  await expect(composer(page), "按被点的那一行接受，不是按原游标").toHaveText("notes/plan.md ");
+  await expect(menu(page)).toBeHidden();
+  await expect(composer(page)).toBeFocused();
+});
+
 test("候选盒在面板内、不压住控制行", async ({ page }) => {
   await setup(page);
   await page.keyboard.type("@");
