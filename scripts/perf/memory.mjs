@@ -62,6 +62,21 @@ const SAMPLES = Number(process.env.PERF_MEM_SAMPLES ?? 5);
 export const INTERVAL_MS = 2_000;
 // kill 后等 app 主进程真正退出的观察窗；不能把「已发 SIGKILL」当成「已退出」。
 export const APP_KILL_WAIT_MS = 5_000;
+
+export function waitForAppExit(child, clock = globalThis) {
+  return new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve();
+    const done = () => {
+      clock.clearTimeout(timer);
+      child.off("exit", done);
+      child.off("error", done);
+      resolve();
+    };
+    const timer = clock.setTimeout(done, APP_KILL_WAIT_MS);
+    child.once("exit", done);
+    child.once("error", done);
+  });
+}
 // 重测前的固定间隔：给上一轮 helper 退出的余量，也让触发重测的外部动作（诊断注入）收手。
 export const RETRY_BACKOFF_MS = 1_000;
 // 上一轮本 app 的 helper 必须在新一轮基线快照之前退出；超时仍未退出即判该轮污染（残留在基线里会让读数假低）。
@@ -580,13 +595,7 @@ async function measureRound({ attempt, bin, spawnEnv, previousAppHelperIdentitie
   } finally {
     // 杀 app 主进程即可：已验证 WebKit 子进程随主进程退出
     try { child.kill("SIGKILL"); } catch { /* 已退出 */ }
-    await new Promise((resolve) => {
-      if (child.exitCode !== null || child.signalCode !== null) return resolve();
-      const done = () => resolve();
-      child.once("exit", done);
-      child.once("error", done);
-      setTimeout(done, APP_KILL_WAIT_MS);
-    });
+    await waitForAppExit(child);
   }
   // 全轮并集：末样本之前退出的 helper 只存在于中间样本，必须从并集里保留其 pid/ppid/lstart/comm。
   const attributed = mergeProcessDetails(samples);

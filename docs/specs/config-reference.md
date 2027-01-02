@@ -423,7 +423,7 @@ change 的 [specs/cron/spec.md](../../openspec/changes/archive/2026-10-25-add-cr
 ### 1.9 `harness.subagents` 表（子代理运行）
 
 子代理运行的开关与预算上限（change `add-harness-subagents` design §14；行为语义真源是该
-change 的 [design §9](../../openspec/changes/archive/2026-10-24-add-harness-subagents/design.md)，定义文件格式见
+change 的 [design §7、§14](../../openspec/changes/archive/2026-10-24-add-harness-subagents/design.md)，定义文件格式见
 [subagent-definitions.md](subagent-definitions.md)）。**位置在 `[harness]` 表内**（与会话 / 附件
 自动命名同域：自动 LLM 行为的开关与上限归 `harness`）。
 

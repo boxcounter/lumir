@@ -1026,6 +1026,25 @@ test("readFootprints：一次调用带全部 pid；命令缺失 / 非零退出�
   assert.equal(empty.byPid.size, 0);
 });
 
+
+test("退出、错误或超时均解除等待，已退出不留五秒计时器", async () => {
+  const { EventEmitter } = await import("node:events");
+  const { waitForAppExit, APP_KILL_WAIT_MS } = await import("./memory.mjs");
+  for (const event of ["exit", "error", "timeout", "already"]) {
+    const child = Object.assign(new EventEmitter(), { exitCode: event === "already" ? 0 : null, signalCode: null });
+    const timers = new Set();
+    const waiting = waitForAppExit(child, {
+      setTimeout(fn, delay) { assert.equal(delay, APP_KILL_WAIT_MS); timers.add(fn); return fn; },
+      clearTimeout(fn) { timers.delete(fn); },
+    });
+    assert.equal(timers.size, event === "already" ? 0 : 1);
+    if (event === "timeout") [...timers][0]();
+    else if (event !== "already") child.emit(event);
+    await waiting;
+    assert.equal(timers.size, 0);
+    assert.equal(child.listenerCount("exit") + child.listenerCount("error"), 0);
+  }
+});
 test("excludeForeignHelpers：footprint 样本按 footprint 扣门禁值、按 RSS 扣诊断值", () => {
   const sample = {
     mb: 200,
