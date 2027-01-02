@@ -2,13 +2,11 @@
 // 不碰真实应用。每条协议纪律都配判红的反例。
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import net from "node:net";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import test from "node:test";
 
-import { BUNDLE, DAILY, GUARD_DEPS, TREE, daily, fakeCua, testBuild } from "./relay-fixture.mjs";
+import { BUNDLE, DAILY, GUARD_DEPS, relayTestDir, TREE, daily, fakeCua, testBuild } from "./relay-fixture.mjs";
 import { SYSTEM_UI_TARGETS } from "./relay-guard.mjs";
 import { detectToolVersion, startRelayHost } from "./relay-host.mjs";
 
@@ -46,7 +44,7 @@ function ask(sock) {
 }
 
 async function withHost(fn, { cua = fakeCua(), allowSystemUi, defaultTimeoutMs } = {}) {
-  const baseDir = mkdtempSync(path.join(tmpdir(), "lumir-relay-test-"));
+  const baseDir = relayTestDir();
   const host = await startRelayHost({ cua, toolVersion: "9.9.9", baseDir, allowSystemUi, defaultTimeoutMs, guardDeps: GUARD_DEPS });
   const sock = await connect(host.socketPath);
   try {
@@ -206,7 +204,7 @@ test("串行：两条调用先后到达时逐条执行；未知消息 kind 判�
 });
 
 test("close：套接字目录被清掉，之后连不上", async () => {
-  const baseDir = mkdtempSync(path.join(tmpdir(), "lumir-relay-test-"));
+  const baseDir = relayTestDir();
   const host = await startRelayHost({ cua: fakeCua(), toolVersion: "9.9.9", baseDir, guardDeps: GUARD_DEPS });
   const sock = await connect(host.socketPath);
   sock.destroy();

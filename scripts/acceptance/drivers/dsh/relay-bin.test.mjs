@@ -4,13 +4,12 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { BUNDLE, DAILY, GUARD_DEPS, fakeCua } from "./relay-fixture.mjs";
+import { BUNDLE, DAILY, GUARD_DEPS, relayTestDir, fakeCua } from "./relay-fixture.mjs";
 import { startRelayHost } from "./relay-host.mjs";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "relay-bin.mjs");
@@ -42,7 +41,7 @@ function jsonRpc(child) {
 }
 
 async function withRelay(fn, { bundle = BUNDLE } = {}) {
-  const baseDir = mkdtempSync(path.join(tmpdir(), "lumir-rb-"));
+  const baseDir = relayTestDir();
   const shotPath = path.join(baseDir, "shot.jpg");
   writeFileSync(shotPath, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
   const cua = fakeCua({ shotPath });
@@ -72,7 +71,7 @@ async function withRelay(fn, { bundle = BUNDLE } = {}) {
 const payloadOf = (result) => JSON.parse(result.content.find((c) => c.type === "text").text);
 
 test("info 子命令：驱动名与工具版本来自接收端", async () => {
-  const baseDir = mkdtempSync(path.join(tmpdir(), "lumir-rb-"));
+  const baseDir = relayTestDir();
   const host = await startRelayHost({ cua: fakeCua(), toolVersion: "9.9.9", baseDir, guardDeps: GUARD_DEPS });
   const child = spawn(process.execPath, [BIN, "info"], {
     env: { ...process.env, LUMIR_DSH_RELAY_SOCKET: host.socketPath },
@@ -90,7 +89,7 @@ test("info 子命令：驱动名与工具版本来自接收端", async () => {
 });
 
 test("声明日常版：relay-bin 启动即退出码 2，不起 MCP server", async () => {
-  const baseDir = mkdtempSync(path.join(tmpdir(), "lumir-rb-"));
+  const baseDir = relayTestDir();
   const host = await startRelayHost({ cua: fakeCua(), toolVersion: "9.9.9", baseDir, guardDeps: GUARD_DEPS });
   const child = spawn(process.execPath, [BIN, "mcp"], {
     env: { ...process.env, LUMIR_DSH_RELAY_SOCKET: host.socketPath, LUMIR_ACCEPTANCE_BUNDLE: DAILY },

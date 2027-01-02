@@ -11,12 +11,13 @@
 //
 // 纪律：全程对临时目录（`os.tmpdir()`）跑——不碰验收 vault、不写仓库里的 COVERAGE.md。
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { buildCoverage, checkCoverage, checkCoverageText, loadScenarios, normalizeItem } from "./coverage.mjs";
+import { buildCoverage, checkCoverage, checkCoverageText, loadScenarios, normalizeItem, writeCoverage } from "./coverage.mjs";
 import { repoRoot } from "./lib/util.mjs";
 
 /** 最小场景对象：只带覆盖表要的字段 + 文件标签（与 loadScenario 的返回形状同源）。 */
@@ -262,4 +263,41 @@ test("tier 必填且在闭集合内；tier: bundle 与 requires: bundle 必须�
     ).length > 0,
   );
   assert.deepEqual(buildCoverage([scenario("t3", 1, "甲", { tier: "bundle", requires: "bundle" })]).problems, []);
+});
+
+test("覆盖表按需写入：逐层拒绝链接，拒绝非普通文件，替换不改旧 inode", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "coverage-write-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const outside = path.join(root, "other");
+  fs.mkdirSync(outside);
+  const sentinel = path.join(outside, "COVERAGE.md");
+  fs.writeFileSync(sentinel, "原文");
+  const local = path.join(root, ".local");
+  const dir = path.join(local, "acceptance");
+  const target = path.join(dir, "COVERAGE.md");
+  for (const link of [local, dir, target]) {
+    fs.symlinkSync(link === target ? sentinel : outside, link);
+    await assert.rejects(writeCoverage("不可写", root), /拒绝写入/);
+    assert.equal(fs.readFileSync(sentinel, "utf8"), "原文");
+    assert.deepEqual(fs.readdirSync(outside), ["COVERAGE.md"]);
+    fs.unlinkSync(link);
+    if (link !== target) fs.mkdirSync(link);
+  }
+  fs.mkdirSync(target);
+  await assert.rejects(writeCoverage("不可写", root), /不是普通文件/);
+  fs.rmdirSync(target);
+  fs.linkSync(sentinel, target);
+  await writeCoverage("新表", root);
+  assert.equal(fs.readFileSync(sentinel, "utf8"), "原文");
+  assert.equal(fs.readFileSync(target, "utf8"), "新表");
+  assert.deepEqual(fs.readdirSync(dir), ["COVERAGE.md"]);
+});
+
+test("经路径别名调用 --check 必须真正执行，不能零输出假绿", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "coverage-alias-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const alias = path.join(root, "alias.mjs");
+  fs.symlinkSync(path.join(repoRoot(), "scripts/acceptance/coverage.mjs"), alias);
+  const output = execFileSync(process.execPath, [alias, "--check"], { encoding: "utf8" });
+  assert.match(output, /^COVERAGE PASS（[1-9]\d* 个场景/m);
 });

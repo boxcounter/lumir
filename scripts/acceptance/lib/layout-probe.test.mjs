@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { sendLayoutCommand, validateLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
+import { acceptanceViteOverlay } from "../vite-probes.ts";
 
 const withEnv = async (fn) => {
   const oldPort = process.env.LUMIR_ACCEPTANCE_PORT;
@@ -150,4 +151,29 @@ test("reveal 读数命令校验（change native-drag-reveal-scenario-dec14）", 
   assert.match(validateLayoutCommand({ id: "x", line: 3, reveal: { anchor: "a", bogus: 1 } }), /未知键/);
   assert.match(validateLayoutCommand({ id: "x", line: 3, reveal: { anchor: "a", widgets: [""] } }), /widgets/);
   assert.match(validateLayoutCommand({ id: "x", line: 3, reveal: { anchor: "a", save: "" } }), /save/);
+});
+
+test("验收探针按需注入：模块路径实际可读，生产与普通开发不挂载", async (t) => {
+  const flags = ["IME", "VAULT_OPEN", "LAYOUT", "SCROLL_PROBE", "STYLE_PROBE", "QUOTE_PROBE", "PARTIAL_TREE", "EDITOR_WITNESS"];
+  const seen = new Set();
+  // partial-tree 在装配时会清旧记录，只传本测试新建的空目录。
+  const home = await mkdtemp(path.join(os.tmpdir(), "probe-xdg-"));
+  t.after(() => rm(home, { recursive: true }));
+  const acceptance = { LUMIR_ACCEPTANCE_PORT: "1430", XDG_CONFIG_HOME: home };
+  assert.equal(acceptanceViteOverlay(acceptance).plugins.length, 0);
+  for (const flag of flags) {
+    const enabled = { [`LUMIR_ACCEPTANCE_${flag}`]: "1" };
+    assert.equal(acceptanceViteOverlay(enabled).plugins.length, 0);
+    const { plugins } = acceptanceViteOverlay({ ...acceptance, ...enabled });
+    assert.equal(plugins.length, 1, flag);
+    assert.equal(plugins[0].apply, "serve");
+    const modules = plugins[0].transformIndexHtml().filter((tag) => tag.attrs?.type === "module");
+    assert.equal(modules.length, 1, flag);
+    const src = modules[0].attrs?.src;
+    assert.ok(src, flag);
+    assert.match(src, /^\/scripts\/acceptance\/dev-probe\/[\w-]+\.mjs$/);
+    assert.ok((await readFile(new URL(`../../..${src}`, import.meta.url), "utf8")).length > 0, src);
+    seen.add(src);
+  }
+  assert.equal(seen.size, flags.length);
 });

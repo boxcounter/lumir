@@ -2,6 +2,17 @@
 // 假对象按真实 cua 的形状给：顶层 listApps / getApp，应用对象 getWindows / getWindow / pressKey，
 // 窗口对象 getAccessibilityTree / getScreenshot / invoke；另各放一个**不该被调用**的方法，
 // 用来证明接收端的方法白名单真的在拦。
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+// Unix 套接字路径含两层随机目录。临时根在工作树内时用短相对路径；子进程继承 cwd。
+export function relayTestDir() {
+  const root = tmpdir();
+  const relative = path.relative(process.cwd(), root);
+  const base = relative.startsWith("..") ? root : relative;
+  return mkdtempSync(path.join(base, "rt-"));
+}
 
 export const BUNDLE = "/private/tmp/lumir-acceptance/Lumir.app";
 export const DAILY = "/Applications/Lumir.app";
