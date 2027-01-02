@@ -14,4 +14,4 @@
 
 场景随实现维护。自动化不能观察的部分须单列，不能把截图、通道送达或前置就绪当成行为通过。初版驱动、首批映射和当时的运行读数留在 git 历史，不作为当前证据。
 
-场景范围查[覆盖表](../../scripts/acceptance/COVERAGE.md)，未决项查[待办](../backlog.md)，结论与证据按[变更流程](openspec-workflow.md)记录。
+场景范围查[覆盖表](../../scripts/acceptance/README.md#覆盖表)，未决项查[待办](../backlog.md)，结论与证据按[变更流程](openspec-workflow.md)记录。

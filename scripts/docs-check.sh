@@ -7,7 +7,7 @@
 #   3. OpenSpec 目录结构与活跃 change 必填制品（openspec/config.yaml、specs/、changes/archive/、proposal.md、tasks.md，非 skip_specs 需 specs/）
 #   4. openspec/**/*.md 相对链接可达性（scripts/openspec-links.sh）及链接与归档修链包装器自测
 #   5. OpenSpec 归档对账（MODIFIED 不静默丢段）与归档队列（scripts/openspec-archive-check.mjs）
-#   6. 验收场景静态契约与 COVERAGE.md 一致性（经 scripts/acceptance/check-suite.sh）
+#   6. 验收场景静态契约与覆盖表内存生成（经 scripts/acceptance/check-suite.sh）
 #   7. docs/backlog.md 出口门禁与自测（scripts/backlog-check.mjs）
 #   8. 验收套件自测（本地 gate 单列执行，独立运行默认包含）
 #   9. 视觉 spec Guards 声明与自测（scripts/visual/guards-check.mjs）
@@ -98,13 +98,7 @@ for d in openspec/changes/*/; do
       fail=1
     fi
   done
-  if [ -f "${d}.openspec.yaml" ] && grep -Eq '^[[:space:]]*skip_specs:[[:space:]]*true' "${d}.openspec.yaml"; then
-    continue
-  fi
-  if [ ! -d "${d}specs" ]; then
-    echo "::error::change '$name' 缺少 specs/ 增量目录"
-    fail=1
-  fi
+  # 增量、免增量、轻流程和段级补丁统一由归档对账检查。
 done
 
 # --- 4. OpenSpec 相对链接可达性与自测 ---
@@ -130,6 +124,7 @@ else
   node --test scripts/doc-budget-check.test.mjs scripts/infra-health.test.mjs || fail=1
 
   # --- 5. OpenSpec 归档对账与归档队列 ---
+  node --test scripts/openspec-archive-check.test.mjs || fail=1
   if ! node scripts/openspec-archive-check.mjs; then
     fail=1
   fi
