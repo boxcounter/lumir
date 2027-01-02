@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
+import { recordChannelRetry } from "../../../scripts/infra-health-retry.mjs";
 import type { ConfigSnapshot } from "../../../src/bindings/ConfigSnapshot";
 import type { HarnessProviderConfig } from "../../../src/bindings/HarnessProviderConfig";
 import { setLanguageRoot } from "../../../src/copy";
@@ -1469,6 +1470,7 @@ export const DEMO_VAULT: VaultFixture = {
 //     annotation，让「通道死了几次」在报告里可数，而不是伪装成产品 FAIL；
 //   - 产品断言失败 / 场景自身 throw → 立即原样抛出，**绝不重跑**。
 // 重跑不削弱判据：每次尝试都跑完整场景与全部产品断言，产品真坏了必然照样红。
+// EXIT: 2027-04-02 | 等根因：Chromium 页面 target 偶发关闭（session closed），原因待查；删除判据：修复后连续 20 次实跑 visual 报告无非自测 page-channel-death 即删。
 // ---------------------------------------------------------------------------
 
 /** 页面 target 死亡的传输层签名（产品断言产不出这些文本）。 */
@@ -1543,6 +1545,7 @@ export async function guardPageChannel(
           { cause: error },
         );
       }
+      recordChannelRetry(attempt + 1, options.testInfo);
       current = await reopenPage(current);
       continue;
     }
