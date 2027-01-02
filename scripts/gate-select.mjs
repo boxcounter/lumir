@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 /** 各门禁项的真实读入面（文件或目录前缀，目录以 / 结尾）。 */
 export const GATE_INPUTS = {
   "gate-select-tests": [
+    "scripts/acceptance/check-suite.sh",
     "scripts/gate-select.mjs",
     "scripts/gate-select.test.mjs",
     "scripts/gate.sh",

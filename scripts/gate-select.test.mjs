@@ -99,11 +99,24 @@ test("只改文档：门禁保留安全组，选择器异常则回退全跑", ()
   ].join("\n")], { encoding: "utf8" });
   const selected = probe(1, "SKIP docs");
   assert.equal(selected.status, 0, selected.stderr);
-  for (const input of ["perf/isolation.test.mjs", "installed-app.test.mjs", "relay-guard.test.mjs", "ime-driver.test.mjs", "execute.test.mjs", "startup_assertion_rejects_real_config_locations_and_accepts_tmp_copy"]) {
+  for (const input of ["perf/isolation.test.mjs", "check-suite.sh --safety-only", "startup_assertion_rejects_real_config_locations_and_accepts_tmp_copy"]) {
     assert.ok(selected.stdout.includes(input), input);
   }
   for (const result of [probe(1, "error"), probe(2, "SKIP docs"), probe(0, "RUN changed")]) {
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout.match(/^RUN .* full$/gm)?.length, 3);
   }
+});
+
+test("常驻保护组执行真实入口的退出、输入、投递和路径守卫", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "safety-list-"));
+  try {
+    fs.writeFileSync(path.join(dir, "node"), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o700 });
+    const run = spawnSync("bash", [path.join(path.dirname(SCRIPT), "acceptance/check-suite.sh"), "--safety-only"], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    const files = run.stdout.split("\n").map(p => path.basename(p));
+    for (const name of ["desktop-check", "delivery", "cu", "preflight-order", "installed-app", "relay-guard", "relay-host", "relay-bin", "execute", "ime-driver"]) {
+      assert.ok(files.includes(`${name}.test.mjs`), name);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

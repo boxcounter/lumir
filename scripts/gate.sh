@@ -87,10 +87,10 @@ run_gate_if_changed() {
     skip_gate "$name" "${sel_out#SKIP }"
     # 整组未命中时仍须验证低频但高代价的隔离和数据保护反例。
     case "$name" in
-      perf-fixture-tests) run_gate perf-isolation node --test scripts/perf/isolation.test.mjs ;;
+      perf-fixture-tests)
+        run_gate perf-isolation node --test scripts/perf/isolation.test.mjs ;;
       acceptance-self-test)
-        run_gate acceptance-safety node --test scripts/acceptance/lib/{app,installed-app,env-chmod,ime-driver,execute}.test.mjs \
-          scripts/acceptance/drivers/dsh/{relay-guard,consent}.test.mjs scripts/acceptance/{build-bundle,stage-test-build}.test.mjs ;;
+        run_gate acceptance-safety bash scripts/acceptance/check-suite.sh --safety-only ;;
       skill-eval-mock)
         run_gate skill-eval-isolation cargo test --features skill-eval --test skill_eval --manifest-path src-tauri/Cargo.toml -- \
           --exact cli_run_is_forbidden_in_eval_vaults_so_absolute_paths_stay_unreadable startup_assertion_rejects_real_config_locations_and_accepts_tmp_copy ;;
