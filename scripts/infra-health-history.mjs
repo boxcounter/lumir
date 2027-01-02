@@ -1,3 +1,5 @@
+import { validCommit } from "./infra-health-log.mjs";
+
 // 只有明确核过、没有单向门职责的项才允许提降频。新项、真机、混合套件默认保护。
 const adjustable = new Set(["cargo-fmt", "tsc-unit", "tsc-visual", "visual-cli-tests", "perf-dense-list"]);
 const day = 86400000;
@@ -37,7 +39,7 @@ export function summarize(item, rows, { now, days, last, incomplete = false }) {
   else if (reds.some(r => !r.cause)) flags.push("归因缺证");
   const count = result => sorted.filter(r => r.result === result).length;
   return { item, runs: recent.length, failures: recent.length ? recent.filter(r => r.result === "FAIL").length : null,
-    median: median(recent), lastFail: fail ? `${fail.ts}@${fail.commit || "缺证"}` : null,
+    median: median(recent), lastFail: fail ? `${new Date(time(fail)).toISOString()}@${validCommit(fail.commit) ? fail.commit : "缺证"}` : null,
     skip: count("SKIP"), reused: sorted.filter(r => r.reused).length, invalid: count("INVALID"), flags };
 }
 
@@ -49,6 +51,7 @@ export function parseGate(text, now) {
     let row;
     try { row = JSON.parse(line); } catch { bad++; continue; }
     if (typeof row?.ts !== "string" || !(time(row) <= now)) { bad++; continue; }
+    if (!validCommit(row.commit)) { row.commit = null; bad++; }
     if (row.event === "page-channel-retry") { retries.push(row); continue; }
     if (typeof row.item !== "string" || !/^[a-z][a-z0-9-]*$/.test(row.item) || !["PASS", "FAIL", "SKIP"].includes(row.result)
         || typeof row.reused !== "boolean" || (row.reused && row.result !== "PASS")) { bad++; continue; }
@@ -70,7 +73,8 @@ export function acceptanceRows(log, index) {
   }
   for (const r of index) {
     if (typeof r?.id !== "string" || !/^[\w.-]+$/.test(r.id) || r.control || typeof r.at !== "string") continue;
-    const row = { item: r.id, ts: r.at, result: r.status, secs: r.seconds, commit: r.commit, reason: r.reason, cause: r.cause };
+    const row = { item: r.id, ts: r.at, result: r.status, secs: r.seconds,
+      commit: validCommit(r.commit) ? r.commit : null, reason: r.reason, cause: r.cause };
     const last = rows.findLast(x => x.item === row.item && x.result === row.result && Math.abs(time(x) - time(row)) < 2000);
     if (last) Object.assign(last, row);
     else if (Number.isFinite(time(row)) && ["PASS", "FAIL", "INVALID"].includes(row.result)) rows.push(row);
@@ -88,7 +92,7 @@ export function comparison(rows, split) {
 export function mergedRed(rows, merges) {
   const latest = new Map();
   for (const row of rows.filter(measured).sort((a, b) => time(a) - time(b))) {
-    if (!/^[a-f0-9]{8,40}$/.test(row.commit ?? "")) continue;
+    if (!validCommit(row.commit)) continue;
     const merged = merges.find(m => m.parent.startsWith(row.commit) && m.at >= time(row));
     if (merged) latest.set(`${merged.parent}:${row.item}`, row);
   }

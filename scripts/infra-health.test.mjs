@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { budgets } from "./doc-budget-check.mjs";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { summarize, parseGate, comparison, mergedRed, acceptanceRows } from "./infra-health-history.mjs";
-import { governance, retention } from "./infra-health.mjs";
+import { governance, retention, scenarios, weeklyReports } from "./infra-health.mjs";
+import { readLocal } from "./infra-health-log.mjs";
 import { recordChannelRetry } from "./infra-health-retry.mjs";
 
 const now = Date.parse("2027-04-10T00:00:00Z");
@@ -64,13 +65,76 @@ test("两周失联优先，未送审不报零驳回", () => {
   assert.match(governance([{ at: now, weekly: "done", review: "demo" }], now, 90).join(), /零驳回/);
 });
 
-test("隔离仓库重跑只记事件，无正文；回收排除待审桶，CLI 只读汇总", t => {
+function repo(t) {
   const cwd = mkdtempSync(join(tmpdir(), "infra-health-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd });
   git("init", "-q", "-b", "master");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
     "-c", "core.hooksPath=/dev/null", "commit", "--allow-empty", "-qm", "demo", "-m", "Infra-Weekly: verified");
+  return { cwd, git };
+}
+
+const gate = (cwd, commit) => spawnSync(process.execPath, [join(import.meta.dirname, "infra-health-log.mjs"),
+  "quick", "cargo-fmt", "FAIL", "3", commit, "false"], { cwd, encoding: "utf8" });
+
+test("非法 commit 不回显、不伪造合并；合法 gate 追加与读取可用", t => {
+  const { cwd } = repo(t);
+  const bad = "SYNTHETIC_PAYLOAD";
+  assert.equal(gate(cwd, bad).status, 1);
+  assert.equal(gate(cwd, "deadbeef").status, 0);
+  const text = readLocal(join(cwd, ".local"), ["gate"], "history.jsonl");
+  assert.equal(JSON.parse(text).commit, "deadbeef");
+  const row = { ...sample(2, "FAIL"), commit: bad };
+  const gateData = parseGate(JSON.stringify(row), now);
+  assert.equal(gateData.bad, 1);
+  const data = acceptanceRows("", [{ id: "demo", status: "FAIL", commit: bad, at: row.ts }]);
+  for (const rows of [gateData.rows, data, [row]]) {
+    assert.match(summarize("demo", rows, opts).lastFail, /@缺证$/);
+    assert.deepEqual(mergedRed(rows, [{ parent: bad, at: now }]), []);
+  }
+});
+
+test("日志及父目录链接都拒绝读写，视觉记录失败不传播", t => {
+  for (const n of [0, 1, 2]) {
+    const { cwd } = repo(t);
+    const parts = [".local", "gate", "history.jsonl"];
+    const target = join(cwd, "other", ...parts.slice(n + 1));
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, "marker");
+    const link = join(cwd, ...parts.slice(0, n + 1));
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(join(cwd, "other"), link);
+    assert.equal(readLocal(join(cwd, ".local"), ["gate"], "history.jsonl"), null);
+    assert.equal(gate(cwd, "deadbeef").status, 1);
+    recordChannelRetry(2, {}, cwd);
+    assert.equal(readFileSync(target, "utf8"), "marker");
+  }
+});
+
+test("仅默认日期目录；无提交周报可续期，空、非法、未来、链接不续期", t => {
+  const { cwd } = repo(t);
+  const local = join(cwd, ".local"), reports = join(local, "infra-health");
+  mkdirSync(reports, { recursive: true });
+  for (const date of ["custom", "2027-02-30", "2027-04-08"]) {
+    const dir = join(local, "acceptance", date);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "results.json"), JSON.stringify([{ id: "demo", at: sample(2).ts, status: "FAIL" }]));
+  }
+  symlinkSync(join(local, "acceptance/custom"), join(local, "acceptance/2027-04-09"));
+  assert.equal(scenarios(local).length, 1);
+  const report = date => join(reports, `${date}.md`);
+  for (const date of ["2027-04-31", "2027-04-20", "2027-04-06"]) writeFileSync(report(date), date === "2027-04-06" ? "  " : "ok");
+  symlinkSync(report("2027-04-20"), report("2027-04-07"));
+  assert.deepEqual(weeklyReports(local, now), []);
+  writeFileSync(report("2027-04-08"), "非空周报");
+  const records = [{ at: now - 21 * 86400000, weekly: "old" }, ...weeklyReports(local, now)];
+  assert.match(governance(records, now, 90)[0], /^上次结论：.*2027-04-08/);
+  assert.match(governance(records, now + 15 * 86400000, 90)[0], /^红灯/);
+});
+
+test("隔离仓库重跑只记事件，无正文；回收排除待审桶，CLI 只读汇总", t => {
+  const { cwd, git } = repo(t);
   recordChannelRetry(2, { title: "通道守卫：注入" }, cwd);
   recordChannelRetry(3, { title: "不可落盘" }, cwd);
   const local = join(cwd, ".local");
@@ -89,6 +153,11 @@ test("隔离仓库重跑只记事件，无正文；回收排除待审桶，CLI �
   assert.match(output, /上次结论：verified/);
   assert.match(output, /缺证（无记录）： cargo-fmt/);
   assert.equal(readFileSync(history, "utf8"), text);
+  const invalid = { ...sample(1, "FAIL"), ts: new Date().toISOString(), commit: "SYNTHETIC_PAYLOAD" };
+  writeFileSync(history, JSON.stringify(invalid) + "\n");
+  const result = execFileSync(process.execPath, [join(import.meta.dirname, "infra-health.mjs")], { cwd, encoding: "utf8" });
+  assert.doesNotMatch(result, /SYNTHETIC_PAYLOAD/);
+  assert.match(result, /FAIL=1 最近红=.*@缺证/);
 
   const check = (...args) => spawnSync(process.execPath, [join(import.meta.dirname, "doc-budget-check.mjs"), ...args], { cwd, encoding: "utf8" });
   const exit = "// EXIT: 2099-01-01 | 等根因：待定位；删除判据：解决后删";
