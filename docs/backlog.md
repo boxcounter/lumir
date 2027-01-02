@@ -3,18 +3,20 @@
 条目注明登记日期。每月逐条复核超过 30 天的项：处理、转长期决定或删除，处置记进提交说明。年龄只提示，不自动核销；未注明日期用 Git 最后改动日估算。归档队列直接读活跃 change，不登记在这里。
 ## 待 Alex 裁决（`#decide`，一行一题）
 - **`harness.subagents` 整节 / 权限 / 阈值诊断是否进设置面板**（M865）：`in_settings_scope` 只放行 `harness.subagents.enabled`，整节形状 / 夹取、权限规则、`loop_max` / `warn_ctx_pct` 的 warning 只进 console；扩不扩「设置面范围」是产品语义，扩则同批补诊断文案（当前登记为 log-only 豁免）。
-## 待修 findings（`#fix` / `#probe` / `#check` / `#hygiene`；★ = 首批已裁决项，无需 Alex 即可立项，按行序执行）
+## 已立项（按既有裁决独立交付，不改变本次基建整改的产品范围）
+- `#fix` **harness 默认 `wire_api` 切 `chat_completions`**（2026-10-25 裁决）→ 下一动作：先以 `src-tauri/src/config.rs` 做缺省与显式配置对照。Generic 已采用目标值；核对 Kimi 的预设和实际请求、DeepSeek 的 Responses 回落，以及会话首行与配置参考一致；不覆盖显式配置。
+- `#fix` **超限轮 usage 读数**（2026-10-25 裁决）→ 下一动作：覆盖 `src-tauri/src/harness/turn.rs` 错误返回和压缩重试，带 usage 的每轮只记账并通知一次，不带读数不得补零。
+- `#probe` **摘录卡插入后的键盘注入**（2026-10-25 裁决）→ 下一动作：在专用测试版用合成资料按「摘录卡序列化」「对话记录」两场景对照节点点击和系统事件注入；留输入前后全文与前台归属，环境无效不算产品失败。
+- `#probe` **vault 切换 perf 端点**（2026-10-25 裁决）→ 下一动作：按[切库测量设计](../openspec/changes/archive/2026-09-28-vault-switch-restore-perf/design.md) §6.4 构造约 2500 项、40 个标签的合成库，记录切换总时长和三段 `phaseMs`；总时长只做相对回归，校验旧读数拒绝及故意退化判红。
+
+## 待修 findings
 - `#check` **巨型表格渲染中途退化为纯文本**（2027-01-02，Alex 记忆，待复现）：用 Lumir 打开仓库根 `文案-Copy.md`（最长一张表 453 行）时，表格渲染到一半退化为纯文本样式；`文案-Copy.md` 现改为大表格测试素材，不再作为文案手写源（`src/copy-data.ts` 为唯一源）→ 下一动作：先用合成大表复现并定位退化阈值与根因，再决定修法。
 - `#check` **坐标类点击落在目标盒内却未生效**（2026-12-29，场景 883 首跑：⌘-点击窗口局部点 (1180,21) 落在「Harness 面板」toggle 盒内，自报屏幕点也在盒内，但面板没开；改 AXPress 节点点击后 PASS）→ 下一动作：按通道差异做一次探针（同一坐标上 AXPress 与 CGEvent 坐标点击对照，含窗口是否被遮挡 / 前台），归因后决定保留哪条判据；在此之前 883 用节点点击，位置判据由 `tests/visual/scenes/titlebar-identity.spec.ts` 守。
-- ★ `#fix` **harness 默认 `wire_api` 切 `chat_completions`**（Alex 2026-10-25 裁）→ 下一动作：`src-tauri/src/config.rs` 的 provider 缺省 `wire_api` 改 `ChatCompletions`；实施项注明支持矩阵（v1 仅 kimi 实现 chat 档，DeepSeek 回落 `responses`，回落告警口径随默认值调整），同步 `openspec/specs/harness/spec.md` / `docs/specs/config-reference.md` 与 `session_open.wire_api` 用例。
-- ★ `#fix` **超限轮 usage 读数**（Alex 2026-10-25 裁）→ 下一动作：错误路径拿得到 usage 时同样 `record_usage` 并 emit `usage`；补一条超限轮读数用例（`src-tauri/src/harness/turn.rs` 成功分支之外）。
-- ★ `#probe` **摘录卡插入后的键盘注入**（Alex 2026-10-25 裁，见 `docs/specs/standing-decisions.md`）→ 下一动作：对序列化与对话记录场景（83/85）用 `channel: cgevent` 对照 AXPress 插卡后的素材注入；按探针结果判断，不预设产品缺陷。
-- ★ `#probe` **vault 切换 perf 端点**（Alex 2026-10-25 裁：用相对回归，见 `docs/specs/standing-decisions.md`）→ 下一动作：按 M283 草案 §6.4（`openspec/changes/archive/2026-09-28-vault-switch-restore-perf/design.md`）加 `vault-switch` 端点（≈2500 项合成 vault + 40 标签会话，记总时长与三段 `phaseMs`），判据沿用 `docs/specs/perf-measurement.md`「相对回归门禁」的既有口径（当次 median vs 滚动基线 median + 逐指标容忍线），不设绝对阈值。
 - `#fix` **harness usage 六键无消费点**（M533，low）→ 下一动作：核对 `currentUsageReadings` 下游后裁掉六键（`cacheTurn` / `cacheNote` / `cacheWrite` / `cacheWriteSession` / `cachedTokens` / `cachedTokensSession`）与映射、`last*` 转存；Rust 载荷与 JSONL 留存不动。
 - `#fix` **孪生探测助手收敛**（M546 后，low）→ 下一动作：抽共享模块（`probeErrorCode` / 批量存在探测 / 失败重试口径），`reading-position.ts` / `vault-switcher.ts` 改 import；finding `20261016-worker-readpos-improve-reading-position-vault-switcher`。
 - `#fix` **登录 shell PATH 解析失败静默回退**（M466，low）→ 下一动作：回落时发一条 `log_event`（解析超时 / 标记缺失 / 旗标不支持分类）并扩 `src-tauri/src/logging.rs` 白名单，别只留「继承 PATH」的静默降级。
 - `#check` **输入框段末换行的 WebKit 覆盖** → 下一动作：对照 `.local/probes/m462-probe/readings.md` 与 `tests/visual/scenes/m831-harness-composer-codemirror.spec.ts`，只补现行模型未覆盖的 WebKit 落点；不照搬旧块模型探针。
-- `#fix` **living spec 与实现矛盾无机器防线**（M418，low）→ 下一动作：提议 `docs-check` 增加「现状断言」检查（先例：harness ctx ⓘ 已是 hover 浮层）。
+- `#check` **现行规格与行为一致性** → 下一动作：`scripts/doc-budget-check.mjs` 只提示失效标识符；对上下文提示浮层，以真实 hover 与点击行为对照现行规格，核实是否已有区分度断言。
 - `#fix` **decision 回填次序启发式**（M413，low）→ 下一动作：恢复路径改用面板记录的 `decision`（或按 call_id 配对），删 `src-tauri/src/harness.rs` 的 `restored_panel_messages` 里「同工具第 N 次」消费 approval sidecar 的启发式。
 - `#fix` **单测计时预算在高负载下偶发红**（Alex 2026-12-19 裁：暂不动）：`scripts/gate.sh quick` 的 unit-tests 里「大库与 1MB 文档：万文件过滤保持在 100ms 内、当前行触发保持在 16ms 内」与「1MB 文档语法树解析预算」两条，在多 worktree 并行、负载 11 以上时 2026-12-19 共红 4 次（如实测 145.9ms），重跑即绿 → 下一动作：先出方案供 Alex 选（负载感知放宽预算 / 移到 perf 档），因涉及性能合同怎么守，不直接改。
 - `#fix` **审批档位 / 沙箱级别闭集合前后端两份手抄**（原 M414 权限档位表，low）→ 下一动作：单一来源（Rust 生成或前端共享类型）；现值 `src/harness-panel.ts` 的 `TIERS` / `SANDBOX_LEVELS` 与 Rust 校验各一份。
@@ -29,7 +31,13 @@
 - `#check` **gutter 1px 右缘**（M281）→ 下一动作：先确认原缺陷指 md 还是 code；`src/preview/theme.ts` 的 `border:none` 是 md 侧有意口径。
 - `#hygiene` **预览标签退场后的陈旧注释** → 下一动作：修正 `src-tauri/src/vault_session.rs` 与 `src-tauri/src/vault_registry.rs` 中“预览标签不入盘”的旧表述，重导出对应绑定；同步 `scripts/acceptance/scenarios/19-vault-switch-guard.md` 的步骤名，保留明确的历史说明。
 - `#check` **选区底色在三类内容下被遮挡** → 下一动作：复核 callout、frontmatter 和代码变量绑定底纹，先明确各自的选中态语义；不再重复排行内代码药丸与引用块采样重标。见 `docs/specs/design-tokens-v1.md` 与 finding `20260928-worker-selection-contrast-m291-bug-in-flow-code-callout-frontmatter`。
-- `#check` **历史聚合逐项对账**（M240 表格全屏 / M101–M186 编辑器·键位·shell·系统 / M144 套件表达力与文档指针 / M164 多 vault）→ 下一动作：一个对账 mission，逐子项给三分类（现覆盖 / 失效 / 转独立条目），未分类项不得删；子项明细见 git 历史。编辑区子项已于 2026-12-14 对账一轮（`.local/reviews/fix-stale-editor-contracts-dec14/backlog-reconciliation.md`）：Alt+Shift token、`\$` 转义两项现已覆盖，移出本条；编辑区余项 mathSpanCrossed 窗口（并入总体盘点 6.3 a6）、围栏行尾 `$...$` 的 ⌃B、相邻 grid 表连排的 ⌃N/⌃P、隐藏管道符 `display:none`、cell 内容区间公式两处真源、构造函数参数属性（`tests/unit/tsconfig.json` 注释指向本条）。
+- `#check` **历史聚合逐项对账：表格全屏** → 下一动作：复核历史全屏操作与落点的现行场景覆盖；未覆盖项独立登记。
+- `#check` **编辑器公式与围栏** → 下一动作：逐项核对 mathSpanCrossed 窗口、围栏行尾 `$...$` 的 ⌃B、cell 内容区间公式的两处定义；逐项记录覆盖或失效依据。
+- `#check` **相邻表格导航与隐藏管道符** → 下一动作：复现 grid 连排 ⌃N/⌃P 与隐藏管道符 `display:none` 的选区和读屏结果。
+- `#check` **构造函数参数属性** → 下一动作：对照 `tests/unit/tsconfig.json` 与单测入口实测类型剥离限制，核对旧约束。
+- `#check` **历史键位、外壳和系统项** → 下一动作：从历史聚合条目还原原始子项，按键位、外壳、系统逐项判已有覆盖、失效或转独立事项。
+- `#check` **验收表达力及文档指针** → 下一动作：将历史验收缺口与当前动作、断言和证据路径对照，缺证的保留。
+- `#check` **多 vault 场景** → 下一动作：核对历史多库问题与隔离、切库和恢复场景，缺失行为独立登记。
 - `#hygiene` **验收套件 README 的双反斜杠示例** → 下一动作：`scripts/acceptance/README.md` 的 `(?![\\s\\S])` 示例改单反斜杠（代码跨度内无需二次转义），并核对该段其它正则示例的转义层数。
 - `#hygiene` **`run.mjs --help` 退出码** → 下一动作：加 `--help` 分支打印用法并 `exit 0`（现无该分支），本地跑一次确认退出码与用法文本。
 - `#hygiene` **日志文本语言口径**（M282 遗留）→ 下一动作：按 M267 裁决「日志固定英文、存量中文不改写」把口径写进 `src-tauri/src/logging.rs` 模块头，并核对 M282 之后新增的日志文本无中文。
