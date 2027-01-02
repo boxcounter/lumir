@@ -1,14 +1,15 @@
 // 本地 --local 在同一进程中比较并推进本机基线；CI 单独调用 update-baseline。
 import { readLocal, validLocalResult, advanceLocal } from "./lib/local-baseline.mjs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { baselinePath as resolveBaselinePath, isValidReading, repoRoot, resultsDir, summarize } from "./lib/stats.mjs";
+import { baselinePath as resolveBaselinePath, isValidReading, repoRoot, resultsDir, summarize, publishJson } from "./lib/stats.mjs";
 
 const thresholdsPath = path.join(repoRoot(), "tests/perf/thresholds.json");
 const { enforce, regression = {}, metrics } = JSON.parse(
   await readFile(thresholdsPath, "utf8")
 );
-const outDir = resultsDir();
+const local = process.argv.includes("--local");
+const outDir = resultsDir(local);
 const baselinePath = resolveBaselinePath(regression.baselineFile);
 const windowSize = regression.window ?? 10;
 const defaultMaxRegressionPct = regression.maxRegressionPct ?? 40;
@@ -16,7 +17,6 @@ const minRuns = regression.minRuns ?? 5;
 const spreadHeadroom = regression.spreadHeadroom ?? 1.2;
 const outlierMultiplier = regression.outlierMultiplier ?? 3;
 
-const local = process.argv.includes("--local");
 const localId = process.env.PERF_LOCAL_RUN_ID;
 let baseline = local ? readLocal(baselinePath, metrics, localId) : null;
 if (local && !baseline) console.log("::warning::[perf] 首轮没有本地基线，合格读数将用于建立基线");
@@ -240,22 +240,16 @@ for (const [metric, cfg] of Object.entries(metrics)) {
 const statusPath = path.join(outDir, "gate-status.json");
 try {
   await mkdir(outDir, { recursive: true });
-  await writeFile(
-    statusPath,
-    JSON.stringify(
-      {
-        generatedAt: new Date().toISOString(),
-        runId: Number(process.env.GITHUB_RUN_ID ?? 0),
-        enforce,
-        baselinePath,
-        localRunId: local ? localId : undefined,
-        baselinePresent: baseline !== null,
-        metrics: verdicts,
-      },
-      null,
-      2
-    ) + "\n"
-  );
+  await publishJson(statusPath, {
+    generatedAt: new Date().toISOString(),
+    runId: Number(process.env.GITHUB_RUN_ID ?? 0),
+    enforce,
+    baselinePath,
+    localRunId: local ? localId : undefined,
+    baselinePresent: baseline !== null,
+    metrics: verdicts,
+  });
+  // 共享判据文件可能已被其他轮次替换；本地只推进内存中的本轮 verdicts。
   console.log(`[perf] 判据已落盘 ${statusPath}`);
   if (local) advanceLocal(baselinePath, baseline, verdicts, localId, windowSize, metrics);
 } catch (err) {

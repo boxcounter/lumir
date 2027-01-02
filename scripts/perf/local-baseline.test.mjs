@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { linkSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { repoRoot, summarize, fastModeSummary } from "./lib/stats.mjs";
+import { repoRoot, summarize, fastModeSummary, publishJson } from "./lib/stats.mjs";
 
 const script = path.join(repoRoot(), "scripts/perf/check-thresholds.mjs");
 const { runs } = JSON.parse(readFileSync(path.join(repoRoot(), "tests/perf/fixtures/local-cold-replay.json")));
@@ -14,19 +14,20 @@ function setup(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "baseline.json");
   const baseline = () => JSON.parse(readFileSync(file));
-  function run(id, { cold = runs[0], key = 10, io = 1, mutate = () => {}, exit = 0 } = {}) {
+  function run(id, { cold = runs[0], key = 10, io = 1, preload = [], mutate = () => {}, exit = 0 } = {}) {
     const add = (metric, contract, samples, meta = {}, extra = {}) => {
       const result = { metric, samples, contract, unit: metric === "resident-memory" ? "MB" : "ms",
         meta: { localRunId: id, ci: false, ...meta }, ...summarize(samples), ...extra };
       mutate(result);
       writeFileSync(path.join(dir, `${metric}.json`), JSON.stringify(result));
     };
-    add("cold-start", 300, [...cold]);
+    add("cold-start", 300, [...cold], { runs: 20, warmupRuns: 1, panes: 0 });
     const keys = Array(50).fill(key);
     add("keypress-to-paint", 16, keys, { samplesRequested: 50 }, { fastCutMs: 45, ...fastModeSummary(keys, 45, 5) });
-    add("open-1mb-file", 100, Array(50).fill(io));
-    add("resident-memory", 150, Array(5).fill(120), { gateMetric: "phys_footprint" });
-    const p = spawnSync(process.execPath, [script, "--local"], { encoding: "utf8", env: { ...process.env,
+    add("open-1mb-file", 100, Array(50).fill(io), { samplesRequested: 50, fixtureBytes: 1048576, pageCache: "warm" });
+    add("resident-memory", 150, Array(5).fill(120), { gateMetric: "phys_footprint",
+      samplesRequested: 5, settleMs: 10000, intervalMs: 2000, panes: 0 });
+    const p = spawnSync(process.execPath, [...preload, script, "--local"], { encoding: "utf8", env: { ...process.env,
       PERF_RESULTS_DIR: dir, PERF_BASELINE_FILE: file, PERF_LOCAL_RUN_ID: id } });
     assert.equal(p.status, exit, p.stdout + p.stderr);
     return { log: p.stdout + p.stderr, metrics: JSON.parse(readFileSync(path.join(dir, "gate-status.json"))).metrics };
@@ -88,4 +89,63 @@ test("热缓存观察线不拒合，原绝对上限仍拒合", t => {
   const { run } = setup(t);
   assert.equal(run("observe", { io: 3 }).metrics["open-1mb-file"].watch, true);
   assert.equal(run("fail", { io: 100, exit: 1 }).metrics["open-1mb-file"].reason, "over-threshold");
+});
+
+test("样本数一致仍拒绝非标准预热、稳定时间、采样设置及缺字段", t => {
+  const { run, baseline } = setup(t);
+  run("first");
+  for (const [i, fields] of [
+    { warmupRuns: 0, settleMs: 0, samplesRequested: 49 },
+    { runs: 19, intervalMs: 100, pageCache: "cold", samplesRequested: 51 },
+    { panes: 1, fixtureBytes: 1, samplesRequested: 0 },
+    { warmupRuns: undefined, settleMs: undefined, samplesRequested: undefined },
+  ].entries()) {
+    const { metrics } = run(`bad${i}`, { exit: 1, mutate: r => Object.assign(r.meta, fields) });
+    for (const v of Object.values(metrics)) assert.equal(v.reason, "invalid-local-result");
+  }
+  for (const v of Object.values(baseline().metrics)) assert.deepEqual(v.history.map(h => h.run_id), ["first"]);
+  const { metrics } = run("settle-only", { exit: 1, mutate: r => { r.meta.settleMs = 0; } });
+  assert.equal(metrics["resident-memory"].reason, "invalid-local-result");
+  assert.equal(baseline().metrics["cold-start"].history.length, 2);
+});
+
+test("隔离路径单边或空值在写入前拒绝", t => {
+  const { run, file, baseline } = setup(t);
+  run("first");
+  const before = baseline();
+  for (const [dir, base] of [[path.dirname(file), undefined], [undefined, file], [" ", file], [path.dirname(file), ""]]) {
+    const p = spawnSync(process.execPath, [script, "--local"], { encoding: "utf8", env: { ...process.env,
+      PERF_RESULTS_DIR: dir, PERF_BASELINE_FILE: base, PERF_LOCAL_RUN_ID: "partial" } });
+    assert.equal(p.status, 1);
+    assert.match(p.stderr, /必须成对指定/);
+  }
+  assert.deepEqual(baseline(), before);
+});
+
+test("判据原子替换而非截断；并发发布后只保留完整一轮，本地不回读共享判据", async t => {
+  const { run, file, baseline } = setup(t);
+  const status = path.join(path.dirname(file), "gate-status.json");
+  const old = `${status}.old`;
+  run("first");
+  linkSync(status, old);
+  run("second");
+  assert.equal(JSON.parse(readFileSync(old)).localRunId, "first");
+  assert.equal(JSON.parse(readFileSync(status)).localRunId, "second");
+  const rounds = Array.from({ length: 8 }, (_, i) => ({ localRunId: `r${i}`, data: "x".repeat(50000 * i) }));
+  await Promise.all(rounds.map(r => publishJson(status, r)));
+  const last = JSON.parse(readFileSync(status));
+  assert.deepEqual(last, rounds.find(r => r.localRunId === last.localRunId));
+  // 精确在判据发布后、基线追加前模拟另一个进程替换共享状态。
+  const hook = `${status}.hook.cjs`;
+  writeFileSync(hook, [
+    'const fs = require("node:fs");',
+    "const log = console.log;",
+    "console.log = (line) => {",
+    '  if (line.includes("判据已落盘")) fs.writeFileSync(process.env.PERF_RESULTS_DIR + "/gate-status.json", JSON.stringify({ localRunId: "other", metrics: {} }));',
+    "  log(line);",
+    "};",
+  ].join("\n"));
+  run("third", { preload: ["--require", hook] });
+  assert.equal(JSON.parse(readFileSync(status)).localRunId, "other");
+  assert.deepEqual(baseline().metrics["cold-start"].history.map(h => h.run_id), ["first", "second", "third"]);
 });

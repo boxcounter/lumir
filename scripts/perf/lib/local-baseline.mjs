@@ -9,12 +9,16 @@ export function validLocalResult(result, metric, cfg, id) {
       result.meta?.localRunId !== id || result.meta.ci !== false) return false;
   const { samples, meta } = result;
   if (!Array.isArray(samples) || !samples.every(isValidReading)) return false;
-  if (metric === "resident-memory" && meta.gateMetric !== "phys_footprint") return false;
+  if (metric === "cold-start" && (meta.runs !== counts[metric] || meta.warmupRuns !== 1 || meta.panes !== 0)) return false;
+  if (metric === "resident-memory" && (meta.gateMetric !== "phys_footprint" || meta.panes !== 0 ||
+      meta.settleMs !== 10_000 || meta.intervalMs !== 2_000 || meta.samplesRequested !== counts[metric])) return false;
+  if (metric === "open-1mb-file" && (meta.samplesRequested !== counts[metric] ||
+      meta.fixtureBytes !== 1_048_576 || meta.pageCache !== "warm")) return false;
   if (metric === "keypress-to-paint") {
     if (meta.samplesRequested !== counts[metric] || samples.length < counts[metric] * 0.9 ||
         samples.length > counts[metric] || result.fastCutMs !== cfg.fastCutMs) return false;
     const fast = fastModeSummary(samples, cfg.fastCutMs, cfg.minFastSamples);
-    return fast.fastCount === result.fastCount && fast.fastMedian === result.fastMedian;
+    return fast.fastCount === result.fastCount && fast.fastMedian === result.fastMedian && fast.slowFraction === result.slowFraction;
   }
   return samples.length === counts[metric] && summarize(samples)[cfg.gate] === result[cfg.gate];
 }

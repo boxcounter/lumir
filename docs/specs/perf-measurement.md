@@ -55,9 +55,9 @@
 
 ## 5. 本地判定和 CI
 
-本地四个采样脚本共用每轮新建的 `PERF_LOCAL_RUN_ID`。`node scripts/perf/check-thresholds.mjs --local` 核对本轮标识、非 CI 来源、指标、单位、合同、样本数量、有效性和摘要。按键重算快样本，内存核对 `phys_footprint`。缺失或陈旧的结果判失败。
+本地四个采样脚本共用每轮新建的 `PERF_LOCAL_RUN_ID`。`node scripts/perf/check-thresholds.mjs --local` 核对本轮标识、非 CI 来源、指标、单位、合同、样本数量、有效性和摘要。冷启动核对预热和轮数，按键重算快样本，读取核对夹具大小和热缓存，内存核对 `phys_footprint`、窗格、稳定期与间隔。缺失或陈旧的结果判失败。
 
-先写 `.local/perf/gate-status.json`，再从同一组判据原子更新 `.local/perf/baseline/baseline.json`，不二次读取样本。窗口按工作树隔离。重复轮次、损坏历史或并发冲突拒写并报错。先保全损坏文件、查明原因，确认无写入者再移开损坏基线或残留的 `.lock` 目录；重建期不能当作完整比较。
+采样文件和 `.local/perf/gate-status.json` 均通过同目录临时文件原子替换。判据发布成功后，只用本轮内存中的判据原子更新 `.local/perf/baseline/baseline.json`，不回读共享判据或样本。窗口按工作树隔离。重复轮次、损坏历史或并发冲突拒写并报错。先保全损坏文件、查明原因，确认无写入者再移开损坏基线或残留的 `.lock` 目录；重建期不能当作完整比较。
 
 隔离复验用 `PERF_RESULTS_DIR` 和 `PERF_BASELINE_FILE` 同时指定结果目录与基线文件。`node --test scripts/perf/local-baseline.test.mjs` 在临时目录回放六轮本机冷启动原始样本，其他指标为合成对照；第六轮比较前五轮，另注入回退与无效读数。回放不得写入日常基线。
 
