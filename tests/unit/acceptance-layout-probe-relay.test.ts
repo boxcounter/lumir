@@ -29,11 +29,14 @@ test("relayLayoutCommand：只转发 wsMarks === true（缺失 / false 不得凭
   assert.deepEqual(relayLayoutCommand(withExtra), { id: "probe-unknown", line: 2 });
 });
 
-test("vite.config.ts 的 acceptanceLayoutProbe 走 relayLayoutCommand 唯一实现（不是另写一份漏 wsMarks 的白名单）", () => {
-  const source = readFileSync(new URL("../../vite.config.ts", import.meta.url), "utf8");
-  assert.match(source, /import \{ relayLayoutCommand \} from "\.\/scripts\/acceptance\/lib\/layout-command-relay";/);
+test("vite-probes.ts 的 acceptanceLayoutProbe 走 relayLayoutCommand 唯一实现，且被 vite.config.ts 挂载", () => {
+  const viteSource = readFileSync(new URL("../../vite.config.ts", import.meta.url), "utf8");
+  assert.match(viteSource, /from "\.\/scripts\/acceptance\/vite-probes\.ts"/);
+  assert.match(viteSource, /acceptanceViteOverlay\(\)/);
+  const source = readFileSync(new URL("../../scripts/acceptance/vite-probes.ts", import.meta.url), "utf8");
+  assert.match(source, /import \{ relayLayoutCommand \} from "\.\/lib\/layout-command-relay\.ts";/);
   const start = source.indexOf("function acceptanceLayoutProbe()");
-  assert.ok(start >= 0, "vite.config.ts 必须仍有 acceptanceLayoutProbe");
+  assert.ok(start >= 0, "scripts/acceptance/vite-probes.ts 必须仍有 acceptanceLayoutProbe");
   const layoutBody = source.slice(start, source.indexOf("\nfunction ", start + 1));
   assert.match(layoutBody, /command = relayLayoutCommand\(body\);/);
   // 旧的内联白名单若在 acceptanceLayoutProbe 里复活并与 helper 分叉，同样判红
