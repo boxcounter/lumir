@@ -34,5 +34,5 @@ worker 动工前、reviewer 出 verdict 前逐条过一遍。只收「重复踩�
 
 ## 维护与字节预算
 
-- 已移出必读的条目归位：运行期滚动路径与重试判据 → `scripts/acceptance/README.md`；滚动条分档 → `tests/unit/scrollbar-registry.test.ts`；现状断言读全条 → `docs/process/openspec-workflow.md`；长驻元素 relabel → `openspec/specs/ui-language/spec.md` 与 `tests/visual/scenes/harness-relabel-jan01.spec.ts`；标题栏拖拽 → `src/tabs.ts`；IME 真实序 → `docs/process/rendering-defect-contract-first.md`；浮层交还焦点 → `src/editor.ts`；旧 tower 语义 → `docs/process/harness/kimi-code.md`。
+- 已移出必读的条目归位：运行期滚动路径与重试判据 → `scripts/acceptance/README.md`；滚动条分档 → `tests/unit/scrollbar-registry.test.ts`；现状断言读全条 → `docs/process/openspec-workflow.md`；长驻元素 relabel → `openspec/specs/ui-language/spec.md` 与 `tests/visual/scenes/harness-relabel-jan01.spec.ts`；标题栏拖拽 → `src/tabs.ts`；IME 真实序 → `docs/process/rendering-defect-contract-first.md`；浮层交还焦点 → `src/editor.ts`；停用的编排实现仅留历史附录。
 - 上限 10 KB（`wc -c`），超了先删后加；防线机器化后立即删条。

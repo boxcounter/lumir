@@ -15,7 +15,7 @@
 | [real-machine-acceptance.md](real-machine-acceptance.md) | 真机验收套件设计（2026-09-16 已裁决）：行为判定下沉为 agent 可执行场景，手感/审美仍归 Alex |
 | [release.md](release.md) | 版本口径（特性批 minor / 修复批 patch）、打包入口（`scripts/pack-release.sh` 的版本闸）、两条合法打包位置（主仓 checkout / mission worktree）与产物验证 / 交付惯例 |
 | [subagent-routing.md](subagent-routing.md) | 子代理模型分档、执行规则、影响面升级与配额恢复 runbook |
-| [harness/](harness/) | 各 harness 的专有操作附录（如 [dsh.md](harness/dsh.md)、[kimi-code.md](harness/kimi-code.md)） |
+| [harness/](harness/) | 各 harness 的专有操作附录（按当前环境查阅；已停用的附录只供追溯） |
 | [templates/](templates/) | OpenSpec 变更制品模板（[proposal.md](templates/proposal.md)、[tasks.md](templates/tasks.md)） |
 
 ## 分工总原则（ADR 0004 第 5 条）
@@ -23,4 +23,4 @@
 - OpenSpec 管"功能做什么"（living spec + change proposal）。
 - ADR 只记跨切面架构决策。
 - 功能变更不产生 ADR，架构转向不写成 proposal。
-- 一切 spec 制品为 repo 内纯 markdown。
+- 规格正文为 Markdown；短补丁输入和展开步骤见[变更流程](openspec-workflow.md)。

@@ -21,6 +21,8 @@ Lumir：本地文本工作台，当前定位 Emacs keybinding PKM（[ADR 0006](d
 | 编排、派子代理、选模型、配额耗尽 | [subagent-routing.md](docs/process/subagent-routing.md)、[docs/process/harness/](docs/process/harness/) 当前 harness 附录 |
 | 打包、发布 | [release.md](docs/process/release.md) |
 | 暂不修的问题 | [docs/backlog.md](docs/backlog.md)；已裁暂缓见 [standing-decisions.md](docs/specs/standing-decisions.md) |
+| 基建准入、退出和周检 | [基建健康原则](docs/adr/0020-infra-health-principles.md)；`node scripts/infra-health.mjs` |
+| 查历史决策 | [否决和撤回索引](docs/specs/rejected-changes.md)；归档默认不搜，需显式指定 `openspec/changes/archive/` |
 | 放本地证据 | `.local/`（git 外），分桶见 `.local/README.md` |
 
 ## 门禁
@@ -61,8 +63,9 @@ Lumir：本地文本工作台，当前定位 Emacs keybinding PKM（[ADR 0006](d
 
 - 基线更新、删改 UI 后核对、Chromium 隔离：`tests/visual/README.md`「更新基线」「浏览器启动口径与 Chromium 隔离」
 - 起实例与白屏、代为退出、无人值守与窗口申报、测试版身份：`scripts/acceptance/README.md`「起实例前的环境纪律」「被挡住的非在途实例」「单机无人值守验收」「实例 flavour」
-- 编排操作、worktree 即合即清、原型控制面板、AI 入口：`docs/process/openspec-workflow.md`「批次收尾 checklist」「有原型时的设计合同」「制品清单」
+- 编排操作、worktree 即合即清、原型控制面板、AI 入口：`docs/process/openspec-workflow.md`「AI agent 操作与批次收尾」「有原型时的设计合同」「制品清单与轻流程」
 - 模型调度、配额 runbook：`docs/process/subagent-routing.md`
+
 ## 本文件的维护
 
 - 准入：能由门禁、测试或脚本判定的，写成断言，不写成文字；判不了且没有更近的居所才进这里，并写一句为什么判不了。来历留 git 与 ADR，不写进正文。
