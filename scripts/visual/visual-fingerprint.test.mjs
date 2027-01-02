@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { computeFingerprint, dirtyInputs, environment, fontDigest, lookup, record } from "./visual-fingerprint.mjs";
+import { computeFingerprint, dirtyInputs, environment, fontDigest, lookup, pruneLogs, record } from "./visual-fingerprint.mjs";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "visual-fingerprint.mjs");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -27,7 +27,7 @@ const CONSUMER = /(?:from\s+|import\(\s*|require\(\s*|readFileSync\(\s*|readFile
 // 它们都不参与 visual-regression 的判定，只有被闭包 import 到时才会被扫。
 const SCAN_ENTRIES = [
   "src", "tests/visual/scenes", "tests/visual/playwright.config.ts", "tests/visual/fixtures", "vite.config.ts", "index.html",
-  "scripts/visual/run.sh", "scripts/visual/browser-build.sh", "scripts/visual/merge-reports.mjs", "scripts/visual/ime-settle-retry.mjs",
+  "scripts/visual/run.sh", "scripts/visual/browser-build.sh", "scripts/visual/merge-reports.mjs",
 ];
 const CODE = /\.(ts|mts|mjs|js|html|css|sh)$/;
 const REL_IMPORT = /(?:from\s+|import\(\s*|require\(\s*)["'](\.{1,2}\/[^"']+)["']/g;
@@ -228,4 +228,25 @@ test("字体目录摘要：增删字体文件会改变摘要", () => {
   fs.writeFileSync(path.join(dir, "sub", "B.ttf"), "b");
   assert.notEqual(fontDigest([dir]), before);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("pruneLogs：超过 maxFiles 或超过 maxAgeMs 的旧日志被删除，较新的保留", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lumir-fp-prune-"));
+  try {
+    const now = Date.now();
+    const oldFile = path.join(dir, "old.log");
+    const midFile = path.join(dir, "mid.log");
+    const new1 = path.join(dir, "new1.log");
+    const new2 = path.join(dir, "new2.log");
+    for (const f of [oldFile, midFile, new1, new2]) fs.writeFileSync(f, "x");
+    fs.utimesSync(oldFile, new Date(now - 40 * 86400e3), new Date(now - 40 * 86400e3));
+    fs.utimesSync(midFile, new Date(now - 5 * 86400e3), new Date(now - 5 * 86400e3));
+    fs.utimesSync(new1, new Date(now - 2 * 86400e3), new Date(now - 2 * 86400e3));
+    fs.utimesSync(new2, new Date(now - 1 * 86400e3), new Date(now - 1 * 86400e3));
+    const removed = pruneLogs(dir, { maxFiles: 2, maxAgeMs: 30 * 86400e3, now });
+    assert.equal(removed, 2);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ["new1.log", "new2.log"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

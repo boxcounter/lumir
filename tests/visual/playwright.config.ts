@@ -63,11 +63,6 @@ export const structuralOnly = process.env.LUMIR_VISUAL_STRUCTURAL === "1";
 // 时序敏感名单的收录口径见 tests/visual/README.md「跑道」节：只收「判据本身是墙钟 / 负载读数」
 // 的文件；「等时间而不是等状态」的用例应改成等状态，不靠挪进 serial 段掩盖。
 const SERIAL_TIMING_SPECS = [
-  // settleSliceMaxMs < 60ms 墙钟断言（scripts/visual/ime-settle-retry.mjs 的复核对象）：负载 ~6 时
-  // 3/5 红（.local/probes/ime-oracle-dec11/report.md），并行段的负载会直接把它推红。
-  "editing-oracle.spec.ts",
-  // （lists.spec.ts 原在此：其中「100k 密集项」用例的 p95 < 60ms 读数断言 2027-01-01 迁到性能档
-  // tests/visual/perf/，该文件不再含墙钟判据，按收录规则移出。）
   // 双击翻转的 `elapsed < 500` 墙钟断言。
   "m115-table-flip-dblclick.spec.ts",
 ];

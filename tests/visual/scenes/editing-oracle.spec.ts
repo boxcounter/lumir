@@ -1215,18 +1215,8 @@ test("正文 IME 大文档：解析未完成时组合结束走有界恢复并最
   // 确定性判据（CI 也执行，不依赖机器负载）：整条 settle 链只允许一次 view.dispatch（publishSettled
   // 的最终发布）。分片期间若每拍都 dispatch，每拍都会付一次整次视图更新，不再是有界分片。
   expect(settleDispatchCount, `settle 链内 view.dispatch 次数：${JSON.stringify(settleSamples.slice(0, 20))}`).toBeLessThanOrEqual(1);
-  // 单回调墙钟只归本地 gate visual：CI 共享 runner 上同一用例两次实测为 161.5 / 118.9ms
-  //（run 44999540181），终态与解析恢复均正确。CI 保留 settle 样本在场、入口有界、最终 marker、
-  // 无重入与 dispatch 次数，并记录完整耗时附件（失败时随 visual-diff 上传）。
-  if (!process.env.CI) {
-    // 判据是「分片解析工作」（回调墙钟扣掉回调内 dispatch），不再是含发布 dispatch 的整回调墙钟：
-    // 旧断言 settleSliceMaxMs < 60 把一次性发布（空载 48–53ms 双峰，约 1/4 的运行出现）与 60ms 上限
-    // 之间只留 ~10ms 余量，负载一抬就 74ms 红，而 60 是实测经验值、openspec 无此合同。
-    // 解析分片的设计预算是 stepMs=5ms 工作量（实测 5–7ms）；上界 30ms 约 4–5 倍余量，真正的无界
-    // 回归（forceParsing 整篇 / 大块同步解析，实测 80ms+）仍会越界。
-    expect(settleWorkSlices.some((ms) => ms < 15), "parse-only 分片应低于 15ms").toBe(true);
-    expect(settleWorkMaxMs, JSON.stringify(settleSamples.slice(0, 20))).toBeLessThan(30);
-  }
+  // 分片解析墙钟预算（parse-only < 15ms 与 settleWorkMaxMs < 30ms）已迁至性能档
+  // tests/visual/perf/ime-settle-budget.spec.ts（在负载控制下串行跑）；本处保留结构与确定性判据。
   await info.attach("ime-large-doc-settle", {
     body: JSON.stringify({
       docLen: probe.docLen,

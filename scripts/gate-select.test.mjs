@@ -1,0 +1,73 @@
+// scripts/gate-select.test.mjs — quick 档按读入文件触发的反向必红自测（行动清单 1.1）。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { GATE_INPUTS, matchInputs } from "./gate-select.mjs";
+
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "gate-select.mjs");
+
+test("反向必红：每个门禁项的任一读入文件单独改动都必须触发，无关文件必须跳过", () => {
+  const unrelated = ["README.md", "docs/adr/0020-example.md", "openspec/specs/foo/spec.md"];
+  for (const [gate, rules] of Object.entries(GATE_INPUTS)) {
+    assert.deepEqual(matchInputs(gate, unrelated), [], `${gate} 不得被无关文档触发`);
+    for (const rule of rules) {
+      const sample = rule.endsWith("/") ? `${rule}sample.ts` : rule;
+      const hits = matchInputs(gate, [sample]);
+      assert.deepEqual(hits, [sample], `${gate} 改动单个读入面 ${sample} 时必须触发`);
+    }
+  }
+});
+
+test("关键跨目录读入面：改 vite.config.ts 必触发 visual-fingerprint 与 acceptance-self-test，改 perf.yml 必触发 perf-fixture-tests", () => {
+  assert.equal(matchInputs("visual-fingerprint-tests", ["vite.config.ts"]).length, 1);
+  assert.equal(matchInputs("acceptance-self-test", ["vite.config.ts"]).length, 1);
+  assert.equal(matchInputs("perf-fixture-tests", [".github/workflows/perf.yml"]).length, 1);
+  assert.equal(matchInputs("perf-fixture-tests", ["scripts/gate.sh"]).length, 1);
+  assert.equal(matchInputs("acceptance-self-test", ["src/save-all.ts"]).length, 1);
+});
+
+test("真实临时 git 仓库：仅改工作区单个读入文件触发（exit 0），仅改无关文件跳过（exit 1），GATE_FORCE_ALL=1 强制触发", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lumir-gate-select-"));
+  try {
+    const git = (args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+    git(["init", "-b", "master"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test"]);
+    fs.mkdirSync(path.join(dir, "scripts/perf"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "README.md"), "init\n");
+    fs.writeFileSync(path.join(dir, "scripts/perf/memory.mjs"), "// ok\n");
+    git(["add", "."]);
+    git(["commit", "-m", "init"]);
+    git(["checkout", "-b", "feat"]);
+
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.GATE_FORCE_ALL;
+
+    // 只改无关文档 → SKIP (exit 1)
+    fs.writeFileSync(path.join(dir, "README.md"), "doc change\n");
+    const skip = spawnSync("node", [SCRIPT, "should-run", "perf-fixture-tests"], { cwd: dir, encoding: "utf8", env: cleanEnv });
+    assert.equal(skip.status, 1, skip.stdout + skip.stderr);
+    assert.match(skip.stdout, /^SKIP /);
+
+    // GATE_FORCE_ALL=1 → RUN (exit 0)
+    const force = spawnSync("node", [SCRIPT, "should-run", "perf-fixture-tests"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, GATE_FORCE_ALL: "1" },
+    });
+    assert.equal(force.status, 0, force.stdout + force.stderr);
+    assert.match(force.stdout, /^RUN /);
+
+    // 改一个读入文件 → RUN (exit 0)
+    fs.writeFileSync(path.join(dir, "scripts/perf/memory.mjs"), "// touched\n");
+    const run = spawnSync("node", [SCRIPT, "should-run", "perf-fixture-tests"], { cwd: dir, encoding: "utf8", env: cleanEnv });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /^RUN /);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

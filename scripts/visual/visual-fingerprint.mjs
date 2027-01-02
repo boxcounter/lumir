@@ -2,7 +2,7 @@
 // scripts/visual/visual-fingerprint.mjs —— 整档视觉回归的「构建输入指纹」与全绿结果的沿用记录。
 //
 // 用途（scripts/gate.sh 的 visual-regression）：当前提交的构建输入与某次**全绿整档**完全相同
-// 时，沿用那次结果、不重跑——只改文档 / openspec 的提交不再触发 50 分钟级的整档。
+// 时，沿用那次结果、不重跑——只改文档 / openspec 的提交不再触发约 24 分钟级的整档。
 //
 // 指纹 = 排除名单外所有入库文件的 git blob 哈希（git ls-tree -r HEAD）+ 运行环境（node / pnpm
 // 版本、OS 内核版本与 build 号、系统与用户字体目录摘要、Playwright 浏览器构建目录名、会改变
@@ -30,7 +30,7 @@
 //   record <指纹> <日志> 追加一行
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -168,6 +168,36 @@ export function lookup(cwd, fp, file = recordFile(cwd)) {
  * 记录一次全绿整档：把日志复制进记录目录（`$TMPDIR` 下的原日志会被系统清理，指针几天后就失效），
  * 记录行里的日志路径指向副本。
  */
+export const LOG_MAX_FILES = 50;
+export const LOG_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** 清理过期日志副本：仅保留最近 maxAgeMs 内且最多 maxFiles 份（按 mtime 倒序）。 */
+export function pruneLogs(dir, { maxFiles = LOG_MAX_FILES, maxAgeMs = LOG_MAX_AGE_MS, now = Date.now() } = {}) {
+  if (!existsSync(dir)) return 0;
+  const entries = readdirSync(dir)
+    .filter((n) => n.endsWith(".log"))
+    .map((n) => {
+      const p = path.join(dir, n);
+      try {
+        return { p, mtimeMs: statSync(p).mtimeMs };
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  let removed = 0;
+  entries.forEach((entry, idx) => {
+    if (idx >= maxFiles || now - entry.mtimeMs > maxAgeMs) {
+      try {
+        rmSync(entry.p, { force: true });
+        removed += 1;
+      } catch {}
+    }
+  });
+  return removed;
+}
+
 export function record(cwd, fp, log, file = recordFile(cwd)) {
   const dir = path.join(path.dirname(file), "logs");
   mkdirSync(dir, { recursive: true });
@@ -175,6 +205,7 @@ export function record(cwd, fp, log, file = recordFile(cwd)) {
   const copy = path.join(dir, `${fp}-${commit}.log`);
   copyFileSync(log, copy);
   appendFileSync(file, [fp, commit, new Date().toISOString(), copy].join("\t") + "\n");
+  pruneLogs(dir);
 }
 
 function main([cmd, ...args]) {
