@@ -26,8 +26,8 @@
 ## 4. 验证
 
 - [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [x] 4.2 `scripts/gate.sh visual` 通过（照抄 `GATE RESULT` 原文行 + 退出码）
-- [ ] 4.3 真机场景 1380 PASS（编排方合并后统一跑批）
+- [x] 4.2 `scripts/gate.sh visual` 通过（照抄 `GATE RESULT` 原文行 + 退出码）：作者分支 `e099d0d8` 上 `GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，`exit=1`，唯一红为 100k 列表用例（环境类，`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/quote-disabled/lists-100k-env.md`）；合并树读数见 `proposal.md` 节点 2 machine PASS 行
+- [x] 4.3 真机场景 1380 PASS（编排方合并后统一跑批）：master `d5b0f293` 构建的测试版上 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-02-jan01/1380-quote-disabled-external/status.txt`）；此前 `e0632c5c` 分支上也 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-jan01/1380-quote-disabled-external/status.txt`）
 - [x] 4.4 新增断言逐条做反向必红实测，红 / 绿读数记进证据（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/quote-disabled/MUTATIONS.md`）
 - [x] 4.5 改动面 grep 清扫仓库信息卫生（fixture 全为合成内容）
-- [ ] 4.6 节点 2 记录按 `proposal.md` 的五态表填写（归档时）
+- [x] 4.6 节点 2 记录按 `proposal.md` 的五态表填写（归档时）
