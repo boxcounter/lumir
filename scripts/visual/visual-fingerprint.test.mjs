@@ -229,7 +229,7 @@ test("字体目录摘要：增删字体文件会改变摘要", () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("pruneLogs：超过 maxFiles 或超过 maxAgeMs 的旧日志被删除，较新的保留", () => {
+test("pruneLogs：同时超出数量与时限才删除", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lumir-fp-prune-"));
   try {
     const now = Date.now();
@@ -243,7 +243,9 @@ test("pruneLogs：超过 maxFiles 或超过 maxAgeMs 的旧日志被删除，较
     fs.utimesSync(new1, new Date(now - 2 * 86400e3), new Date(now - 2 * 86400e3));
     fs.utimesSync(new2, new Date(now - 1 * 86400e3), new Date(now - 1 * 86400e3));
     const removed = pruneLogs(dir, { maxFiles: 2, maxAgeMs: 30 * 86400e3, now });
-    assert.equal(removed, 2);
+    assert.equal(removed, 1);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ["mid.log", "new1.log", "new2.log"]);
+    assert.equal(pruneLogs(dir, { maxFiles: 2, maxAgeMs: 1, now }), 1);
     assert.deepEqual(fs.readdirSync(dir).sort(), ["new1.log", "new2.log"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

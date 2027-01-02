@@ -40,7 +40,8 @@ skip=0
 reused=0
 
 # 持久门禁记录路径：落在主仓根 .local/gate/history.jsonl（所有 worktree 共用）。
-gate_main_root=$(git rev-parse --git-common-dir 2>/dev/null | xargs -I{} dirname "{}" 2>/dev/null || pwd)
+gate_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || gate_common="$PWD/.git"
+gate_main_root=$(dirname "$gate_common")
 gate_history_file="${gate_main_root}/.local/gate/history.jsonl"
 gate_head_commit=$(git rev-parse --short=8 HEAD 2>/dev/null || echo "unknown")
 
@@ -102,14 +103,14 @@ run_gate_if_changed() {
   fi
   local sel_out sel_status=0
   sel_out=$(node scripts/gate-select.mjs should-run "$name" 2>/dev/null) || sel_status=$?
-  if [ "$sel_status" -eq 1 ]; then
+  if [ "$sel_status" -eq 1 ] && [[ "$sel_out" == "SKIP "* ]]; then
     skip_gate "$name" "${sel_out#SKIP }"
     return 0
   fi
   run_gate "$name" "$@"
 }
 
-# --- 整档结果沿用（scripts/visual/visual-fingerprint.mjs） ---
+# EXIT: 2027-04-02 | 等根因：重复运行耗时过高；删除判据：实跑成本降至无需沿用后删。
 visual_fp=""
 visual_fingerprint_enabled() {
   [ "${LUMIR_GATE_VISUAL_REUSE:-1}" != "0" ] && [ "${LUMIR_VISUAL_STRUCTURAL:-0}" != "1" ]
@@ -228,14 +229,8 @@ run_gate_if_changed mutation-check-tests node --test scripts/visual/mutation-che
 run_gate_if_changed visual-fingerprint-tests node --test scripts/visual/visual-fingerprint.test.mjs
 run_gate_if_changed perf-fixture-tests node --test scripts/perf/memory.test.mjs scripts/perf/check-thresholds.test.mjs scripts/perf/update-baseline.test.mjs scripts/perf/keypress-startup.test.mjs scripts/perf/isolation.test.mjs scripts/perf/load-wait.test.mjs
 
-# docs-check 中的验收自测在 quick 档按读入面决定是否跳过；all 档或 GATE_FORCE_ALL=1 一律全跑。
-skip_acceptance_self=0
-if [ "$tier" != all ] && [ "${GATE_FORCE_ALL:-0}" != "1" ]; then
-  if ! node scripts/gate-select.mjs should-run acceptance-self-test >/dev/null 2>&1; then
-    skip_acceptance_self=1
-  fi
-fi
-run_gate docs-check env LUMIR_SKIP_ACCEPTANCE_SELF_TEST="$skip_acceptance_self" bash scripts/docs-check.sh
+run_gate_if_changed acceptance-self-test bash scripts/acceptance/check-suite.sh --tests-only
+run_gate docs-check bash scripts/docs-check.sh --contracts-only
 run_gate openspec-validate npx --yes @fission-ai/openspec@1.12.0 validate --all --strict
 
 # --- visual 层 ---

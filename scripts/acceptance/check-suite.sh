@@ -4,8 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-bash scripts/acceptance/check-syntax.sh
-node scripts/acceptance/run.mjs --check
+if [ "${1:-}" != --tests-only ]; then
+  bash scripts/acceptance/check-syntax.sh
+  node scripts/acceptance/run.mjs --check
+  if [ "${1:-}" = --contracts-only ]; then exit 0; fi
+fi
 node --test \
   scripts/acceptance/lib/app.test.mjs \
   scripts/acceptance/lib/batches.test.mjs \

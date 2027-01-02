@@ -9,7 +9,7 @@
 #   5. OpenSpec 归档对账（MODIFIED 不静默丢段）与归档队列（scripts/openspec-archive-check.mjs）
 #   6. 验收场景静态契约与 COVERAGE.md 一致性（经 scripts/acceptance/check-suite.sh）
 #   7. docs/backlog.md 出口门禁与自测（scripts/backlog-check.mjs）
-#   8. 验收套件语法与自测（scripts/acceptance/check-suite.sh；LUMIR_SKIP_ACCEPTANCE_SELF_TEST=1 时仅跳过本项，默认全跑）
+#   8. 验收套件自测（本地 gate 单列执行，独立运行默认包含）
 #   9. 视觉 spec Guards 声明与自测（scripts/visual/guards-check.mjs）
 #  10. 内置 lumir Skill 正文漂移、capability 覆盖与生成器自测（scripts/gen-lumir-skill.mjs）
 #  11. lumir skill 评测题集漂移与确定性自测（scripts/skill-eval/）
@@ -141,8 +141,8 @@ else
   fi
 
   # --- 6 & 8. 验收场景契约、覆盖表与套件自测 ---
-  if [ "${LUMIR_SKIP_ACCEPTANCE_SELF_TEST:-0}" = "1" ]; then
-    echo "acceptance-suite: SKIP（LUMIR_SKIP_ACCEPTANCE_SELF_TEST=1）"
+  if [ "${1:-}" = --contracts-only ]; then
+    bash scripts/acceptance/check-suite.sh --contracts-only || fail=1
   else
     suite_log=$(mktemp "${TMPDIR:-/tmp}/lumir-acceptance-suite.XXXXXX")
     if bash scripts/acceptance/check-suite.sh 2>&1 | tee "$suite_log"; then
@@ -200,4 +200,4 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-echo "docs-check: PASS（ADR ${#files[@]} 份 + README 索引 + OpenSpec 目录结构与相对链接 + 归档对账与队列 + backlog 出口 + 验收契约与套件自测 + 视觉 Guards + lumir Skill 正文与评测题集/自测 + 人工步骤段）"
+echo "docs-check: PASS（ADR ${#files[@]} 份 + README 索引 + OpenSpec 目录结构与相对链接 + 归档对账与队列 + backlog 出口 + 验收契约 + 视觉 Guards + lumir Skill 正文与评测题集/自测 + 人工步骤段）"

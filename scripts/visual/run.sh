@@ -257,8 +257,7 @@ if command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/
   exit 1
 fi
 
-# 负载复核（scripts/gate.sh visual-regression 的 IME settle 复核路径）单跑重试时复用首跑的
-# 构建产物，跳过重建 / 重装：重建会再抬一次 1 分钟 load，让「等负载降下来再重跑」白等。
+# 变异实验在验证新构建哈希后复用该产物。
 if [[ "${LUMIR_VISUAL_SKIP_BUILD:-0}" != "1" ]]; then
   pnpm build
   pnpm --dir tests/visual install --ignore-workspace --frozen-lockfile
@@ -327,9 +326,7 @@ fi
 
 case "$mode" in
   compare)
-    # 供 scripts/gate.sh 的 IME settle 负载复核读机器可读失败集 / settle 读数
-    #（scripts/visual/ime-settle-retry.mjs）：置 LUMIR_VISUAL_JSON_REPORT 时追加 JSON reporter，
-    # 覆盖 config 里的 list+html（html 报告对门禁无益，还多写一个 playwright-report 目录）。
+    # 显式要求机器可读结果时附加 JSON reporter。
     if [[ -n "${LUMIR_VISUAL_JSON_REPORT:-}" ]]; then
       PLAYWRIGHT_JSON_OUTPUT_FILE="$LUMIR_VISUAL_JSON_REPORT" \
         pnpm --dir tests/visual test "$compare_snapshot_flag" --reporter=list,json "$@"

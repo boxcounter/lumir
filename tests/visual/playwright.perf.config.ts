@@ -1,4 +1,6 @@
 import { defineConfig } from "@playwright/test";
+import { REAL_WEBKIT_UA, webkitRealuaPresent } from "./webkit-env";
+if (!webkitRealuaPresent) console.log("[perf] 跳过 WebKit 输入法预算：未安装 WebKit 构建");
 
 // 性能档的浏览器端点（docs/specs/perf-measurement.md §6）。与视觉档（playwright.config.ts）分开：
 // testDir 只含 ./perf，视觉整档因此不会收进这里的用例。入口是 scripts/perf/dense-list.mjs
@@ -19,7 +21,13 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${port}`,
     viewport: { width: 1200, height: 800 },
   },
-  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
+  projects: [
+    { name: "chromium", use: { browserName: "chromium" } },
+    ...(webkitRealuaPresent ? [{
+      name: "webkit-realua", testMatch: /ime-settle-budget.spec.ts$/,
+      use: { browserName: "webkit" as const, userAgent: REAL_WEBKIT_UA },
+    }] : []),
+  ],
   webServer: {
     command: `pnpm exec vite preview --port ${port} --strictPort`,
     cwd: "../..",

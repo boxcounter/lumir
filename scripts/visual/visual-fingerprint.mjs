@@ -171,7 +171,7 @@ export function lookup(cwd, fp, file = recordFile(cwd)) {
 export const LOG_MAX_FILES = 50;
 export const LOG_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** 清理过期日志副本：仅保留最近 maxAgeMs 内且最多 maxFiles 份（按 mtime 倒序）。 */
+/** 最近 maxFiles 份或 maxAgeMs 内的日志均保留。 */
 export function pruneLogs(dir, { maxFiles = LOG_MAX_FILES, maxAgeMs = LOG_MAX_AGE_MS, now = Date.now() } = {}) {
   if (!existsSync(dir)) return 0;
   const entries = readdirSync(dir)
@@ -188,7 +188,7 @@ export function pruneLogs(dir, { maxFiles = LOG_MAX_FILES, maxAgeMs = LOG_MAX_AG
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
   let removed = 0;
   entries.forEach((entry, idx) => {
-    if (idx >= maxFiles || now - entry.mtimeMs > maxAgeMs) {
+    if (idx >= maxFiles && now - entry.mtimeMs > maxAgeMs) {
       try {
         rmSync(entry.p, { force: true });
         removed += 1;

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // scripts/visual/merge-reports.mjs —— 把 run.sh 两条跑道（parallel / serial）各自的 Playwright JSON
-// 报告合成一份，写到 LUMIR_VISUAL_JSON_REPORT 指定的位置，供 scripts/visual/ime-settle-retry.mjs
-// 与其他报告消费者照旧只读一份报告。
+// 报告合成一份，写到 LUMIR_VISUAL_JSON_REPORT 指定的位置。
 //
 // 用法：node scripts/visual/merge-reports.mjs [--require-tests] <输出> <报告1> [<报告2> ...]
 // --require-tests：合并后用例总数（expected + unexpected + flaky + skipped）为 0 时退出码 3——

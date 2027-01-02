@@ -1,5 +1,6 @@
-import { defineConfig, webkit } from "@playwright/test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { defineConfig } from "@playwright/test";
+import { readdirSync, readFileSync } from "node:fs";
+import { REAL_WEBKIT_UA, webkitRealuaPresent } from "./webkit-env";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 
@@ -15,19 +16,6 @@ const port = Number(process.env.LUMIR_VISUAL_PORT ?? 4173);
 //   - 真机（无 token）⇒ 走原生 preventScroll 分支、没有任何回写兜底。
 // 「关闭浮层交还焦点」这类缺陷在默认 UA 下**修前修后都绿**（M279 实测的假绿陷阱），因此这条
 // 回归必须跑在真机同款 UA 的项目下才能判。
-const REAL_WEBKIT_UA =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
-
-// 本地装了 Playwright 的 webkit 构建才挂这个 project；缺构建时打一行日志明示未执行，不静默少跑。
-function webkitBuildPresent(): boolean {
-  try {
-    return existsSync(webkit.executablePath());
-  } catch {
-    return false;
-  }
-}
-
-const webkitRealuaPresent = webkitBuildPresent();
 if (!webkitRealuaPresent) {
   console.log(
     "[visual] 跳过 project webkit-realua：本机没有 Playwright webkit 构建" +

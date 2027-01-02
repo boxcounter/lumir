@@ -25,6 +25,7 @@ export const GATE_INPUTS = {
     "scripts/gate.sh",
   ],
   "visual-fingerprint-tests": [
+    "scripts/acceptance/", "tests/unit/",
     "scripts/visual/visual-fingerprint.mjs",
     "scripts/visual/visual-fingerprint.test.mjs",
     "scripts/visual/run.sh",
@@ -32,7 +33,7 @@ export const GATE_INPUTS = {
     "scripts/visual/merge-reports.mjs",
     "src/",
     "tests/visual/scenes/",
-    "tests/visual/playwright.config.ts",
+    "tests/visual/playwright.config.ts", "tests/visual/webkit-env.ts",
     "tests/visual/fixtures/",
     "vite.config.ts",
     "index.html",
@@ -45,10 +46,7 @@ export const GATE_INPUTS = {
     ".github/workflows/perf.yml",
   ],
   "skill-eval-mock": [
-    "src-tauri/src/harness/",
-    "src-tauri/tests/skill_eval",
-    "src-tauri/Cargo.toml",
-    "src-tauri/Cargo.lock",
+    "src-tauri/",
     "tests/skill-eval/",
     "scripts/skill-eval/",
     "scripts/gen-lumir-skill.mjs",
@@ -59,14 +57,7 @@ export const GATE_INPUTS = {
     "scripts/acceptance/",
     "scripts/docs-check.sh",
     "scripts/gate.sh",
-    "src/save-all.ts",
-    "src-tauri/Cargo.toml",
-    "src-tauri/tauri.conf.json",
-    "src-tauri/src/lib.rs",
-    "src-tauri/src/main.rs",
-    "src-tauri/src/logging.rs",
-    "src-tauri/src/acceptance_isolation.rs",
-    "src-tauri/src/acceptance_tap_probe.rs",
+    "src/", "src-tauri/", "scripts/lumir-sources.mjs",
     "vite.config.ts",
   ],
 };
@@ -79,47 +70,34 @@ export function matchesRule(file, rule) {
 export function matchInputs(gateName, changedFiles, rulesMap = GATE_INPUTS) {
   const rules = rulesMap[gateName];
   if (!rules) throw new Error(`未知门禁项：${gateName}`);
-  return changedFiles.filter((file) => rules.some((rule) => matchesRule(file, rule)));
+  const common = ["scripts/gate-select.mjs", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
+  return changedFiles.filter((file) => common.includes(file) || rules.some((rule) => matchesRule(file, rule)));
 }
 
 /** 收集相对基准分支分叉点的已提交改动 + 工作区改动（含未暂存与未跟踪）。 */
 export function collectChangedFiles(cwd, baseRef = "master") {
   const git = (args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  const files = new Set();
-  // 1. 分叉点以来的提交改动（在 master 上则为空，此时靠工作区改动判断）
   try {
-    const base = git(["merge-base", "HEAD", baseRef]).trim();
-    if (base) {
-      const head = git(["rev-parse", "HEAD"]).trim();
-      if (base !== head) {
-        for (const f of git(["diff", "--name-only", `${base}...HEAD`]).split("\n").filter(Boolean)) files.add(f);
-      }
+    let base = git(["merge-base", "HEAD", baseRef]).trim();
+    if (base === git(["rev-parse", "HEAD"]).trim()) {
+      // 主线复验覆盖所有未推送提交，至少包括最近一次合并。
+      const refs = git(["for-each-ref", "--format=%(refname)", "refs/remotes/origin/master"]).trim();
+      const upstream = refs && git(["merge-base", "HEAD", "origin/master"]).trim();
+      base = upstream && upstream !== base ? upstream : "HEAD^1";
     }
+    const files = new Set();
+    // 历史、索引和工作区分别取两端，路径不经 Git 引号转义。
+    for (const args of [[base, "HEAD"], ["--cached", "HEAD"], []]) {
+      const names = git(["diff", "--no-renames", "--name-only", "-z", ...args, "--"]);
+      for (const name of names.split("\0")) if (name) files.add(name);
+    }
+    for (const name of git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0")) {
+      if (name) files.add(name);
+    }
+    return [...files].sort();
   } catch {
-    // 无 master 分支或浅克隆时保守全跑：返回特殊哨兵让上层走运行分支。
     return null;
   }
-  // 2. 工作区改动（已暂存、未暂存、未跟踪）
-  const status = git(["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
-  const entries = status.split("\0").filter(Boolean);
-  for (let i = 0; i < entries.length; i++) {
-    const e = entries[i];
-    const xy = e.slice(0, 2);
-    files.add(e.slice(3));
-    if (xy.includes("R") || xy.includes("C")) files.add(entries[++i]);
-  }
-  // 3. 在 master 上且工作区干净（如合入后复验）：对最近一个提交的改动面做判断，
-  //    保证 master 上刚合入提交跑 quick 也能命中该提交触及的读入面。
-  if (files.size === 0) {
-    try {
-      for (const f of git(["diff-tree", "--no-commit-id", "--name-only", "-r", "-m", "HEAD"]).split("\n").filter(Boolean)) {
-        files.add(f);
-      }
-    } catch {
-      return null;
-    }
-  }
-  return [...files].sort();
 }
 
 function main([cmd, gateName]) {

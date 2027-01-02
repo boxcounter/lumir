@@ -28,6 +28,11 @@ test("关键跨目录读入面：改 vite.config.ts 必触发 visual-fingerprint
   assert.equal(matchInputs("perf-fixture-tests", [".github/workflows/perf.yml"]).length, 1);
   assert.equal(matchInputs("perf-fixture-tests", ["scripts/gate.sh"]).length, 1);
   assert.equal(matchInputs("acceptance-self-test", ["src/save-all.ts"]).length, 1);
+  for (const path of ["src/keys.ts", "src-tauri/src/notify/macos.rs", "src/copy-data.ts"]) {
+    assert.deepEqual(matchInputs("acceptance-self-test", [path]), [path]);
+  }
+  assert.equal(matchInputs("visual-fingerprint-tests", ["scripts/acceptance/vite-probes.ts"]).length, 1);
+  assert.equal(matchInputs("skill-eval-mock", ["src-tauri/src/harness.rs"]).length, 1);
 });
 
 test("真实临时 git 仓库：仅改工作区单个读入文件触发（exit 0），仅改无关文件跳过（exit 1），GATE_FORCE_ALL=1 强制触发", () => {
@@ -42,10 +47,12 @@ test("真实临时 git 仓库：仅改工作区单个读入文件触发（exit 0
     fs.writeFileSync(path.join(dir, "scripts/perf/memory.mjs"), "// ok\n");
     git(["add", "."]);
     git(["commit", "-m", "init"]);
+    git(["commit", "--allow-empty", "-m", "unchanged base"]);
     git(["checkout", "-b", "feat"]);
 
     const cleanEnv = { ...process.env };
     delete cleanEnv.GATE_FORCE_ALL;
+    delete cleanEnv.GATE_BASE_REF;
 
     // 只改无关文档 → SKIP (exit 1)
     fs.writeFileSync(path.join(dir, "README.md"), "doc change\n");
@@ -67,6 +74,11 @@ test("真实临时 git 仓库：仅改工作区单个读入文件触发（exit 0
     const run = spawnSync("node", [SCRIPT, "should-run", "perf-fixture-tests"], { cwd: dir, encoding: "utf8", env: cleanEnv });
     assert.equal(run.status, 0, run.stdout + run.stderr);
     assert.match(run.stdout, /^RUN /);
+    git(["restore", "."]);
+    git(["mv", "scripts/perf/memory.mjs", "moved.mjs"]);
+    git(["commit", "-m", "move input out"]);
+    const moved = spawnSync("node", [SCRIPT, "should-run", "perf-fixture-tests"], { cwd: dir, encoding: "utf8", env: cleanEnv });
+    assert.equal(moved.status, 0, moved.stdout + moved.stderr);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

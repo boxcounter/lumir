@@ -18,9 +18,7 @@ import path from "node:path";
 import { readLoadWait } from "./lib/load-wait.mjs";
 import { repoRoot, resultsDir, sleep } from "./lib/stats.mjs";
 
-// 负载常量复用 scripts/gate.sh 的 IME settle 复核那一组：唯一真源是 scripts/perf/load-wait.env，
-// gate.sh source 它，这里经 lib/load-wait.mjs 读它。单跑本脚本（不经 gate.sh）读的是同一个文件，
-// 不靠环境变量，也没有内置缺省值；文件缺失或读不懂即抛错退出。
+// 两项浏览器预算共用一次负载等待，串行执行。
 const { LOAD_AVG_THRESHOLD, LOAD_SAMPLE_INTERVAL_SECONDS, LOAD_WAIT_MAX_SECONDS } = readLoadWait();
 const METRIC = "dense-list-100k-callbacks";
 
