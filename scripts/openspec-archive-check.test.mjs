@@ -488,6 +488,20 @@ test('不同编辑新增的段落不抵消删除，连同上下文删除也拒�
   }
 });
 
+test('相邻补丁分别跨同一原段两端，单独合法但不能组合删除整段', () => {
+  const base = '## Requirements\n\n### Requirement: Guard\n\nA\n\nSystem MUST NOT remove this guard.\n\n#### Scenario: Base\n\n- Keep it.\n';
+  const edit = (before, after) => ({ requirement: 'Guard', before, after });
+  const left = edit('A\n\nSystem MUST NOT', 'A\n\nAn unrelated sentence.\n\n');
+  const right = edit(' remove this guard.\n\n#### Scenario: Base', '\n\n#### Scenario: Base');
+  assert.match(expandPatch(base, [left]), /remove this guard/);
+  assert.match(expandPatch(base, [right]), /System MUST NOT/);
+  for (const pair of [[left, right], [right, left]]) {
+    assert.throws(() => expandPatch(base, pair), /跨段重叠/);
+  }
+  const separate = [edit('System', 'Service'), edit('guard.', 'rule.')];
+  assert.match(expandPatch(base, separate), /Service MUST NOT remove this rule/);
+});
+
 test('删除声明不许混入补丁或完整增量正文', t => {
   const marker = '> 归档对账声明：删除「第一段：系统 SHALL 做甲。」';
   assert.throws(() => expandPatch(LIVING, [{ requirement: '演示条', before: '做甲', after: marker }]), /声明/);

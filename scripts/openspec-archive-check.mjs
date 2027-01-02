@@ -393,6 +393,17 @@ export function expandPatch(living, edits) {
   for (const [name, { body, spans }] of grouped) {
     let text = body;
     let limit = body.length;
+    // 字节不重叠仍可从两端吃掉同一段。只要有跨段编辑，所触原段须独占；
+    // 单段内多处独立改字仍允许。按原文偏移定位，重复段不按内容合并。
+    let cursor = 0;
+    for (const paragraph of paragraphs(['', ...body.split('\n')])) {
+      const from = body.indexOf(paragraph, cursor);
+      cursor = from + paragraph.length;
+      const touching = spans.filter(s => s.start < cursor && s.end > from);
+      if (touching.length > 1 && touching.some(s => s.start < from || s.end > cursor)) {
+        throw new Error(`补丁跨段重叠：${name}`);
+      }
+    }
     for (const { start, end, after } of spans.sort((a, b) => b.start - a.start)) {
       if (end > limit) throw new Error(`补丁重叠：${name}`);
       text = text.slice(0, start) + after + text.slice(end);
