@@ -49,7 +49,7 @@
 | [0014](0014-ci-slimming.md) | 远端 CI 瘦身——只留便宜且确定的检查，visual 整库断言与 perf 判红归本地 | superseded by ADR-0017 |
 | [0015](0015-cron-task-delegation.md) | cron 从「到点提醒」转为「任务委托」——任务可见、按需执行、可跨 vault 后台运行 | accepted |
 | [0016](0016-script-executor-approval-dec22.md) | 无人值守脚本执行——按能力清单授权、运行期不再逐次送审 | accepted |
-| [0017](0017-ci-observation.md) | 远端 CI——保留观察责任，把等待从收尾口径里分离出来（取代 0014） | accepted |
+| [0017](0017-ci-observation.md) | 远端 CI——保留观察责任，把等待从收尾口径里分离出来（取代 0014） | accepted（性能测量触发时机由 0020 取代） |
 | [0018](0018-document-operation-ownership.md) | 文档操作必须能识别其发起对象 | accepted |
 | [0019](0019-resident-memory-footprint-contract.md) | 常驻内存合同改为 phys_footprint 合计 <150MB（取代 0002 §6 常驻内存一项） | accepted |
 | [0020](0020-infra-health-principles.md) | 基建健康原则——关口按退回代价设，规则先进机器，每样东西都要能证明自己还在起作用 | accepted |
