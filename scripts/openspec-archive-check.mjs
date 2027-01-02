@@ -282,6 +282,9 @@ export function checkDelta(deltaText, livingText) {
     }
   }
   for (const block of parseSpec(deltaText)) {
+    if (block.lines.some(line => line.includes(DECLARATION_MARK))) {
+      problems.push({ kind: 'inline-declaration', name: block.name, text: '归档对账声明不得写入需求正文' });
+    }
     if (block.section === 'ADDED') {
       if (livingByName.has(block.name)) {
         if (vacated.has(block.name)) {
@@ -376,6 +379,12 @@ export function expandPatch(living, edits) {
     const body = matches[0].lines.slice(1).join('\n');
     const start = body.indexOf(before);
     if (start < 0 || start !== body.lastIndexOf(before)) throw new Error(`原文缺失或不唯一：${requirement}`);
+    // 分开检查每个编辑，不能用另一处新增的段落抵消此处的删除。
+    const single = body.slice(0, start) + after + body.slice(start + before.length);
+    const revised = paragraphs(['', ...single.split('\n')]);
+    if (!after.trim() || silentDrops(paragraphs(matches[0].lines), revised).silent.length) {
+      throw new Error(`补丁对账失败：禁止删段，请改用完整增量并声明：${requirement}`);
+    }
     if (!grouped.has(requirement)) grouped.set(requirement, { body, spans: [] });
     grouped.get(requirement).spans.push({ start, end: start + before.length, after });
   }
@@ -388,6 +397,7 @@ export function expandPatch(living, edits) {
       text = text.slice(0, start) + after + text.slice(end);
       limit = start;
     }
+    if (text.includes(DECLARATION_MARK)) throw new Error(`补丁不得写入归档对账声明：${name}`);
     if (/^#{2,3}\s/m.test(text)) throw new Error(`补丁越界：${name}`);
     result.push(`### Requirement: ${name}\n${text.trimEnd()}`);
   }
@@ -397,15 +407,61 @@ export function expandPatch(living, edits) {
 const generated = '<!-- generated from patch.json -->\n';
 const optional = file => fs.existsSync(file) ? readFile(file) : '';
 const added = /^\s*##\s+ADDED\s+Requirements\b/im;
+const lightFlow = /^Flow:\s*light\s*$/im;
+const skipsSpecs = /^skip_specs:[ \t]*true[ \t]*(?:#.*)?$/m;
 
+function validateDelta(text, light) {
+  const blocks = parseSpec(text);
+  if (blocks.some(b => b.lines.some(line => line.includes(DECLARATION_MARK)))) {
+    throw new Error('归档对账声明只能写在首个增量节之前，不可写入需求正文');
+  }
+  if (!light) return;
+  const sections = text.match(/^\s*##[ \t]+.*$/gm) ?? [];
+  if (sections.length !== 1 || !/^##\s+MODIFIED\s+Requirements$/i.test(sections[0].trim()) ||
+      !blocks.length || blocks.some(b => b.section !== 'MODIFIED' || !paragraphs(b.lines).length)) {
+    throw new Error('轻流程只允许非空的已有条款 MODIFIED，不得 ADDED / REMOVED / RENAMED');
+  }
+}
+
+// 根据归档前正文和 delta 推导允许的需求集，不要求 Purpose 来自 delta。
+function auditRequirements(before, delta, after, problems) {
+  // CLI 会折叠重复空行；保留每段内的字节、顺序和重复次数。
+  const values = text => new Map(parseSpec(text).map(b => [b.name, paragraphs(b.lines)]));
+  const expected = values(before);
+  for (const { from, to } of parseRenames(delta)) {
+    expected.set(to, expected.get(from));
+    expected.delete(from);
+  }
+  for (const b of parseSpec(delta)) {
+    if (b.section === 'REMOVED') expected.delete(b.name);
+    if (b.section === 'ADDED' || b.section === 'MODIFIED') expected.set(b.name, paragraphs(b.lines));
+  }
+  const actual = values(after);
+  if (actual.size !== parseSpec(after).length) throw new Error('归档后需求重名');
+  for (const name of new Set([...expected.keys(), ...actual.keys()])) {
+    const wanted = expected.get(name);
+    const found = actual.get(name);
+    if (!wanted || !found) throw new Error(`归档后需求集与增量不符：${name}`);
+    // 允许原有丢段审计核准的人工补回，不能由无关追加替代。
+    const restored = problems.filter(p => p.name === name && p.kind === 'silent-drop').map(p => p.paragraph);
+    let index = 0;
+    for (const paragraph of found) {
+      if (paragraph === wanted[index]) { index++; continue; }
+      const pos = restored.indexOf(normalize(paragraph));
+      if (pos < 0) throw new Error(`归档后需求与增量不符：${name}`);
+      restored.splice(pos, 1);
+    }
+    if (index !== wanted.length) throw new Error(`归档后需求与增量不符：${name}`);
+  }
+}
 
 // 先生成全部候选再写；审计和归档只读核对，基线漂移须重新展开并评审。
 export function prepareChange(root, id, expand = false) {
   if (!id || path.basename(id) !== id || ['.', '..', 'archive'].includes(id)) throw new Error('非法 change id');
   const dir = path.join(root, 'openspec/changes', id);
   const proposal = readFile(path.join(dir, 'proposal.md'));
-  const light = /^Flow:\s*light\s*$/im.test(proposal);
-  const skip = /^skip_specs:[ \t]*true[ \t]*(?:#.*)?$/m.test(optional(path.join(dir, '.openspec.yaml')));
+  const light = lightFlow.test(proposal);
+  const skip = skipsSpecs.test(optional(path.join(dir, '.openspec.yaml')));
   if ((light || skip) && added.test(proposal)) throw new Error('轻流程或免增量 proposal 不得有 ADDED Requirements');
   const specs = path.join(dir, 'specs');
   const files = fs.existsSync(specs) ? fs.readdirSync(specs, { recursive: true }).filter(f => !fs.statSync(path.join(specs, f)).isDirectory()) : [];
@@ -424,7 +480,7 @@ export function prepareChange(root, id, expand = false) {
       text = generated + expandPatch(living, JSON.parse(readFile(patch)));
       if (!expand && text !== original) throw new Error(`${cap}: 请先执行 node scripts/openspec-archive.mjs --expand ${id} 并复核`);
     } else if (original.startsWith(generated)) throw new Error(`${cap}: 缺 patch.json`);
-    if (light && added.test(text)) throw new Error(`${cap}: 轻流程不得有 ADDED Requirements`);
+    validateDelta(text, light);
     const result = checkDelta(text, living);
     if (result.problems.length) {
       reportProblems(result.problems, path.relative(root, delta));
@@ -526,11 +582,27 @@ function archivedMode(arg, showRewrites) {
     return 1;
   }
   // 以归档提交为准，不能因当前工作树删除 delta 就误报无需对账。
-  const files = git(['ls-tree', '-r', '--name-only', '-z', commit, '--', `${dirRel}/specs/`]).split('\0');
+  const tree = new Set(git(['ls-tree', '-r', '--name-only', '-z', commit, '--', dirRel]).split('\0'));
+  const snapshot = file => tree.has(file) ? git(['show', `${commit}:${file}`]) : '';
+  const proposal = snapshot(`${dirRel}/proposal.md`);
+  const tasks = snapshot(`${dirRel}/tasks.md`);
+  const skip = skipsSpecs.test(snapshot(`${dirRel}/.openspec.yaml`));
+  const light = lightFlow.test(proposal);
+  if ((light || skip) && added.test(proposal)) throw new Error('轻流程或免增量 proposal 不得有 ADDED Requirements');
+  const files = [...tree].filter(file => file.startsWith(`${dirRel}/specs/`));
   const deltas = files.filter(file => file.endsWith('/spec.md'));
-  if (!deltas.length) {
-    console.log(`openspec-archive-check: PASS（${dirRel} 没有 specs/ 增量，无需对账）`);
-    console.log(nodeRecord(optional(path.join(dir, 'tasks.md')), commit, true));
+  for (const file of files.filter(f => f.endsWith('/patch.json'))) {
+    if (!tree.has(`${path.dirname(file)}/spec.md`)) throw new Error(`${file} 缺少生成的 spec.md`);
+  }
+  if (skip && files.length) throw new Error('skip_specs: true 不得携带增量');
+  if (!skip && !deltas.length) throw new Error('归档无增量且未声明 skip_specs: true');
+  const changed = git(['diff', '--no-renames', '--name-only', '-z', `${commit}^`, commit, '--', 'openspec/specs/']);
+  for (const file of changed.split('\0').filter(f => f.endsWith('/spec.md'))) {
+    if (!tree.has(`${dirRel}/${file.slice('openspec/'.length)}`)) throw new Error(`归档混入未声明的规格变更：${file}`);
+  }
+  if (skip) {
+    console.log(`openspec-archive-check: PASS（${dirRel} 声明免增量）`);
+    console.log(nodeRecord(tasks, commit, true));
     return 0;
   }
   let failures = 0;
@@ -553,7 +625,14 @@ function archivedMode(arg, showRewrites) {
       continue;
     }
     const deltaText = git(['show', `${commit}:${file}`]);
+    validateDelta(deltaText, light);
+    const patch = `${path.dirname(file)}/patch.json`;
+    if (tree.has(patch)) {
+      const expanded = generated + expandPatch(before, JSON.parse(snapshot(patch)));
+      if (deltaText !== expanded) throw new Error(`${file} 与提交中的补丁展开不一致`);
+    } else if (deltaText.startsWith(generated)) throw new Error(`${file} 缺少 patch.json`);
     const result = checkDelta(deltaText, before);
+    auditRequirements(before, deltaText, after, result.problems);
     checked += result.checked;
     compared += result.compared;
     if (showRewrites) {
@@ -600,7 +679,7 @@ function archivedMode(arg, showRewrites) {
       }
     }
   }
-  console.log(nodeRecord(optional(path.join(dir, 'tasks.md')), commit, failures === 0));
+  console.log(nodeRecord(tasks, commit, failures === 0));
   if (failures) {
     console.log(`openspec-archive-check: FAIL（${failures} 处 / ${dirRel}，${checked} 条 MODIFIED，对比 ${compared} 段）`);
     return 1;

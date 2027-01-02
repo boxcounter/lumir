@@ -64,11 +64,11 @@ node scripts/openspec-archive.mjs <id>（并入 living spec + 修链 + 重生 lu
 | 档位 | 适用范围 | 必填制品 |
 |---|---|---|
 | **全流程** | 新行为、产品语义变更、多模块结构调整 | `proposal.md`、`tasks.md`、`specs/<cap>/spec.md`（零行为变更用 `.openspec.yaml` 声明 `skip_specs: true`）；技术复杂或有原型时必填 `design.md` |
-| **轻流程**（小修） | 不改行为边界、现行合同可判且只有一种合理修法的小修；拿不准走全流程 | `proposal.md` 顶格写 `Flow: light`（目标 ≤ 60 行：问题、根因、改法、验证命令与结果）+ `tasks.md`；不写 `design.md`；不改合同用 `.openspec.yaml` 声明 `skip_specs: true`，不带任何增量；需改合同文字也不得有 `ADDED Requirements` |
+| **轻流程**（小修） | 不改行为边界、现行合同可判且只有一种合理修法的小修；拿不准走全流程 | `proposal.md` 顶格写 `Flow: light`（目标 ≤ 60 行：问题、根因、改法、验证命令与结果）+ `tasks.md`；不写 `design.md`；不改合同用 `.openspec.yaml` 声明 `skip_specs: true`，不带任何增量；只可 `MODIFIED` 已有条款 |
 
 - **新功能任务必填项**：`tasks.md` 含「新增 / 更新验收场景」与「AI 入口」（新工具或重跑 `scripts/gen-lumir-skill.mjs`，无关 capability 进 `scripts/lumir-skill-exempt.json` 并写理由）。
 - **改权限 / 闸语义**：`tasks.md` 必含「全量回扫既有验收场景里对该闸的期望」。
-- **MODIFIED 短补丁**：在 `specs/<cap>/patch.json` 写数组，例如 `[ {"requirement":"现行标题", "before":"系统 SHALL 返回旧值。", "after":"系统 SHALL 返回新值。"} ]`。原文可为一句、段或场景（换行用 `\n`），须在同一需求正文内唯一，多处不能重叠。运行 `node scripts/openspec-archive.mjs --expand <id>` 生成完整 `spec.md` **再**严格校验、评审，一并提交两文件。归档前重新计算核对，漂移则重新展开并复核。`openspec@1.12.0` 校验时就要求保留场景，归档时整块替换。
+- **MODIFIED 短补丁**：在 `specs/<cap>/patch.json` 写数组，例如 `[ {"requirement":"现行标题", "before":"系统 SHALL 返回旧值。", "after":"系统 SHALL 返回新值。"} ]`。原文可为一句、段或场景（换行用 `\n`），须在同一需求正文内唯一，不得重叠、删段或夹带对账声明。运行 `node scripts/openspec-archive.mjs --expand <id>` 生成完整 `spec.md` **再**严格校验、评审，一并提交两文件。归档前重算，漂移须再展开复核。`openspec@1.12.0` 校验时就要求保留场景，归档时整块替换。
 - 同一 capability 涉及混合操作、场景改名或有意删段时直接写完整增量，不混用补丁。确属删除的段落须在 delta 首个 `## ` 前写 `> 归档对账声明：删除「<8字以上原样片段>」`。活跃期不得提前改写 living spec（除非编排方显式授权）。
 - **换场景名**：`openspec@1.12.0` 不许 MODIFIED 删 / 改场景名；需用 `RENAMED` 腾临时名 → `REMOVED` 临时名 → `ADDED` 原名整条新文本。
 - **断言现状**：断言「现状是什么」时必须读整条 requirement 并 `rg` 最新相关 change；改设定后同步清扫旧表述与旧注释。
