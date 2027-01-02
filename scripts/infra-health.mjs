@@ -1,4 +1,5 @@
 // EXIT: 2027-02-02 | 等根因：起效记录不可见；删除判据：同等证据已由常用入口提供时删本汇总，试行期满复核。
+import { existsSync as entryExists, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, lstatSync } from "node:fs";
 import { join } from "node:path";
@@ -194,4 +195,4 @@ function main(args) {
   catch (error) { console.log("INFO 保留期或目录缺证", error.code); }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (process.argv[1] && entryExists(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main(process.argv.slice(2));

@@ -42,6 +42,7 @@
 // ubuntu runner 自带 node；同目录 openspec-links.sh 是纯 bash 的同类判据）。
 // 定向验证：
 //   node --test scripts/openspec-archive-check.test.mjs
+import { existsSync as entryExists, realpathSync } from "node:fs";
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -713,7 +714,7 @@ function main(argv) {
   return gateMode(change);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && entryExists(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     process.exitCode = main(process.argv);
   } catch (err) {

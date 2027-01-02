@@ -1,3 +1,4 @@
+import { existsSync as entryExists, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { closeSync, constants as fs, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -55,7 +56,7 @@ export function appendHistory(row, cwd) {
 }
 
 // gate.sh 持有开跑时的提交；写入异常只返回非零，由调用方报 INFO，不改门禁结论。
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && entryExists(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [tier, item, result, secs, commit, reused] = process.argv.slice(2);
   try {
     if (!["quick", "visual", "all"].includes(tier) || !/^[a-z][a-z0-9-]*$/.test(item)

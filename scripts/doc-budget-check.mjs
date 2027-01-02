@@ -1,5 +1,6 @@
 // node scripts/doc-budget-check.mjs [--strict | --handoff]，仓库根执行。
 // EXIT: 2027-02-02 | 等根因：入口膨胀与规则漂移；删除判据：等效检查接管后删除，试行期满核对误报再决定是否收紧。
+import { existsSync as entryExists, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -98,7 +99,7 @@ export function reminders() {
   return info;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && entryExists(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   if (process.argv.includes("--handoff")) {
     try {
       const { ok, detail } = measure(read("HANDOFF.md"), [8192, 240, 40]);

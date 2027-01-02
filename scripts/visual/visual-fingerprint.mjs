@@ -28,6 +28,7 @@
 //                      失败时错误进 stderr、退出码 1（gate.sh 据此区分「不干净」与「算不出」）
 //   lookup <指纹>       命中则打印该行（提交 / 时间 / 日志），退出码 0；未命中退出码 1
 //   record <指纹> <日志> 追加一行
+import { existsSync as entryExists, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -235,4 +236,4 @@ function main([cmd, ...args]) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
+if (process.argv[1] && entryExists(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));

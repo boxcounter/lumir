@@ -2,6 +2,7 @@
 // scripts/gate-select.mjs — 按读入文件决定 quick 档工具自测是否执行（ADR 0020 / 行动清单 1.1）。
 // 触发面以测试源码实际读入的文件与目录为准；改到任一读入文件即触发，未命中则 SKIP。
 // GATE_FORCE_ALL=1 或非 quick 档由调用方跳过本判定、一律全跑。
+import { existsSync as entryExists, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -124,4 +125,4 @@ function main([cmd, gateName]) {
   return 1;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
+if (process.argv[1] && entryExists(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));

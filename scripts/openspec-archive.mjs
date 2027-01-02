@@ -32,6 +32,7 @@
 // 用法：node scripts/openspec-archive.mjs <change-id> [传给 openspec archive 的额外参数…]
 // 依赖：node 内置模块 + bash，不引入第三方包（与 openspec-archive-check.mjs 同口径）。
 // 判据的区分度测试：node --test scripts/openspec-archive.test.mjs（已接入 scripts/docs-check.sh）。
+import { existsSync as entryExists, realpathSync } from "node:fs";
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -354,7 +355,7 @@ export function main(argv) {
   return runArchive({ changeId: args[0], extra: args.slice(1), root: ROOT }).code;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && entryExists(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     process.exitCode = main(process.argv);
   } catch (err) {
