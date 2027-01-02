@@ -6,6 +6,7 @@
 - [x] 1.2 端点本体 `tests/visual/perf/dense-list-callbacks.spec.ts`：判据逐字沿用视觉档时期（100k 项、3 轮、16ms 回调 p95 < 60ms、每轮样本 > 190、末端 `100000.[x]`、文档逐字一致）；先落盘再判预算
 - [x] 1.3 专用配置 `tests/visual/playwright.perf.config.ts`（testDir ./perf、workers 1、retries 0）；`tests/visual/tsconfig.json` include 新文件
 - [x] 1.4 入口 `scripts/perf/dense-list.mjs`：等负载（< 3.0，最长 20 分钟，等不到照样跑）、端口检查、删旧结果、串行调 Playwright
+- [x] 1.6 负载等待常量单一真源（评审 r1 P2-1）：`scripts/perf/load-wait.env` 唯一定义三值，gate.sh `source` 它、dense-list.mjs 经 `scripts/perf/lib/load-wait.mjs` 读它（单跑也读同一文件，无内置缺省值）；`scripts/perf/load-wait.test.mjs` 断言两边同值，经 `check-thresholds.test.mjs` 导入随 `perf-fixture-tests` 执行；spec 第 6 节「同值」改「复用」
 - [x] 1.5 `scripts/gate.sh all` 接入 `perf-dense-list`（vite-build 成功才跑，排在其余测量之后）
 
 ## 2. 视觉档清理
@@ -24,5 +25,8 @@
 - [x] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 3.2 新端点单跑（`node scripts/perf/dense-list.mjs`）PASS：p95 13.00ms（n=1955，每轮 731/660/564），负载 20 分钟没降到 3 以下、开跑时 12.97/11.64/9.23，读数与日志在主仓 `.local/missions/jan01/perf-100k/run1{,.log}`
 - [x] 3.3 反向必红：预算改成 1ms 判红（`p95 11.20ms 超出预算 1ms`，exit 1，结果文件照常写出，`.local/missions/jan01/perf-100k/mut-1ms{,.log}`）；恢复 60ms 后即 3.2 的判绿
-- [x] 3.4 `scripts/gate.sh visual` 整档全绿：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（HEAD `145c3f66`；parallel 2574 passed / 5 skipped，serial 1240 passed / 18 skipped；日志 `.local/missions/jan01/perf-100k/gate-visual.log` 与 `gate-visual-regression.log`）
+- [x] 3.4 `scripts/gate.sh visual` 整档全绿：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（HEAD `145c3f66`（rebase 到 master `0db3d881` 后对应 `84d64d8e`：补丁只差 backlog 上下文，视觉输入不变，评审 r1 以 range-diff 核过）；parallel 2574 passed / 5 skipped，serial 1240 passed / 18 skipped；日志 `.local/missions/jan01/perf-100k/gate-visual.log` 与 `gate-visual-regression.log`）
 - [x] 3.5 节点 2 记录按 `proposal.md` 五态表填写
+- [ ] 3.6 `scripts/gate.sh all`：lead 归档前在 tip 上补跑 gate all，读数回填（作者不跑，评审 r1 P3-1）
+- [x] 3.7 评审 r1 修复的读数（基于 `b473a0ea` + 修复，修复提交之前跑）：`node --test scripts/perf/load-wait.test.mjs` 7/7 pass；反向必红逐边变异真文件——gate.sh 在 source 后另写 `LOAD_AVG_THRESHOLD=4.0` ⇒ exit 1，dense-list.mjs 把 `LOAD_WAIT_MAX_SECONDS` 改自带 600 ⇒ exit 1，恢复后 exit 0（`.local/missions/jan01/perf-100k/load-wait-mutation.log`）；perf 夹具命令 85/85 pass、exit 0（`r1-fix-perf-fixture.log`）；`openspec-archive-check: PASS`、`docs-check: PASS`（`r1-fix-checks.log`）
+- [x] 3.8 评审 r1 修复后新端点单跑（端口 4373）：PASS，p95 11.20ms / median 6.30 / max 29.60（n=1694，每轮 569/557/568），等负载 165s 后开跑，负载 2.98/5.22/4.93，exit 0（`.local/missions/jan01/perf-100k/run2{,.log}`）

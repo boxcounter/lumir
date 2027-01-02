@@ -101,9 +101,10 @@ skip_gate() {
 # 多 agent 并行时负载整夜 > 阈值，旧口径「等不到负载就判红」让复核一次都没起作用）。每次复核前后
 # 的 1/5/15 分钟负载写进该次重跑日志（`<visual-regression 日志>.retry.<i>` 首尾行）与 GATE 输出的
 # INFO 行，事后凭负载判断读数是否可信。名单仍只含 editing-oracle.spec.ts 里「正文 IME 大文档…」那一条（声明行按标题现算）；负载达标路径不变。
-LOAD_AVG_THRESHOLD=3.0
-LOAD_SAMPLE_INTERVAL_SECONDS=15
-LOAD_WAIT_MAX_SECONDS=1200
+# 三个常量的唯一真源是 scripts/perf/load-wait.env（perf 档的 perf-dense-list 经 scripts/perf/dense-list.mjs
+# 读同一文件）：这里只 source，不另写数值；scripts/perf/load-wait.test.mjs 断言两边同值。
+# shellcheck source=perf/load-wait.env
+. scripts/perf/load-wait.env || { echo "错误：读不到 scripts/perf/load-wait.env（负载等待常量）" >&2; exit 2; }
 
 # 1 分钟 load avg：`sysctl -n vm.loadavg` 输出 `{ 1min 5min 15min }`，第 2 个字段即 1 分钟值。
 load_1m() {
@@ -354,6 +355,8 @@ run_gate visual-fingerprint-tests node --test scripts/visual/visual-fingerprint.
 #   - keypress-startup.test.mjs：keypress-to-paint 的注入起点门禁时序（readyState complete 但产品
 #     未挂载时不得开始采样）；
 #   - isolation.test.mjs：memory/cold-start 默认启动的黑盒 HOME/XDG/vault 隔离，含旧实现反例。
+#   （check-thresholds.test.mjs 另导入 keypress-fast-mode.test.mjs 与 load-wait.test.mjs：后者断言本文件
+#    与 scripts/perf/dense-list.mjs 的负载等待常量同取 scripts/perf/load-wait.env。）
 # 这些坏掉都只能在读数上伪装成产品回归，因此都不该等下一次 perf run 才暴露。
 # node:test 零依赖，放 quick；任一文件失败即整条 gate 红。
 run_gate perf-fixture-tests node --test scripts/perf/memory.test.mjs scripts/perf/check-thresholds.test.mjs scripts/perf/update-baseline.test.mjs scripts/perf/keypress-startup.test.mjs scripts/perf/isolation.test.mjs

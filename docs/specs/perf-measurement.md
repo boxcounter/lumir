@@ -79,6 +79,9 @@
 | `tests/perf/fixtures/memory-contamination-cases.json` | 常驻内存污染判定夹具：11 次 CI 异常形态 + 正常 2/3 helper + 窗口内新增/退出/换人 |
 | `tests/perf/thresholds.json` | 阈值、门禁模式、相对回归参数与 enforce 开关 |
 | `scripts/perf/dense-list.mjs` | 100k 密集有序列表回调预算的入口（§6）：等负载、端口检查、单 worker 串行调 Playwright |
+| `scripts/perf/load-wait.env` | 负载等待常量的唯一真源（阈值 / 采样间隔 / 最长等待），gate.sh 的 IME settle 复核与 §6 共用 |
+| `scripts/perf/lib/load-wait.mjs` | 读 `load-wait.env`（读不懂即抛错，不回退默认值） |
+| `scripts/perf/load-wait.test.mjs` | 两边取值同一的判据与反向必红（经 `check-thresholds.test.mjs` 导入，随 `perf-fixture-tests` 执行） |
 | `tests/visual/perf/dense-list-callbacks.spec.ts` | §6 的端点本体（采样、落盘、预算与三条正确性判定） |
 | `tests/visual/playwright.perf.config.ts` | §6 专用 Playwright 配置（`testDir: ./perf`，与视觉档配置分开） |
 | `.local/perf/`（CI artifact） | 四项指标 JSON + 原始样本 + `gate-status.json`（逐指标判据）+ `resident-memory-contaminated.json` / `resident-memory-unmeasurable.json`（连续污染 / 连续不可测时的诊断件，`gateEligible: false`） |
@@ -261,7 +264,7 @@
 
 ### 工具链
 
-- `scripts/perf/dense-list.mjs`：前提是 `dist/` 已是本次构建（gate all 在 `vite-build` 之后调用）。先等 1 分钟负载 < 3.0（每 15s 采样，最长 20 分钟；常量与 `scripts/gate.sh` 的 IME settle 复核同值）。等不到照样测量，并打 `::warning::`。跑前跑后的 1/5/15 分钟负载打进日志，并写进结果 meta。端口（`LUMIR_PERF_PORT`，缺省 4373）被占即拒跑，不复用来历不明的服务。随后用 `tests/visual/playwright.perf.config.ts`（workers 1、retries 0、单用例上限 300s 只防挂死）跑 `tests/visual/perf/dense-list-callbacks.spec.ts`，退出码即判定。
+- `scripts/perf/dense-list.mjs`：前提是 `dist/` 已是本次构建（gate all 在 `vite-build` 之后调用）。先等 1 分钟负载 < 3.0（每 15s 采样，最长 20 分钟）。这三个常量复用 `scripts/gate.sh` 的 IME settle 复核那一组：唯一真源是 `scripts/perf/load-wait.env`，gate.sh `source` 它，本脚本经 `scripts/perf/lib/load-wait.mjs` 读它；单跑本脚本读的也是同一文件，没有内置缺省值，文件缺失或读不懂即拒跑。`scripts/perf/load-wait.test.mjs` 断言两边同值，改一边即红。等不到照样测量，并打 `::warning::`。跑前跑后的 1/5/15 分钟负载打进日志，并写进结果 meta。端口（`LUMIR_PERF_PORT`，缺省 4373）被占即拒跑，不复用来历不明的服务。随后用 `tests/visual/playwright.perf.config.ts`（workers 1、retries 0、单用例上限 300s 只防挂死）跑 `tests/visual/perf/dense-list-callbacks.spec.ts`，退出码即判定。
 - 浏览器用 Playwright 默认 launcher（Chromium 隔离口径见 [tests/visual/README.md](../../tests/visual/README.md)）。
 - 端点先落盘 `.local/perf/dense-list-100k-callbacks.json`（总约定 schema，`contract` 记 60），再判预算：超预算那次的读数同样留档。脚本开跑前删除上一次的结果文件，陈旧读数不能冒充本次。
 

@@ -36,8 +36,8 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支，未合并） | 分支 `chore/move-100k-list-to-perf-jan01`：实现 `145c3f66`，记录补写为其后一个提交 |
+| implemented | 是（分支，未合并） | 分支 `chore/move-100k-list-to-perf-jan01`：实现 `145c3f66`（rebase 到 master `0db3d881` 后对应 `84d64d8e`：补丁只差 backlog 上下文，视觉输入不变，评审 r1 以 range-diff 核过），记录 `b473a0ea`；评审 r1 的 P2-1 / P3 修复为其后的新提交 |
 | released | 不适用 | 本批不打包；本 change 不改产品代码 |
-| machine PASS | 是（分支） | `scripts/gate.sh visual` @ `145c3f66`：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（主仓 `.local/missions/jan01/perf-100k/gate-visual.log`）。新端点单跑 PASS：p95 13.00ms / n=1955，负载 12.97/11.64/9.23（等 20 分钟未降到 3，照样测量；`run1.log`）。反向必红：预算 1ms 判红、exit 1（`mut-1ms.log`）。`gate.sh all` 整档未跑：release 构建与冷启动 / 内存测量不在本任务范围，新项已单跑；合并树的 all 档由编排方决定 |
+| machine PASS | 是（分支） | `scripts/gate.sh visual` @ `145c3f66`（rebase 到 master `0db3d881` 后对应 `84d64d8e`：补丁只差 backlog 上下文，视觉输入不变，评审 r1 以 range-diff 核过）：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（主仓 `.local/missions/jan01/perf-100k/gate-visual.log`）。新端点单跑 PASS：p95 13.00ms / n=1955，负载 12.97/11.64/9.23（等 20 分钟未降到 3，照样测量；`run1.log`）。反向必红：预算 1ms 判红、exit 1（`mut-1ms.log`）。`gate.sh all` 整档未由作者跑：lead 归档前在 tip 上补跑 gate all，读数回填。评审 r1 修复后的读数见 tasks 3.6–3.8 |
 | native PASS | 不适用 | 不改产品行为，无真机项 |
 | archived | 否：待归档 | — |
