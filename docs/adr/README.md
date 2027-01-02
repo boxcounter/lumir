@@ -52,3 +52,4 @@
 | [0017](0017-ci-observation.md) | 远端 CI——保留观察责任，把等待从收尾口径里分离出来（取代 0014） | accepted |
 | [0018](0018-document-operation-ownership.md) | 文档操作必须能识别其发起对象 | accepted |
 | [0019](0019-resident-memory-footprint-contract.md) | 常驻内存合同改为 phys_footprint 合计 <150MB（取代 0002 §6 常驻内存一项） | accepted |
+| [0020](0020-infra-health-principles.md) | 基建健康原则——关口按退回代价设，规则先进机器，每样东西都要能证明自己还在起作用 | accepted |

@@ -30,7 +30,7 @@
 ## 二、UI / 设计长期口径
 
 - **S15 / S16 · 键位面板维持 680px 三列**（Alex 2026-09-25 裁，M220 登记）：有意偏离定稿的 440px 两列——命令列对排查自定义 `keys` 配置有实际用途。复核：键位面板重做时。
-- **UX 动荡期整页基线纪律**（Alex 2026-10-03，M311）：UX 改动期内整页像素基线不在每个批次中途重刷，攒到 UX 批次末尾一次性 `--update-snapshots=all` + Alex 过目一次；元素级断言与 CI 结构层照常逐批守。纯基线增量 commit（零代码）的复审轮由 tower 亲自做机械核验后落 verdict。复核：UX 批次收尾。
+- **视觉基线更新口径**（已由 [ADR 0020](../adr/0020-infra-health-principles.md) 取代）：实现后的基线变化不再事前送 Alex 过目，改为 agent 核对后直接更新并按批告知；大 UX 改动在实现前以可交互原型裁决意图。
 
 ## 三、环境观察
 
@@ -53,6 +53,6 @@
 
 ## 五、流程与工具链长期口径
 
-- **agent 侧流程与工具链 harness 无关**（Alex 2026-12-06 采纳，change `harness-agnostic-docs-dec06`）：仓库 agent 侧流程与工具链的主干（判定、断言、契约）不依赖某一个 harness 特有的能力；harness 特有能力隔离在适配层（实现手段不限），harness 专有细节落在 `docs/process/harness/<name>.md` 附录里，主干只留中性口径与指针。硬规则正文见 `AGENTS.md` 的「harness 无关」条。复核：新增 harness 接入时需要改主干、或新增 / 修订的主干文档再次出现 harness 专有名词时。另：真机验收套件的驱动层解耦（当前仓内驱动实现只对接一个 harness 的 computer use 能力）是独立 change，本条不覆盖它。
+- **agent 侧流程与工具链 harness 无关**（Alex 2026-12-06 采纳）：口径本体在 [AGENTS.md](../../AGENTS.md)「跨任务约定」节，本处不复述。
 - **DSH 下窗口拖拽类断言按「环境受限」记为 INVALID**（Alex 2026-12-07 裁「可以。」）：本机当前环境下套件的合成鼠标拖拽不触发原生窗口拖拽（不连任何 DSH 驱动同样复现；Safari 对照读数未落盘、产品侧未排除；根因未定，见 `openspec/changes/archive/2026-12-07-fix-dsh-driver-drag-fidelity-dec07/design.md`）。该类断言的失败在 DSH 下 SHALL 记为 INVALID（环境无效）而非 FAIL。**已落地**（change `classify-window-drag-env-invalid-dec07`，已归档 `openspec/changes/archive/2026-12-07-classify-window-drag-env-invalid-dec07/`：判定层在运行内做同窗控制拖拽——控制点也没动 ⇒ INVALID、控制点动了 ⇒ FAIL；该机制本身与 harness 无关）。复核：窗口拖拽在本环境恢复可用（根因定位并修掉），或注入通道换实现后本条口径作废。
 

@@ -10,7 +10,7 @@ Lumir 正式版本的版本口径与打包、交付步骤。口径来自 Alex �
 
 **两条职责边界**：
 
-- **功能验收**（打包之前，在功能批里完成）：`bash scripts/gate.sh quick` 全绿；动过视觉相关代码（`src/style.css`、`src/preview/**`、`tests/visual/scenes/**`）的批次按 AGENTS.md「视觉门禁分层」跑 `bash scripts/gate.sh visual`；真机行为项按验收套件（`node scripts/acceptance/run.mjs`）与批次性质执行。这些判据回答「功能对不对 / 有没有回归」，证据留在功能批自己的目录与 CI 记录里。
+- **功能验收**（打包之前，在功能批里完成）：`bash scripts/gate.sh quick` 全绿；动过视觉相关代码（`src/style.css`、`src/preview/**`、`tests/visual/scenes/**`）的批次按 [tests/visual/README.md](../../tests/visual/README.md) 跑 `bash scripts/gate.sh visual`；真机行为项按验收套件（`node scripts/acceptance/run.mjs`）与批次性质执行。这些判据回答「功能对不对 / 有没有回归」，证据留在功能批自己的目录与 CI 记录里。
 - **产物校验**（打包环节）：只回答「这份 dmg 是不是由那个已验收 commit 构建的、能不能装、版本与签名对不对」。判据固定为——版本闸（`scripts/pack-release.sh`）、构建成功、签名闸、DMG 完整性（`hdiutil verify`、payload 结构、版本字段、架构）、sha256 记录；步骤见「打包命令与产物」「产物验证」「交付惯例」。
 
 `scripts/pack-release.sh` 的职责面正是后者：版本闸 → `pnpm tauri build` → 签名闸，功能验收从来不在它的职责内。旧文档把 `gate quick` / `gate visual` 写成打包前置，是把两份职责叠在了打包树上，2026-11-03 起从打包前置中删除（门禁本身不变，仍在功能批里跑）。

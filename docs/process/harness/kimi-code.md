@@ -1,4 +1,6 @@
-# Kimi Code 附录（harness 专有操作细节）
+# Kimi Code 附录（已停用・历史留档）
+
+> 状态：Kimi Code 与 tower 已停用（Alex 2027-01-02 确认不再使用）。本文件仅作历史留档，不构成现行主干规则。
 
 术语口径：harness 侧能力 = computer use 能力；套件侧适配层 = 驱动（driver）。
 
@@ -67,3 +69,4 @@ tower 主模型与 K3.1 Pro 子智能体都解析 `k3.1-pro` alias，provider �
 resume 原会话；② 两个 provider 都不可用时改顶层 `default_model = "deepseek/deepseek-flash"`
 （或 `kimi -m deepseek/deepseek-flash` 起新会话）→ resume 原会话 → tower 从 `.tower/comms/` + `HANDOFF.md`
 恢复上下文。
+- **scope `dir/**` 不覆盖同级单文件（picomatch 语义，原 REVIEW #25）**：TowerPlan 写 `foo/**` 时不同步匹配同级 `foo.rs` / `foo.ts`，须显式并列同级单文件。
