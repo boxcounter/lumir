@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 import { checkDelta, parseRenames, parseSpec, taskProgress, prepareChange, expandPatch, nodeRecord, listActiveChanges } from './openspec-archive-check.mjs';
 
@@ -459,4 +459,104 @@ test('真实审计入口无 backlog：全勾列队、未全勾不列、缺任务
   put('../missing/proposal.md', '# 缺任务');
   assert.equal(run().status, 1);
   assert.match(run().stdout, /missing.*tasks\.md/);
+});
+
+const MODIFIED = LIVING.slice(LIVING.indexOf('## Requirements')).replace('## Requirements', '## MODIFIED Requirements').replace('做甲', '做己');
+
+for (const [name, delta] of [
+  ['REMOVED', '## REMOVED Requirements\n### Requirement: 演示条'],
+  ['RENAMED', '## RENAMED Requirements\n- FROM: `### Requirement: 演示条`\n- TO: `### Requirement: 改名`'],
+  ['空文件', ''],
+  ['空节', '## MODIFIED Requirements\n'],
+  ['混合', MODIFIED + '\n## REMOVED Requirements\n- `### Requirement: 另一条`'],
+]) {
+  test(`轻流程拒绝 ${name}，接受现有条款修改`, t => {
+    const { root, put } = fixture(t);
+    put('../../specs/demo/spec.md', LIVING);
+    put('specs/demo/spec.md', delta);
+    assert.throws(() => prepareChange(root, 'demo'), /只允许/);
+    put('specs/demo/spec.md', MODIFIED);
+    assert.equal(prepareChange(root, 'demo').deltas[0].result.checked, 1);
+  });
+}
+
+test('不同编辑新增的段落不抵消删除，连同上下文删除也拒绝', () => {
+  const [a, b, d] = LIVING.split('\n\n').slice(3, 6);
+  const edit = (before, after) => ({ requirement: '演示条', before, after });
+  for (const deletion of [edit(b, ''), edit(b, '   '), edit(`${b}\n\n${d}`, d)]) {
+    assert.throws(() => expandPatch(LIVING, [edit(a, `${a}\n\n无关 C`), deletion]), /删段/);
+  }
+});
+
+test('删除声明不许混入补丁或完整增量正文', t => {
+  const marker = '> 归档对账声明：删除「第一段：系统 SHALL 做甲。」';
+  assert.throws(() => expandPatch(LIVING, [{ requirement: '演示条', before: '做甲', after: marker }]), /声明/);
+  const { root, put } = fixture(t);
+  put('../../specs/demo/spec.md', LIVING);
+  put('specs/demo/spec.md', MODIFIED + marker);
+  assert.ok(checkDelta(MODIFIED + marker, LIVING).problems.some(p => p.kind === 'inline-declaration'));
+  assert.throws(() => prepareChange(root, 'demo'), /声明/);
+});
+
+// 在独立 git 历史里运行真 CLI。提交后改工作树不能改变审计结果。
+function archivedFixture(t, write) {
+  const { root, put } = fixture(t);
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root });
+  const file = path.join(root, 'scripts/openspec-archive-check.mjs');
+  fs.mkdirSync(path.dirname(file));
+  fs.copyFileSync(new URL('./openspec-archive-check.mjs', import.meta.url), file);
+  const archive = (rel, text) => put('../archive/2027-01-01-case/' + rel, text);
+  const living = (text, cap = 'demo') => put(`../../specs/${cap}/spec.md`, text);
+  const baseline = LIVING + '\n### Requirement: 保留条\n\n不能动。\n';
+  git('init', '-q');
+  living(baseline);
+  git('add', '.'); git('commit', '-qm', 'before');
+  archive('proposal.md', 'Flow: light');
+  archive('tasks.md', DONE_TASKS);
+  write({ archive, living, baseline });
+  git('add', '.'); git('commit', '-qm', 'archive');
+  archive('.openspec.yaml', 'skip_specs: true\n');
+  return spawnSync(process.execPath, [file, '--archived', 'case'], { encoding: 'utf8' });
+}
+
+for (const [name, write, reason] of [
+  ['未声明免增量', () => {}, /skip_specs/],
+  ['仅有补丁', ({ archive }) => archive('specs/demo/patch.json', '[]'), /缺少生成/],
+  ['伪造补丁产物', ({ archive, living, baseline }) => {
+    archive('specs/demo/patch.json', JSON.stringify([{ requirement: '演示条', before: '做甲', after: '做乙' }]));
+    archive('specs/demo/spec.md', '<!-- generated from patch.json -->\n' + MODIFIED);
+    living(baseline.replace('做甲', '做己'));
+  }, /展开不一致/],
+  ['声明免增量却有规格', ({ archive }) => {
+    archive('.openspec.yaml', 'skip_specs: true');
+    archive('specs/demo/spec.md', MODIFIED);
+  }, /不得携带/],
+  ['免增量夹带新条款', ({ archive, living }) => {
+    archive('.openspec.yaml', 'skip_specs: true');
+    living(LIVING, 'other');
+  }, /未声明/],
+  ['同一能力无关条款被改', ({ archive, living, baseline }) => {
+    archive('specs/demo/spec.md', MODIFIED);
+    living(baseline.replace('做甲', '做己').replace('不能动', '被改写'));
+  }, /保留条/],
+  ['已修改条款被追加无关段落', ({ archive, living, baseline }) => {
+    archive('specs/demo/spec.md', MODIFIED);
+    living(baseline.replace('做甲', '做己').replace('得到甲结果', '得到甲结果\n\n未声明追加。'));
+  }, /演示条/],
+]) {
+  test(`归档拒绝${name}`, t => {
+    const result = archivedFixture(t, write);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stdout, reason);
+  });
+}
+
+test('归档接受提交声明的免增量和手写 Purpose', t => {
+  const skip = archivedFixture(t, ({ archive }) => archive('.openspec.yaml', 'skip_specs: true'));
+  assert.equal(skip.status, 0, skip.stdout);
+  const changed = archivedFixture(t, ({ archive, living, baseline }) => {
+    archive('specs/demo/spec.md', MODIFIED.replace('第一段', '\n第一段'));
+    living(baseline.replace('做甲', '做己').replace('## Requirements', '## Purpose\n手写目的。\n\n## Requirements'));
+  });
+  assert.equal(changed.status, 0, changed.stdout);
 });
