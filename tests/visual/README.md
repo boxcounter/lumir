@@ -1,12 +1,12 @@
 # 视觉回归门禁
 
-动过 `src/**` 或 `tests/visual/scenes/**` 必须在本地跑 `scripts/gate.sh visual`。结构、计算属性、整页与元素像素都在本地判。CI 的 `visual.yml` 只跑前端单测、套件隔离断言和 tsc，不跑 Playwright 场景（[ADR 0014](../../docs/adr/0014-ci-slimming.md)、[CI 观察](../../docs/adr/0017-ci-observation.md)）。Chromium 不是 WKWebView；原生行为另做[真机验收](../../scripts/acceptance/README.md)。
+动过 `src/**` 或 `tests/visual/scenes/**` 必须在本地跑 `scripts/gate.sh visual`。结构、计算属性、整页像素都在本地判。CI 的 `visual.yml` 只跑前端单测、套件隔离断言和 tsc，不跑 Playwright 场景（[ADR 0014](../../docs/adr/0014-ci-slimming.md)、[CI 观察](../../docs/adr/0017-ci-observation.md)）。Chromium 不是 WKWebView；原生行为另做[真机验收](../../scripts/acceptance/README.md)。
 
 ## 运行
 
 ```bash
 scripts/gate.sh visual
-LUMIR_VISUAL_PORT=4273 scripts/visual/run.sh scenes/m734-settings-panel.spec.ts
+LUMIR_VISUAL_PORT=4273 scripts/visual/run.sh scenes/theme-smoke.spec.ts
 LUMIR_VISUAL_STRUCTURAL=1 scripts/visual/run.sh  # 快速结构检查，不是完整门禁
 ```
 
@@ -28,7 +28,7 @@ LUMIR_VISUAL_STRUCTURAL=1 scripts/visual/run.sh  # 快速结构检查，不是�
 
 1. `node scripts/visual/guards-check.mjs --list` 查同合同用例，优先并入。新文件说明独立理由，前 60 行写 `// Guards: <引用>`。纯逻辑放单测，删用例前证明仍有覆盖或合同已退役。见[合同与退役](REFERENCE.md#合同与退役)。
 2. 页面用 `pageTest`，只重跑页面通道死亡，不重跑产品失败。等明确状态；否定断言配正向对照。小元素可能低于整页容差，必须另断言存在性、文案或可见性。
-3. 像素用 `scenes/expect-screenshot.ts` 的 `expectScreenshot`，不得直接 `toHaveScreenshot` 绕开结构开关；启动态在场截图用 `expectStartupScreenshot`。逐条做反向必红，再恢复判绿。重截遵循[更新基线](#更新基线)。拖选、字素、剪贴板、故障注入、异步与布局稳定性见[边界参考](REFERENCE.md)。
+3. 仅三主题下的流程图、数学公式、代码与对话分栏保留整页绘制。像素用 `scenes/expect-screenshot.ts` 的 `expectScreenshot`，不得直接 `toHaveScreenshot` 绕开结构开关。逐条做反向必红，再恢复判绿。重截遵循[更新基线](#更新基线)。拖选、字素、剪贴板、故障注入、异步与布局稳定性见[边界参考](REFERENCE.md)。
 
 ## 更新基线
 

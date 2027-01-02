@@ -7,9 +7,9 @@
 #   scripts/visual/run.sh                                # 全量跑（含整页像素）
 #   scripts/visual/run.sh scenes/lists.spec.ts           # 只跑一个 spec
 #   scripts/visual/run.sh --update                       # 全量更新基线（changed 语义：只重写比对失败的）
-#   scripts/visual/run.sh --update scenes/lists.spec.ts  # 只更新该 spec 的基线
-#   scripts/visual/run.sh --update-all scenes/m734-settings-panel.spec.ts  # 该 spec 全量重写（含容差内过期基线）
-#   scripts/visual/run.sh --stale-check scenes/m734-settings-panel.spec.ts # 只读零容差检查，列出过期基线
+#   scripts/visual/run.sh --update scenes/theme-smoke.spec.ts  # 只更新该 spec 的基线
+#   scripts/visual/run.sh --update-all scenes/theme-smoke.spec.ts  # 该 spec 全量重写（含容差内过期基线）
+#   scripts/visual/run.sh --stale-check scenes/theme-smoke.spec.ts # 只读零容差检查，列出过期基线
 #
 # `--update` / `--update-all` / `--stale-check` 后直接跟 Playwright 参数，**不要**插 `--` 分隔：
 # `--update -- <filter>` 会让过滤器失效、整库 595 条一起跑 update（M310 实测）。也不要靠
@@ -22,7 +22,7 @@
 #   - `--update-all` 用 all 语义，MUST 带至少一个位置过滤器，且每个过滤器都必须是
 #     `tests/visual` 下真实存在的 `*.spec.ts`（可带 `:行号`）——目录 / `scenes` / `.` / glob
 #     都会被 Playwright 当正则匹配出整库。结束后打印基线目录的 git status --short，逐张核对。
-#     更新前是否需用户过目以 tests/visual/README.md「新增场景」为准。
+#     更新规则见 tests/visual/README.md「更新基线」。
 #   - `--stale-check` 按阈值 0 只读比对（pixelmatch 仍忽略抗锯齿像素），不改任何基线；
 #     跑时钉 `--update-snapshots=none`，缺失基线也不会被写出。非零退出即表示存在过期、
 #     缺失或真回归基线。
@@ -34,7 +34,7 @@
 # 前置的 =none（实测 `--update-snapshots=none --update-snapshots=all` 在缺基线时写出新基线并
 # 报通过）。要刷新基线走 --update / --update-all。
 #
-# 整页像素对比归**本地**：CI（visual.yml）置 LUMIR_VISUAL_STRUCTURAL=1，只跑结构 / 计算属性断言。
+# 整页像素对比归**本地**：CI 不执行 Playwright 场景。
 # 所以动了视觉相关代码后必须跑一次本脚本，「CI 绿」不再代表像素层没回归（依据见 tests/visual/README.md）。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -161,7 +161,7 @@ done
 if [[ "$mode" == "update-all" || "$mode" == "stale-check" ]]; then
   if [[ "${#filters[@]}" -eq 0 ]]; then
     echo "错误：$flag 必须带至少一个 spec 过滤器（tests/visual 下真实存在的 *.spec.ts，可带 :行号），拒绝对整库执行。" >&2
-    echo "例：scripts/visual/run.sh $flag scenes/m734-settings-panel.spec.ts" >&2
+    echo "例：scripts/visual/run.sh $flag scenes/theme-smoke.spec.ts" >&2
     exit 1
   fi
   invalid_filters=()
@@ -262,7 +262,7 @@ if [[ "${LUMIR_VISUAL_SKIP_BUILD:-0}" != "1" ]]; then
   pnpm build
   pnpm --dir tests/visual install --ignore-workspace --frozen-lockfile
   pnpm --dir tests/visual exec playwright install chromium
-  # 浏览器构建自证（M173）：与 CI 同一份脚本，两侧日志可逐行对照
+  # 记录本次浏览器构建
   bash scripts/visual/browser-build.sh
 fi
 

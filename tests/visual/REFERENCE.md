@@ -15,7 +15,7 @@
   `SERIAL_TIMING_SPECS`。
 
 两段都跑完才合并退出码：parallel 段红不会跳过 serial 段。两段的 JSON 报告由
-`scripts/visual/merge-reports.mjs` 合成一份，`gate.sh` 的 IME settle 复核照旧只读一份报告。
+`scripts/visual/merge-reports.mjs` 合成一份。输入法解析分片预算由性能档单独判定。
 `LUMIR_VISUAL_LANES=0` 回到整库单次串行（做对照读数时用）；CI 的 `visual.yml` 自 ADR 0014 起不跑
 Playwright 场景，跑道只在本地生效。
 
@@ -346,13 +346,13 @@ change `app-splash-screen` 把入口换成启动层（`src/boot.ts`）：先读�
 ### 容差内刷新
 
 `--update` 用的是 Playwright 的 `changed` 语义：只重写**按容差判定失败**的快照。变化落在
-容差以内时（`playwright.config.ts` 的 `threshold` 0.2 / `maxDiffPixelRatio` 0.001），
+容差以内时（`playwright.config.ts` 的 `tolerance`），
 `--update` 不会重写这些图片。
 
 需要刷新这类基线时用：
 
 ```bash
-scripts/visual/run.sh --update-all scenes/m734-settings-panel.spec.ts
+scripts/visual/run.sh --update-all scenes/theme-smoke.spec.ts
 ```
 
 - 内部钉死 Playwright 的 `--update-snapshots=all`，连容差内的差异也重写；
@@ -360,7 +360,7 @@ scripts/visual/run.sh --update-all scenes/m734-settings-panel.spec.ts
   `scenes/…`、`tests/visual/scenes/…`，可带 `:行号`），否则拒绝执行。目录 / `scenes` / `.` /
   `scenes/*.spec.ts` 都会被 Playwright 当正则匹配出整库；`--project=chromium`、`--project chromium`、
   `-g foo` 这类开关及其值也不算过滤器（按 Playwright 的 CLI 解析规则跳过，`--project` 还是变参）。
-  整库 `all` 会把本就有渲染抖动的基线（如 `harness-typography-nov23.spec.ts` 的 10 张）
+  整库 `all` 会把本就有渲染抖动的基线
   一起改写成噪声；
 - 保留 `--update` 的三道防线：端口占用拒绝、更新前 `pnpm build`、
   `LUMIR_VISUAL_STRUCTURAL=1` 时拒绝；
@@ -371,7 +371,7 @@ scripts/visual/run.sh --update-all scenes/m734-settings-panel.spec.ts
 ### 只读零容差检查：`--stale-check <spec...>`
 
 ```bash
-scripts/visual/run.sh --stale-check scenes/m734-settings-panel.spec.ts
+scripts/visual/run.sh --stale-check scenes/theme-smoke.spec.ts
 ```
 
 按阈值 0 把当前渲染与入库基线比较，列出「容差内通过但已过期」的基线，**不写任何基线**：
@@ -386,13 +386,4 @@ actual / diff 制品落临时目录，退出时清理。退出码 1 表示有像
 
 ## 容差调整
 
-全局改 `playwright.config.ts` 的 `tolerance`（`threshold` 为单像素通道色差容忍度，
-`maxDiffPixelRatio` 为允许差异像素占比）；单场景在断言参数上覆盖，例如：
-
-```ts
-await expectScreenshot(page, "foo.png", { maxDiffPixelRatio: 0.01 });
-```
-
-动容差、或加会删 / 移 UI 的场景之前，先在本地把该元素删掉跑一次，确认门禁确实 FAIL——
-容差是按「机器间抖动上限」设的，没核过「最小真实变化」的下限；0.001 在 1200×800 下约 960 像素，
-足够吞掉整片小元素的新增或删除。小元素在场性见[新增场景](README.md#新增场景)；删除或移动后按主手册逐张核对基线。
+以 `playwright.config.ts` 的 `tolerance` 为准。单像素色差由 `threshold` 判定，整页预算按 `maxDiffPixels` 计。先实测稳定画面的噪声与移除最小按钮的差异，预算应低于各主题的最小真实变化。局部形态另有[结构断言](README.md#新增场景)。
