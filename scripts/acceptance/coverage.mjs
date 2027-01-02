@@ -28,15 +28,15 @@
 //
 // 依赖：node 内置模块 + js-yaml（场景 loader 已依赖），不引新包；场景解析走 lib/execute.mjs 的
 // `loadScenario`（与真跑批同一份 YAML / token 口径，不在这里另写一个解析器）。
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, open, readdir, readFile, realpath, rename, unlink } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { loadScenario } from "./lib/execute.mjs";
 import { checkTiers, isTier, summarizeTiers, TIERS } from "./lib/batches.mjs";
 import { envHome, repoRoot, vaultDir } from "./lib/util.mjs";
 
 export const SCENARIOS_DIR = path.join(repoRoot(), "scripts/acceptance/scenarios");
-export const COVERAGE_PATH = path.join(repoRoot(), ".local/acceptance/COVERAGE.md");
 
 /** 场景 id 的字符面：来自文件名（`<项号>-<短名>.md`），要能写进 Markdown 表格的代码跨度里。 */
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -337,6 +337,41 @@ export async function checkCoverage({ scenarios, coveragePath } = {}) {
   return checkCoverageText(list, text, label);
 }
 
+// 每级只建一层，绝不穿过已有目录链接；最终文件只可替换普通文件。
+async function checkSnapshotPath(root, create) {
+  let dir = root;
+  for (const name of [".local", "acceptance"]) {
+    dir = path.join(dir, name);
+    if (create) {
+      try { await mkdir(dir, { mode: 0o700 }); }
+      catch (err) { if (err.code !== "EEXIST") throw err; }
+    }
+    if (!(await lstat(dir)).isDirectory()) throw new Error(`拒绝写入：${dir} 不是普通目录`);
+  }
+  const target = path.join(dir, "COVERAGE.md");
+  const stat = await lstat(target).catch((err) => {
+    if (err.code !== "ENOENT") throw err;
+    return null;
+  });
+  if (stat && !stat.isFile()) throw new Error(`拒绝写入：${target} 不是普通文件`);
+  return target;
+}
+
+export async function writeCoverage(markdown, root = repoRoot()) {
+  const target = await checkSnapshotPath(root, true);
+  const tmp = `${target}.${randomUUID()}.tmp`;
+  const file = await open(tmp, "wx", 0o600);
+  try {
+    try { await file.writeFile(markdown); } finally { await file.close(); }
+    await checkSnapshotPath(root, false);
+    await rename(tmp, target);
+  } catch (err) {
+    await unlink(tmp);
+    throw err;
+  }
+  return target;
+}
+
 async function main() {
   const check = process.argv.includes("--check");
   const scenarios = await loadScenarios();
@@ -358,10 +393,9 @@ async function main() {
     console.log(`分档：${tierLine}`);
     return;
   }
-  await mkdir(path.dirname(COVERAGE_PATH), { recursive: true });
-  await writeFile(COVERAGE_PATH, markdown);
-  console.log(`COVERAGE WRITE（${scenarios.length} 个场景 / ${items.length} 个 item）→ ${path.relative(repoRoot(), COVERAGE_PATH)}`);
+  const target = await writeCoverage(markdown);
+  console.log(`COVERAGE WRITE（${scenarios.length} 个场景 / ${items.length} 个 item）→ ${path.relative(repoRoot(), target)}`);
   console.log(`分档：${tierLine}`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+if (process.argv[1] && process.argv[1] !== "-" && await realpath(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
