@@ -1,6 +1,42 @@
-import { mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fastModeSummary, isValidReading, summarize } from "./stats.mjs";
+import { fastModeSummary, isValidReading, repoRoot, summarize } from "./stats.mjs";
+
+// porcelain -z 的首条记录是主工作树；不以 cwd 或当前分支名推断。
+function mainTree() {
+  const env = { ...process.env };
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"]) delete env[key];
+  const records = execFileSync("git", ["worktree", "list", "--porcelain", "-z"], {
+    cwd: repoRoot(), encoding: "utf8", env,
+  }).split("\0");
+  const main = records[0].slice("worktree ".length);
+  if (!records[0].startsWith("worktree ") || !path.isAbsolute(main) || records[1] === "bare" ||
+      !records.includes(`worktree ${repoRoot()}`) || !lstatSync(main).isDirectory()) {
+    throw Error("无法确认 Git 主工作树，拒绝写入本地基线");
+  }
+  return main;
+}
+
+const localFile = [".local", "perf", "baseline", "local.json"];
+export function localBaselinePath() {
+  if (process.env.PERF_BASELINE_FILE !== undefined) return process.env.PERF_BASELINE_FILE;
+  return path.join(mainTree(), ...localFile);
+}
+
+// 逐级 lstat，不能让目录链接、悬空链接或特殊文件把共享读写引出主工作树。
+function checkPath(file) {
+  const paths = [file];
+  if (process.env.PERF_BASELINE_FILE === undefined) {
+    while (paths.length < localFile.length) paths.unshift(path.dirname(paths[0]));
+  }
+  for (const current of paths) {
+    const info = lstatSync(current, { throwIfNoEntry: false });
+    if (info && !(current === file ? info.isFile() : info.isDirectory())) {
+      throw Error(`本地基线路径异常（符号链接或类型错误）：${current}`);
+    }
+  }
+}
 
 // 本地门禁只接受本轮的标准采样。诊断短跑、旧制品和 CI 缓存都不能作本机历史。
 const counts = { "cold-start": 20, "keypress-to-paint": 50, "open-1mb-file": 50, "resident-memory": 5 };
@@ -25,6 +61,7 @@ export function validLocalResult(result, metric, cfg, id) {
 
 export function readLocal(file, metrics, id) {
   if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) throw Error("缺少或无效的 PERF_LOCAL_RUN_ID");
+  checkPath(file);
   let raw;
   try { raw = readFileSync(file, "utf8"); } catch (e) {
     if (e.code === "ENOENT") return null;
@@ -58,6 +95,7 @@ export function advanceLocal(file, previous, verdicts, id, windowSize, metrics) 
     changed = true;
   }
   if (!changed) return;
+  checkPath(file);
   mkdirSync(path.dirname(file), { recursive: true });
   const lock = `${file}.lock`;
   mkdirSync(lock);

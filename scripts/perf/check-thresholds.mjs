@@ -1,5 +1,5 @@
 // 本地 --local 在同一进程中比较并推进本机基线；CI 单独调用 update-baseline。
-import { readLocal, validLocalResult, advanceLocal } from "./lib/local-baseline.mjs";
+import { localBaselinePath, readLocal, validLocalResult, advanceLocal } from "./lib/local-baseline.mjs";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { baselinePath as resolveBaselinePath, isValidReading, repoRoot, resultsDir, summarize, publishJson } from "./lib/stats.mjs";
@@ -10,7 +10,7 @@ const { enforce, regression = {}, metrics } = JSON.parse(
 );
 const local = process.argv.includes("--local");
 const outDir = resultsDir(local);
-const baselinePath = resolveBaselinePath(regression.baselineFile);
+const baselinePath = local ? localBaselinePath() : resolveBaselinePath(regression.baselineFile);
 const windowSize = regression.window ?? 10;
 const defaultMaxRegressionPct = regression.maxRegressionPct ?? 40;
 const minRuns = regression.minRuns ?? 5;

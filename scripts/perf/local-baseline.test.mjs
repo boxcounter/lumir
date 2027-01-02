@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { linkSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, realpathSync, symlinkSync, linkSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { repoRoot, summarize, fastModeSummary, publishJson } from "./lib/stats.mjs";
@@ -148,4 +148,58 @@ test("判据原子替换而非截断；并发发布后只保留完整一轮，�
   run("third", { preload: ["--require", hook] });
   assert.equal(JSON.parse(readFileSync(status)).localRunId, "other");
   assert.deepEqual(baseline().metrics["cold-start"].history.map(h => h.run_id), ["first", "second", "third"]);
+});
+
+test("真实 Git 工作树：移除后历史仍在主树；结果、CI 缓存及隔离路径互不覆盖", t => {
+  const { run, file } = setup(t);
+  const root = realpathSync(path.dirname(file));
+  const main = path.join(root, "main tree");
+  const linked = path.join(root, "linked tree");
+  mkdirSync(main);
+  const env = { ...process.env, PERF_RESULTS_DIR: undefined, PERF_BASELINE_FILE: undefined };
+  for (const k of Object.keys(env)) if (k.startsWith("GIT_")) delete env[k];
+  const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: main, env });
+  git("init", "-q");
+  for (const f of ["scripts/perf/check-thresholds.mjs", "scripts/perf/lib/stats.mjs",
+    "scripts/perf/lib/local-baseline.mjs", "tests/perf/thresholds.json"]) {
+    mkdirSync(path.dirname(path.join(main, f)), { recursive: true });
+    copyFileSync(path.join(repoRoot(), f), path.join(main, f));
+  }
+  git("add", "scripts", "tests");
+  git("-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", "commit", "--no-gpg-sign", "-qm", "fixture");
+  git("worktree", "add", "-q", "--detach", linked);
+  const shared = path.join(main, ".local/perf/baseline/local.json");
+  const ci = path.join(path.dirname(shared), "baseline.json");
+  mkdirSync(path.dirname(shared), { recursive: true });
+  writeFileSync(ci, "CI sentinel");
+  function check(tree, id, exit = 0) {
+    const out = path.join(tree, ".local/perf");
+    mkdirSync(out, { recursive: true });
+    const { metrics } = run(id);
+    for (const key of Object.keys(metrics)) copyFileSync(path.join(root, `${key}.json`), path.join(out, `${key}.json`));
+    const p = spawnSync(process.execPath, [path.join(tree, "scripts/perf/check-thresholds.mjs"), "--local"], {
+      cwd: root, encoding: "utf8", env: { ...env, PERF_LOCAL_RUN_ID: id },
+    });
+    assert.equal(p.status, exit, p.stdout + p.stderr);
+    if (exit) return assert.match(p.stderr, /本地基线路径异常/);
+    return JSON.parse(readFileSync(path.join(out, "gate-status.json")));
+  }
+  assert.equal(check(linked, "linked").baselinePath, shared);
+  assert.equal(existsSync(path.join(main, ".local/perf/gate-status.json")), false);
+  assert.equal(existsSync(path.join(linked, ".local/perf/baseline")), false);
+  assert.equal(realpathSync(linked), path.join(root, "linked tree"));
+  git("worktree", "remove", "--force", linked);
+  assert.equal(check(main, "main").metrics["cold-start"].historyRuns, 1);
+  assert.deepEqual(JSON.parse(readFileSync(shared)).metrics["cold-start"].history.map(h => h.run_id), ["linked", "main"]);
+  assert.equal(readFileSync(ci, "utf8"), "CI sentinel");
+  assert.equal(realpathSync(shared), path.join(main, ".local/perf/baseline/local.json"));
+  rmSync(shared);
+  symlinkSync(path.join(root, "absent"), shared);
+  check(main, "dangling", 1);
+  const dir = path.dirname(shared);
+  assert.equal(realpathSync(dir), path.join(main, ".local/perf/baseline"));
+  rmSync(dir, { recursive: true });
+  symlinkSync(root, dir);
+  check(main, "redirect", 1);
+  assert.equal(existsSync(path.join(root, "local.json")), false);
 });

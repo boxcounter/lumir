@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * 门禁读数有效性：所有门禁指标都是严格为正的耗时 / 内存量（见 tests/perf/thresholds.json），
@@ -102,7 +103,7 @@ export async function writeResult({ metric, unit, contract, samples, extra = {},
 
 export function repoRoot() {
   // scripts/perf/lib/stats.mjs -> repo root
-  return path.resolve(new URL(".", import.meta.url).pathname, "../../..");
+  return path.resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
 }
 
 export function sleep(ms) {
