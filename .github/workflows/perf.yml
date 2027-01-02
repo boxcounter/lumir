@@ -23,6 +23,8 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "scripts/perf/**"
+      - "scripts/perf/load-wait.env" # 已被上一行覆盖；显式列出：负载等待常量的唯一真源（gate.sh 也 source 它）
+      - "scripts/gate.sh" # 夹具命令行与 load-wait.env 的 source 在这里；只改它也要跑 load-wait.test.mjs
       - "tests/perf/**"
       - ".github/workflows/perf.yml"
   push:
@@ -38,6 +40,8 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "scripts/perf/**"
+      - "scripts/perf/load-wait.env" # 已被上一行覆盖；显式列出：负载等待常量的唯一真源（gate.sh 也 source 它）
+      - "scripts/gate.sh" # 夹具命令行与 load-wait.env 的 source 在这里；只改它也要跑 load-wait.test.mjs
       - "tests/perf/**"
       - ".github/workflows/perf.yml"
   workflow_dispatch: # 校准期手动跑数
