@@ -11,7 +11,9 @@
 #                            #        真 provider 用例保持 #[ignore]，不联网、不读任何用户配置；真实评测本身不进 gate）
 #   scripts/gate.sh visual   # quick + 视觉套件隔离断言 + 视觉回归（默认 LUMIR_VISUAL_PORT=4273 隔离端口）
 #   scripts/gate.sh all      # visual + 性能合同（release 构建，首次分钟级；本地无滚动基线时
-#                            # 相对回归比较自动跳过，只 enforce 绝对阈值）
+#                            # 相对回归比较自动跳过，只 enforce 绝对阈值）+ 100k 密集列表回调预算
+#                            # （perf-dense-list：先等负载、单 worker 串行，判据在端点本身；
+#                            #  端口 LUMIR_PERF_PORT，缺省 4373）
 #
 # visual 档的整档视觉回归走 scripts/visual/run.sh 的两条跑道：parallel 段（无像素断言、非时序
 # 敏感的 spec 文件，按文件并行）跑完再跑 serial 段（像素断言与时序敏感文件，workers 1）。分道判据
@@ -99,9 +101,10 @@ skip_gate() {
 # 多 agent 并行时负载整夜 > 阈值，旧口径「等不到负载就判红」让复核一次都没起作用）。每次复核前后
 # 的 1/5/15 分钟负载写进该次重跑日志（`<visual-regression 日志>.retry.<i>` 首尾行）与 GATE 输出的
 # INFO 行，事后凭负载判断读数是否可信。名单仍只含 editing-oracle.spec.ts 里「正文 IME 大文档…」那一条（声明行按标题现算）；负载达标路径不变。
-LOAD_AVG_THRESHOLD=3.0
-LOAD_SAMPLE_INTERVAL_SECONDS=15
-LOAD_WAIT_MAX_SECONDS=1200
+# 三个常量的唯一真源是 scripts/perf/load-wait.env（perf 档的 perf-dense-list 经 scripts/perf/dense-list.mjs
+# 读同一文件）：这里只 source，不另写数值；scripts/perf/load-wait.test.mjs 断言两边同值。
+# shellcheck source=perf/load-wait.env
+. scripts/perf/load-wait.env || { echo "错误：读不到 scripts/perf/load-wait.env（负载等待常量）" >&2; exit 2; }
 
 # 1 分钟 load avg：`sysctl -n vm.loadavg` 输出 `{ 1min 5min 15min }`，第 2 个字段即 1 分钟值。
 load_1m() {
@@ -345,16 +348,20 @@ run_gate visual-retry-tests node --test scripts/visual/ime-settle-retry.test.mjs
 # 整档结果沿用的指纹自测（反向必红：改任一构建输入 / 运行环境 / 工作区不干净都不得沿用；
 # 只改排除名单内的文档才沿用）。临时 git 仓库里跑，不碰本仓记录。
 run_gate visual-fingerprint-tests node --test scripts/visual/visual-fingerprint.test.mjs
-# perf 脚本的机器夹具层，一条 gate 跑五个文件：
+# perf 脚本的机器夹具层，一条 gate 跑六个文件：
 #   - memory.test.mjs：常驻内存归因污染判定（resident-memory 门禁读数可信度的前提）；
 #   - check-thresholds.test.mjs：阈值比较的读数有效性（零 / 缺失读数必须 fail 而不是 0 < 阈值假绿）；
 #   - update-baseline.test.mjs：无效读数任何 enforce 档都不进滚动基线；
 #   - keypress-startup.test.mjs：keypress-to-paint 的注入起点门禁时序（readyState complete 但产品
 #     未挂载时不得开始采样）；
-#   - isolation.test.mjs：memory/cold-start 默认启动的黑盒 HOME/XDG/vault 隔离，含旧实现反例。
+#   - isolation.test.mjs：memory/cold-start 默认启动的黑盒 HOME/XDG/vault 隔离，含旧实现反例；
+#   - load-wait.test.mjs：本文件与 scripts/perf/dense-list.mjs 的负载等待常量同取 scripts/perf/load-wait.env
+#     （直接列在命令行上，不挂在别的测试里导入：删掉 import 会让它静默不跑）。
+#   （check-thresholds.test.mjs 另导入 keypress-fast-mode.test.mjs，沿用既有写法，本次不动。）
+#   同一条命令在 .github/workflows/perf.yml 的夹具 step 里逐字重复，改这里须同改那里。
 # 这些坏掉都只能在读数上伪装成产品回归，因此都不该等下一次 perf run 才暴露。
 # node:test 零依赖，放 quick；任一文件失败即整条 gate 红。
-run_gate perf-fixture-tests node --test scripts/perf/memory.test.mjs scripts/perf/check-thresholds.test.mjs scripts/perf/update-baseline.test.mjs scripts/perf/keypress-startup.test.mjs scripts/perf/isolation.test.mjs
+run_gate perf-fixture-tests node --test scripts/perf/memory.test.mjs scripts/perf/check-thresholds.test.mjs scripts/perf/update-baseline.test.mjs scripts/perf/keypress-startup.test.mjs scripts/perf/isolation.test.mjs scripts/perf/load-wait.test.mjs
 # 制品检查本身包含验收套件。只从此处进入，子项日志路径与失败原因保留在 docs-check 输出里。
 run_gate docs-check bash scripts/docs-check.sh
 run_gate openspec-validate npx --yes @fission-ai/openspec@1.12.0 validate --all --strict
@@ -383,7 +390,9 @@ if [ "$tier" = all ]; then
   }
 
   perf_binary=
+  dist_ok=0
   if run_gate vite-build pnpm build; then
+    dist_ok=1
     run_gate cargo-build-release build_perf_release
   else
     skip_gate cargo-build-release "前端构建失败"
@@ -398,6 +407,15 @@ if [ "$tier" = all ]; then
     for step in perf-cold-start perf-keypress-to-paint perf-open-file perf-memory perf-thresholds; do
       skip_gate "$step" "本次构建未成功或产物不明"
     done
+  fi
+  # 100k 密集有序列表后台回调预算（docs/specs/perf-measurement.md §6；2027-01-01 自视觉档迁入）。
+  # 只依赖本次 dist/，不依赖 release 二进制；排在其余测量之后串行跑，脚本内先等 1 分钟负载
+  # < 3.0（最长 20 分钟，等不到照样跑并记负载）。判据（p95 < 60ms + 末端编号 + 文档逐字）在端点
+  # 本身，不进 thresholds.json / check-thresholds（CI 的 perf.yml 不跑浏览器端点）。
+  if [ "$dist_ok" -eq 1 ]; then
+    run_gate perf-dense-list node scripts/perf/dense-list.mjs
+  else
+    skip_gate perf-dense-list "前端构建失败"
   fi
 fi
 

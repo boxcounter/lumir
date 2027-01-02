@@ -78,6 +78,12 @@
 | `tests/perf/fixtures/gen-fixture.mjs` | fixture 确定性再生成器 |
 | `tests/perf/fixtures/memory-contamination-cases.json` | 常驻内存污染判定夹具：11 次 CI 异常形态 + 正常 2/3 helper + 窗口内新增/退出/换人 |
 | `tests/perf/thresholds.json` | 阈值、门禁模式、相对回归参数与 enforce 开关 |
+| `scripts/perf/dense-list.mjs` | 100k 密集有序列表回调预算的入口（§6）：等负载、端口检查、单 worker 串行调 Playwright |
+| `scripts/perf/load-wait.env` | 负载等待常量的唯一真源（阈值 / 采样间隔 / 最长等待），gate.sh 的 IME settle 复核与 §6 共用 |
+| `scripts/perf/lib/load-wait.mjs` | 读 `load-wait.env`（读不懂即抛错，不回退默认值） |
+| `scripts/perf/load-wait.test.mjs` | 两边取值同一的判据与反向必红（直接列在 gate quick 的 `perf-fixture-tests` 与 perf workflow 夹具 step 的命令行上） |
+| `tests/visual/perf/dense-list-callbacks.spec.ts` | §6 的端点本体（采样、落盘、预算与三条正确性判定） |
+| `tests/visual/playwright.perf.config.ts` | §6 专用 Playwright 配置（`testDir: ./perf`，与视觉档配置分开） |
 | `.local/perf/`（CI artifact） | 四项指标 JSON + 原始样本 + `gate-status.json`（逐指标判据）+ `resident-memory-contaminated.json` / `resident-memory-unmeasurable.json`（连续污染 / 连续不可测时的诊断件，`gateEligible: false`） |
 | `.local/perf/gate-status.json`（CI artifact） | `check-thresholds.mjs` 落盘的逐指标判据（`pass`/`fail`/`skip` + 门禁值、基线值、回退%、容忍线、基线条数、理由），供 `update-baseline.mjs` 逐指标裁决 |
 | `.local/perf/baseline/baseline.json`（CI cache） | 滚动基线（相对回归模式用，不入库） |
@@ -239,3 +245,34 @@
 
 - 工作流 `.github/workflows/perf.yml`：`macos-15` runner，先经 `actions/cache/restore` 取回滚动基线（`.local/perf/baseline/`，`restore-keys: perf-baseline-`），release 构建后依次跑四项脚本，`.local/perf/` 整目录上传为 artifact（保留 30 天），随后 `check-thresholds.mjs` 对照 `tests/perf/thresholds.json` 比较。
 - **现阶段（2026-09-05 校准 + 2026-09-18 M174 修正后）**：`thresholds.json` 的 `enforce` 为 `true`，门禁拒合已启用。绝对模式指标超阈即 CI 红（resident-memory 的门禁阈值为 150MB（phys_footprint 口径），见 §4）；相对模式指标回退超**该指标容忍线**（默认 40%、`keypress-to-paint` 60%，并随基线窗口实测散布浮动；基线历史不足 `minRuns=5` 时降级为 `::warning::` 不拒合）即 CI 红；任一指标的本次结果文件缺失或不可读亦 CI 红（exit 1，缺数据即红），读数 ≤0 / 非有限同样判 `fail` / `invalid-reading`（不得当作 0 参与阈值比较；本规则假设所有门禁指标都是**严格为正**的耗时 / 内存量——将来新增合法可为 0 的计数类指标时，须同时加 per-metric 豁免，否则会恒判无效）；基线缺失、薄基线、统计口径迁移只 warning 不拒合。`check-thresholds.mjs` 同时把逐指标判据落盘 `.local/perf/gate-status.json`（随 artifact 上传，可复核每次 run 用的是哪条基线、哪个容忍线）。
+
+## 6. 100k 密集有序列表后台回调预算 p95 <60ms（本地 gate all，非 ADR 0002 合同数字）
+
+来历：本端点原是视觉档用例 `tests/visual/scenes/lists.spec.ts`「100k密集项完整回调预算与最终标记」。它在低负载下单跑要 28.5–29.1s（读数 `.local/missions/jan01/integrate/100k-reruns.log`），视觉档的 test timeout 是 30s，整档负载一高就超时。2027-01-01 Alex 先问「10万行的列表听起来有点像是压力性能测试，是不是应该放到性能测试里面去？」，随后裁决「挪到性能档」。迁移只换入口与跑法，判据逐字不变（change `move-100k-list-to-perf-jan01`）。
+
+**性质**：这是列表后台扫描的负载预算，**不是** ADR 0002 §6 的合同数字之一，不占、也不恢复一次性校准额度。预算值 60ms 是 2026-09-16 Alex 的裁决（放宽自 40ms；依据：master 间歇 p95 51.7ms，四方互证与代码改动无关）。它只在本地 `scripts/gate.sh all` 判定。CI 的 `perf.yml` 不跑浏览器端点，本端点也不进 `tests/perf/thresholds.json` 与 `check-thresholds.mjs`：判据只在端点本身判一次。总约定「本地读数不对阈值」对本端点不适用：它没有 CI 读数，本地是唯一的判定环境，这与视觉档时期相同。
+
+### 端点定义
+
+- **样本**：release 前端产物（`dist/`，`vite preview` 提供）在 Playwright chromium、无 Tauri 后端（`tauri-stub`）下打开 fixture。每个 `delay === 16` 的 `setTimeout` 回调，记录回调本身的执行耗时（回调前后 `performance.now()` 之差），不含排队等待。16ms 回调即 `src/preview/lists.ts` 后台组扫描的切片调度。
+- **门禁值**：3 轮全部样本合并后的 nearest-rank **p95**，MUST < 60ms。
+- **正确性判定（同一次运行内，缺一判红）**：
+  1. 每轮 16ms 回调样本数 > 190（少于它说明后台扫描没按切片跑完，读数不可用）；
+  2. 滚到文末后，末项的显示编号是 `100000.[x]`（`docs/specs/lists.md` N1：由组首项起算，源码字面 `999999999` 不参与）；
+  3. 编辑器文档与 fixture 逐字一致（渲染不改写源码）。
+- **下界声明**：引擎是 Blink，不是产品的 WebKit；不含 Tauri IPC 与真实文件读取。读数只说明列表后台扫描的单次切片开销，不是打开 10 万行文档的端到端耗时。
+
+### 工具链
+
+- `scripts/perf/dense-list.mjs`：前提是 `dist/` 已是本次构建（gate all 在 `vite-build` 之后调用）。先等 1 分钟负载 < 3.0（每 15s 采样，最长 20 分钟）。这三个常量复用 `scripts/gate.sh` 的 IME settle 复核那一组：唯一真源是 `scripts/perf/load-wait.env`，gate.sh `source` 它，本脚本经 `scripts/perf/lib/load-wait.mjs` 读它；单跑本脚本读的也是同一文件，没有内置缺省值，文件缺失或读不懂即拒跑。`scripts/perf/load-wait.test.mjs` 断言两边同值，改一边即红。等不到照样测量，并打 `::warning::`。跑前跑后的 1/5/15 分钟负载打进日志，并写进结果 meta。端口（`LUMIR_PERF_PORT`，缺省 4373）被占即拒跑，不复用来历不明的服务。随后用 `tests/visual/playwright.perf.config.ts`（workers 1、retries 0、单用例上限 300s 只防挂死）跑 `tests/visual/perf/dense-list-callbacks.spec.ts`，退出码即判定。
+- 浏览器用 Playwright 默认 launcher（Chromium 隔离口径见 [tests/visual/README.md](../../tests/visual/README.md)）。
+- 端点先落盘 `.local/perf/dense-list-100k-callbacks.json`（总约定 schema，`contract` 记 60），再判预算：超预算那次的读数同样留档。脚本开跑前删除上一次的结果文件，陈旧读数不能冒充本次。
+
+### 采样口径
+
+- 3 轮。每轮重新 `goto` 并打开 fixture，等首个列表 marker 可见（单轮上限 20s）后取回该轮样本；3 轮样本合并计算。统计量由 `scripts/perf/lib/stats.mjs` 的 `summarize` 计算（M128：单次 max 是负载敏感的 flake，改为多轮取 p95）。
+- 串行：gate all 里排在冷启动、keypress、打开文件、内存、阈值比较之后单独跑，机器上只有这一个浏览器。
+
+### Fixture
+
+- 端点内确定性生成，不入库：10 万行紧凑有序列表 `1. z` … `99999. z`，末行 `999999999. [x] z`，以 `\n` 连接（无尾换行）；文件名 `dense.md`，经 `tauri-stub` 提供。

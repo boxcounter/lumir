@@ -51,7 +51,10 @@ CSS 动画（CodeMirror 光标闪烁）在截图时冻结，保证逐帧确定�
   `test.skip(!!process.env.CI)`——CI runner 渲染不动 100k 密集列表，属环境能力问题（该测试首次进 CI 的
   run `34689964849` 即 20.4s 超时失败，此后在 CI 从未绿过），不是回归。本地不受影响：`scripts/gate.sh visual`
   的默认全量模式照跑它（本地约 21s），单跑这一条用 `scripts/visual/run.sh --grep 100k密集项`；
-  本地结构模式也照跑（`LUMIR_VISUAL_STRUCTURAL` 只关像素断言）。
+  本地结构模式也照跑（`LUMIR_VISUAL_STRUCTURAL` 只关像素断言）。**2027-01-01 起该用例已不在视觉档**：低负载下
+  单跑就要 28.5–29.1s、贴着 30s 超时，Alex 裁决「挪到性能档」，判据不变，现为 `scripts/gate.sh all` 的
+  `perf-dense-list`（端点 `tests/visual/perf/dense-list-callbacks.spec.ts`，口径见
+  [perf-measurement 第 6 节](../../docs/specs/perf-measurement.md)）。
 
 **代价**：CI 绿不代表像素层没回归（ADR 0014 起也不代表结构断言没回归）。动了视觉相关代码（`src/style.css`、`src/preview/**`、
 场景本身）必须本地跑 `scripts/visual/run.sh` 或 `scripts/gate.sh visual`——
