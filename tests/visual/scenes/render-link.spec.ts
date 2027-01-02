@@ -229,8 +229,8 @@ pageTest("不装饰的面：无 scheme 字面 / 白名单外 scheme / frontmatte
   expect(rendered).toContain("www.example.invalid");
   expect(rendered).toContain("someone@example.invalid");
   expect(rendered).toContain("xmpp:someone@example.invalid");
-  expect(await page.locator(".cm-lp-link", { hasText: "www.example.invalid" })).toHaveCount(0);
-  expect(await page.locator(".cm-lp-link", { hasText: "xmpp:" })).toHaveCount(0);
+  await expect(page.locator(".cm-lp-link", { hasText: "www.example.invalid" })).toHaveCount(0);
+  await expect(page.locator(".cm-lp-link", { hasText: "xmpp:" })).toHaveCount(0);
   await expect(page.locator(".cm-lp-link", { hasText: BARE })).toHaveCount(1);
 
   // frontmatter 里的 URL 不装饰。**这条断言比它看起来弱**，如实记账：frontmatter 块被
@@ -238,7 +238,7 @@ pageTest("不装饰的面：无 scheme 字面 / 白名单外 scheme / frontmatte
   // 那一份里没有链接」，「不装饰」的真正依据是装饰循环的第一句 `inFrontmatter` 剪枝
   //（在 `name` 分派之前，见 livePreview 的 collectSyntaxDecorations）。
   await expect(page.locator(".cm-lp-frontmatter")).toHaveCount(1);
-  expect(await page.locator(".cm-lp-link", { hasText: "in-fm" })).toHaveCount(0);
+  await expect(page.locator(".cm-lp-link", { hasText: "in-fm" })).toHaveCount(0);
 });
 
 pageTest("表格 cell 内的链接与裸 URL 照常渲染，表格仍是 grid", async (page) => {
@@ -529,7 +529,7 @@ pageTest("白名单外 scheme：不装饰也不激活，无副作用", async (pa
   expect(await logEvents(page, "link_open")).toEqual([
     { event: "link_open", fields: { category: "blocked-scheme", outcome: "rejected" } },
   ]);
-  expect(await page.locator(".lumir-toast")).toHaveCount(0);
+  await expect(page.locator(".lumir-toast")).toHaveCount(0);
   expect(await openedUrls(page)).toEqual([]);
   expect(await openedPaths(page)).toEqual([]);
   expect(await readDocument(page)).toBe(doc);
@@ -554,7 +554,7 @@ pageTest("相对路径非 md：⌘⏎ 交系统默认应用；被拒时给提示
   // 走的是资产路径，不是外链路径，也没有应用内跳转
   expect(await openedUrls(page)).toEqual([]);
   expect(await noteResolves(page)).toEqual([]);
-  expect(await page.locator(".lumir-toast")).toHaveCount(0);
+  await expect(page.locator(".lumir-toast")).toHaveCount(0);
 });
 
 pageTest("相对路径非 md 被拒（越出 vault / 不存在）：按真后端信封上屏人话文案，不走缺参回落", async (page) => {

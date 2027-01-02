@@ -654,13 +654,13 @@ test("同名不同目录：各开一个标签（不做 alias 去重），闪烁�
   // 另一个同名路径先打开（未打开 ⇒ 新标签、不闪）。
   await linkExact(page, "notes/dup.md").click();
   await expect(page.locator(".tab")).toHaveCount(3);
-  expect(await page.locator(".tab-name", { hasText: "dup.md" })).toHaveCount(2);
+  await expect(page.locator(".tab-name", { hasText: "dup.md" })).toHaveCount(2);
   expect(await flashingTabs(page)).toEqual([]);
 
   // 再点已打开的那一条（它此刻在后台）→ 切过去并闪它。
   await linkExact(page, "docs/dup.md").click();
   await expect(page.locator(".tab.is-active .tab-name")).toHaveText("dup.md");
-  expect(await page.locator(".tab")).toHaveCount(3);
+  await expect(page.locator(".tab")).toHaveCount(3);
   expect(await flashingTabs(page)).toEqual(["dup.md"]);
   // 闪烁落在那一条的标签上：标签栏里只有一个 dup.md 在闪，且它带 data-path = docs/dup.md。
   const flashingPath = await page.evaluate(() =>
