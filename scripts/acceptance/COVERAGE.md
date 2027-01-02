@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：446
-- 验收项（不同 item 编号）：374
-- 分档：core 39 / full 385 / bundle 10 / evidence 12（full 批 = 全部 446 个，含其余各档）
+- 场景：445
+- 验收项（不同 item 编号）：373
+- 分档：core 39 / full 384 / bundle 10 / evidence 12（full 批 = 全部 445 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -145,7 +145,6 @@
 | 121 | `121g-harness-excerpt-card-gestures` | 摘录引用卡片：卡内拖拽 / ⌃-点击 / ⌥-点击不跳回，末步普通点击跳回（对照） | full |
 | 123 | `123-harness-agents-local-md` | vault 根 AGENTS.local.md 自动装配为第三层（本地覆盖层排在 vault 根 AGENTS.md 之后） | full |
 | 124 | `124-harness-sessions-per-vault` | 会话留存按 vault 分目录：两 vault 各落各目录（目录名 = 注册表 id），浮层只见当前 vault 的会话，根下零平铺 | full |
-| 125 | `125-harness-sessions-migrate-script` | 一次性归位脚本：平铺留存按首行 vault_root 归入 vault 目录，不可归属进 _orphaned，根下零 *.jsonl，可重跑幂等 | full |
 | 126 | `126-window-geometry` | 主窗口尺寸：首启 = 工作区 90% / 二次启动按存档恢复 / 越界存档钳到工作区 / 存档损坏回落且自愈 | core |
 | 127 | `127-harness-composer-image-paste`<br>`127g-harness-image-thumb-gestures` | composer 贴图：落 harness 侧 attachments/<vault id>/（vault 零新增）+ 图片卡片 + wire 锚点块序 + JSONL 无 base64 + 重启恢复 round-trip<br>harness 图片缩略图：元素内拖拽 / ⌃-点击 / ⌥-点击不放大，末步普通点击放大（对照） | core<br>full |
 | 128 | `128-harness-image-gate` | 图片能力闸：模型未声明 vision 时含图消息发送被挡（toast + 卡片标出 + 输入区保留 + 会话不推进） | full |

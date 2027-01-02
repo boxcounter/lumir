@@ -211,7 +211,7 @@ export const ACTIONS = new Set([
   "settle", "waitFor", "sleep", "key", "keys", "modifier", "type", "typeInNode", "click", "clickNodeText", "clickInNode", "clickEditor",
   "doubleClick", "drag", "pointer", "hover", "scroll", "focusWindow", "frontmost", "open", "configWrite", "restart", "record", "recordEditor",
   "vaultWrite", "vaultAppend", "vaultRm", "vaultSparse", "resizeWindow", "clipboardRead",
-  "clipboardImage", "clipboardText", "note", "migrateHarnessSessions", "invalidate", "envWrite", "envChmod", "mockFill",
+  "clipboardImage", "clipboardText", "note", "invalidate", "envWrite", "envChmod", "mockFill",
   "waitForNotification", "clickNotification", "openNotificationCenter", "closeNotificationCenter",
   // 验收专用「模拟 tap」探针（change add-acceptance-tap-probe-dec23）：把一条模拟响应按**与真实 tap
   // 同一条入队 / 归一化 / 处理链路**送进验收 bundle（触发文件 → `notify::report_response`），
@@ -896,15 +896,6 @@ export function checkScenario(scenario) {
   // 旧名注册表（M248）：迁移场景 48 用它构造「升级前现场」，校验口径与现名同一条。
   for (const [i, e] of (scenario.seed?.legacyRegistry ?? []).entries()) {
     if (!e?.id || !e?.path) push(`seed.legacyRegistry[${i}] 需要 id 与 path`);
-  }
-  // 平铺会话种子（M433）：`seed.harnessFlatSessions` 预置的是**旧布局现场**（`sessions/` 根下的
-  // `*.jsonl`），是一次性归位脚本场景的输入。键名写错 = 静默不写 = 归位断言在空输入上假绿，
-  // 故在此按形态挡住。
-  for (const [i, e] of (scenario.seed?.harnessFlatSessions ?? []).entries()) {
-    if (typeof e?.name !== "string" || !e.name.endsWith(".jsonl"))
-      push(`seed.harnessFlatSessions[${i}].name 需要 *.jsonl 文件名`);
-    if (e?.raw === undefined && typeof e?.vaultRoot !== "string")
-      push(`seed.harnessFlatSessions[${i}] 需要 vaultRoot（字符串）或 raw（原样落盘）之一`);
   }
   // 新布局会话种子（change add-session-auto-naming）：`seed.harnessSessions` 写的是
   // `sessions/<vault 稳定 id>/<name>.jsonl`——场景 165 用它构造「本 change 之前的旧文件」。
@@ -7493,37 +7484,6 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
               },
       });
       if (ctx.foregroundNote) evidence.record({ kind: "note", text: ctx.foregroundNote });
-      return;
-    }
-    case "migrateHarnessSessions": {
-      // 一次性归位脚本（change harness-sessions-per-vault，M433）：**手动执行**这一步的现场化
-      // ——脚本不进产品运行时，验收里由本动作以隔离配置目录为入参跑一次，等价于「用户手跑一遍」。
-      // 判据两件可机读的事：退出码 0（有文件搬不动时脚本自报并返回 1）与 stdout 计数；完整输出
-      // 落证据（kind=note），复盘时与目录结构对账。脚本本体：
-      // `scripts/migrate-harness-sessions.mjs`（门禁不含它，属一次性制品）。
-      const script = path.join(ctx.repoRoot, "scripts", "migrate-harness-sessions.mjs");
-      const configDir = path.join(envHome(), "lumir");
-      let out = "";
-      let code = 0;
-      try {
-        out = execFileSync(process.execPath, [script, configDir], {
-          encoding: "utf8",
-          cwd: ctx.repoRoot,
-        });
-      } catch (e) {
-        out = `${e.stdout ?? ""}${e.stderr ?? ""}`;
-        code = e.status ?? 1;
-      }
-      evidence.record({
-        kind: "note",
-        text: `do: migrateHarnessSessions（退出码 ${code}）\n${out.trim()}`,
-      });
-      evidence.record({
-        kind: "assert",
-        ok: code === 0,
-        label: "一次性归位脚本退出码 0（有文件搬不动时脚本自报非零，重跑收敛）",
-        detail: out.trim().split("\n").slice(-4).join(" / "),
-      });
       return;
     }
     default:

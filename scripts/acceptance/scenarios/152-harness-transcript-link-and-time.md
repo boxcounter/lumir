@@ -153,9 +153,7 @@ Alex 2026-10-12 dogfood 的两条反馈：
   （steps.md 与 dump 的本地留存见 `.local/missions/harness-time-ax-nov23/`，git 外）。同一 run 里
   URL 四条断言全 PASS。断言改为 `metaLine` 后，以该 dump 做先红后绿 / 反向验证（同目录）；
   真机复跑由主会话排期。
-- **跨天读数不在本场景**：套件没有预置「新布局留存（`sessions/<vault id>/<id>.jsonl`）」的种子
-  （`seed.harnessFlatSessions` 是**旧布局**的孤儿文件，产品不列举也不恢复它），因此恢复的对象只能是
-  本场景自己刚建的会话（同日）。跨天档（短日期）的判据落在 `tests/unit/harness-transcript-render.test.ts`
+- **跨天读数不在本场景**：本场景只恢复自己刚建的会话（同日），跨天档（短日期）的判据落在 `tests/unit/harness-transcript-render.test.ts`
   与 `tests/visual/scenes/m460-harness-transcript-link-and-time.spec.ts`（桩给一个三天前的 ts）。
 - **后端的 ts 归属不在本场景**：AX 反推不出「这条 ts 来自哪条记录」——归属走查的判据在
   `src-tauri/src/harness.rs` 的单测（`restored_messages_ts_walks_the_record_sequence` /

@@ -1,7 +1,6 @@
 // scripts/openspec-archive-check.test.mjs —— 归档对账判据的区分度测试（node:test，零新增依赖）。
 //
-// 为什么与脚本同址（而不是 tests/unit/）：它守的是门禁脚本自己的判据，跑法与同目录的
-// migrate-harness-sessions.test.mjs 一致（不进常驻门禁——判据本身已在 docs-check 里当门禁用）：
+// 为什么与脚本同址（而不是 tests/unit/）：它守的是门禁脚本自己的判据（不进常驻门禁——判据本身已在 docs-check 里当门禁用）：
 //   node --test scripts/openspec-archive-check.test.mjs
 //
 // 纪律（REVIEW.md「断言等价于子串，没有区分度」条）：每个放行断言都配一个必须 FAIL 的输入——

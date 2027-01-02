@@ -90,7 +90,10 @@ test("layoutProbe 命令非法时不下发（InfraError 前置）", async () => 
 });
 
 test("生产反向断言：layout / editor-witness 探针只在 serve + env 双开时注入（release dist 零标识）", async () => {
-  const src = await readFile(new URL("../../../vite.config.ts", import.meta.url), "utf8");
+  const viteSrc = await readFile(new URL("../../../vite.config.ts", import.meta.url), "utf8");
+  assert.match(viteSrc, /from "\.\/scripts\/acceptance\/vite-probes\.ts"/, "vite.config.ts 必须挂载 scripts/acceptance/vite-probes.ts");
+  assert.match(viteSrc, /acceptanceViteOverlay\(\)/, "vite.config.ts 必须调用 acceptanceViteOverlay()");
+  const src = await readFile(new URL("../vite-probes.ts", import.meta.url), "utf8");
   const gates = [
     { name: "Layout", env: "LAYOUT", fn: "LayoutProbe", plugin: "lumir-acceptance-layout", driver: "/scripts/acceptance/driver/layout-probe-driver.mjs" },
     { name: "EditorWitness", env: "EDITOR_WITNESS", fn: "EditorWitnessProbe", plugin: "lumir-acceptance-editor-witness", driver: "/scripts/acceptance/driver/editor-witness-driver.mjs" },
@@ -98,7 +101,7 @@ test("生产反向断言：layout / editor-witness 探针只在 serve + env 双�
   for (const { name, env, fn, plugin, driver } of gates) {
     // 门：acceptanceRun（= LUMIR_ACCEPTANCE_PORT 在场）与显式 env=1 双开，普通 1420 dev 不可见。
     assert.ok(
-      src.includes(`const acceptance${name} = acceptanceRun && process.env.LUMIR_ACCEPTANCE_${env} === "1";`),
+      src.includes(`const acceptance${name} = acceptanceRun && env.LUMIR_ACCEPTANCE_${env} === "1";`),
       `acceptance${name} 门必须写成 acceptanceRun && env===1（漏掉 env 会让普通 dev 看到端点）`,
     );
     // 注册：条件表达式，只有门开才装插件。

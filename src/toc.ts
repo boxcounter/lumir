@@ -680,7 +680,7 @@ class Toc implements TocHandle {
    *
    * 交还焦点走 `focusPreservingReadingPosition`（M280 收口）：把焦点放进编辑器是浏览器接管的
    * 视口动作，裸 `view.focus()` 会把视口拽回光标处——光标在视口外时表现为「收起大纲，正文
-   * 自己跳走」（条款见 docs/design-parity-contract/overlay-close-reading-position.md）。
+   * 自己跳走」（条款见 docs/specs/overlay-close-reading-position.md）。
    */
   private close(restoreFocus = true): void {
     if (!this.open) return;
