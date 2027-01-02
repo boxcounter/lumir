@@ -465,7 +465,7 @@ export function openSearchReplace(view: EditorView): void {
  *  交还焦点走 `focusPreservingReadingPosition`（M280 收口）：把焦点放进编辑器是浏览器接管的
  *  视口动作，裸 `view.focus()` 会把视口拽回光标处——搜索期间视口通常已经离开光标（`findNext`
  *  跳远、用户滚着读），那一拍就是「关掉搜索，正文自己跳走」。
- *  （条款见 docs/design-parity-contract/overlay-close-reading-position.md。） */
+ *  （条款见 docs/specs/overlay-close-reading-position.md。） */
 function closeSearch(view: EditorView): void {
   if (!searchPanelOpen(view.state)) return;
   unregisterEscapeLayer("search");

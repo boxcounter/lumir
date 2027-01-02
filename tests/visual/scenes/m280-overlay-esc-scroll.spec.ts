@@ -1,6 +1,6 @@
 // M280 浮层关闭交还焦点**不得改变阅读位置**——判别层是**真机同款 UA 的 WebKit 分支**。
 //
-// 条款：docs/design-parity-contract/overlay-close-reading-position.md（CL-1）。
+// 条款：docs/specs/overlay-close-reading-position.md（CL-1）。
 // 不变量：「浮层「打开 → 持焦 → 关闭交还焦点」这一串动作，MUST NOT 改变编辑器滚动容器的
 // `scrollTop` / `scrollLeft`」——关闭前读数与关闭后读数逐值相同（本文件取 ±1px 的显示舍入余量，
 // 实测两态相差一个整屏，不靠余量判定）。
@@ -471,7 +471,7 @@ clTest("CL-1 命令入口（⌘J）：关闭后 scrollTop 恒等", async ({ page
 // 键位面板 / 搜索面板：同一条 CL-1 不变量（关闭交还焦点 MUST NOT 改变阅读位置）。
 // 这两条是原真机场景 25 的「对照腿」——它分别断言过这两个面板关闭后阅读位置不变；此前
 // 只有 vault 列表有单测、浮层族有契约，这两条面板没有独立消费者用例。契约的输入分布
-// （docs/design-parity-contract/overlay-close-reading-position.md 的「浮层种类」行）本就
+// （docs/specs/overlay-close-reading-position.md 的「浮层种类」行）本就
 // 点名了键位面板与大纲浮层，这两条用例把它落到实际断言上。// ---------------------------------------------------------------------------
 
 /** 长正文（无块级元素）的纯阅读面：把视口滚到中部而 caret 留在篇首附近。 */

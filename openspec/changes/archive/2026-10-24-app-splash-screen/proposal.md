@@ -28,7 +28,7 @@ Alex 2026-10-23 的需求原话（逐字）：
 
 | 阶段 | 谁在做 | 用户看到 | 证据 |
 |---|---|---|---|
-| S0 spawn → setup 完成 | macOS + Tauri | 什么都没有（窗口 `visible: false`），只有 Dock 图标 | `src-tauri/tauri.conf.json` 的 `app.windows[0].visible`；冷启动本机读数 median 174.0ms（n=20，[evidence/cold-start.json](../../../../docs/design-parity-contract/evidence/cold-start.json)） |
+| S0 spawn → setup 完成 | macOS + Tauri | 什么都没有（窗口 `visible: false`），只有 Dock 图标 | `src-tauri/tauri.conf.json` 的 `app.windows[0].visible`；冷启动本机读数 median 174.0ms（n=20，`evidence/cold-start.json`，原 parity 契约已清理，见 git 历史） |
 | S1 `LUMIR_READY` + 施加尺寸 + `show()` | Rust setup | 窗口出现，**内容是空的**，只有原生底色 | `src-tauri/src/lib.rs`：`emit_ready`（:195）→ `window_state::init`（:200）→ `apply_startup_size`（:201，`show()` 在 :348） |
 | S2 页面装载 + 主模块执行 + 壳挂载 | webview | 仍是空窗，直到前端把 `.app-shell` 建出来 | `index.html` 只有一个空的 `#app`；`src/main.ts` 在模块顶层 `createShell`（:187），CSS 也由它 `import`（:142） |
 | S3 主题施加 | webview（异步 `configGet`） | 结构上，首个内容帧用的是 CSS 默认块（light），`[ui] theme` 要等 `configGet` 返回才施加——dark / eink 用户是否会看到一帧 light 属未实测（见 design §9 已知边界） | `src/style.css` 的 `:root, :root[data-theme="light"]`（:14）；`src/main.ts` 的 `configGet().then(...)`（:3731）里 `applyTheme`（:3808） |

@@ -22,8 +22,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const CONSUMER = /(?:from\s+|import\(\s*|require\(\s*|readFileSync\(\s*|readFile\(\s*|new URL\(\s*|fetch\(\s*)["'`](?:\.{1,2}\/)*(?:docs|openspec|\.github|src-tauri)\/|(?:from\s+|readFileSync\(\s*|readFile\(\s*|new URL\(\s*)["'`](?:\.{1,2}\/)+(?:AGENTS|README|REVIEW)\.md/;
 // 扫描面 = 视觉回归实际执行到的代码的 import 闭包：从入口出发沿相对路径 import 递归收集。
 // 入口：src/ 全部（构建面）、tests/visual 的 scenes / config、vite.config.ts、index.html，以及
-// run.sh 调用的脚本。scripts/visual 下的 gallery.mjs、table-probe72 等是另行手动运行、往 docs/ /
-// openspec/ 写证据的工具；tests/unit 里读 src-tauri 源码的 drift 测试不在视觉回归的闭包里——
+// run.sh 调用的脚本。tests/unit 里读 src-tauri 源码的 drift 测试不在视觉回归的闭包里——
 // 它们都不参与 visual-regression 的判定，只有被闭包 import 到时才会被扫。
 const SCAN_ENTRIES = [
   "src", "tests/visual/scenes", "tests/visual/playwright.config.ts", "tests/visual/fixtures", "vite.config.ts", "index.html",

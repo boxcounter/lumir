@@ -18,7 +18,7 @@
 // 运行期内的切标签通道**一字不动**：运行期位置仍是 CM 的逐标签内存快照（`EditorSession.scroll`），
 // 本模块只在装载（冷路径）上读盘与写盘。
 //
-// 捕获侧的不变量（M286，条款正文见 docs/design-parity-contract/overlay-close-reading-position.md 的
+// 捕获侧的不变量（M286，条款正文见 docs/specs/overlay-close-reading-position.md 的
 // **CL-2**）：**只记录用户自己造成的视口位置**。
 // 应用自己推动视口的动作（交还焦点的聚焦揭示、装载复位）在引擎里是「中间态 → 目标位置」两拍，
 // 中间态那一拍若被捕获，写盘的就是篇首、而恢复侧对 `anchor === 0` 不施加（M110）⇒ 阅读位置

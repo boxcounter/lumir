@@ -3418,7 +3418,7 @@ md 模式下系统 SHALL 用 CM6 decoration 实现 live preview：标题按级�
 
 ### Requirement: 普通段落首行不缩进且左对齐
 
-md 模式 live preview 下，普通正文段落（`.cm-lp-paragraph-start` 起始行）SHALL 无首行缩进（computed `text-indent` 为 `0px`），段落首字的横坐标 SHALL 落在段落内容左缘（行盒左缘 + `padding-left`）上，偏差小于 0.5px；段落 SHALL 左对齐（computed `text-align` 为 `start`，右侧不齐）。本条只是渲染，MUST NOT 改写 Markdown 源码：局部选区复制得到所选源码文本，整篇复制与 `state.doc` 逐字等于源文件。来由：2026-09-06 用户裁决取消 `2em` 首行缩进（`docs/design-parity-contract/README.md`）。首字下沉的尺寸与主题配色不在本条判据内。
+md 模式 live preview 下，普通正文段落（`.cm-lp-paragraph-start` 起始行）SHALL 无首行缩进（computed `text-indent` 为 `0px`），段落首字的横坐标 SHALL 落在段落内容左缘（行盒左缘 + `padding-left`）上，偏差小于 0.5px；段落 SHALL 左对齐（computed `text-align` 为 `start`，右侧不齐）。本条只是渲染，MUST NOT 改写 Markdown 源码：局部选区复制得到所选源码文本，整篇复制与 `state.doc` 逐字等于源文件。来由：2026-09-06 用户裁决取消 `2em` 首行缩进。首字下沉的尺寸与主题配色不在本条判据内。
 
 #### Scenario: 段首与内容左缘对齐
 

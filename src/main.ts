@@ -1458,7 +1458,7 @@ injectEach((handle) => handle.setAttachmentProvider(attachmentProvider));
 // 遮罩 DOM 惰性建立：文档打开路径与键入路径上零新增工作。
 // **交还焦点走 `editor.focusPreservingReadingPosition()`，MUST NOT 写成裸 `editor.view.focus()`**
 // （M280）：把焦点放进编辑器是浏览器接管的视口动作，裸 focus 会把视口拽回光标处——浮层关闭
-// 「不得改变阅读位置」是硬条款（docs/design-parity-contract/overlay-close-reading-position.md）。
+// 「不得改变阅读位置」是硬条款（docs/specs/overlay-close-reading-position.md）。
 const lightbox = createImageLightbox({
   mount: shell.root,
   restoreFocus: () => focusActiveDocPaneEntry(),
