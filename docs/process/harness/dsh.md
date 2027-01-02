@@ -3,12 +3,12 @@
 术语口径：harness 侧能力 = computer use 能力；套件侧适配层 = 驱动（driver）。
 
 本附录只收 **DSH 下才成立**的操作细节；主干口径（判定、断言、契约）见 [AGENTS.md](../../../AGENTS.md)。
-DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline 记账。
+编排靠 subagent + agent 间消息 + 共享 Timeline 记账。
 
 ## 编排：subagent + Timeline 记账
 
 - **派发**：`subagent`（独立上下文的子代理）与 `subagent_fork`（继承本会话已完成轮次的子代理）；
-  两者都在返回后由运行时自动送达完成通知。派发必须显式写 `provider` / `model`（见「可用模型与分档」），
+  两者都在返回后由运行时自动送达完成通知。`subagent` 派发必须显式写 `provider` / `model`（见「可用模型与分档」），
   省略等于把主会话模型复制给子代理。
 - **协作树**：`list_agents` 看整棵 subagent 树（名称、状态、共享容量 running / limit）；容量受限时不再 spawn。
 - **消息**：`send_message` 给树内任意 agent 发消息（工作中的 agent 在下一步收到，空闲的 agent 起新 turn）。
@@ -19,7 +19,7 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 
 ## computer use 能力入口
 
-- **会话内**：agent 用 `cua_run_code`。**PTC 环境须先经 bridge 初始化**（初始化一次并保留返回对象）：
+- **会话内**：agent 用 `cua_run_code`。**调用前须先加载当前 `computer-use` skill 并遵循其 API 与宿主规则；PTC 环境按该说明初始化 bridge**（初始化一次并保留返回对象）：
 
   ```ts
   var { connectCua } = await import("file:///…/dsh-cua/lib/bridge.js");
@@ -108,9 +108,9 @@ DSH 升级（`dsh --version` 变了）后依次做，缺一项都不算升级完
    产出 `scripts/acceptance/capabilities/dsh.json`，提交进仓库。不重跑的后果：起跑自检报「能力清单过期」并拒跑。
    清单变化后能进后台跑道的场景会自动增减，台账（`dsh.lane-ledger.json`）里的对照结论随工具版本作废，
    下一次 `--lane all` 会重新做双条件对照。
-2. **子代理路由守卫**：升级后拿一个 `minimax-cn` 主会话派一次**不带路由**的子代理，看到「补写路由」的拒绝才算守卫还在
-   （守卫依赖 `ctx.subagents.startActivation` 的方法名与 `agentOptions` 的「未传即继承」语义，细节见下文「路由守卫（本机插件）」）。
-3. **其余已知的版本敏感点**：沙箱档位观察（「沙箱档位与提权」节）里与版本相关的结论需要时复测；
+
+2. **子代理路由守卫**：仅在已挂载时复测拒绝与放行分支，未挂载不得依赖它。
+3. **版本敏感点**：核对下列适配：
    能力入口的 profile manifest 与 bridge 路径（「computer use 能力入口」节）确认仍成立；
    授权预检的适配（「授权预检的适配」节）按新版源码重核存储路径、schema、单元版本与身份公式，不符就改适配与单测，改好之前预检会报「未知」。
 
@@ -120,11 +120,8 @@ DSH 升级（`dsh --version` 变了）后依次做，缺一项都不算升级完
 
 ### 子代理默认跟随主会话
 
-`subagent` / `subagent_fork` 只在调用里写了 `provider` + `model` 时才换模型；三个字段全省略时沿用当前会话的模型与推理档。
+`subagent` 只在调用里写了 `provider` + `model` 时才换模型；三个字段全省略时沿用当前会话的模型与推理档。
 随包 `ptc` preset 没有给 `tool-subagent` 配 `agentOptions`，所以没有工具级默认值可兜底。
-
-这不是理论风险：2026-12-06 本仓库那次编排会话（主会话 `minimax-cn` / `MiniMax-M4`）派出的 13 个子代理全部没写路由，
-全部继承成 M4，合计占该编排树约 85% 的 token。
 
 **Plugins → Subagent → Model selection 的开关只授权「可显式选择」：不设默认值，也不拦继承。**
 勾选列表决定哪些路由允许被显式选中；取消勾选的模型不能被显式派下去（报 `MODEL_ROUTE_NOT_ALLOWED`）。
@@ -133,7 +130,7 @@ DSH 升级（`dsh --version` 变了）后依次做，缺一项都不算升级完
 
 ### 档位映射
 
-主干「子代理模型调度」的三档在 DSH 上各有一个候选池，池内按表中顺序取用：先用 `anthropic` 路由，它不可用（配额耗尽、`MODEL_ROUTE_NOT_ALLOWED`）时才换同档的下一个路由，不降档。
+[主干调度](../subagent-routing.md)的三档在 DSH 上各有一个候选池，池内按表中顺序取用：先用该档首选路由，它不可用（配额耗尽、`MODEL_ROUTE_NOT_ALLOWED`）时才换同档的下一个路由，不降档。
 
 | 档位 | 候选路由（按优先级） | 用途 | 推理档 |
 |---|---|---|---|
@@ -146,7 +143,7 @@ DSH 升级（`dsh --version` 变了）后依次做，缺一项都不算升级完
 
 ### 派发纪律
 
-- 每次 `subagent` 都显式写 `provider` + `model`；拿不准就写低成本档，不要省略。
+- 每次 `subagent` 都显式写 `provider` + `model`；按[调度规则](../subagent-routing.md)选档，不要省略。
 - 强档花的是 Anthropic（首选）或 MiniMax 配额：只在判断层用，用完即收，不留作默认。
 - 候选池里的每个路由都要在 Plugins → Subagent 里保持勾选才能被显式选中；不勾选时显式选它报 `MODEL_ROUTE_NOT_ALLOWED`，继承路径不受影响。表里列出的路由没勾选，等于该档少一个候选，不等于可以降档。
 - `subagent_fork` 在随包 `ptc` preset 里没有开放路由字段，只能用主会话模型；需要换模型的判断走 `subagent`，不要用 fork。
@@ -172,47 +169,4 @@ desktop profile 的插件文件 `~/.dsh/profiles/desktop/plugins/subagent-route-
 
 ## 沙箱档位与提权
 
-本节只记**观察到的结果**与 DSH 自述口径，**不写机制**。
-
-### 观察（2026-12-06 自测，未留运行日志；代码基线 master `ad5ba1c5`）
-
-| 被测命令 | `workspace-write` 档 | `danger-full-access` 档 | 相关源码行 |
-|---|---|---|---|
-| `cargo test`（`src-tauri`） | 4 条失败 | 同 4 条通过 | `fs_io::tests::document_save_preserves_setgid_or_fails_without_touching_target`（`src-tauri/src/fs_io.rs:4021`）、`fs_io::tests::trash_moves_entry_out_of_vault_and_reports_human_errors`（`src-tauri/src/fs_io.rs:5236`）、`harness::tools::tests::vault_move_and_delete_through_registry`（`src-tauri/src/harness/tools.rs:2380`）、`harness::subagents::tests::approval_wait_does_not_count_against_the_time_budget`（`src-tauri/src/harness/subagents.rs:3985`） |
-| perf 夹具自测（`node --test scripts/perf/{memory,keypress-startup,isolation}.test.mjs`） | `scripts/perf/isolation.test.mjs` 失败于 `scripts/perf/memory.mjs:346` 的 `spawn EPERM` | 47 条全过 | `scripts/perf/memory.mjs:346` |
-
-**机制未验证**：DSH 自述沙箱只管文件效果——`dsh-bash-sandbox/README.md:97`「File effects only — the mode vocabulary
-claims only file effects」、`dsh-bash-sandbox/README.md:170`「Confinement covers file effects only … not a
-general-purpose security sandbox」、`dsh-sandbox/README.md:12`「run a subprocess and everything it spawns under
-a per-call file-access policy」。上表里 spawn 子进程、setgid 位、端口、AppleEvents 自动化各自为什么在
-`workspace-write` 档下失败，**没有依据**，MUST NOT 写成已验证的机制；也 MUST NOT 声称某个档位必然拦截某类命令。
-
-**未观察的项**：视觉门禁（`scripts/gate.sh visual` → `scripts/visual/run.sh`）与真机验收
-（`node scripts/acceptance/run.mjs`）本批**没有**在两档下实测，因此本节不给它们的档位结论；需要时按下面的方式
-单次提权，并把观察补进本节。端口口径（与沙箱无关的事实）：直接调 `scripts/visual/run.sh` 时缺省是 `4173`
-（`scripts/visual/run.sh:24`），`LUMIR_VISUAL_PORT=4273` 只在经 `scripts/gate.sh visual` 时成立
-（`scripts/gate.sh:155`）。
-
-### DSH 的口径（读本机安装的包 README，DSH 0.4.1-alpha.1）
-
-- 被拒时命令报拒绝标记 `[sandbox: file access denied under <mode> mode]`（`dsh-sandbox/README.md:66`）。
-- 提权：对**同一次调用**用 `sandbox_permissions`（够用的最窄更宽档位）加一句 `justification` 重试一次；
-  更宽档位需要审批，且**只对那一次调用生效**（`dsh-sandbox/README.md:66`）。`bash` 的
-  `sandbox_permissions` 是对刚被拒的同一条命令的一次性重试；`run_code` 的 `sandbox_permissions` 覆盖该次
-  完整程序执行。两者都不要求整个会话切档。
-- 升权阶梯是闭表：`read-only` 可升到 `workspace-write` 或 `danger-full-access`，`workspace-write`
-  **只能**升到 `danger-full-access`（`dsh-sandbox/README.md:99`）。
-- 请求的档位无法强制执行时，调用以 `SANDBOX_UNAVAILABLE` 失败，不无约束运行（fail-closed，
-  `dsh-sandbox/README.md:70`；同口径见 `dsh-bash-sandbox/README.md:12`）。
-- 拒绝是从失败命令的 stderr 推断的：匹配的应用错误可能被误判成拒绝，保留尾部里漏掉的拒绝也可能被漏判
-  （`dsh-bash-sandbox/README.md:171`）。所以「没看到拒绝标记」不等于「没被拦」，归因按观察到的失败形态记，
-  不下机制结论。
-
-### 操作口径
-
-遇到拒绝标记时按上面的方式对**同一条命令**单次提权。审批被拒、或审批被禁用（自动拒绝）时停下，把限制报给
-编排方，不换手段绕过（不换解释器、不改环境变量、不改脚本）。会话本身已是 `danger-full-access` 时不需要提权。
-
-**升级成可核证据的路径**：本节观察目前**没有可 `ls` 的运行日志**（REVIEW.md「证据只在终端跑过，没落成文件或指针已失效」条：
-写不出可 `ls` 的指针就等于没跑）。要在 `workspace-write` 与 `danger-full-access` 两档下各跑一次 `cargo test`（`src-tauri`）
-与 perf 夹具自测，把输出落到 `.local/`（git 外）并在本节给出可 `ls` 的绝对路径，这一节的观察才升级成可核证据。
+只按当前宿主明确提供的权限操作。只有发生实际拒绝、允许请求审批且确有必要时，才对同一调用用最窄的适用档位和 `justification` 请求一次性审批。`run_code` 的审批覆盖本次整个程序，不改变会话默认值。审批关闭、被拒、权限固定或档位不可用时停止相关操作并报告编排方，不换解释器、不改环境变量或脚本绕过。保留原错误，不凭失败形态推定沙箱机制。
