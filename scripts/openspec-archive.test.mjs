@@ -41,6 +41,7 @@ function fixture() {
   fs.copyFileSync(REAL_GENERATOR, path.join(root, 'scripts', 'gen-lumir-skill.mjs'));
   fs.copyFileSync(path.join(HERE, 'lumir-sources.mjs'), path.join(root, 'scripts', 'lumir-sources.mjs'));
   fs.copyFileSync(REAL_WRAPPER, path.join(root, 'scripts', 'openspec-archive.mjs'));
+  fs.copyFileSync(path.join(HERE, 'openspec-archive-check.mjs'), path.join(root, 'scripts/openspec-archive-check.mjs'));
   fs.mkdirSync(path.join(root, 'docs/process'), { recursive: true });
   fs.writeFileSync(path.join(root, 'docs/process/openspec-workflow.md'), '# 流程\n');
   fs.mkdirSync(path.join(root, 'docs/adr'), { recursive: true });
@@ -57,6 +58,7 @@ function fixture() {
 }
 
 function writeChange(root, id, files) {
+  if (!Object.keys(files).some(p => p.startsWith('specs/'))) files['.openspec.yaml'] = 'skip_specs: true\n';
   for (const [rel, text] of Object.entries(files)) {
     const p = path.join(root, 'openspec/changes', id, rel);
     fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -235,7 +237,7 @@ test('archiveChange：调真实命令序列，归档后定位新目录并修链'
   const logs = [];
   const result = archiveChange({ changeId: 'demo-change', root, exec, log: (line) => logs.push(line) });
 
-  assert.deepEqual(calls[0].args, ['npx', '--yes', '@fission-ai/openspec@1.12.0', 'archive', 'demo-change', '--yes']);
+  assert.deepEqual(calls[0].args, ['npx', '--yes', '@fission-ai/openspec@1.12.0', 'archive', 'demo-change', '--yes', '--skip-specs']);
   assert.equal(calls[0].cwd, root);
   assert.equal(path.basename(result.archivedDir), '2026-10-28-demo-change');
   assert.equal(result.repaired.length, 1);

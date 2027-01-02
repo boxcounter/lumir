@@ -4,6 +4,9 @@
 - 日期: YYYY-MM-DD
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 
+<!-- 轻流程保留下一行、删除本注释；全流程删两行。小修在 Why 写问题、合同与根因，What Changes 写改法，Impact 写验证命令与结果。 -->
+Flow: light
+
 ## Why
 
 <为什么需要这个变更：动机、背景、关联的 ADR 条目。事实性断言附信源。>
@@ -22,20 +25,4 @@
 - 影响的代码/系统：<概述，不写实现细节>
 - 关联约束：<触及的 ADR 条目，如性能合同、铁律>
 
-## 节点 2：归档记录（实现完成后填写）
-
-口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；
-五要件与归档后强制完成步骤照 workflow 正文逐条填写。
-
-| 状态 | 值 | 证据指针 |
-|---|---|---|
-| implemented | 是 / 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 是 / 否 / 不适用 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 是 / 否 / 不适用 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 是 / 否 / 不适用 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
-| archived | 是 / 否 | 〔归档提交 hash + --archived PASS 读数；归档前写「否：待归档」〕 |
-
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
-
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
-归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+节点 2：`node scripts/openspec-archive-check.mjs --change <change-id>`（提交归档后换 `--archived`）；外部证据见批次报告。

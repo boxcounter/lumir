@@ -106,16 +106,12 @@ test('待真机验收按活项判出口：无出口 FAIL，补箭头后放行', 
   assert.equal(run(section('- `02-math-click`（item 2）→ 下一动作：真机判定「公式后 ⌃B 是否 1–2 次」。')).problems.length, 0);
 });
 
-test('待 Alex 裁决与归档跟踪队列不判出口', () => {
+test('待 Alex 裁决不判出口', () => {
   const text = `# Backlog
 
 ## 待 Alex 裁决（\`#decide\`，一行一题）
 
 - **某取舍**（2026-10-18）：A 还是 B。
-
-## 归档跟踪队列（口径见 openspec-workflow）
-
-- **序 1 · \`some-change\`**（M1，1/1）：待归档。
 `;
   assert.equal(run(text).problems.length, 0);
 });
@@ -127,7 +123,7 @@ test('区块分类：标题关键词决定判据', () => {
   assert.equal(classifySection('承接残项（长期口径 + 未闭合尾巴）'), 'record');
   assert.equal(classifySection('记录在案'), 'record');
   assert.equal(classifySection('待 Alex 裁决（`#decide`）'), 'decision');
-  assert.equal(classifySection('归档跟踪队列'), 'queue');
+  assert.equal(classifySection('归档跟踪队列'), 'other');
   assert.equal(classifySection('工具链与环境'), 'other');
 });
 
@@ -255,6 +251,15 @@ test('年龄只进报告：0–14 / 15–30 / 31–60 / >60 分档正确，不�
   assert.equal(result.stats.undated, 1);
   assert.equal(result.stats.oldest.date, '2026-08-01');
   assert.equal(result.problems.length, 0, '年龄不是判红理由');
+});
+
+test('年龄超过 30 天逐行提示，不覆盖显式日期；缺历史不伪造年龄', () => {
+  const result = run(work('- 2026-09-24 → 甲\n- 乙 → 待验证\n- 丙 → 待确认'), {
+    lineDates: [null, null, null, null, '2026-08-01', '2026-09-23'],
+  });
+  assert.deepEqual(result.warnings.filter(w => w.kind === 'overdue').map(w => w.line), [6]);
+  assert.equal(result.stats.undated, 1);
+  assert.deepEqual(result.problems, []);
 });
 
 test('超 30 天且无出口：报 missing-exit，不额外报「老化」', () => {

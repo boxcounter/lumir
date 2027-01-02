@@ -1,5 +1,6 @@
 # Backlog — findings 与待裁决队列
 唯一的积压载体。**一条 = 一个可关闭单元**：只留结论 gist + 证据指针 + 出口 / 下一动作；叙述与过程状态进 git 历史、`.tower/comms/`、`.local/`。场景清单见 [COVERAGE.md](../scripts/acceptance/COVERAGE.md)，长期口径与已裁暂缓见 [standing-decisions.md](specs/standing-decisions.md)，运行纪律见 [scripts/acceptance/README.md](../scripts/acceptance/README.md)。维护规则：`#decide` 只收价值取舍 / 产品语义（客观可核的由 tower 裁并记录）；**已裁项不留在 `#decide`**——裁决结论随实施条目走（工作项点名裁决与日期），长期口径迁 standing-decisions；`#fix` 客观可核；`#probe` 需实验；`#check` 证据不足；`#hygiene` 已定案的小收尾。**核销即删除、不留索引**（2026-10-12 Alex 裁决），**修复 PR 同批删除对应条目、reviewer 合并前核对**（2026-10-24）；含长期口径时迁 standing-decisions，不留在本文件。**只记改变未来动作的信息**（2026-10-16 Alex 裁决）；**体量红线 80 行**（Alex 2026-10-24，自 300 下调），不为压行数删活条目；引用用主题关键词锚，MUST NOT 用编号或行号；finding 落账率由批次收尾核对（`.tower/comms/findings/` 新增数 = 新增条目数）。出口由 `scripts/backlog-check.mjs` 机器判定（完成标记 / 缺出口 / 重复或死 finding 指针 / 记录在案无 canonical 居所 / 80 行硬上限，无 ratchet、无既有豁免；随 docs-check 跑）。
+条目注明登记日期。每月逐条复核超过 30 天的项：处理、转长期决定或删除，处置记进提交说明。年龄只提示，不自动核销；未注明日期用 Git 最后改动日估算。归档队列直接读活跃 change，不登记在这里。
 ## 待 Alex 裁决（`#decide`，一行一题）
 - **`harness.subagents` 整节 / 权限 / 阈值诊断是否进设置面板**（M865）：`in_settings_scope` 只放行 `harness.subagents.enabled`，整节形状 / 夹取、权限规则、`loop_max` / `warn_ctx_pct` 的 warning 只进 console；扩不扩「设置面范围」是产品语义，扩则同批补诊断文案（当前登记为 log-only 豁免）。
 ## 待修 findings（`#fix` / `#probe` / `#check` / `#hygiene`；★ = 首批已裁决项，无需 Alex 即可立项，按行序执行）
@@ -60,4 +61,3 @@
 - `02-math-click`（item 2）→ 下一动作：真机判定「公式后 ⌃B 是否 1–2 次」（AX 不暴露光标 / 选区）。
 - 左栏拖拽（场景 159）→ 下一动作：Alex 手拖复验根落点（M538）。
 - **跨面粘回文本后的撤销观察** → 下一动作：单独核对 `145-harness-composer-kill-yank` 关联的 `mod+z` 观察是否仍适用于当前输入框；跨面粘回的通过记录不代替撤销判定。
-## 归档跟踪队列

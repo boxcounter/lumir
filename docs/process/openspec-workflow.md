@@ -50,7 +50,7 @@ node scripts/openspec-archive.mjs <id>（并入 living spec + 修链 + 重生 lu
 
 **状态分列与失败归类：**
 
-- 报告与节点 2 记录分列 5 态：`implemented`（commit hash）、`released`（版本号或「否」）、`machine PASS`（`GATE RESULT` 原文行 + 退出码）、`native PASS`（场景与 `.local/acceptance/...` 指针或不适用原因）、`archived`（归档 hash + `--archived` 读数）。已清理的旧 `.local/` 证据须标「归档记录报告 PASS（原证据已清理，当前不可复核）」。
+- `node scripts/openspec-archive-check.mjs --change <id>` 生成归档前五态和五要件，提交后由 `--archived <id>` 生成终态。proposal 仅留一行命令指针。任务进度、规格对账和归档提交由脚本填入；「待核」不是 PASS。编排方将输出与外部证据一起存入批次报告：授权或合同依据、独立评审与 tip、未勾项理由、严格校验和任务对账、实现提交、发布版本或否、`GATE RESULT` 原文及退出码、真机场景与 `.local/acceptance/` 指针或不适用原因。已清理的证据标「归档记录报告 PASS（原证据已清理，当前不可复核）」。
 - 失败与 finding 归 4 类：**产品缺陷**（计入失败轮数）、**测试 oracle 缺陷**、**环境 INVALID**、**需求或视觉迭代**（后三类不计产品 FAIL）。
 
 **归档节奏：**
@@ -64,11 +64,12 @@ node scripts/openspec-archive.mjs <id>（并入 living spec + 修链 + 重生 lu
 | 档位 | 适用范围 | 必填制品 |
 |---|---|---|
 | **全流程** | 新行为、产品语义变更、多模块结构调整 | `proposal.md`、`tasks.md`、`specs/<cap>/spec.md`（零行为变更用 `.openspec.yaml` 声明 `skip_specs: true`）；技术复杂或有原型时必填 `design.md` |
-| **轻流程**（小修） | 不改行为边界、现行合同可判的确定性缺陷修复或文案 / 卫生小改 | 短 `proposal.md`（≤ 60 行：问题、根因、改法、验证命令与结果）+ `tasks.md`；不写 `design.md`；不改行为合同则用 `skip_specs: true`（不得有 `ADDED Requirements`） |
+| **轻流程**（小修） | 不改行为边界、现行合同可判且只有一种合理修法的小修；拿不准走全流程 | `proposal.md` 顶格写 `Flow: light`（目标 ≤ 60 行：问题、根因、改法、验证命令与结果）+ `tasks.md`；不写 `design.md`；不改合同用 `.openspec.yaml` 声明 `skip_specs: true`，不带任何增量；需改合同文字也不得有 `ADDED Requirements` |
 
 - **新功能任务必填项**：`tasks.md` 含「新增 / 更新验收场景」与「AI 入口」（新工具或重跑 `scripts/gen-lumir-skill.mjs`，无关 capability 进 `scripts/lumir-skill-exempt.json` 并写理由）。
 - **改权限 / 闸语义**：`tasks.md` 必含「全量回扫既有验收场景里对该闸的期望」。
-- **MODIFIED 写法**：`openspec@1.12.0 archive` 对 MODIFIED 整块替换。写 MODIFIED 时复制整条现行 requirement 再改；确属删除的段落须在 delta 首个 `## ` 前写 `> 归档对账声明：删除「<8字以上原样片段>」`。活跃期不得提前改写 living spec（除非编排方显式授权）。
+- **MODIFIED 短补丁**：在 `specs/<cap>/patch.json` 写数组，例如 `[ {"requirement":"现行标题", "before":"系统 SHALL 返回旧值。", "after":"系统 SHALL 返回新值。"} ]`。原文可为一句、段或场景（换行用 `\n`），须在同一需求正文内唯一，多处不能重叠。运行 `node scripts/openspec-archive.mjs --expand <id>` 生成完整 `spec.md` **再**严格校验、评审，一并提交两文件。归档前重新计算核对，漂移则重新展开并复核。`openspec@1.12.0` 校验时就要求保留场景，归档时整块替换。
+- 同一 capability 涉及混合操作、场景改名或有意删段时直接写完整增量，不混用补丁。确属删除的段落须在 delta 首个 `## ` 前写 `> 归档对账声明：删除「<8字以上原样片段>」`。活跃期不得提前改写 living spec（除非编排方显式授权）。
 - **换场景名**：`openspec@1.12.0` 不许 MODIFIED 删 / 改场景名；需用 `RENAMED` 腾临时名 → `REMOVED` 临时名 → `ADDED` 原名整条新文本。
 - **断言现状**：断言「现状是什么」时必须读整条 requirement 并 `rg` 最新相关 change；改设定后同步清扫旧表述与旧注释。
 
@@ -88,7 +89,7 @@ node scripts/openspec-archive.mjs <id>（并入 living spec + 修链 + 重生 lu
 2. **新断言反向必红**：每条新增或修改的断言先用必红输入实测 FAIL，恢复后 PASS，两次读数落进 `.local/` 证据。
 3. **验证节奏**：先跑定向用例，候选稳定后跑本次要求的最高档 `scripts/gate.sh`；不重复跑已被该档包含的低档。
 4. **修复类 PR 同批删 backlog**：收掉既有 backlog 条目时在同一提交删除 `docs/backlog.md` 对应行，reviewer 合并前核对。
-5. **归档队列与 backlog 机器判据**：已由 `scripts/openspec-archive-check.mjs` 与 `scripts/backlog-check.mjs` 在 `docs-check.sh` 执行（80 行硬上限、完成标记禁留、活项必有出口、finding / canonical 指针有效）；口径本体见脚本头注释与 `docs/backlog.md` 文件头。
+5. **归档队列与 backlog**：`node scripts/openspec-archive-check.mjs` 从 `openspec/changes/` 直接列出 tasks 全勾的活跃项，不再登记 backlog，未勾但有放弃理由的按五要件另核。`scripts/backlog-check.mjs` 保留出口、指针和 80 行上限检查；超 30 天逐项提示，每月复核。
 6. **复发对账**：踩到 `REVIEW.md` 已有（含已删）条目时，优先把防线往机器门禁 / 测试搬，不只补文字。
 7. **版本与打包**：需要发布安装包时以 [release.md](release.md) 为准。
 
