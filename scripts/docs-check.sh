@@ -126,6 +126,9 @@ else
     fail=1
   fi
 
+  node scripts/doc-budget-check.mjs || fail=1
+  node --test scripts/doc-budget-check.test.mjs scripts/infra-health.test.mjs || fail=1
+
   # --- 5. OpenSpec 归档对账与归档队列 ---
   if ! node scripts/openspec-archive-check.mjs; then
     fail=1

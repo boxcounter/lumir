@@ -41,32 +41,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # 过渡期保留一步，待本地 scripts/docs-check.sh 同口径验证全绿后下批删除。
-      - name: 校验目录结构与 change 制品完整
-        run: |
-          set -euo pipefail
-          fail=0
-          [ -f openspec/config.yaml ] || { echo "::error::缺少 openspec/config.yaml"; fail=1; }
-          [ -d openspec/specs ] || { echo "::error::缺少 openspec/specs/"; fail=1; }
-          [ -d openspec/changes/archive ] || { echo "::error::缺少 openspec/changes/archive/"; fail=1; }
-          shopt -s nullglob
-          for d in openspec/changes/*/; do
-            name=$(basename "$d")
-            [ "$name" = "archive" ] && continue
-            for artifact in proposal.md tasks.md; do
-              if [ ! -f "$d$artifact" ]; then
-                echo "::error::change '$name' 缺少必填制品 $artifact（清单见 docs/process/openspec-workflow.md）"
-                fail=1
-              fi
-            done
-            if [ -f "${d}.openspec.yaml" ] && grep -Eq '^[[:space:]]*skip_specs:[[:space:]]*true' "${d}.openspec.yaml"; then
-              continue
-            fi
-            if [ ! -d "${d}specs" ]; then
-              echo "::error::change '$name' 缺少 specs/ 增量目录"
-              fail=1
-            fi
-          done
-          exit $fail
       - name: openspec validate --all --strict
         run: npx --yes @fission-ai/openspec@1.12.0 validate --all --strict

@@ -152,7 +152,8 @@ run_visual_regression() {
   fi
   log=$(mktemp -t "lumir-gate-visual-regression")
   status=0
-  env LUMIR_VISUAL_PORT="$port" bash scripts/visual/run.sh >"$log" 2>&1 || status=$?
+  # 预演和复用现有 dist 只允许单跑，不能给整档生成通过凭据。
+  env LUMIR_VISUAL_PLAN_ONLY=0 LUMIR_VISUAL_SKIP_BUILD=0 LUMIR_VISUAL_PORT="$port" bash scripts/visual/run.sh >"$log" 2>&1 || status=$?
   local elapsed=$((SECONDS - start))
   if [ "$status" -eq 0 ]; then
     echo "GATE PASS visual-regression ${elapsed}s — 完整日志：$log"
@@ -230,6 +231,7 @@ run_gate_if_changed visual-fingerprint-tests node --test scripts/visual/visual-f
 run_gate_if_changed perf-fixture-tests node --test scripts/perf/memory.test.mjs scripts/perf/check-thresholds.test.mjs scripts/perf/update-baseline.test.mjs scripts/perf/keypress-startup.test.mjs scripts/perf/isolation.test.mjs scripts/perf/load-wait.test.mjs
 
 run_gate_if_changed acceptance-self-test bash scripts/acceptance/check-suite.sh --tests-only
+if [ -f HANDOFF.md ]; then node scripts/doc-budget-check.mjs --handoff; fi
 run_gate docs-check bash scripts/docs-check.sh --contracts-only
 run_gate openspec-validate npx --yes @fission-ai/openspec@1.12.0 validate --all --strict
 
