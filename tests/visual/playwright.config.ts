@@ -18,9 +18,7 @@ const port = Number(process.env.LUMIR_VISUAL_PORT ?? 4173);
 const REAL_WEBKIT_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 
-// 本地装了 Playwright 的 webkit 构建才挂这个 project：CI（visual.yml）只 `playwright install
-// chromium`，那里没有 webkit 也要照常跑完其余场景。缺构建时打一行日志明示本项目未执行，
-// 不静默少跑——「没跑」与「跑了通过」必须在日志里分得开。
+// 本地装了 Playwright 的 webkit 构建才挂这个 project；缺构建时打一行日志明示未执行，不静默少跑。
 function webkitBuildPresent(): boolean {
   try {
     return existsSync(webkit.executablePath());
@@ -48,11 +46,7 @@ export const tolerance = {
   maxDiffPixelRatio: 0.001,
 };
 
-// 像素断言开关（M173，2026-09-18 Alex 裁决）：置位后截图的像素对比整体不执行，只留一行日志与
-// annotation；结构 / 计算属性断言（DOM 结构、getComputedStyle、可见性、文字）两个模式下都照跑。
-// CI 置位（.github/workflows/visual.yml），本地默认全量跑像素（scripts/visual/run.sh）。
-// 依据：CI runner 与本地渲染不等价，整页像素在两套环境下没有可比性（证据与口径见 README.md）。
-// 消费者是 scenes/expect-screenshot.ts——所有像素断言必须走它，直接写 toHaveScreenshot 会绕开开关。
+// 像素断言开关：置位后跳过像素对比、只跑结构 / 计算属性断言。消费者是 scenes/expect-screenshot.ts。
 export const structuralOnly = process.env.LUMIR_VISUAL_STRUCTURAL === "1";
 
 // 跑道（lane）：本地 scripts/visual/run.sh 把整库拆成两段先后执行，缩短整档墙钟时间。
@@ -65,7 +59,7 @@ export const structuralOnly = process.env.LUMIR_VISUAL_STRUCTURAL === "1";
 //     2. spec import 了 scenes 下正文含上述调用的辅助模块（expect-screenshot.ts、
 //        harness-action-targets-nov27.fixture.ts 等）；
 //     3. SERIAL_TIMING_SPECS：判据本身是墙钟 / 负载读数的文件。
-// - 未置 LUMIR_VISUAL_LANE（CI 的 visual.yml、手工 pnpm test）：整库 workers 1，与改动前逐项相同。
+// - 未置 LUMIR_VISUAL_LANE（手工 pnpm test）：整库 workers 1。
 // 时序敏感名单的收录口径见 tests/visual/README.md「跑道」节：只收「判据本身是墙钟 / 负载读数」
 // 的文件；「等时间而不是等状态」的用例应改成等状态，不靠挪进 serial 段掩盖。
 const SERIAL_TIMING_SPECS = [
@@ -135,7 +129,6 @@ export default defineConfig({
   workers: lane === "parallel" ? parallelWorkers : 1,
   fullyParallel: false,
   testIgnore: laneIgnore,
-  retries: process.env.CI ? 1 : 0,
   reporter: [["list"], ["html", { open: "never", outputFolder: "./playwright-report" }]],
   use: {
     baseURL: `http://127.0.0.1:${port}`,
@@ -241,7 +234,7 @@ export default defineConfig({
     command: `pnpm exec vite preview --port ${port} --strictPort`,
     cwd: "../..",
     url: `http://127.0.0.1:${port}`,
-    reuseExistingServer: !process.env.CI && !process.env.LUMIR_VISUAL_FRESH_SERVER,
+    reuseExistingServer: !process.env.LUMIR_VISUAL_FRESH_SERVER,
     timeout: 60_000,
   },
 });
