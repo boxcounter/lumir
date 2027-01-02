@@ -25,6 +25,10 @@ test("反向必红：每个门禁项的任一读入文件单独改动都必须�
 test("关键跨目录读入面：改 vite.config.ts 必触发 visual-fingerprint 与 acceptance-self-test，改 perf.yml 必触发 perf-fixture-tests", () => {
   assert.equal(matchInputs("visual-fingerprint-tests", ["vite.config.ts"]).length, 1);
   assert.equal(matchInputs("acceptance-self-test", ["vite.config.ts"]).length, 1);
+  for (const file of ["modeline.spec.ts", "m734-settings-panel.spec.ts"]) {
+    const input = `tests/visual/scenes/${file}`;
+    assert.deepEqual(matchInputs("visual-cli-tests", [input]), [input]);
+  }
   assert.equal(matchInputs("perf-fixture-tests", [".github/workflows/perf.yml"]).length, 1);
   assert.equal(matchInputs("perf-fixture-tests", ["scripts/gate.sh"]).length, 1);
   assert.equal(matchInputs("acceptance-self-test", ["src/save-all.ts"]).length, 1);

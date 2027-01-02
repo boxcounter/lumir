@@ -13,6 +13,7 @@ export const GATE_INPUTS = {
     "scripts/gate.sh",
   ],
   "visual-cli-tests": [
+    "tests/visual/scenes/",
     "scripts/visual/run.sh",
     "scripts/visual/run.test.mjs",
     "scripts/visual/stale-report.mjs",
