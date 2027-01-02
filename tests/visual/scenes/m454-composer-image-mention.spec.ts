@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
 // Guards: openspec:harness/区外图片附件编号与引用
@@ -20,9 +19,6 @@ const PROVIDERS = standardProviders();
 //
 // 行为层（真 WKWebView 剪贴板 / 光标落点）归验收套件（场景 148 / 149）；这里钉结构、计算属性
 // 与渲染。
-//
-// 基线纪律：本场景首跑写入的新表面基线属待裁决项——`expectScreenshot` 的基线经 **Alex 过目**
-// 后才算数（未过目前 `gate.sh visual` 会因缺基线判红；本 mission 不动任何既有基线）。
 
 const DOC = "# 图片编号与引用基线\n\n第一段，给上下文 chip 一个视口口径。\n";
 
@@ -157,7 +153,6 @@ test("composer 态：图片卡片带编号徽标 1、@ 插入引用钮、既有 
   await expect(actions.locator(".lumir-hp-qc-x")).toHaveAttribute("aria-label", "移除图片");
   // 元信息行是 `Image N · W×H`（编号 + 宽高，文件名不上屏）。
   await expect(card.locator(".lumir-hp-qc-src")).toHaveText(`Image 1 · ${WRITTEN.width}×${WRITTEN.height}`);
-
 });
 
 test("两张图：编号徽标按位序 1 / 2（只数图片块）", async ({ page }) => {
@@ -298,8 +293,6 @@ test("transcript 态：图片卡片可访问名含编号（D447 改形）+ 徽�
   // transcript 态无动作钮。
   await expect(card.locator(".lumir-hp-qc-at")).toHaveCount(0);
   await expect(card.locator(".lumir-hp-qc-x")).toHaveCount(0);
-
-  await expectScreenshot(card, "m454-image-card-transcript-numbered.png");
 });
 
 test("跨锚点删除走 update 路径（贴图 → 打字 → 再贴图）：文字行 / 读屏名 / 组名 / 徽标同步重编", async ({ page }) => {

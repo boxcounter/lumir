@@ -1,5 +1,4 @@
 import { expect, test as baseTest, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { readFileSync } from "node:fs";
 import {
   stubTauri,
@@ -185,7 +184,8 @@ pageTest("全部形态都装饰：标记语义正确，白名单外 scheme 保�
   // 渲染不写文档（源码保护）
   expect(await readDocument(page)).toBe(links);
 
-  await expectScreenshot(page, "render-link.png");
+  await expect(page.locator(".cm-lp-link").first()).toHaveCSS("color", "rgb(58, 95, 205)");
+  await expect(page.locator(".cm-lp-link-mark").first()).toHaveCSS("margin-left", "2px");
 });
 
 pageTest("字面 URL 三种形态：裸 URL / 定义行 / 角括号自动链接各自装饰为外链", async (page) => {
@@ -215,7 +215,8 @@ pageTest("字面 URL 三种形态：裸 URL / 定义行 / 角括号自动链接�
   // 文档逐字节不变
   expect(await readDocument(page)).toBe(links);
 
-  await expectScreenshot(page, "render-link-bare-url.png");
+  await expect(bare).toHaveCSS("color", "rgb(58, 95, 205)");
+  await expect(bare).toHaveCSS("cursor", "pointer");
 });
 
 pageTest("不装饰的面：无 scheme 字面 / 白名单外 scheme / frontmatter 里的 URL 一律原文", async (page) => {

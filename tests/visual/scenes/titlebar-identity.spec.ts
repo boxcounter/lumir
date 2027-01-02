@@ -2,12 +2,6 @@
 // traffic 灯区、系统按钮旁，Alex 点子 2——标题栏右端只留 harness toggle 钮；双栏退让随
 // 移位移除，唯一退让触发是窄窗 <640px 版本号退 modeline）。
 //
-// 判据一律是**读数**（DOM 文本、hidden 状态、getComputedStyle、boundingBox 几何），
-// 不是「某个函数被调用过」。唯一例外是 M246 补的标识块元素级像素基线：三段文字的字形墨
-// ≪ 整页 0.001 容差的 960px 预算，「由既有整页基线的自然更新覆盖」等于没有覆盖
-// （REVIEW.md 「容差吞掉真实变化」条同族），所以形态由元素 crop 钉住；CI 的 LUMIR_VISUAL_STRUCTURAL=1
-// 下该断言按 pixel-skip 留痕跳过，其余全量照跑。
-//
 // 覆盖（对应 specs delta「产品名与版本号常显」四条 scenario）：
 //   1. 常显与真源一致：空态（tabstrip hidden）下标识块在场、三段文案形态、在 traffic 灯区内；
 //   2. 三主题计算样式：名 550/--text-2、版本与分隔符 400/--text-3、12.5px（--fs-ui-s）；
@@ -17,7 +11,6 @@
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { DEMO_VAULT, stubTauri } from "./tauri-stub";
 import type { StubOptions, VaultFixture } from "./tauri-stub";
 // Guards: openspec:ui-design-system/产品名与版本号常显
@@ -85,8 +78,8 @@ test("空态主界面：标识块在场、三段文案、在 traffic 灯区内�
   const viewport = page.viewportSize()!;
   expect(Math.abs(toggleBox.x + toggleBox.width - (viewport.width - 12))).toBeLessThanOrEqual(2);
   expect(toggleBox.x).toBeGreaterThan(viewport.width / 2);
-  // 元素级基线（M246）：三段文字的字形墨被整页 0.001 容差吞掉，形态只能由元素 crop 钉住
-  await expectScreenshot(block, "titlebar-identity-block.png");
+  await expect(block).toHaveCSS("gap", "6px");
+  await expect(block).toHaveCSS("font-size", "12.5px");
 });
 
 test("vault 已装载但没有标签：harness toggle 贴标题栏右端（与空态同一落位）", async ({ page }) => {

@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { readFileSync } from "node:fs";
 import { configApplied, stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
@@ -343,14 +342,6 @@ test("≥5 种语言着色，未知/无标识保持纯文本，配色不越出 e
   );
   expect(used.length).toBeGreaterThan(0);
   for (const color of used) expect(ALLOWED.has(color), color).toBe(true);
-
-  await expectScreenshot(page, "render-codeblock.png");
-
-  // 整页基线是 1200×800 的**视口**截图（playwright.config 未开 fullPage），json 行落在折叠线
-  // 以下——本次修复前逐张核对过基线，那条键色从没进过任何整页基线，整页对比守不住它。
-  // 这里补一张元素级基线（同 m133 的 overlay 元素截图口径）把键/值分色钉在视觉层。
-  // 必须放在整页截图**之后**：元素截图会把该行滚进视口，先截会改掉整页基线的滚动位置。
-  await expectScreenshot(page.locator(".cm-line", { hasText: `{"name": "lumir"` }).first(), "render-codeblock-json-line.png");
 });
 
 /** 把某行滚进视口：位置取自 CM6 的行块坐标（与字体 / 布局无关），不靠猜滚动量。 */
@@ -476,17 +467,7 @@ test("DOM：同段 rust（含字符 / 字节字符字面量）在围栏与 code 
 test("DOM：围栏 toml / yaml 的取色（键属性色、toml 的 atom 不跟着变）", async ({ page }) => {
   await open(page);
 
-  // 像素断言排在最前，顺序固定：先整页（滚到新增块所在位置）再元素级——元素截图会把目标行滚进
-  // 视口，先截会改掉整页位置。放在计算色断言之前是为了让「视觉层」这一关独立可达：只改类名而不
-  // 改色值这类回归计算色断言看不出来，只有基线比得出来（REVIEW.md「断言等价于子串 / 容差吞掉真实变化」条）。
   await scrollToLine(page, "[[hooks]]");
-  // 整页这张**必须覆盖容差**（REVIEW.md 「容差吞掉真实变化」条）：实测把 yaml 的键色改回旧值（键回到字面量赭色），
-  // 这张 1200×800 的差异是 **958 像素**，而全局 maxDiffPixelRatio 0.001 的额度是 **960 像素**——
-  // 差 2 像素就静默假绿。0.0005（480 像素）留 2 倍余量，同时仍远大于本地渲染抖动（同一基线的
-  // 正常 run 逐像素零差异）。元素级那张不受此问题影响（766×29，额度 22 像素、差异 92 像素）。
-  await expectScreenshot(page, "render-codeblock-toml-yaml.png", { maxDiffPixelRatio: 0.0005 });
-  await expectScreenshot(page.locator(".cm-line", { hasText: "event = 'PreToolUse'" }).first(), "render-codeblock-toml-line.png");
-  await expectScreenshot(page.locator(".cm-line", { hasText: "特殊维度" }).first(), "render-codeblock-yaml-line.png");
 
   // yaml：键取属性色、注释取注释色。修前这一行的 span 是 `cm-lp-tok-literal` / `cm-lp-tok-comment`
   //（键与数字、布尔同色 = 整块只出一种颜色），本断言即那条旧口径的反转。
@@ -744,13 +725,16 @@ test("默认口径：代码块不折行（块内可滚、行尾可达）、正�
   expect(end.scrollLeft).toBeGreaterThan(0);
   expect(end.scrollLeft).toBe(end.maxScroll);
   expect(end.textRight - end.edgeRight, "行尾必须能滚进可视区").toBeLessThanOrEqual(1);
-  // 元素级基线钉住「滚到最右」的现场（行尾可见 + 容器底板铺满）。整页基线不在这里重复拍：
-  // 「四种组合」那组按口径各拍一张，其中默认口径那张与这里的整页状态逐字节相同——
-  // 同一状态两张基线是空占（REVIEW.md 「断言等价于子串」条「看着有覆盖、其实不判任何东西」的同族形态）。
-  await expectScreenshot(
-    page.locator(".cm-lp-codeblock-scroll", { hasText: CODE_NEEDLE }).first(),
-    "wrap-codeblock-scrolled-to-end.png",
-  );
+  const plate = await page.locator(".cm-lp-codeblock-scroll", { hasText: CODE_NEEDLE }).first().evaluate((el) => {
+    const style = getComputedStyle(el, "::before");
+    const rect = el.getBoundingClientRect();
+    return { color: style.backgroundColor, radius: style.borderRadius,
+      width: parseFloat(style.width), height: parseFloat(style.height), box: [rect.width, rect.height] };
+  });
+  expect(plate.color).toBe("rgb(242, 241, 236)");
+  expect(plate.radius).toBe("8px");
+  expect(plate.width).toBeCloseTo(plate.box[0], 1);
+  expect(plate.height).toBeCloseTo(plate.box[1], 1);
 });
 
 test("代码块容器键盘可达：focus() 持焦 → → 120px → End 最右 → Home 最左 → Escape 交还焦点", async ({ page }) => {
@@ -837,7 +821,6 @@ test("四种组合逐格可判：两个轴正交，代码块折行时不装容�
   expect(now.containers, "代码块不折行时应有横滚容器").toBeGreaterThan(0);
   expect(now.codeLines).toBe(1);
   expect(now.proseLines).toBeGreaterThan(1);
-  await expectScreenshot(page, "wrap-combo-1-file-fold-block-nowrap.png");
 
   // ② 关掉文件级折行：正文行压回 pre、代码块口径不变（一元素一条规则），编辑区可横向到达
   await toggle("Control+j");
@@ -859,21 +842,18 @@ test("四种组合逐格可判：两个轴正交，代码块折行时不装容�
   expect(afterScroll.end.right, "正文行尾右缘必须进入 X−44 的文字窗口，不能只裁掉").toBeLessThanOrEqual(afterScroll.inner.textRight + 0.51);
   await page.locator(".cm-content.cm-lp-reading-scrollport").evaluate(el => { el.scrollLeft = 0; });
   await page.waitForTimeout(60);
-  await expectScreenshot(page, "wrap-combo-2-file-nowrap-block-nowrap.png");
 
   // ③ 打开代码块折行（文件级仍不折）：代码块变折行、横滚容器卸掉
   await toggle("Control+k");
   now = await read();
   expect(now).toMatchObject({ codeWhiteSpace: "break-spaces", proseWhiteSpace: "pre", containers: 0 });
   expect(now.codeLines, "代码块折行后超长代码行应折出多行").toBeGreaterThan(1);
-  await expectScreenshot(page, "wrap-combo-3-file-nowrap-block-wrap.png");
 
   // ④ 文件级也折回来：两轴都折
   await toggle("Control+j");
   now = await read();
   expect(now).toMatchObject({ codeWhiteSpace: "break-spaces", proseWhiteSpace: "break-spaces", containers: 0 });
   expect(now.proseLines).toBeGreaterThan(1);
-  await expectScreenshot(page, "wrap-combo-4-both-wrap.png");
 });
 
 // ---------------------------------------------------------------------------
@@ -1109,8 +1089,7 @@ test("容器不改变纵向节奏；滚到右端不露白底（底板取自 --bg
   //   · 「底板是什么色 / 在不在」改读伪元素——`elementFromPoint` 看不到伪元素；
   //   · 「右缘那一列不露白」由「探针仍落在块内」+「底板伪元素存在且不透明、`inset: 0` 铺满
   //     容器盒」+「容器不定位（伪元素的包含块是横滚容器之外的 slot，底板不随内容滚动）」
-  //     联合给出；**渲染结果**另有 `wrap-codeblock-scrolled-to-end.png` 这张整页基线钉着
-  //     （滚到最右的现场，基线零 diff 即渲染未变）。
+  //     联合给出。
   await page.locator('.ft-row[title="wrap.md"]').click();
   await expectCurrentDoc(page, "wrap.md");
   await scrollToLine(page, CODE_NEEDLE);

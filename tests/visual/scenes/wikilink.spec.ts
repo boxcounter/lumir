@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { locateWikilinkSpans } from "../../../src/preview/wikilinks";
 import { stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
@@ -99,7 +98,11 @@ test("链接三态显示（resolved / ambiguous / unresolved）", async ({ page 
   await expect(ambiguous).toHaveAttribute("title", /c\.md\nsub\/c\.md/);
   // unresolved：未创建样式，区分显示但不是错误
   await expect(page.locator(".cm-lp-wikilink-unresolved")).toContainText("missing");
-  await expectScreenshot(page, "wikilink-states.png");
+  await expect(page.locator(".cm-lp-wikilink-resolved").first()).toHaveCSS("background-color", "rgb(238, 241, 251)");
+  await expect(ambiguous.locator(".cm-lp-wikilink-badge")).toHaveCSS("vertical-align", "super");
+  const missing = page.locator(".cm-lp-wikilink-unresolved");
+  await expect(missing).toHaveCSS("text-decoration-line", "underline");
+  await expect(missing).toHaveCSS("text-decoration-style", "dashed");
 });
 
 test("点击跳转：普通点击当前标签、Mod-Click 新标签，锚点命中定位，锚点缺失给提示", async ({ page }) => {

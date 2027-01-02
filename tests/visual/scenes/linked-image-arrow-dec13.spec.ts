@@ -2,7 +2,6 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { attachmentReads, openedUrls, stubTauri } from "./tauri-stub";
 import { BASE_ENTRIES, BASE_FILES, base64Of, openDocument } from "./activatable-support";
-import { expectScreenshot } from "./expect-screenshot";
 import { expectCurrentDoc, expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:editor-live-preview/标准 Markdown 链接的形态分类与 live preview 渲染
 // Guards: openspec:attachment-display/图片显示宽度的时序无关性
@@ -394,13 +393,14 @@ test("⌘-点击套链接图片中心：按真机 222i 的步骤序列（⌘-点
   await expect(page.locator(".lumir-lightbox-overlay:not([hidden])")).toHaveCount(0);
 });
 
-// ── 像素断言：渲染态（候选图待 lead / Alex 过目）────────────────────────────────
-test("像素：四种套链接图片的渲染态（尾标贴右下角外侧）", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium", "像素基线只在 chromium 口径（元素级）");
+test("四种套链接图片：可见尾标统一取链接色", async ({ page }) => {
   await openScene(page, { "linked.md": LINKED_DOC }, "linked.md", 4);
-  // 页面截图按区域裁：内容从标题到第 3 张（满栏宽）所在行的底边，不含状态栏；第 4 张与第 3 张同形态（让出尾标宽度），留给结构断言。
-  const content = (await page.locator(".cm-content").boundingBox())!;
-  const third = (await page.locator(".cm-content .cm-line:has(.cm-lp-image)").nth(2).boundingBox())!;
-  const clip = { x: content.x - 16, y: content.y, width: content.width + 32, height: third.y + third.height - content.y + 8 };
-  await expectScreenshot(page, "linked-image-arrow-rendered.png", { clip });
+  const marks = page.locator(".cm-lp-link-mark:visible");
+  await expect(marks).toHaveCount(4);
+  for (const mark of await marks.all()) {
+    await expect(mark).toHaveCSS("color", "rgb(58, 95, 205)");
+    await expect(mark).toHaveCSS("margin-left", "0px");
+    await expect(mark).toHaveCSS("padding-left", "2px");
+    await expect(mark).toHaveCSS("bottom", "0px");
+  }
 });

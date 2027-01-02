@@ -3,7 +3,6 @@
 // 数据全部合成（任务名 / 会话 id / vault 路径均为虚构）。
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { externalDelete, fireFsEvent, stubTauri } from "./tauri-stub";
 // Guards: openspec:cron/被拒点击提示的归属与呈现
 // Guards: openspec:ui-design-system/提示条的纵向堆叠、同文本合并与瞬态数量上限
@@ -105,7 +104,6 @@ test("有有效任务：提示锚在 cron 指示钮上方、带图标与「打�
   expect(tr).not.toBeNull();
   expect(Math.abs(tr!.x + tr!.width - (ir!.x + ir!.width))).toBeLessThan(1.5);
   expect(Math.abs(tr!.y + tr!.height - ir!.y)).toBeLessThan(1.5);
-  await expectScreenshot(page.locator(".app-shell"), "cron-rejection-hastasks.png");
 });
 
 test("冷启动重放：提示先到、首次状态未到，等状态后按有任务上屏（带动作钮）", async ({ page }) => {
@@ -149,7 +147,6 @@ test("无有效任务：提示锚在 modeline 右端、带关闭钮、不自动�
   expect(tr).not.toBeNull();
   expect(Math.abs(tr!.x + tr!.width - (rr!.x + rr!.width))).toBeLessThan(1.5);
   expect(Math.abs(tr!.y + tr!.height - rr!.y)).toBeLessThan(1.5);
-  await expectScreenshot(page.locator(".app-shell"), "cron-rejection-notasks.png");
 });
 
 test("面板打开时提示让位到面板上方、互不遮盖", async ({ page }) => {

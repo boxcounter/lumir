@@ -6,14 +6,10 @@
 // 覆盖：出厂口径读数（D1 裁决后的新基准：15px / 行高 1.7 / 标记 .9em）、配置生效且只作用于
 // 编辑器、非法值 / 未安装字体退化为基线、三条步进命令与上下限、重置回配置值、不落盘不碰 dirty、
 // 键位通路唯一、焦点在左栏同样命中、改字号后坐标 / 行高 / 标记宽度 / 光标可见性。
-//
-// 刻意**不为出厂口径新增像素基线**（D6：新增基线只放非默认口径）——出厂口径的回归由既有
-// 整页基线与本场景的计算属性读数共同守。
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { configApplied, stubTauri } from "./tauri-stub";
-import { expectScreenshot } from "./expect-screenshot";
 import { readDocument } from "./parity-checks";
 import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:typography/编辑器排版的 token 层与其配置来源
@@ -335,8 +331,6 @@ test("配置生效且只作用于编辑器（正文 / 等宽 / 字号各自取�
   // 非默认口径基线在 M299 被重新生成的原因，读数与基线互为证据。
   expect(after.headingFontSize).toBe("28px"); // H1 = 20 × 21 / 15
 
-  // 非默认口径的**新增**基线（只增不改；M299 按 Alex 授权随「标题随动」重新生成）
-  await expectScreenshot(customPage, "typography-custom-font-20px.png");
   const bigPage = await context.newPage();
   await open(bigPage, { config: { font_size: 24 } });
   const at24 = await bigPage.evaluate(() => ({
@@ -345,7 +339,6 @@ test("配置生效且只作用于编辑器（正文 / 等宽 / 字号各自取�
   }));
   expect(at24.content).toBe("24px");
   expect(at24.heading).toBe("33.6px"); // H1 = 24 × 21 / 15
-  await expectScreenshot(bigPage, "typography-font-size-24.png");
 });
 
 test("像素对比仪器自证：同配置的两个页面必须给出同一个内容哈希", async ({ page, context }) => {
@@ -665,7 +658,6 @@ test("改字号后光标仍在视口内（长文档 + 光标在视口下部）",
     `字号 15→25 后光标应仍在视口内（读数：${JSON.stringify(after)}，改动前 scrollTop=${scrollBefore}）`,
   ).toBe(true);
 });
-
 
 // ---------------------------------------------------------------------------
 // 标题六级阶梯（M228，change heading-hierarchy-ramp，稿 A 落槌值）

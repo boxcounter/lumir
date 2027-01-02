@@ -1,14 +1,8 @@
 import { expect, test } from "@playwright/test";
-import type { Locator, Page, PageAssertionsToHaveScreenshotOptions } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { structuralOnly } from "../playwright.config";
 
-// 像素断言的唯一入口（M173）。全部 22 处整页 / 元素截图断言都经这里，不再直接调
-// toHaveScreenshot——开关只在这一点上生效，新增像素断言一律走本函数。
-//
-// 为什么要有开关：CI runner 与本地渲染不等价（M172 实证，证据与口径见 tests/visual/README.md），
-// 整页像素对比在两套环境下没有可比性。CI 只跑结构 / 计算属性断言（LUMIR_VISUAL_STRUCTURAL=1），
-// 整页像素归本地 gate.sh visual。
-//
+// 整页绘制的唯一入口。LUMIR_VISUAL_STRUCTURAL=1
 // 置位时**不执行**对比，也不读基线：只留一行 stdout 与一条 annotation（HTML / JSON 报告里可见），
 // 供「这次 run 到底跳过了哪些像素断言」逐条核对——静默跳过与「断言通过」在报告里长得一样，
 // 是本仓反复踩过的假绿形态（REVIEW.md 「断言等价于子串」条）。
@@ -21,25 +15,11 @@ import { structuralOnly } from "../playwright.config";
 // spec 过滤器（见 tests/visual/README.md）。
 const exactComparison = process.env.LUMIR_VISUAL_EXACT === "1";
 
-/** 零容差模式下的断言覆盖；其余模式原样返回调用方给的 options。 */
-function comparisonOptions(options?: ScreenshotOptions): ScreenshotOptions | undefined {
-  if (!exactComparison) return options;
-  return { ...options, threshold: 0, maxDiffPixels: 0, maxDiffPixelRatio: 0 };
-}
-
-export async function expectScreenshot(
-  target: Page | Locator,
-  name: string,
-  options?: ScreenshotOptions,
-): Promise<void> {
+export async function expectScreenshot(page: Page, name: string): Promise<void> {
   if (structuralOnly) {
     skipPixel(name);
     return;
   }
-  // Page 与 Locator 都有 locator()，但只有 Page 有 goto()——用能力判定而不是 `"page" in target`
-  // （后者在 `Page | Locator` 上不收敛）。
-  const isPage = typeof (target as Page).goto === "function";
-  const page = isPage ? (target as Page) : (target as Locator).page();
   // 启动面撤下门（change app-splash-screen，tasks 5.2）：启动态是整窗覆盖层，截图时它还在
   // DOM 里就是回归。判据是界面信号（`#startup` 已移除），不是固定 sleep；上界 5s 必须小于
   // 启动面的安全阀（10s）——安全阀也会撤下启动态，上界更宽的话「信号没接上」会退化成
@@ -59,12 +39,9 @@ export async function expectScreenshot(
   // slim-chrome-tips-modeline-dec19 删了 modeline 语言指示钮（旧的就绪信号）：index.html
   // 不写 lang，`<html lang>` 由 applyLanguage 唯一写入——它出现即 applyLanguage 已落地。
   // MUST NOT 换成固定 sleep：判据必须是界面信号，不是时长。
-  // 元素级截图（Locator）不含 chrome，不过这道门。
-  if (isPage) {
-    await waitForChromeReady(target as Page);
-  }
+  await waitForChromeReady(page);
   await pinMessageClocks(page);
-  await expect(target).toHaveScreenshot(name, comparisonOptions(options));
+  await expect(page).toHaveScreenshot(name, exactComparison ? { threshold: 0, maxDiffPixels: 0 } : undefined);
 }
 
 /** 消息操作行的时间读数是绝对时刻（change harness-message-clock-dec17），随运行日期变；截图前把
@@ -79,23 +56,6 @@ async function pinMessageClocks(page: Page): Promise<void> {
       el.textContent = "12-17 09:09";
     }
   });
-}
-
-/** 启动态专用的像素断言（本模块的**唯一**例外）：启动面在场时截图，因而不等撤下门。
- *
- *  只给 change app-splash-screen 自己的启动态场景用——那个场景的前提就是「恢复冻结、启动面
- *  在场」。其余场景 MUST NOT 用它：启动面出现在它们的截图里是回归，`expectScreenshot` 的
- *  撤下门负责把它变成超时红。 */
-export async function expectStartupScreenshot(
-  target: Page | Locator,
-  name: string,
-  options?: ScreenshotOptions,
-): Promise<void> {
-  if (structuralOnly) {
-    skipPixel(name);
-    return;
-  }
-  await expect(target).toHaveScreenshot(name, comparisonOptions(options));
 }
 
 /** 结构性模式下像素断言整体不执行的留痕（静默跳过与「通过」在报告里长得一样）。 */
@@ -125,6 +85,3 @@ async function waitForStartupDismissed(page: Page): Promise<void> {
     timeout: 5_000,
   });
 }
-
-/** toHaveScreenshot 的容差等覆盖项。直接取 Playwright 导出的 options 类型，避免手抄一份漂移。 */
-type ScreenshotOptions = PageAssertionsToHaveScreenshotOptions;

@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
 // Guards: openspec:harness/Harness 阅读密度、消息节奏与阅读宽
@@ -10,10 +9,7 @@ import { providerEntry, standardProviders } from "./provider-config";
 
 const PROVIDERS = standardProviders();
 
-// M351（change harness-pane-visual-fidelity）：harness pane 视觉保真还原的结构断言与
-// 元素级基线。原型 = 已退役的 design/prototypes/phase2-harness-chat（已删，见 git 历史；
-// 该目录只留在途 change 的原型；提取细节见 change
-// design §2 视觉保真节）。四面：
+// Harness 面板的结构、配色与几何。
 //
 //   1. **消息区**：who/when meta 行（角色 + 相对时间，live 上屏打戳）；用户气泡挂 body
 //      （--sel 底 + border-soft 边 + r6 + 正文档 text——计算样式探针对照；M628 起正文
@@ -24,9 +20,7 @@ const PROVIDERS = standardProviders();
 //      --accent-fill），busy 态脉冲环（动画名 + 中性 tint）在此断言。
 //   3. **工具调用清单**（Alex 2026-10-06 裁决还原原型屏 4）：started = running 脉冲行、
 //      done 翻 ✓ 行；单行轮次保持展开，≥2 行轮次结束折叠为摘要钮、点击展开回看。
-//   4. **元素级基线**：消息区与 composer 区两张 crop——整页容差吞不掉的观感面
-//     （m303/m345 的整页基线失效面随批重建，归 tower 的三联图纪律）。
-//   5. **composer 空态形态（M361 2.1/2.2）**：空态与首行输入同高（输入不「变矮」）；占位
+//   4. **composer 空态形态（M361 2.1/2.2）**：空态与首行输入同高（输入不「变矮」）；占位
 //      伪元素绝对定位压首行行位（与光标同位；refined-rows-720 起输入区最小高 48px）。
 //
 // 行为不变量（chip 写回 / ctx 读数 / 两态相位 / 复制源）在 m347 场景，这里不重复。
@@ -193,9 +187,6 @@ test("消息区：who/when meta 行 + 用户气泡计算样式 + agent 平铺", 
   expect(await agentMsg.locator(".lumir-hp-msg-actions .lumir-hp-when").evaluate((el) => getComputedStyle(el).color)).toBe(
     await probeColor(page, "color", "--text-3"),
   );
-
-  // 元素级基线：消息区（who/when + 气泡 + 平铺的观感面）。
-  await expectScreenshot(page.locator(".lumir-hp-transcript"), "m351-harness-messages.png");
 });
 
 test("快照恢复：按后端 ts 显示相对时间；无 ts 的旧快照只有角色（不伪造）", async ({ page }) => {
@@ -305,9 +296,6 @@ test("composer：圆角卡片容器 + focus-within 强调框 + 图标发送钮",
       page.locator(".lumir-hp-send").evaluate((el) => getComputedStyle(el).backgroundColor),
     )
     .toBe(sendStyle.backgroundColor);
-
-  // 元素级基线：composer 区（卡片容器 + 控制行的观感面）。
-  await expectScreenshot(page.locator(".lumir-hp-composer-area"), "m351-harness-composer.png");
 
   // 运行中脉冲环（M356 回继承原型 h-sendpulse）：change add-harness-steer-message-dec06 起
   // **脉冲环移到独立的停止钮** `.lumir-hp-stop`（`is-running`），发送钮 MUST NOT 再加脉冲

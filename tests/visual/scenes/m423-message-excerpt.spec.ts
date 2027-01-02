@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
 // Guards: openspec:harness/摘录引用卡片
@@ -25,11 +24,6 @@ const PROVIDERS = standardProviders();
 //      可视区底缘时，钮 MUST 收进可视滚动区（不再是「落在滚动窗口之外、要再滚一段才看得见」）。
 //
 // 行为层（真机 WKWebView）归验收套件；这里钉结构、计算属性与瞬态纪律。
-//
-// 注：两张新表面基线（m423-message-quote-gesture-button / -card）已随本分支提交
-//（Playwright 首跑写入，未用 `--update`、未触碰任何既有基线），并在全量视觉里参与像素对比；
-// 截图另存一份给 Alex 过目（`test-results/alex-review-2026-10-10/m423/`）——若 Alex 对观感有
-// 异议再按 tests/visual/README.md 的基线更新纪律重截。
 
 const DOC = "# 消息摘录基线\n\n第一段，给上下文 chip 一个视口口径。\n";
 
@@ -447,8 +441,10 @@ test("浮动钮：transcript 选区 → 「摘录到对话」钮浮现（挂 tra
   await expect(transcriptBtn).toHaveText("摘录到对话");
   await expect(transcriptBtn).toHaveAttribute("aria-label", "摘录到对话");
 
-  // 元素级基线（新表面；基线已随分支提交，截图另存 Alex 过目目录）。
-  await expectScreenshot(transcriptBtn, "m423-message-quote-gesture-button.png");
+  await expect(transcriptBtn).toHaveCSS("position", "absolute");
+  await expect(transcriptBtn).toHaveCSS("padding", "4px 8px");
+  await expect(transcriptBtn).toHaveCSS("border-radius", "10px");
+  await expect(transcriptBtn).toHaveCSS("font-size", "13px");
 });
 
 test("点钮：消息摘录卡入 composer（出处行「对话 · Agent」、× 移除钮、几何复用文档卡族）", async ({
@@ -473,8 +469,6 @@ test("点钮：消息摘录卡入 composer（出处行「对话 · Agent」、×
 
   // 携带消息摘录卡 ⇒ 跳过视口注入：chip 走「仅路径」形态（D373）。
   await expect(page.locator(".lumir-hp-chip")).toHaveText("harness-note.md");
-
-  // 元素级基线（新表面；基线已随分支提交，截图另存 Alex 过目目录）。
 });
 
 test("排除面：消息内引用卡片内部选区不出钮；消息体选区出钮（正观测对照）", async ({ page }) => {

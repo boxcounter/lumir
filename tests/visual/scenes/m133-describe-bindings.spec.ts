@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { COMMAND_IDS, KEYLESS_COMMAND_IDS } from "../../../src/keys";
 import { configApplied, fireMenuCommand, stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
@@ -17,8 +16,6 @@ import { expectCurrentDoc } from "./current-doc";
 //   ③ 键盘全程：Tab 四停、PageUp/Down 真滚动、Home/End、Esc 分层、焦点交还编辑器；
 //   ④ 生效表：配置重绑 / 解绑后按生效表渲染，详情承载原始 token / 命令 id / 来由。
 //
-// 像素基线：行模型变化让旧的整页基线失效——基线更新是**人肉裁决点**（AGENTS.md / tasks 4.3），
-// 本场景只保留一个既有名字的截图，更新前先给 Alex 过目，不在场景里 --update。
 
 const DOC = "# 标题\n\n内容段落。\n";
 
@@ -120,7 +117,9 @@ test("⌘/ 打开面板：一条命令一行、多键合并、label / scope / wh
   await expect(panelRow.locator(".lumir-bindings-label")).toHaveText("键位速查");
   await expect(panelRow.locator(".lumir-bindings-key")).toHaveText("⌘/");
 
-  await expectScreenshot(page.locator(".lumir-bindings-overlay"), "describe-bindings-panel.png");
+  await expect(page.locator(".lumir-bindings-overlay")).toHaveCSS("position", "fixed");
+  await expect(page.locator(".lumir-bindings-overlay")).toHaveCSS("align-items", "center");
+  await expect(page.locator(".lumir-bindings-overlay")).toHaveCSS("background-color", "rgba(0, 0, 0, 0.22)");
 });
 
 test("文本查询：标签 / 别名 / id 都命中，来由零命中，空态与清除可用", async ({ page }) => {

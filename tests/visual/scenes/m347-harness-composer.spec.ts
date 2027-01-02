@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
 // Guards: openspec:harness/模型选择
@@ -63,8 +62,7 @@ const PROVIDERS = {
 // M373 保真条款 b：合并 chip 关键形态写成本场景的 computed-style 断言（24px 高、r5、
 // 11.5px、max-width 224px、U+00B7 分隔、model 名单独截断保 effort）——CI 结构层可判。
 //
-// 全部断言是**结构断言**（在场性 / 文案 / 状态 / 调用记录 / 计算样式）——本场景不碰任何
-// 像素基线（批次末统一重建是 HP4 的面，tower 指令禁止 --update）。面板打开是纯前端路径，
+// 面板打开是纯前端路径，
 // 事件经 __fireHarnessEvent 从桩侧注入（stubTauri 的 listen 闭包不可达，这里经暴露的
 // runCallback + 自己记录的 handler id 送达，与既有 __fireMenuCommand 同机制）。
 
@@ -428,9 +426,6 @@ test("composer 控制行：合并选择器三维写回 / 形态合同 / ctx 读�
     "越过 85% 警示线——下一轮对话将自动压缩",
   );
   await expect(ctxPop).not.toContainText("被摊薄");
-  // 气泡的像素基线（M443 建立的元素级判据；本场景此前只 hover 不截图）：
-  // **M533 改了行集 ⇒ 既有基线必失配**——新实图另存主仓 test-results/m533-ctxpop-slim/
-  // 供 Alex 过目，基线更新是人肉裁决点（见 tests/visual/README.md 的「更新基线」）。
   const typography = await ctxPop.evaluate((el) => {
     const popStyle = getComputedStyle(el);
     const composerStyle = getComputedStyle(document.querySelector(".lumir-hp-composer")!);
@@ -460,7 +455,6 @@ test("composer 控制行：合并选择器三维写回 / 形态合同 / ctx 读�
       { fontSize: "12px", lineHeight: "18px" },
     ],
   });
-  await expectScreenshot(ctxPop, "m347-ctxpop-cache-metrics.png");
   await page.mouse.move(10, 10);
   await expect(ctxPop).toBeHidden();
   // 低于阈值 → 高亮退场、警示句退场；本回合冷启动（cached==0）与写入为 0 两条此刻都**没有

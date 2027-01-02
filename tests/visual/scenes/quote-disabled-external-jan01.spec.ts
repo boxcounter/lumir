@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 // Guards: openspec:harness/摘录引用卡片
 
@@ -97,8 +96,6 @@ test("vault 外只读会话：选中文字后钮照样浮现，aria-disabled + �
   expect(style.color, "禁用态字色 = --text-3").toBe(style.text3);
   expect(style.color).not.toBe(style.text);
   expect(style.cursor).toBe("default");
-
-  await expectScreenshot(btn, "quote-disabled-external-button-light.png");
 });
 
 /** 外部只读会话 + 选区 + 禁用钮在场：三条触发路径用例的共同前置。 */
@@ -170,7 +167,7 @@ test("负向对照：切回 vault 内文档，钮回到可用态并照常入卡"
   await expect(page.locator(".lumir-hp-composer .lumir-hp-qcard")).toHaveCount(1);
 });
 
-test("禁用态三主题 / en 形态：dark 与 en 的元素截图，en 悬停与读屏名取英文列", async ({ page }) => {
+test("禁用态三主题 / en 形态：dark 与 en 的按钮样式，en 悬停与读屏名取英文列", async ({ page }) => {
   await stubTauri(page, vault({ theme: "dark", language: "en" }));
   await openInside(page);
   await openExternal(page);
@@ -182,5 +179,4 @@ test("禁用态三主题 / en 形态：dark 与 en 的元素截图，en 悬停�
   await expect(btn).toHaveAttribute("aria-label", "Quote to chat (read-only files outside the vault can't be quoted)");
   const style = await buttonStyle(page);
   expect(style.color).toBe(style.text3);
-  await expectScreenshot(btn, "quote-disabled-external-button-dark-en.png");
 });

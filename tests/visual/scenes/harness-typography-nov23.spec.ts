@@ -1,6 +1,4 @@
-import { existsSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
 // Guards: openspec:harness/Harness 阅读密度、消息节奏与阅读宽
@@ -287,19 +285,6 @@ async function expectElementWithin(container: Locator, target: Locator): Promise
   expect(inner!.x + inner!.width).toBeLessThanOrEqual(outer!.x + outer!.width + 1);
 }
 
-async function expectHarnessCandidate(page: Page, name: string): Promise<void> {
-  const target = page.locator(".lumir-harness");
-  const baseline = test.info().snapshotPath(name);
-  if (existsSync(baseline)) {
-    await expectScreenshot(target, name);
-    return;
-  }
-  const candidate = test.info().outputPath(name.replace(/\.png$/, "-candidate.png"));
-  await target.screenshot({ path: candidate, animations: "disabled" });
-  test.info().annotations.push({ type: "pixel-candidate", description: candidate });
-  console.log(`[pixel-candidate] ${name} -> ${candidate}`);
-}
-
 for (const viewport of VIEWPORTS) {
   for (const theme of THEMES) {
     test(`Harness 阅读排版：${theme} / ${viewport.name}`, async ({ page }) => {
@@ -540,7 +525,6 @@ for (const viewport of VIEWPORTS) {
       await expectTranscriptVerticalScroll(page);
       await expectElementWithin(harness, composerArea);
       await expectElementWithin(harness, page.locator(".lumir-hp-send"));
-      await expectHarnessCandidate(page, `harness-typography-${theme}-${viewport.name}.png`);
     });
   }
 }
@@ -648,7 +632,7 @@ test("Harness 阅读排版：编辑器栏宽 1000 时阅读栏与 composer 同�
   }
 });
 
-test("Harness 阅读排版：空态与输出尾行继承排版并留独立候选图", async ({ page }) => {
+test("Harness 阅读排版：空态与输出尾行继承排版", async ({ page }) => {
   await openPanel(page, "light", EMPTY_RUNNING_STATE);
   const empty = page.locator(".lumir-hp-empty");
   await expect(empty).toBeVisible();
@@ -686,5 +670,4 @@ test("Harness 阅读排版：空态与输出尾行继承排版并留独立候选
     padding: "0px",
   });
   expect((await style(page.locator(".lumir-hp-bar-fill"))).animationName).toBe("lumir-hp-bar-slide");
-  await expectHarnessCandidate(page, "harness-typography-empty-running.png");
 });

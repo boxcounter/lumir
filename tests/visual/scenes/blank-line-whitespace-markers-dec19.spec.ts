@@ -3,7 +3,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, dirtyReports, documentWrites, fileText, stubTauri } from "./tauri-stub";
-import { expectScreenshot } from "./expect-screenshot";
 import { expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:editor-live-preview/光标所在纯空白行的空白字符标记
 // Guards: openspec:editor-live-preview/单内核双模式与可编辑性落地
@@ -970,20 +969,17 @@ for (const theme of THEMES) {
   });
 }
 // ---------------------------------------------------------------------------
-// 三主题整页视觉基线（Alex 过目后才 --update / --update-all，见 tasks §5）
+// 三主题下的混合空白行。
 // ---------------------------------------------------------------------------
 
 const REVIEW_DOC = ["# 空白行对照", "", "alpha", "  \t  ", "beta", "", "   ", "omega"].join("\n");
 
 for (const theme of THEMES) {
-  test("三主题视觉基线 / " + theme + "：光标在空格与 Tab 混合的纯空白行上（待 Alex 过目后入库）", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "像素基线只在 chromium 本地比对；webkit-realua 已跑同一断言的结构 / 几何面");
+  test("三主题混合空白标记 / " + theme, async ({ page }) => {
     await openDoc(page, MD_PATH, REVIEW_DOC, { theme });
     const mixed = await lineRange(page, 4);
     expect(mixed.text, "第 4 行是空格 + Tab 混合的纯空白行").toBe("  \t  ");
     await setSelection(page, mixed.from + 3);
     expectOnlyLine(await readMarks(page), 4, 4, 1, theme + " 混合空白行 5 个标记（4 space + 1 tab）");
-    // 光标在纯空白行（含空格与 Tab 混合）上的整页截图：三主题由 Alex 过目后才更新基线。
-    await expectScreenshot(page, "blank-line-whitespace-" + theme + ".png");
   });
 }

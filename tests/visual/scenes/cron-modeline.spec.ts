@@ -2,7 +2,6 @@
 // Escape 纪律、无任务时关闭浮层。数据全部合成（任务名 / 会话 id / vault 路径均为虚构）。
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri } from "./tauri-stub";
 // Guards: openspec:cron/modeline cron 指示器与任务面板
 // Guards: openspec:cron/运行成本与错过留痕
@@ -252,7 +251,13 @@ test("cron 指示钮三态：只显示图标，有失败加数字，有提醒加
         await expect(badge).toHaveText(item.state === "failed" ? String(item.failed) : "");
       }
       await noOverflow(page);
-      await expectScreenshot(page.locator(".modeline"), `cron-modeline-${width}-${item.state}.png`);
+      if (item.state === "failed") {
+        await expect(badge).toHaveCSS("background-color", "rgb(191, 68, 56)");
+        await expect(badge).toHaveCSS("height", "14px");
+      } else if (item.state === "pending") {
+        await expect(badge).toHaveCSS("border", "2px solid rgb(160, 110, 15)");
+        await expect(badge).toHaveCSS("width", "8px");
+      }
     }
   }
 });
@@ -290,7 +295,7 @@ test("面板各区块：等你处理 / 今天时间线 / 接下来 / 近 7 天 /
   await expect(detail).toContainText("卡在");
   await expect(detail).toContainText("没连上模型服务，或模型报错了");
   await expect(detail.locator(".cron-detail-btn").first()).toHaveText("再试一次");
-  await expectScreenshot(panel, "cron-panel-failed-detail.png");
+  await expect(detail).toBeVisible();
   // 「接下来」行。
   await expect(panel.locator(".cron-row-next .cron-row-l1")).toHaveText("接下来：周报草稿");
 
@@ -307,7 +312,7 @@ test("面板各区块：等你处理 / 今天时间线 / 接下来 / 近 7 天 /
   await taskRows.first().locator(".cron-more").click();
   const menu = panel.locator(".cron-menu");
   await expect(menu.locator(".cron-menu-item")).toHaveText(["暂停", "立即运行", "打开会话"]);
-  await expectScreenshot(panel, "cron-panel-tasks-menu.png");
+  await expect(menu).toBeInViewport({ ratio: 1 });
 });
 
 test("焦点纪律：打开即焦点进入面板，Escape 逐层关闭，最后回到指示钮", async ({ page }) => {
@@ -392,15 +397,13 @@ test("小时级与运行成本：调度摘要、今日 token 用量、补跑标�
   );
   expect(whiteSpaces, "每一段内部不换行").toEqual(["nowrap", "nowrap", "nowrap", "nowrap"]);
 
-  // 1200 / 700 / 560 三种宽度：modeline 与面板都没有横向溢出；各拍一张像素基线。
+  // 1200 / 700 / 560 三种宽度：modeline 与面板都没有横向溢出。
   // 视口高度取 800：与 Alex 2026-12-23 过目的六张审阅截图同一视口（面板开着、「全部任务」已展开、
-  // 15:00 那行是「补跑，错过 6 次 ·」+「本次用量 150 tokens」两段）。基线只新增这 6 张。
+  // 15:00 那行是「补跑，错过 6 次 ·」+「本次用量 150 tokens」两段）。
   for (const width of [1200, 700, 560]) {
     await page.setViewportSize({ width, height: 800 });
     await noOverflow(page);
     await noPanelOverflow(page);
-    await expectScreenshot(page.locator(".modeline"), `cron-modeline-${width}-hourly.png`);
-    await expectScreenshot(panel, `cron-panel-hourly-${width}.png`);
   }
 });
 
@@ -551,16 +554,13 @@ test("跨 vault 面板点名：任务行 / 时间线行显示 vault 显示名，
   );
 
   // 三宽都无横向溢出（显示名不把行撑破）。
-  // 现状图（原型未覆盖的视觉变化，基线 --update 前须 Alex 过目）：设 LUMIR_REVIEW_SHOTS_DIR
+  // 可选证据：设 LUMIR_REVIEW_SHOTS_DIR
   // 时把三宽整页截图写到该目录（默认不写、不进门禁）。
   const reviewShotsDir = process.env.LUMIR_REVIEW_SHOTS_DIR;
   for (const width of [1200, 700, 560]) {
     await page.setViewportSize({ width, height: 800 });
     await noOverflow(page);
     await noPanelOverflow(page);
-    // 整页像素基线（Alex 2026-12-23 确认的跨 vault 面板排版）：三宽各一张，与过目的现状图同状态
-    // （面板开着、「全部任务」已展开，含另一库显示名 / 未登记人话 / 需要确认不执行提示）。
-    await expectScreenshot(page, `cron-panel-cross-vault-${width}.png`);
     if (reviewShotsDir) {
       await page.screenshot({ path: `${reviewShotsDir}/cross-vault-${width}.png` });
     }

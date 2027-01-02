@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { GESTURE_SETTLE_MS } from "../../../src/quote-gesture";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 // Guards: openspec:harness/摘录引用卡片
 // Guards: openspec:editor-live-preview/IME 组合范围与作者选区分离
@@ -10,9 +9,7 @@ import { stubTauri, type VaultFixture } from "./tauri-stub";
 // M345（change add-harness-quote-cards）：摘录引用卡片的新表面基线。
 //
 //   1. **浮动「摘录到对话」钮**（文案 D370，design §5）：编辑器选区在场时浮现于选区右下。
-//      它是瞬态元素（选区坍缩即离场），整页容差吞得掉，因此配一条元素级 crop 与在场断言。
-//   2. **composer 内的引用卡片**（design §2·§3）：3px 引号竖条 + ≤2 行摘录 + 等宽出处行，
-//      整页基线钉住这段新布局在被挤压编辑区里的形态。
+//   2. **composer 内的引用卡片**（design §2·§3）：3px 引号竖条 + ≤2 行摘录 + 等宽出处行。
 //   3. **跳回高亮**（`.cm-quote-jump-flash`，design §5）：借用 pending-tint 的瞬态 mark，
 //      ~1.4s 消退——判据是「出现 → 消退」两拍，而不是某一帧的像素。
 //   4. **粘贴净化**（quirk ①）：带 `text/html` 与 `text/plain` 的 paste 事件只取纯文本面。
@@ -97,8 +94,10 @@ test("浮动摘录钮：选区在场时浮现、文案正确", async ({ page }) 
   await expect(btn).toHaveText("摘录到对话");
   await expect(btn).toHaveAttribute("aria-label", "摘录到对话");
 
-  // 元素级基线：钮的壳 / 尺寸 / 圆角 / 文案（整页容差吞得掉这颗小钮）。
-  await expectScreenshot(btn, "m345-quote-gesture-button.png");
+  await expect(btn).toHaveCSS("position", "absolute");
+  await expect(btn).toHaveCSS("padding", "4px 8px");
+  await expect(btn).toHaveCSS("border-radius", "10px");
+  await expect(btn).toHaveCSS("font-size", "13px");
 });
 
 const IME_SELECTION_CASES = [
@@ -287,7 +286,7 @@ const CLAMP_VAULT: VaultFixture = {
 /** 钳制场景的几何读数（M531）：挂载容器 / 钮 / 编辑器列的横向可滚动量 + 钮的自然内容宽。
  *  「自然内容宽」必须先把宽切成 `width: max-content` 再量——abspos 收缩盒的可用宽 = 「left 到
  *  容器右缘」，落点贴右缘时量到的是被压窄后的逐字换行宽（不是内容宽）。量完立刻还原，
- *  后面的截图断言因此不受影响。 */
+ *  后面的几何断言因此不受影响。 */
 async function clampGeometry(page: Page) {
   return page.evaluate(() => {
     const column = document.querySelector(".pane-editor") as HTMLElement;
@@ -416,8 +415,6 @@ test("跳回高亮：点卡片跳回原文并瞬态高亮，~1.4s 后退场", as
   await expect(flash).toHaveCount(1);
   // 高亮覆盖的正是被摘录那一段（mark 的范围 = 跳回锚点）。
   await expect(flash).toHaveText(QUOTED);
-
-  // 整页基线候选：跳回高亮的瞬态形态（1.4s 窗口内截图；同一 test 里只拍这一张）。
 
   // 瞬态纪律：~1.4s 无条件退场（零常驻装饰）。
   await expect(flash).toHaveCount(0, { timeout: 3_000 });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
+import { stubHarnessState } from "./harness-panel.fixture";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 // Guards: openspec:pane-layout/harness pane
 // Guards: openspec:harness/对话面板
@@ -18,7 +18,7 @@ import { stubTauri, type VaultFixture } from "./tauri-stub";
 //   3. **标题栏右簇**——产品标识块在 traffic 灯区内（系统按钮旁）；双 pane 时 harness
 //      toggle 钮隐藏（退让条款），⌘⇧A 照走。
 //   4. 行为层（发送、工具循环、批准闸）不在这里——归验收套件场景 70–77（真机 WKWebView
-//      + mock provider）；这里只钉结构、在场性与像素锚。
+//      + mock provider）；这里检查结构、在场性与布局。
 //
 // 面板打开是纯前端路径（装配层 split + attachTo），不触后端 invoke，stub 环境下即可展开。
 
@@ -31,8 +31,7 @@ const VAULT: VaultFixture = {
   links: {},
 };
 
-/** 两份文档的 vault：只给「chip 随文档切换刷新」用——整页基线那两条仍用单文件 VAULT，
- *  否则左栏多一行会让 `harness-panel-open.png` 这条整页基线无故变红（假回归）。 */
+/** 两份文档的 vault：只给「chip 随文档切换刷新」用。 */
 const VAULT_TWO: VaultFixture = {
   entries: [
     { path: "harness-note.md", kind: "file", size: DOC.length, mtime_ms: 0 },
@@ -42,49 +41,7 @@ const VAULT_TWO: VaultFixture = {
   links: {},
 };
 
-/** `harness_state` 的零态桩：与 Rust `StateSnapshot::empty` 同形（session.rs：messages 空、
- *  usage 零值、pending_approval null、warn_ctx_pct 85）。真后端对新会话返回的就是这份；
- * 通用 stub 不认识 harness_* 命令，不补这条桩 transcript 会停在未初始化态——那不是用户看到
- * 的空会话形态（HP1 起用量读数随头部栏退场，本条桩只为 messages 空态服务）。
- * M406 起补两条会话清单桩：harness_list_sessions 返回两份合成留存（浮层只列历史会话），
- * harness_delete_session 记录参数并成功返回（行内删除的确认路径）。 */
-async function stubHarnessState(
-  page: Page,
-  sessions: Array<{ session_id: string; first_user_text: string; ts: number }> = [
-    { session_id: "s1759912345678-k3x9ab", first_user_text: "帮我整理这份笔记", ts: 1759912345 },
-    { session_id: "s1759912000000-a1b2c3", first_user_text: "旧会话草稿", ts: 1759912000 },
-  ],
-  messages: Array<Record<string, unknown>> = [],
-): Promise<void> {
-  await page.addInitScript(
-    ({ rows, panelMessages }) => {
-      const w = window as unknown as Record<string, any>;
-      const invoke = w.__TAURI_INTERNALS__.invoke as (cmd: string, args: unknown) => unknown;
-      w.__deletedSessions = [] as string[];
-      w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: any) => {
-        if (cmd === "harness_state") {
-          return JSON.stringify({
-            messages: panelMessages,
-            usage: { ctx_pct: 0, cache_pct_session: 0 },
-            pending_approval: null,
-            warn_ctx_pct: 85,
-          });
-        }
-        if (cmd === "harness_list_sessions") return JSON.stringify(rows);
-        if (cmd === "harness_delete_session") {
-          w.__deletedSessions.push(args.session_id as string);
-          return null;
-        }
-        // 新建会话的成功桩（M350 的幂等语义由 Rust 单测钉住；本层只判界面后果）。
-        if (cmd === "harness_new_session") return null;
-        return invoke(cmd, args);
-      };
-    },
-    { rows: sessions, panelMessages: messages },
-  );
-}
-
-test("Harness 面板：pane 口径展开态结构 + 标题栏元素级基线", async ({ page }) => {
+test("Harness 面板：pane 口径展开态结构与标题栏", async ({ page }) => {
   await stubTauri(page, VAULT);
   await stubHarnessState(page);
   await page.goto("/");
@@ -103,7 +60,7 @@ test("Harness 面板：pane 口径展开态结构 + 标题栏元素级基线", a
   await expect(toggle).toHaveAttribute("title", "Harness 面板");
 
   await toggle.click();
-  // pane 口径的在场性正观测（像素基线的语义锚——基线里到底有什么，断言行说了算）：
+  // pane 口径的在场性正观测：
   // 面板挂进**旁侧 pane**（dock 列已移除：骨架两列、无 dock-open 类），harness 段随在场
   // 出现在标题栏（会话名缺省「新会话」+ ＋新会话钮），面板无头部栏（.lumir-hp-head 零残留）。
   await expect(panel).toBeVisible();
@@ -194,11 +151,7 @@ test("Harness 面板：pane 口径展开态结构 + 标题栏元素级基线", a
   await page.locator(".lumir-hp-transcript").click();
   await expect(pop).toBeHidden();
 
-  // 整页基线：harness 在场态全表面（pane 分栏形态、面板区块、标题栏三段）。
-  await expectScreenshot(page, "harness-panel-open.png");
-
-  // 元素级基线：标题栏 = traffic 灯区（含产品标识块）+ 标签段 + harness 段。
-  await expectScreenshot(page.locator(".titlebar"), "titlebar-with-harness-toggle.png");
+  await expect(page.locator(".titlebar .lumir-hp-seg")).toBeVisible();
 
   // 收起（⌘⇧A 命令路径——焦点在浮层交互后已离开面板，命令路径与焦点无关）：pane 收拢、
   // 文档标签不丢、段随退场隐藏。

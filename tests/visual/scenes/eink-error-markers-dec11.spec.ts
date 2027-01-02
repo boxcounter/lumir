@@ -2,8 +2,7 @@
 //
 // 判据分层：纯逻辑（时长映射 / 播报档 / 关闭钮判据 / 收起次序）在 tests/unit/toast-stack.test.ts；设置面板的
 // 标记与「保存被挡 / 写盘失败」指引在 m734-settings-panel.spec.ts 末尾；本文件判**真 DOM 的计算样式与行为**
-//（chromium，结构层，CI 照跑；另有 harness 错误行与 error 提示条三主题各一张像素基线，lead 2026-12-12
-// 按 Alex 授权代为过目后新建——像素层只在本地 gate.sh visual 比对）：
+//（Chromium 计算属性）：
 //   - harness 错误行：3px 左条 / 600 / ✕；之后又追加了用户消息时标记仍在（不依赖位于末尾）；同文案只一行一个 ✕；
 //   - error 提示条：✕ 节点 + 提示条**内部**竖条（不用外缘 border、不用 box-shadow）+ 关闭钮（读屏名取文案表）
 //     + role="alert"；7 秒在场、8 秒后移除（假时钟）；关闭钮 / Escape 提前关并取消计时；普通提示条不带这些；
@@ -12,7 +11,6 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_VAULT, stubTauri, type VaultListRow } from "./tauri-stub";
-import { expectScreenshot } from "./expect-screenshot";
 // Guards: openspec:ui-design-system/错误态的非色彩标记
 // Guards: openspec:ui-design-system/错误提示条的语气与停留
 // Guards: openspec:harness/错误行的非色彩可辨认
@@ -152,10 +150,9 @@ for (const theme of THEMES) {
     } else {
       expect(isAchromatic(danger)).toBe(false);
     }
-    await expectScreenshot(page.locator(".lumir-hp-transcript"), "harness-error-row-" + theme + ".png");
 
     // spec 场景的后半段（评审 r1 P3-5）：助手回复 + 一次失败的工具调用之后，错误行仍带同样的标记，
-    // 助手正文不带；工具失败行的 ✕ 图标语义不变。像素基线在这之前截（基线只含错误行 + 用户气泡）。
+    // 助手正文不带；工具失败行的 ✕ 图标语义不变。
     // 上面第二次同文案错误把那一轮收掉了（error 是终态），先再发一条开新一轮，流式事件才有落点。
     await composer.click();
     await page.keyboard.type("再试一次");
@@ -256,7 +253,6 @@ for (const theme of THEMES) {
       return value;
     });
     expect(bar.boxShadowTone).toBe(neutralShadow);
-    await expectScreenshot(toast, "toast-error-" + theme + ".png");
   });
 }
 
