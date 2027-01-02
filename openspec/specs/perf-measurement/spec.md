@@ -8,16 +8,16 @@
 
 ### Requirement: 性能测量总约定
 
-CI SHALL 为 ADR 0002 第 6 条性能合同的四个数字（冷启动 <300ms、keypress-to-paint <16ms、打开 1MB Markdown <100ms、常驻内存 phys_footprint 合计 <150MB；常驻内存一项 2027-01-01 经 ADR 0019 由 <200MB 改定）各自测量并产出数值，测量环境固定为 `macos-15` runner（Apple Silicon）上的 release 构建；其他环境的读数 MUST NOT 直接对阈值。每项指标 SHALL 产出含全部原始样本的 JSON artifact（schema 见 docs/specs/perf-measurement.md「总约定 · 采样统计口径」），统计量由统一的统计库计算，各测量脚本 MUST NOT 自造统计口径。相对回归模式（冷启动、keypress-to-paint）的门禁比较值 SHALL 取 median；绝对模式的打开 1MB Markdown SHALL 取 nearest-rank p95，常驻内存例外取 max（理由见「常驻内存测量」requirement）。
+CI SHALL 为 ADR 0002 第 6 条性能合同的四个数字（冷启动 <300ms、keypress-to-paint <16ms、打开 1MB Markdown <100ms、常驻内存 phys_footprint 合计 <150MB；常驻内存一项 2027-01-01 经 ADR 0019 由 <200MB 改定）各自测量并产出数值，测量环境固定为 `macos-15` runner（Apple Silicon）上的 release 构建；本地 `scripts/gate.sh all` 用独立本机历史判定回归，其他环境的读数 MUST NOT 混入该历史或直接作为产品合同达标证明。每项指标 SHALL 产出含全部原始样本的 JSON artifact（schema 见 docs/specs/perf-measurement.md「总约定」），统计量由统一的统计库计算，各测量脚本 MUST NOT 自造统计口径。相对回归模式（冷启动、keypress-to-paint）的门禁比较值 SHALL 分别取 median 与 fastMedian；绝对模式的打开 1MB Markdown SHALL 取 nearest-rank p95，常驻内存例外取 max（理由见「常驻内存测量」requirement）。
 
 #### Scenario: CI 产出四项指标数值
 
-- **WHEN** 触发 `perf.yml` 工作流（`src/**`、`src-tauri/**`、`scripts/perf/**`、`tests/perf/**` 变更或手动 dispatch）
+- **WHEN** 触发 `perf.yml` 工作流（每夜定时或手动 dispatch；推送与 PR 的适用夹具由 `rust.yml` 承接）
 - **THEN** 四项指标各自产出 `.local/perf/<metric>.json`，含全部原始样本与 median/p95/max/min/mean，整目录作为 artifact 上传保留 30 天
 
-#### Scenario: 本地读数不对阈值
+#### Scenario: 本地诊断读数不证明合同达标
 
-- **WHEN** 在开发机本地运行任一测量脚本
+- **WHEN** 在开发机上单独运行诊断采样脚本
 - **THEN** 读数可用于观察与调试，但不得作为性能合同达标与否的判定依据
 
 ### Requirement: 冷启动测量
@@ -100,17 +100,17 @@ keypress-to-paint SHALL 定义为页面内 `keydown` 事件派发时刻到其后
 
 ### Requirement: 门禁模式与一次性校准
 
-阈值门禁 SHALL 以 `tests/perf/thresholds.json` 的 `enforce: true` 启用拒合，CI 门禁 SHALL 分两种模式（2026-09-05 一次性校准结论 + 2026-09-18 M174 判据修正，ADR 0002 第 6 条）：**绝对模式**（打开 1MB 文件、常驻内存）超阈即 CI 红、拒合；**相对回归模式**（冷启动、keypress-to-paint）以滚动基线比较——本次门禁值与基线值取同一指标的同一统计量（冷启动为 median，keypress-to-paint 为快模态中位数 `fastMedian`，见「keypress-to-paint 测量」），基线取该指标最近 10 次 master 门禁值的 median（经 `actions/cache` 持久化），回退超**该指标容忍线**即 CI 红、拒合。容忍线 SHALL 为 `max(该指标 maxRegressionPct, 窗口高侧散布 × spreadHeadroom)`（默认 40% 与 1.2，`keypress-to-paint` 为 60%）；基线历史条数不足 `minRuns`（默认 5）时该指标 SHALL 降级为 `::warning::` 不拒合，仅超 `outlierMultiplier` 倍（默认 3）的量级异常仍拒合。基线 SHALL 逐指标独立推进：判据取 `check-thresholds.mjs` 落盘的 `.local/perf/gate-status.json`，该指标判 `fail` 且 `enforce: true` 时其历史不动（warn-only 档不拒合任何读数，该档下照常推进），且写回条件 MUST NOT 以「整体 run 是否全绿」为准（M174 修掉该冻结死锁）；PR 与 workflow_dispatch 只读基线。基线历史的统计口径与当前门禁口径不一致时 SHALL 跳过比较（`::warning::`，不拒合）并以新口径重建。基线缺失时 SHALL 输出 `::warning::` 并跳过该项相对比较、不拒合；enforce 下任一指标本次结果文件缺失或不可读 SHALL exit 1 拒合（缺数据即红）。口径细节见 docs/specs/perf-measurement.md「相对回归门禁」一节。一次性校准额度已于 2026-09-05 使用（依据：CI 两次全量实测重指标噪声 3-4 倍、轻指标几乎一致），此后 MUST NOT 再次使用；M174 与 2026-12-15 keypress-to-paint 统计量修正均属门禁统计口径修正，2027-01-01 常驻内存改 phys_footprint 口径属测量方法学修订，均不占用校准额度；同日 ADR 0019 把常驻内存合同值改为 phys_footprint 合计 <150MB，属裁决者经 supersede ADR 直接改合同数字，同样不占用、也不恢复校准额度。**合同数字与门禁阈值的关系**：冷启动 <300ms、keypress-to-paint <16ms、打开 1MB 文件 <100ms 三项合同值未改动；常驻内存的合同值与门禁阈值已合一，同为 phys_footprint 合计 150MB（ADR 0019 取代 ADR 0002 §6 的 200MB；见「常驻内存测量」）。M0 空壳阶段的绝对值 MUST NOT 作为达标判定，仅用于该次校准。
+阈值脚本 SHALL 按 `tests/perf/thresholds.json` 的 `enforce: true` 返回失败，由本地 `all` 档阻塞放行；远端阈值步骤仅观察，不阻塞推送。比较 SHALL 分两种模式（2026-09-05 一次性校准结论 + 2026-09-18 M174 判据修正，ADR 0002 第 6 条）：**绝对模式**（打开 1MB 文件、常驻内存）超阈即 本地阈值门禁失败、拒合；**相对回归模式**（冷启动、keypress-to-paint）以滚动基线比较——本次门禁值与基线值取同一指标的同一统计量（冷启动为 median，keypress-to-paint 为快模态中位数 `fastMedian`，见「keypress-to-paint 测量」），基线取该指标最近 10 次 master 门禁值的 median（经 `actions/cache` 持久化），回退超**该指标容忍线**即 本地阈值门禁失败、拒合。容忍线 SHALL 为 `max(该指标 maxRegressionPct, 窗口高侧散布 × spreadHeadroom)`（默认 40% 与 1.2，`keypress-to-paint` 为 60%）；基线历史条数不足 `minRuns`（默认 5）时该指标 SHALL 降级为 `::warning::` 不拒合，仅超 `outlierMultiplier` 倍（默认 3）的量级异常仍拒合。基线 SHALL 逐指标独立推进：判据取 `check-thresholds.mjs` 落盘的 `.local/perf/gate-status.json`，该指标判 `fail` 且 `enforce: true` 时其历史不动（warn-only 档不拒合任何读数，该档下照常推进），且写回条件 MUST NOT 以「整体 run 是否全绿」为准（M174 修掉该冻结死锁）；PR 与 workflow_dispatch 只读基线。基线历史的统计口径与当前门禁口径不一致时 SHALL 跳过比较（`::warning::`，不拒合）并以新口径重建。基线缺失时 SHALL 输出 `::warning::` 并跳过该项相对比较、不拒合；enforce 下任一指标本次结果文件缺失或不可读 SHALL exit 1 拒合（缺数据即红）。口径细节见 docs/specs/perf-measurement.md「相对回归门禁」一节。一次性校准额度已于 2026-09-05 使用（依据：CI 两次全量实测重指标噪声 3-4 倍、轻指标几乎一致），此后 MUST NOT 再次使用；M174 与 2026-12-15 keypress-to-paint 统计量修正均属门禁统计口径修正，2027-01-01 常驻内存改 phys_footprint 口径属测量方法学修订，均不占用校准额度；同日 ADR 0019 把常驻内存合同值改为 phys_footprint 合计 <150MB，属裁决者经 supersede ADR 直接改合同数字，同样不占用、也不恢复校准额度。**合同数字与门禁阈值的关系**：冷启动 <300ms、keypress-to-paint <16ms、打开 1MB 文件 <100ms 三项合同值未改动；常驻内存的合同值与门禁阈值已合一，同为 phys_footprint 合计 150MB（ADR 0019 取代 ADR 0002 §6 的 200MB；见「常驻内存测量」）。M0 空壳阶段的绝对值 MUST NOT 作为达标判定，仅用于该次校准。
 
 #### Scenario: 绝对模式超阈拒合
 
 - **WHEN** `enforce: true` 下绝对模式指标（打开 1MB 文件、常驻内存）门禁值超阈
-- **THEN** CI 红、拒合，与 ADR 0002 第 6 条「回归即拒合」一致
+- **THEN** 本地阈值门禁失败、拒合，与 ADR 0002 第 6 条「回归即拒合」一致
 
 #### Scenario: 相对回归超容忍线拒合
 
 - **WHEN** 相对回归模式指标的门禁值（冷启动 median、keypress-to-paint `fastMedian`）相对基线窗口 median 的回退超过该指标容忍线（默认 40%，keypress-to-paint 60%，并随窗口实测高侧散布浮动），且基线历史条数 ≥ `minRuns`
-- **THEN** CI 红、拒合
+- **THEN** 本地阈值门禁失败、拒合
 
 #### Scenario: 薄基线降级不拒合
 
@@ -135,12 +135,12 @@ keypress-to-paint SHALL 定义为页面内 `keydown` 事件派发时刻到其后
 #### Scenario: 基线缺失不拒合
 
 - **WHEN** 基线文件不存在或该指标无历史（首次运行、cache 丢失重建期）
-- **THEN** CI 输出 `::warning::` 并跳过该项相对比较，不阻塞合并，由下一次 master 成功 run 重建基线
+- **THEN** CI 输出 `::warning::` 并跳过该项相对比较，不阻塞合并，由下一次主线有效测量 重建基线
 
 #### Scenario: 结果缺失拒合
 
 - **WHEN** `enforce: true` 下任一指标的本次结果文件缺失或不可读
-- **THEN** `check-thresholds.mjs` exit 1，CI 红（缺数据即红，不得静默跳过）
+- **THEN** `check-thresholds.mjs` exit 1，本地门禁失败（缺数据即红，不得静默跳过）
 
 ### Requirement: 100k 密集有序列表后台回调预算测量
 

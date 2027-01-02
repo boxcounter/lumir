@@ -1,8 +1,8 @@
 # 编辑器光标（质量合同）
 
 > 状态：**accepted**（2026-10-23 Alex 裁决 D3「按倾向」，即按
-> [proposal](../../openspec/changes/cursor-visibility-oct23/proposal.md) 与
-> [design](../../openspec/changes/cursor-visibility-oct23/design.md) §2 的条款原文落地）。
+> [proposal](../../openspec/changes/archive/2026-10-24-cursor-visibility-oct23/proposal.md) 与
+> [design](../../openspec/changes/archive/2026-10-24-cursor-visibility-oct23/design.md) §2 的条款原文落地）。
 > 来历：两条用户痛点——「当点击 frontmatter 时，光标特别高」「光标太细，不容易快速一眼扫到」。
 > 前者是渲染缺陷，按 [渲染缺陷合同先行规则](../process/rendering-defect-contract-first.md)
 > 处置：先定位不变量条款与属性测试，禁止只做案例级补丁；后者是视觉决策（宽度取 CM 默认

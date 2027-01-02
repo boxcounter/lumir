@@ -55,17 +55,17 @@ ADR 与 OpenSpec 的分工：ADR 记跨切面架构决策，OpenSpec 管功能�
 
 ## CI 门禁
 
-所有门禁在 PR 与 master push 上强制执行，全绿才可合入：
+PR 与 master 推送运行文档和前端检查；Rust 按路径触发，性能测量独立调度。详见[基建健康原则](docs/adr/0020-infra-health-principles.md)。
 
 | Workflow | 门禁内容 |
 |---|---|
-| `rust.yml` | `cargo fmt --check`、`clippy -D warnings`、`cargo test`（含 ts-rs bindings 导出校验） |
-| `perf.yml` | 性能合同测量：照常测量、上传读数、推进基线；阈值比较只注解不拒合（[ADR 0014](docs/adr/0014-ci-slimming.md)；方法学见 [docs/specs/perf-measurement.md](docs/specs/perf-measurement.md)） |
+| `rust.yml` | `cargo fmt --check`、`clippy -D warnings`、`cargo test`（含 ts-rs bindings 导出校验）、性能夹具测试 |
+| `perf.yml` | 每夜及手动测量、上传读数、推进基线；阈值比较只注解不拒合（[ADR 0014](docs/adr/0014-ci-slimming.md)；方法学见 [docs/specs/perf-measurement.md](docs/specs/perf-measurement.md)） |
 | `visual.yml` | 前端单测（`pnpm test`）、视觉套件隔离断言（`tests/visual/isolation.test.mjs`）与 `tests/visual` 的 tsc；不跑 Playwright 场景（ADR 0014），结构与像素断言都归本地 `scripts/gate.sh visual` |
 | `docs-check.yml` | ADR 与 OpenSpec 制品的结构与合法性校验 |
 
 `visual.yml` 绿不说明视觉层没回归：动了前端或视觉相关代码必须本地跑一次 `scripts/gate.sh visual`
-（结构断言 + 整页 / 元素像素对比），视觉层没有 CI 兜底。
+（结构断言 + 三主题整页像素对比），视觉层没有 CI 兜底。
 
 ## License
 

@@ -308,8 +308,8 @@ warning，其余条目与整份配置照常生效（与 `vault.ignore` 地图、
 ### 1.8 `[cron]` 表（定时任务）
 
 通用定时任务机制（change `add-cron-runtime-daemon`；语义真源是该 change 的
-[design §7](../../openspec/changes/add-cron-runtime-daemon/design.md)，规范正文见
-[specs/cron/spec.md](../../openspec/changes/add-cron-runtime-daemon/specs/cron/spec.md)）。
+[design §7](../../openspec/changes/archive/2026-10-24-add-cron-runtime-daemon/design.md)，规范正文见
+[specs/cron/spec.md](../../openspec/specs/cron/spec.md)）。
 任务只声明「调度 + 自然语言 prompt + 会话形态 + 触达策略 + 可选模型覆盖」——**机制不认识任务
 要做什么**：写哪个文件、路径怎么拼、完成条件是什么，全部由 `prompt` 与目标 vault 的 `AGENTS.md`
 表达（agent 按既有装配读到那份约定）。
@@ -392,7 +392,7 @@ warning，其余条目与整份配置照常生效（与 `vault.ignore` 地图、
 
 交互会话里的 agent 有四件调度工具（change `add-cron-conversational-registration` +
 `add-cron-task-visibility-dec20`；语义真源是各自 change 的
-change 的 [specs/cron/spec.md](../../openspec/changes/add-cron-conversational-registration/specs/cron/spec.md)）。
+change 的 [specs/cron/spec.md](../../openspec/changes/archive/2026-10-25-add-cron-conversational-registration/specs/cron/spec.md)）。
 它们写的就是上面这张 `[cron].tasks` 表——**配置始终是任务的唯一真源**，工具没有第二份任务表。
 
 | 工具 | 参数 | 缺省 | 模式档（`read_only` / `vault_write` / `full_access`） |
@@ -423,7 +423,7 @@ change 的 [specs/cron/spec.md](../../openspec/changes/add-cron-conversational-r
 ### 1.9 `harness.subagents` 表（子代理运行）
 
 子代理运行的开关与预算上限（change `add-harness-subagents` design §14；行为语义真源是该
-change 的 [design §9](../../openspec/changes/add-harness-subagents/design.md)，定义文件格式见
+change 的 [design §9](../../openspec/changes/archive/2026-10-24-add-harness-subagents/design.md)，定义文件格式见
 [subagent-definitions.md](subagent-definitions.md)）。**位置在 `[harness]` 表内**（与会话 / 附件
 自动命名同域：自动 LLM 行为的开关与上限归 `harness`）。
 
