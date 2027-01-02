@@ -3,6 +3,7 @@
 ## 待 Alex 裁决（`#decide`，一行一题）
 - **`harness.subagents` 整节 / 权限 / 阈值诊断是否进设置面板**（M865）：`in_settings_scope` 只放行 `harness.subagents.enabled`，整节形状 / 夹取、权限规则、`loop_max` / `warn_ctx_pct` 的 warning 只进 console；扩不扩「设置面范围」是产品语义，扩则同批补诊断文案（当前登记为 log-only 豁免）。
 ## 待修 findings（`#fix` / `#probe` / `#check` / `#hygiene`；★ = 首批已裁决项，无需 Alex 即可立项，按行序执行）
+- `#check` **巨型表格渲染中途退化为纯文本**（2027-01-02，Alex 记忆，待复现）：用 Lumir 打开仓库根 `文案-Copy.md`（最长一张表 453 行）时，表格渲染到一半退化为纯文本样式；`文案-Copy.md` 现改为大表格测试素材，不再作为文案手写源（`src/copy-data.ts` 为唯一源）→ 下一动作：先用合成大表复现并定位退化阈值与根因，再决定修法。
 - `#check` **坐标类点击落在目标盒内却未生效**（2026-12-29，场景 883 首跑：⌘-点击窗口局部点 (1180,21) 落在「Harness 面板」toggle 盒内，自报屏幕点也在盒内，但面板没开；改 AXPress 节点点击后 PASS）→ 下一动作：按通道差异做一次探针（同一坐标上 AXPress 与 CGEvent 坐标点击对照，含窗口是否被遮挡 / 前台），归因后决定保留哪条判据；在此之前 883 用节点点击，位置判据由 `tests/visual/scenes/titlebar-identity.spec.ts` 守。
 - ★ `#fix` **harness 默认 `wire_api` 切 `chat_completions`**（Alex 2026-10-25 裁）→ 下一动作：`src-tauri/src/config.rs` 的 provider 缺省 `wire_api` 改 `ChatCompletions`；实施项注明支持矩阵（v1 仅 kimi 实现 chat 档，DeepSeek 回落 `responses`，回落告警口径随默认值调整），同步 `openspec/specs/harness/spec.md` / `docs/specs/config-reference.md` 与 `session_open.wire_api` 用例。
 - ★ `#fix` **超限轮 usage 读数**（Alex 2026-10-25 裁）→ 下一动作：错误路径拿得到 usage 时同样 `record_usage` 并 emit `usage`；补一条超限轮读数用例（`src-tauri/src/harness/turn.rs` 成功分支之外）。

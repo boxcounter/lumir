@@ -4,6 +4,7 @@
 - 经 0006 deferred: M2（agent 集成）整体 deferred，当前阶段序列改由 0006 重排（见 [ADR 0006](0006-agent-positioning-deferred.md)）
 - 日期: 2026-09-04
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
+- 修订: 2027-01-02（accepted 后勘误，Decision 不变：Context「人不 review 代码时唯一防线是 CI 硬门禁」一句已被 [ADR 0014](0014-ci-slimming.md) 与 [ADR 0017](0017-ci-observation.md) 修改为「远端 CI 只跑便宜确定性检查，视觉与性能判定以本地门禁为准」；Decision 第 1 条的 13 周里程碑表已被 [ADR 0006](0006-agent-positioning-deferred.md) 重排）
 
 ## Context
 

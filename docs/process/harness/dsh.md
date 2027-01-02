@@ -153,10 +153,7 @@ DSH 升级（`dsh --version` 变了）后依次做，缺一项都不算升级完
 
 ### 路由守卫（本机插件）
 
-desktop profile 装了一个 Host 级插件 `~/.dsh/profiles/desktop/plugins/subagent-route-guard.mjs`
-（由 `~/.dsh/profiles/desktop/cordis.patch.yml` 的 `subagent-route-guard` 行挂载）。它在
-`ctx.subagents.startActivation` 之前检查：**父会话跑在 `minimax-cn` 且这次派发没写 `provider` / `model` 时直接拒绝**，
-错误文本会要求补写路由。写了路由就放行——显式选 M4 不受影响。
+desktop profile 的插件文件 `~/.dsh/profiles/desktop/plugins/subagent-route-guard.mjs` 仍在磁盘上，但**当前未挂载**（`~/.dsh/profiles/desktop/cordis.patch.yml` 里已无 `subagent-route-guard` 项；仅在 2026-12-29 备份 `cordis.patch.yml.bak-1798536836376` 里存在，日志 `~/.dsh/subagent-route-guard.log` 末行停在 `2026-12-29T07:01:07.105Z`）。重新挂回配置前，它不会拦截未写路由的派发。挂载时，它在 `ctx.subagents.startActivation` 之前检查：**父会话跑在 `minimax-cn` 且这次派发没写 `provider` / `model` 时直接拒绝**，错误文本会要求补写路由；写了路由就放行（显式选 M4 不受影响）。
 
 - `subagent_fork` 豁免：该工具不开放路由字段，只能继承父模型，拦住等于禁用 fork。
 - 审计：每次判定写一行进 `~/.dsh/subagent-route-guard.log`（`allow` / `reject` + provider + 是否显式）。
@@ -169,12 +166,9 @@ desktop profile 装了一个 Host 级插件 `~/.dsh/profiles/desktop/plugins/sub
 
 ### 会话上下文预算
 
-- `minimax-cn` 声明 `defaultContextWindow: 262144` + `defaultMaxTokens: 32768`；自动压缩阈值 =
-  `min(0.8W, W−O−65536)` = **163,840**，压缩后保留约 36.7k（`0.16 × (W−O)`）。
-- 据此：worker 会话 < 55k（预算三分之一）视为小上下文，可原地换模型；接近或超过 164k 不再续用。
-- 配置位置：`~/.dsh/profiles/desktop/cordis.patch.yml` → `llm-pi-ai.providers.minimax-cn`。
-  删掉这两行即回到默认 1M 窗口 / 800k 阈值。
-- 观测：会话规模看 `totalTokens`；`request/context` 事件记录当前生效的 `contextWindow`（新 M4 会话实测 262144）。
+- 当前 `~/.dsh/profiles/desktop/cordis.patch.yml` → `llm-pi-ai.providers.minimax-cn` 下 `MiniMax-M4` 声明 `contextWindow: 1000000` + `maxTokens: 262144`（旧的 `defaultContextWindow: 262144` / `defaultMaxTokens: 32768` 仅留在 2026-12-29 备份 `cordis.patch.yml.bak-1798536836376`）。
+- 自动压缩阈值公式为 `min(0.8W, W−O−65536)`；按主干「预算三分之一」分界，何时原地换模型 vs 新起 worker 以当次会话实际生效的 `contextWindow` 与压缩阈值为准。
+- 观测：会话规模看 `totalTokens`；`request/context` 事件记录当前生效的 `contextWindow`。
 
 ## 沙箱档位与提权
 
@@ -199,7 +193,7 @@ a per-call file-access policy」。上表里 spawn 子进程、setgid 位、端�
 （`scripts/visual/run.sh:24`），`LUMIR_VISUAL_PORT=4273` 只在经 `scripts/gate.sh visual` 时成立
 （`scripts/gate.sh:155`）。
 
-### DSH 的口径（读本机安装的包 README，DSH 0.2.3-alpha.2）
+### DSH 的口径（读本机安装的包 README，DSH 0.4.1-alpha.1）
 
 - 被拒时命令报拒绝标记 `[sandbox: file access denied under <mode> mode]`（`dsh-sandbox/README.md:66`）。
 - 提权：对**同一次调用**用 `sandbox_permissions`（够用的最窄更宽档位）加一句 `justification` 重试一次；

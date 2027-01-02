@@ -194,10 +194,10 @@ shasum -a 256 ~/Downloads/Lumir_<version>_aarch64.dmg
   cd <主仓 checkout> && shasum -a 256 .local/releases/release-<version>/Lumir_<version>_aarch64.dmg
   ```
 
-- **给 Alex 的路径必须当下可开**（AGENTS.md 硬规则）：报 dmg 的**绝对路径** + 一条可整段运行的 `open` 命令（0.7.0 的交付即此形态）：
+- **给 Alex 的路径必须当下可开**（AGENTS.md 硬规则）：只给 dmg 的**绝对路径**，不附 `open` 命令（Alex 在 Lumir 内用 quick open 打开）：
 
   ```
-  open <主仓绝对路径>/.local/releases/release-<version>/Lumir_<version>_aarch64.dmg
+  <主仓绝对路径>/.local/releases/release-<version>/Lumir_<version>_aarch64.dmg
   ```
 
 ## 评审节点（Alex）

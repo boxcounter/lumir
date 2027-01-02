@@ -1,0 +1,3 @@
+# Exclude archived OpenSpec changes from default ripgrep searches.
+# Rejected/withdrawn proposals remain searchable via docs/specs/rejected-changes.md.
+openspec/changes/archive/
