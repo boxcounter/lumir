@@ -421,7 +421,8 @@ test("同步拒绝（非忙 / 非能力闸）：统一回滚 + D347 错误行", 
   assert.equal(rollbacks.length, 2, "能力闸与其后的一般拒绝都走同一份回滚（各一处）");
   // change add-eink-error-markers-dec11：能力闸拒绝是后端错误信封经 errorText 的失败出口 → error 语气。
   assert.match(tail, /deps\.toast\(errorText\(e\), "error"\)/, "能力闸的人话出口是 error 语气的 toast");
-  assert.match(tail, /appendError\(t\("D347", \{ reason: errorText\(e\) \}\)\)/, "其余同步拒绝保留 D347 错误行");
+  // 错误行收取值函数（随语言重取，Alex 2027-01-02 裁决「标注跟着语言换」）：形态是 `() => t(...)`。
+  assert.match(tail, /appendError\(\(\) => t\("D347", \{ reason: errorText\(e\) \}\)\)/, "其余同步拒绝保留 D347 错误行");
 });
 
 test("停止：点击定格 vault 与世代，拒绝时只对停止时那一轮收口、错误行只写回发起视图", () => {
