@@ -81,7 +81,7 @@
 | `scripts/perf/dense-list.mjs` | 100k 密集有序列表回调预算的入口（§6）：等负载、端口检查、单 worker 串行调 Playwright |
 | `scripts/perf/load-wait.env` | 负载等待常量的唯一真源（阈值 / 采样间隔 / 最长等待），gate.sh 的 IME settle 复核与 §6 共用 |
 | `scripts/perf/lib/load-wait.mjs` | 读 `load-wait.env`（读不懂即抛错，不回退默认值） |
-| `scripts/perf/load-wait.test.mjs` | 两边取值同一的判据与反向必红（经 `check-thresholds.test.mjs` 导入，随 `perf-fixture-tests` 执行） |
+| `scripts/perf/load-wait.test.mjs` | 两边取值同一的判据与反向必红（直接列在 gate quick 的 `perf-fixture-tests` 与 perf workflow 夹具 step 的命令行上） |
 | `tests/visual/perf/dense-list-callbacks.spec.ts` | §6 的端点本体（采样、落盘、预算与三条正确性判定） |
 | `tests/visual/playwright.perf.config.ts` | §6 专用 Playwright 配置（`testDir: ./perf`，与视觉档配置分开） |
 | `.local/perf/`（CI artifact） | 四项指标 JSON + 原始样本 + `gate-status.json`（逐指标判据）+ `resident-memory-contaminated.json` / `resident-memory-unmeasurable.json`（连续污染 / 连续不可测时的诊断件，`gateEligible: false`） |

@@ -191,6 +191,16 @@ test("反向必红：dense-list.mjs 改回自带常量 ⇒ 同一判据判红", 
   assert.ok(denseListProblems(mutant).length >= 3);
 });
 
+test("本文件直接列在 gate.sh 与 perf.yml 的夹具命令行上，且两处命令逐字相同（评审 r2 P3-2）", () => {
+  const perfYml = readFileSync(path.join(root, ".github/workflows/perf.yml"), "utf8");
+  const gateCmd = gateText.match(/^run_gate perf-fixture-tests (node --test .+)$/m)?.[1];
+  const ymlCmd = perfYml.match(/^\s+run: (node --test scripts\/perf\/.+)$/m)?.[1];
+  assert.ok(gateCmd, "gate.sh 里找不到 perf-fixture-tests 命令行");
+  assert.ok(ymlCmd, "perf.yml 里找不到夹具 step 的 node --test 命令行");
+  assert.ok(gateCmd.split(/\s+/).includes("scripts/perf/load-wait.test.mjs"), "gate.sh 命令行缺 load-wait.test.mjs");
+  assert.equal(ymlCmd.trim(), gateCmd.trim(), "perf.yml 与 gate.sh 的夹具命令必须逐字相同");
+});
+
 test("真源文件读不懂即抛错，不回退内置默认值", () => {
   const bad = path.join(root, "scripts/perf/load-wait.test-missing.env");
   assert.throws(() => readLoadWait(bad));

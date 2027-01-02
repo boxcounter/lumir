@@ -348,18 +348,20 @@ run_gate visual-retry-tests node --test scripts/visual/ime-settle-retry.test.mjs
 # 整档结果沿用的指纹自测（反向必红：改任一构建输入 / 运行环境 / 工作区不干净都不得沿用；
 # 只改排除名单内的文档才沿用）。临时 git 仓库里跑，不碰本仓记录。
 run_gate visual-fingerprint-tests node --test scripts/visual/visual-fingerprint.test.mjs
-# perf 脚本的机器夹具层，一条 gate 跑五个文件：
+# perf 脚本的机器夹具层，一条 gate 跑六个文件：
 #   - memory.test.mjs：常驻内存归因污染判定（resident-memory 门禁读数可信度的前提）；
 #   - check-thresholds.test.mjs：阈值比较的读数有效性（零 / 缺失读数必须 fail 而不是 0 < 阈值假绿）；
 #   - update-baseline.test.mjs：无效读数任何 enforce 档都不进滚动基线；
 #   - keypress-startup.test.mjs：keypress-to-paint 的注入起点门禁时序（readyState complete 但产品
 #     未挂载时不得开始采样）；
-#   - isolation.test.mjs：memory/cold-start 默认启动的黑盒 HOME/XDG/vault 隔离，含旧实现反例。
-#   （check-thresholds.test.mjs 另导入 keypress-fast-mode.test.mjs 与 load-wait.test.mjs：后者断言本文件
-#    与 scripts/perf/dense-list.mjs 的负载等待常量同取 scripts/perf/load-wait.env。）
+#   - isolation.test.mjs：memory/cold-start 默认启动的黑盒 HOME/XDG/vault 隔离，含旧实现反例；
+#   - load-wait.test.mjs：本文件与 scripts/perf/dense-list.mjs 的负载等待常量同取 scripts/perf/load-wait.env
+#     （直接列在命令行上，不挂在别的测试里导入：删掉 import 会让它静默不跑）。
+#   （check-thresholds.test.mjs 另导入 keypress-fast-mode.test.mjs，沿用既有写法，本次不动。）
+#   同一条命令在 .github/workflows/perf.yml 的夹具 step 里逐字重复，改这里须同改那里。
 # 这些坏掉都只能在读数上伪装成产品回归，因此都不该等下一次 perf run 才暴露。
 # node:test 零依赖，放 quick；任一文件失败即整条 gate 红。
-run_gate perf-fixture-tests node --test scripts/perf/memory.test.mjs scripts/perf/check-thresholds.test.mjs scripts/perf/update-baseline.test.mjs scripts/perf/keypress-startup.test.mjs scripts/perf/isolation.test.mjs
+run_gate perf-fixture-tests node --test scripts/perf/memory.test.mjs scripts/perf/check-thresholds.test.mjs scripts/perf/update-baseline.test.mjs scripts/perf/keypress-startup.test.mjs scripts/perf/isolation.test.mjs scripts/perf/load-wait.test.mjs
 # 制品检查本身包含验收套件。只从此处进入，子项日志路径与失败原因保留在 docs-check 输出里。
 run_gate docs-check bash scripts/docs-check.sh
 run_gate openspec-validate npx --yes @fission-ai/openspec@1.12.0 validate --all --strict
