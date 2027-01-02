@@ -78,6 +78,7 @@ Alex 反馈（2027-01-01）：在 vault 外只读文件里选中文字，不出�
 **归档后**
 
 - 包装器：`Totals: + 0, ~ 1, - 0, → 0`；`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 845 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`。
+- 补记远端 CI 的旧失败（新的绿色提交不抹掉旧失败）：套件侧 `26e5fd7e` 新增的 `pixel.origin` 运行层单测依赖 macOS 自带的 `/usr/bin/sips`，随 `625346ce` / `e37d27bd` 推到 master 后，远端 docs-check 在 `e37d27bd` 上 `failure`（[run 53156225875](https://github.com/boxcounter/lumir/actions/runs/53156225875)，失败用例即「editor 运行层：同一组偏移带原点…」），属代码失败（测试对运行平台的假设），由 `c896a0b4`（该用例非 macOS 上跳过，评审 clean：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-relabel/review-ci-sips.md`）修复，合并提交 `76b59cee` 上 docs-check `success`。
 - 归档提交 `8539e452`；`--archived` 审计：`openspec-archive-check: PASS（openspec/changes/archive/2027-01-02-disable-external-quote-jan01：1 条 MODIFIED，对比 7 段；人工恢复 0 段，声明认领 0 段）`（2027-01-02）。
 
 机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。
