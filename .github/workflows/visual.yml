@@ -1,57 +1,19 @@
 name: visual
 
-# 视觉回归门禁：ADR 0001「极致美」的工程兜底（ADR 0004 M0）。
-# 门禁只守「不丑」——布局、配色、间距不回归即拒合；「美不美」的裁决权在 Alex 人肉。
-#
-# 口径（M173，2026-09-18 Alex 裁决）：CI 只跑**结构 / 计算属性断言**（DOM 结构、getComputedStyle
-# 数值、元素可见性与数量、文字内容），整页 / 元素像素对比归本地 `scripts/visual/run.sh`。
-# 依据：CI runner 与本地渲染不等价，整页像素在两套环境下没有可比性（证据与口径见
-# tests/visual/README.md）。scenes 里的 22 处像素断言保留在代码中，由 LUMIR_VISUAL_STRUCTURAL=1
-# 跳过（消费者 scenes/expect-screenshot.ts），本地默认全量跑。
-#
-# 前端单测层也挂在这个 job（M471，2026-10-12 tower 裁决，原 backlog 待裁决 #14）：ADR 0004
-# 「AI-only 模式下 CI 是唯一防线」——`tests/unit` 的纯逻辑（`keys.ts` 的 chord 解析、
-# `save-controller` 状态机等）此前只接在本地 `scripts/gate.sh quick`，于是 `src/**` 的纯逻辑
-# 回归会留下「CI 全绿、只有本地红」。步骤与本地调同一入口 `pnpm test`（= `node tests/unit/run.mjs`，
-# 秒级）。路径过滤随之补 `tests/unit/**`（与 `tests/visual/**` 同形：只动测试文件的 PR 也要跑到它）。
-#
-# ADR 0014（2026-12-15 Alex 裁决 A）：整库 Playwright 结构断言移出 CI（串行约 60 分钟、多次中途截断），
-# 只在本地 `scripts/gate.sh visual` 跑。本 job 只留确定性的快检查：隔离断言、构建、单测、tsc。
+# 前端确定性检查（不跑 Playwright 浏览器；完整视觉结构与像素断言归本地 scripts/gate.sh visual，见 ADR 0017）。
+# ubuntu-latest 上约 2 分钟且免费，不做 paths 过滤。
 
 on:
   pull_request:
-    paths:
-      - "src/**"
-      - "index.html"
-      - "vite.config.ts"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "tests/visual/**"
-      - "tests/unit/**"
-      - "scripts/visual/**"
-      - ".github/workflows/visual.yml"
   push:
     branches: [master]
-    paths:
-      - "src/**"
-      - "index.html"
-      - "vite.config.ts"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "tests/visual/**"
-      - "tests/unit/**"
-      - "scripts/visual/**"
-      - ".github/workflows/visual.yml"
 
 permissions:
   contents: read
 
 jobs:
   visual:
-    name: 视觉回归
-    # 显式镜像标签，不用 macos-latest：后者会静默换代（2026-09 实际落到 macos-26-arm64），
-    # 渲染环境随镜像漂移而无人知道本次跑在哪套系统上；perf.yml 同样钉死（macos-15）。
-    # ADR 0014：不再跑浏览器，无需 macOS 渲染环境；macOS runner 排队实测约 10 分钟、job 本身约 2.5 分钟。
+    name: 前端确定性检查（构建 / 单测 / 隔离 / tsc）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,13 +28,6 @@ jobs:
           cache: pnpm
 
       - name: 视觉套件隔离断言与入口参数自测
-        # 两组纯 node:test（不碰 chromium、不依赖构建产物）：
-        #   - isolation.test.mjs 守视觉套件自身的证据隔离设计，入口是 tests/visual/package.json
-        #     的脚本——本地 gate.sh visual 与这里调同一入口（此前这 7 条断言无人运行，正在腐烂；
-        #     M153 接入）；
-        #   - run.test.mjs 守 scripts/visual/run.sh 的参数处理（--update-all / --stale-check
-        #     必须带 spec 过滤器、结构模式拒绝），入口与本地 gate.sh quick 的 visual-cli-tests
-        #     逐字同一条。
         run: |
           pnpm --dir tests/visual run test:isolation
           node --test scripts/visual/run.test.mjs
@@ -82,20 +37,13 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
 
-      - name: 前端单测：src 纯逻辑（pnpm test）
-        # 入口与本地 `scripts/gate.sh quick` 的 `unit-tests` 逐字同一条（`node tests/unit/run.mjs`），
-        # 两侧输出可逐行对照。跑的是 `src/*.ts` 源码（Node 类型剥离），不是上面那份构建产物，
-        # 故只需依赖装好——**不能上移到 `pnpm install` 之前**（实测：无 node_modules 时
-        # `src` 的三方导入解析失败，全量红）。Node 下限（类型剥离需 ≥22.6）由上面的 node 22 与
-        # 「版本不足即报错退出、不静默跳过」的 run.mjs 共同保证。
+      # unit-tests 直接执行 src/*.ts 源码（Node 22 类型剥离），依赖 node_modules，必须在 pnpm install 之后。
+      - name: 前端单测（pnpm test）
         run: pnpm test
 
-      - name: 安装视觉测试依赖（只供 tsc，不装浏览器）
+      - name: 安装视觉测试依赖（仅用于 tsc，不装浏览器）
         run: pnpm --dir tests/visual install --ignore-workspace --frozen-lockfile
 
-      - name: 视觉测试代码类型检查（堵签名漂移）
-        # scenes/*.ts 此前无类型检查——mermaid 渲染器签名漂移曾靠 30s 超时暴露。
-        # 复用根 typescript（上一步已随 pnpm install 装好），在 tests/visual 下做全量
-        # tsc --noEmit；用 ../../node_modules/.bin 直取，不依赖 pnpm exec 的解析。
+      - name: 视觉测试代码类型检查
         working-directory: tests/visual
         run: ../../node_modules/.bin/tsc --noEmit
