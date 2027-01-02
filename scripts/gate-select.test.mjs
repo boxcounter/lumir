@@ -87,3 +87,23 @@ test("真实临时 git 仓库：仅改工作区单个读入文件触发（exit 0
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+test("只改文档：门禁保留安全组，选择器异常则回退全跑", () => {
+  const gate = fs.readFileSync(new URL("./gate.sh", import.meta.url), "utf8");
+  const body = gate.slice(gate.indexOf("run_gate_if_changed()"), gate.indexOf("# EXIT:"));
+  const probe = (code, text) => spawnSync("bash", ["-c", [
+    "set -u; tier=quick; GATE_FORCE_ALL=0",
+    `node() { echo ${text}; return ${code}; }`,
+    'run_gate() { echo "RUN $*"; }; skip_gate() { echo "SKIP $1"; }',
+    body,
+    'for item in perf-fixture-tests acceptance-self-test skill-eval-mock; do run_gate_if_changed "$item" full; done',
+  ].join("\n")], { encoding: "utf8" });
+  const selected = probe(1, "SKIP docs");
+  assert.equal(selected.status, 0, selected.stderr);
+  for (const input of ["perf/isolation.test.mjs", "installed-app.test.mjs", "relay-guard.test.mjs", "ime-driver.test.mjs", "execute.test.mjs", "startup_assertion_rejects_real_config_locations_and_accepts_tmp_copy"]) {
+    assert.ok(selected.stdout.includes(input), input);
+  }
+  for (const result of [probe(1, "error"), probe(2, "SKIP docs"), probe(0, "RUN changed")]) {
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.match(/^RUN .* full$/gm)?.length, 3);
+  }
+});
