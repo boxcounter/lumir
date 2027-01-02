@@ -29,17 +29,17 @@ node scripts/openspec-archive.mjs <id>（并入 living spec + 修链 + 重生 lu
 
 **五要件（归档前缺一不可，均需可 `ls` / 可复跑证据）：**
 
-1. **方案已批准**：节点 1 批准原话或适用范围；免节点 1 的确定性单解缺陷注明所依据的现行合同；实施期未扩 scope。
+1. **方案已批准**：节点 1 批准原话及适用范围；批量授权另附出处和覆盖本项的依据；免节点 1 的确定性单解缺陷注明所依据的现行合同；实施期未扩 scope。
 2. **独立 reviewer 结论 clean / merge**：非作者评审，结论 `clean`（无 P1 / P2）且建议 `merge`，绑定当前分支 tip。
 3. **tasks 完成或有放弃理由**：`tasks.md` 全部勾选；未勾项就地写放弃理由。
 4. **门禁与真机证据通过**：对应档 `scripts/gate.sh` 与声明的真机场景 PASS；证据落 `.local/`（不落 worktree）。
-5. **规格对账无丢段**：`scripts/openspec-archive-check.mjs` 与 `openspec validate --all --strict` 均 PASS。
+5. **规格对账无丢段**：核对任务、增量和实现三者一致，不一致不得归档。`scripts/openspec-archive-check.mjs` 与 `openspec validate --all --strict` 均 PASS。
 
 **必须找 Alex 的例外类别（命中任一即停）：**
 
 - 价值 / 行为裁决未决（含实施期新增行为）；
 - 命中单向门或影响面升级（推倒既有设定 / 逻辑 / 实现，见 [AGENTS.md](../../AGENTS.md)「何时找 Alex」）；
-- 评审异常（无法收口、tip 不符、可信度疑点）或证据缺口（门禁 / 真机未通过或拿不出可 `ls` 指针）。
+- 评审异常（无法收口、tip 不符、可信度疑点）或只有 Alex 能补的证据缺口。普通门禁或真机失败由编排方负责定位、修复和复验，不送裁，不放行。
 - 注：实现后的视觉基线变化不再作为归档阻塞例外，按 [tests/visual/README.md](../../tests/visual/README.md#更新基线) 由 agent 核对后更新并按批告知。
 
 **归档后的强制完成步骤（缺一步不算完成）：**
@@ -68,7 +68,7 @@ node scripts/openspec-archive.mjs <id>（并入 living spec + 修链 + 重生 lu
 
 - **新功能任务必填项**：`tasks.md` 含「新增 / 更新验收场景」与「AI 入口」（新工具或重跑 `scripts/gen-lumir-skill.mjs`，无关 capability 进 `scripts/lumir-skill-exempt.json` 并写理由）。
 - **改权限 / 闸语义**：`tasks.md` 必含「全量回扫既有验收场景里对该闸的期望」。
-- **MODIFIED 写法**：`openspec@1.12.0 archive` 对 MODIFIED 整块替换。写 MODIFIED 时复制整条现行 requirement 再改（或走包装器段级合并，见后续工具支持）；确属删除的段落须在 delta 首个 `## ` 前写 `> 归档对账声明：删除「<8字以上原样片段>」`。活跃期不得提前改写 living spec（除非编排方显式授权）。
+- **MODIFIED 写法**：`openspec@1.12.0 archive` 对 MODIFIED 整块替换。写 MODIFIED 时复制整条现行 requirement 再改；确属删除的段落须在 delta 首个 `## ` 前写 `> 归档对账声明：删除「<8字以上原样片段>」`。活跃期不得提前改写 living spec（除非编排方显式授权）。
 - **换场景名**：`openspec@1.12.0` 不许 MODIFIED 删 / 改场景名；需用 `RENAMED` 腾临时名 → `REMOVED` 临时名 → `ADDED` 原名整条新文本。
 - **断言现状**：断言「现状是什么」时必须读整条 requirement 并 `rg` 最新相关 change；改设定后同步清扫旧表述与旧注释。
 
@@ -84,7 +84,7 @@ node scripts/openspec-archive.mjs <id>（并入 living spec + 修链 + 重生 lu
 
 ## AI agent 操作与批次收尾
 
-1. **分支与 worktree**：在独立分支 / worktree 提交；规划分支 slug 先核对历史分支；合并后立即清理 worktree（`git worktree remove --force`）；批次收尾 `git push origin master` 并按 [ADR 0017](../adr/0017-ci-observation.md) 跟进远端 CI 到终态。
+1. **分支与 worktree**：在独立分支 / worktree 提交；规划分支 slug 先核对历史分支；合并后用 `git worktree remove` 清理本任务工作树。仅在确认残留全为忽略的构建产物时可加 `--force`；有未提交工作或归属不明则保留。Alex 正审阅的路径须保持有效至看完；批次收尾 `git push origin master` 并按 [ADR 0017](../adr/0017-ci-observation.md) 跟进远端 CI 到终态。
 2. **新断言反向必红**：每条新增或修改的断言先用必红输入实测 FAIL，恢复后 PASS，两次读数落进 `.local/` 证据。
 3. **验证节奏**：先跑定向用例，候选稳定后跑本次要求的最高档 `scripts/gate.sh`；不重复跑已被该档包含的低档。
 4. **修复类 PR 同批删 backlog**：收掉既有 backlog 条目时在同一提交删除 `docs/backlog.md` 对应行，reviewer 合并前核对。
