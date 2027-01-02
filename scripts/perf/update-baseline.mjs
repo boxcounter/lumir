@@ -1,22 +1,5 @@
-// 滚动基线更新（spec 总约定「相对回归门禁」）：仅 master push 调用，调用条件为 always()
-// ——基线推进与「整个 run 是否全绿」解耦（M174）。原口径 `if: success()` 的死锁：任一指标确定性
-// 超阈（M172：resident-memory 9/9 超阈）⇒ 整个 run 永不 success ⇒ 全部相对基线永久冻结，
-// 于是 keypress-to-paint 长期对着单样本基线比较、越比越红（日志「最近 1 次 master」即为证）。
-//
-// 是否推进逐指标裁决，判据取 check-thresholds.mjs 落盘的 .local/perf/gate-status.json：
-// - status=pass：本次读数经门禁裁决合格 → 追加；
-// - status=skip：本次弃权（基线缺失/窗口未满 minRuns/统计口径迁移），读数本身可读 → 追加
-//   （否则窗口永远攒不满，薄基线降级会把自己锁死）；
-// - status=fail：本次读数被拒合 → 不追加（拒合的 run 不污染基线）；enforce=false 的 warn-only 档不拒合
-//   任何读数，故该档下 fail 照常追加（判据与 check-thresholds.mjs 的拒合判据是同一个，此处不另判一次）；
-// - 读数无效（≤0 / 非有限 / 缺字段）：**任何 enforce 档都不追加**（2026-12-10 补，P3-2）。warn-only 档下
-//   0 读数是「测量没测到」，进了窗口会让后续 regressionPct 除以 0、缺字段还会在 toFixed 抛错；这条不复用
-//   gate-status 的拒合判据，而是在追加点按读数本身再判一次（与 check-thresholds 共用 isValidReading）；
-// - 缺判据 / 无该指标判据 / 读数不可读：fail-closed，不追加。
-// 缺读数不再 exit 1：缺数据本身已由 check-thresholds.mjs 按 enforce 拒合，这里多红一次只会掩盖真红点。
-//
-// 统计口径迁移：entry.gate 与当前门禁 gate 不一致时（如 p95 口径遗留的 cache），丢弃旧口径
-// 历史以新口径重建——旧条目存的是另一种统计量，混用会让窗口 median 系统性偏离（M37）。
+// CI 缓存写回：按指标独立推进；薄基线允许积累，失败与无效读数不污染窗口。
+// 本机由 check-thresholds --local 原子写回，禁止在此二次推进。
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { baselinePath as resolveBaselinePath, isValidReading, repoRoot, resultsDir } from "./lib/stats.mjs";
@@ -45,6 +28,10 @@ try {
     `::warning::[perf] 判据文件缺失或不可读（${statusPath}: ${err.code ?? err.message}），` +
       `无法裁决任何指标，本次不推进基线（fail-closed；判据由 check-thresholds.mjs 落盘）`
   );
+}
+
+if (baseline.source === "local" || gateStatus?.localRunId) {
+  throw Error("CI 写回入口不得更新本地基线");
 }
 
 const runId = Number(process.env.GITHUB_RUN_ID ?? 0);

@@ -73,6 +73,7 @@ export async function writeResult({ metric, unit, contract, samples, extra = {},
       node: process.version,
       ci: !!process.env.CI,
       ...meta,
+      localRunId: process.env.PERF_LOCAL_RUN_ID,
     },
   };
   const outDir = resultsDir();

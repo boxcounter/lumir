@@ -1,16 +1,5 @@
-// 100k 密集有序列表后台回调预算（spec §6；living spec「100k 密集有序列表后台回调预算测量」）。
-//
-// 来历：原为 tests/visual/scenes/lists.spec.ts「100k密集项完整回调预算与最终标记」。低负载下单跑 28.5–29.1s，
-// 视觉档 test timeout 30s，整档负载一高就超时（读数 .local/missions/jan01/integrate/100k-reruns.log）。
-// 2027-01-01 Alex 裁决「挪到性能档」：判据逐字不变（100k 项、3 轮、16ms 回调 p95 < 60ms + 末端编号
-// 100000.[x] + 文档逐字一致），只换入口与跑法。
-//
-// 本脚本只做跑前准备与调度，判定在端点本身（tests/visual/perf/dense-list-callbacks.spec.ts）：
-//   1. 等 1 分钟负载降到 LOAD_AVG_THRESHOLD 以下（采样 ≤60s，最长 LOAD_WAIT_MAX_SECONDS）；等不到照样跑，
-//      跑前跑后的 1/5/15 分钟负载打进日志并写进结果 meta，读数可信度事后凭负载判断；
-//   2. 端口被占即拒跑（不复用来历不明的 vite preview，防静默假绿，同 scripts/visual/run.sh）；
-//   3. workers 1 串行跑 Playwright（配置 tests/visual/playwright.perf.config.ts），退出码即判定。
-// 前提：dist/ 已是本次构建（scripts/gate.sh all 在 vite-build 之后调用本脚本）。
+// 本地浏览器性能预算：Chromium 密集列表、Chromium 与已安装的 WebKit 输入法收尾。
+// 依赖本轮 dist；负载等待、端口独占后，交给 Playwright 单 worker 串行判定（spec §6）。
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { loadavg } from "node:os";
@@ -18,9 +7,7 @@ import path from "node:path";
 import { readLoadWait } from "./lib/load-wait.mjs";
 import { repoRoot, resultsDir, sleep } from "./lib/stats.mjs";
 
-// 负载常量复用 scripts/gate.sh 的 IME settle 复核那一组：唯一真源是 scripts/perf/load-wait.env，
-// gate.sh source 它，这里经 lib/load-wait.mjs 读它。单跑本脚本（不经 gate.sh）读的是同一个文件，
-// 不靠环境变量，也没有内置缺省值；文件缺失或读不懂即抛错退出。
+// 两类预算共用一次负载等待，缺配置直接失败。
 const { LOAD_AVG_THRESHOLD, LOAD_SAMPLE_INTERVAL_SECONDS, LOAD_WAIT_MAX_SECONDS } = readLoadWait();
 const METRIC = "dense-list-100k-callbacks";
 

@@ -1,30 +1,5 @@
-// 阈值比较（spec §5 + 总约定「相对回归门禁」）：对照 tests/perf/thresholds.json 检查 .local/perf/*.json。
-// mode=absolute：门禁值 < threshold 即过；mode=relative：对照滚动基线（最近 window 次 master 门禁值的
-// median），回退超过该指标容忍线拒合。enforce=true 时超阈/回退/结果缺失均 exit 1；
-// 基线缺失只 warning 不拒合（否则基线永远无法建立或重建）。
-//
-// 相对回归的三条口径（2026-09-18 M174 修正，依据与算术见 spec「相对回归门禁」）：
-// 0) 先分清主次：M172 的病根是**基线冻结**，不是容忍线太紧。抽样 9 次 master keypress 读数为
-//    22.35–53.20ms（median 39.80ms），而冻结基线是**单样本** 28.15ms——比 9 次的 median 低 29%，
-//    40% 判红线（28.15×1.4=39.4ms）于是落在实测散布内部。对 9 次读数做「k 条子集的 median」穷举：
-//    k=1 时窗口 median 的可能范围就是整条散布（22.35–53.20，2.38 倍），k=5 起才收窄到 33.70–43.55。
-//    即单样本「基线」根本不是一个水平值，而是散布里的一次抽样。（基线解冻 = update-baseline.mjs 那条。）
-// 1) 容忍线逐指标：容忍线 = max(该指标配置值, 窗口高侧散布 × spreadHeadroom)。
-//    keypress-to-paint 的配置值 60% 的来历：minRuns=5 下窗口 median 的最差组合是 33.70ms，与实测最高读数
-//    53.20ms 相距 +57.9% → 取大于它的最小整十档 60%（静态 40% 在这个角落必误报）。
-//    浮动项（spreadHeadroom）只松不紧，且只在窗口自身已含高端读数时生效。按同一穷举法，k≥minRuns=5 的
-//    窗口高侧散布上界是 57.9%（窗口 22.35/26.75/33.70/33.90/53.20，median 33.70）×1.2 = 69.4%，**高于**
-//    60% 配置值——即该窗口下浮动项会把容忍线抬到配置值以上；而完整 9 条窗口是 33.7%×1.2=40.4%、S3b 那个
-//    低端紧致角落窗口是 18.1%×1.2=21.7%，两者低于 60%、浮动项惰性。护栏方向是「窗口抖动大→容忍线跟着放宽，
-//    runner 稳定→回落配置值」，不会像静态常数那样在两种 runner 状态里必错一边。
-// 2) 基线样本下限 minRuns=5：依据同上——k=1..4 的窗口 median 可达 +138%/117%/99%/76% 的假回退，
-//    k=5 起收敛到 +57.9%；历史条数不足时判据稀薄 → 降级为 ::warning:: 不拒合（否则基线重建期必误报，
-//    且永远走不出重建期）；但量级异常（超基线 median 的 outlierMultiplier 倍）仍拒合且不进基线——
-//    稀薄的是精度，不是量级判断力。
-// 3) 缺数据即红：enforce 下本次结果文件缺失仍是 exit 1，与上面两条无关。
-//
-// 判据落盘 .local/perf/gate-status.json（逐指标 pass/fail/skip）供 update-baseline.mjs 逐指标裁决
-// 基线推进——基线推进与「整个 run 是否全绿」解耦，见 spec「基线更新规则」。
+// 本地 --local 在同一进程中比较并推进本机基线；CI 单独调用 update-baseline。
+import { readLocal, validLocalResult, advanceLocal } from "./lib/local-baseline.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { baselinePath as resolveBaselinePath, isValidReading, repoRoot, resultsDir, summarize } from "./lib/stats.mjs";
@@ -41,14 +16,19 @@ const minRuns = regression.minRuns ?? 5;
 const spreadHeadroom = regression.spreadHeadroom ?? 1.2;
 const outlierMultiplier = regression.outlierMultiplier ?? 3;
 
-let baseline = null;
-try {
-  baseline = JSON.parse(await readFile(baselinePath, "utf8"));
-} catch (err) {
-  console.log(
-    `::warning::[perf] 滚动基线缺失或不可读（${baselinePath}: ${err.code ?? err.message}），` +
-      `相对回归指标本次跳过比较（不拒合）；基线由下一次 master run 追加`
-  );
+const local = process.argv.includes("--local");
+const localId = process.env.PERF_LOCAL_RUN_ID;
+let baseline = local ? readLocal(baselinePath, metrics, localId) : null;
+if (local && !baseline) console.log("::warning::[perf] 首轮没有本地基线，合格读数将用于建立基线");
+if (!local) {
+  try {
+    baseline = JSON.parse(await readFile(baselinePath, "utf8"));
+  } catch (err) {
+    console.log(
+      `::warning::[perf] 滚动基线缺失或不可读（${baselinePath}: ${err.code ?? err.message}），` +
+        `相对回归指标本次跳过比较（不拒合）；基线由下一次 master run 追加`
+    );
+  }
 }
 
 // 容忍线 = max(配置值, 窗口高侧散布 × headroom)。返回值带 observedPct，供日志与 spec 的算术对齐。
@@ -88,6 +68,12 @@ for (const [metric, cfg] of Object.entries(metrics)) {
   }
 
   const statKey = cfg.gate ?? "p95";
+  if (local && !validLocalResult(result, metric, cfg, localId)) {
+    violations++;
+    record(metric, { status: "fail", reason: "invalid-local-result", mode });
+    console.log(`::error::[perf] ${metric}: 非本轮读数、样本或统计口径无效`);
+    continue;
+  }
   const value = result[statKey];
   const unit = result.unit;
 
@@ -160,7 +146,7 @@ for (const [metric, cfg] of Object.entries(metrics)) {
         `::warning::[perf] ${metric}: ${statKey}=${value.toFixed(2)}${unit}，` +
           `基线历史的统计口径（${entry.gate}）与当前门禁口径（${statKey}）不一致，` +
           `混用统计量的比较必然系统性误报，跳过相对回归比较（不拒合）；` +
-          `基线由下一次 master 成功 run 以新口径重建`
+          `下次推进基线时以新口径重建`
       );
       continue;
     }
@@ -171,7 +157,7 @@ for (const [metric, cfg] of Object.entries(metrics)) {
     const regressionPct = ((value - baselineValue) / baselineValue) * 100;
     const line =
       `${metric}: ${statKey}=${value.toFixed(2)}${unit} vs 基线 median-of-${statKey}s=${baselineValue.toFixed(2)}${unit} ` +
-      `（最近 ${recent.length} 次 master），回退 ${regressionPct.toFixed(1)}% vs 容忍 ≤${tolerance.toFixed(1)}%` +
+      `（最近 ${recent.length} 次${local ? "本机" : " master"}），回退 ${regressionPct.toFixed(1)}% vs 容忍 ≤${tolerance.toFixed(1)}%` +
       `（配置 ${configuredPct}%、窗口高侧散布 ${observedPct.toFixed(1)}%×${spreadHeadroom}）`;
     const base = {
       mode,
@@ -222,16 +208,21 @@ for (const [metric, cfg] of Object.entries(metrics)) {
     continue;
   }
 
-  const ok = value < cfg.threshold;
+  const { threshold, localProxyWatchMs } = cfg;
+  const proxy = local && localProxyWatchMs !== undefined;
+  const watch = proxy && value >= localProxyWatchMs;
+  if (watch) console.log(`::warning::[perf] ${metric}: IO/解码 p95 ≥ ${localProxyWatchMs}ms，仅观察，不是首屏耗时`);
+  const ok = value < threshold;
   const line =
-    `${metric}: ${statKey}=${value.toFixed(2)}${unit} vs 阈值 <${cfg.threshold}${unit} ` +
+    `${metric}: ${statKey}=${value.toFixed(2)}${unit} vs ${proxy ? "IO/解码上限（非首屏）" : "阈值"} <${threshold}${unit} ` +
     (ok ? "通过" : "超阈");
   const base = {
     mode,
     gate: statKey,
     value,
     unit,
-    threshold: cfg.threshold,
+    threshold,
+    ...(proxy ? { localProxyWatchMs, watch } : {}),
   };
   if (ok) {
     record(metric, { ...base, status: "pass" });
@@ -257,6 +248,7 @@ try {
         runId: Number(process.env.GITHUB_RUN_ID ?? 0),
         enforce,
         baselinePath,
+        localRunId: local ? localId : undefined,
         baselinePresent: baseline !== null,
         metrics: verdicts,
       },
@@ -265,11 +257,11 @@ try {
     ) + "\n"
   );
   console.log(`[perf] 判据已落盘 ${statusPath}`);
+  if (local) advanceLocal(baselinePath, baseline, verdicts, localId, windowSize, metrics);
 } catch (err) {
   violations++;
   console.log(
-    `::${enforce ? "error" : "warning"}::[perf] 判据落盘失败（${statusPath}: ${err.code ?? err.message}）` +
-      `${enforce ? "，拒合（缺判据时基线推进无从裁决）" : ""}`
+    `::${enforce ? "error" : "warning"}::[perf] 判据或基线落盘失败（${statusPath}: ${err.message}）`
   );
 }
 
@@ -279,5 +271,6 @@ if (!enforce) {
   console.error(`[perf] ${violations} 项违规（超阈/回退超阈/结果缺失/无效读数/快模态塌缩），拒合`);
   process.exit(1);
 } else {
-  console.log("[perf] 全部门禁通过");
+  const skipped = Object.keys(verdicts).filter(k => verdicts[k].status === "skip");
+  console.log(skipped.length ? `[perf] 无违规；尚未完整比较：${skipped.join(", ")}` : "[perf] 全部门禁通过");
 }
