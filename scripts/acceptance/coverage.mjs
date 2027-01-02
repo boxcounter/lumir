@@ -4,7 +4,7 @@
 // 背景（M690）：`docs/backlog.md` 的「待真机验收」曾用一份手维护的注册表（item 1–96，30 条）记录
 // 「哪个验收项由哪些场景覆盖、哪些已机验」。场景已到 231 个、213 个不同 item，注册表既不是完整索引，
 // 又是会漂移的第二真源（REVIEW.md「同一语义两处真源」条）。本脚本从场景 front-matter 的
-// `id` / `item` / `title` 生成 `scripts/acceptance/COVERAGE.md`——**唯一真源是场景文件本身**，
+// `id` / `item` / `title` 生成 `.local/acceptance/COVERAGE.md`——**唯一真源是场景文件本身**，
 // 覆盖表只是它的投影，不手改、不另抄一份注册表。
 //
 // 用法：
@@ -18,7 +18,7 @@
 //   - `tier` 不在闭集合 core / full / bundle / evidence（M749），或与 `requires: bundle` 不一致；
 //   - COVERAGE.md 里同一 `item` 出现两行（`item` 是覆盖表的行键）；
 //   - 覆盖表漏场景 / 多出场景目录里不存在的 id / 同一场景 id 出现两次；
-//   - COVERAGE.md 与生成结果不一致（新增、改名、删场景或手改文件后没重新生成）。
+//   - 回读的 item / id / 标题 / tier 与源场景不一致。
 //
 // **`item` 是分组键，不是场景级唯一键**（tower 2026-10-24 裁决）：同一验收项拆成多个场景文件是既有
 // 设计——item 7 = `07-recovery-paths` / `07c-external-reload` 两条恢复路径（`07b` 于 M750 下沉退役），
@@ -28,7 +28,7 @@
 //
 // 依赖：node 内置模块 + js-yaml（场景 loader 已依赖），不引新包；场景解析走 lib/execute.mjs 的
 // `loadScenario`（与真跑批同一份 YAML / token 口径，不在这里另写一个解析器）。
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadScenario } from "./lib/execute.mjs";
@@ -36,7 +36,7 @@ import { checkTiers, isTier, summarizeTiers, TIERS } from "./lib/batches.mjs";
 import { envHome, repoRoot, vaultDir } from "./lib/util.mjs";
 
 export const SCENARIOS_DIR = path.join(repoRoot(), "scripts/acceptance/scenarios");
-export const COVERAGE_PATH = path.join(repoRoot(), "scripts/acceptance/COVERAGE.md");
+export const COVERAGE_PATH = path.join(repoRoot(), ".local/acceptance/COVERAGE.md");
 
 /** 场景 id 的字符面：来自文件名（`<项号>-<短名>.md`），要能写进 Markdown 表格的代码跨度里。 */
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -82,8 +82,8 @@ function compareItems(a, b) {
 }
 
 /**
- * 覆盖表是入 git 的制品、检查是逐字节比对：标题里若带 `$vault` / `$fixtures` / `$env` 这类
- * 运行期 token（`loadScenario` 已替换成绝对路径），生成结果就会随机器变化、CI 上必然假红。
+ * 标题里若带 `$vault` / `$fixtures` / `$env` 这类运行期 token（`loadScenario` 已替换成
+ * 绝对路径），生成结果就会随机器变化，还可能泄露本地路径。
  * 这里按替换后的值反查，命中即判红（标题不该承载运行期路径）。
  *
  * `$env` 必须查 `envHome()` 本身而不能只靠 `repoRoot()` 兜：默认 results root 在仓库内时它确实
@@ -131,7 +131,7 @@ export function buildCoverage(scenarios) {
 
     if (title === "") problems.push(`${label}: 缺少 title`);
     else if (volatilePathIn(title)) {
-      problems.push(`${label}: title 含运行期绝对路径（$vault / $fixtures / $env 之类的 token）——覆盖表入 git，标题必须机器无关`);
+      problems.push(`${label}: title 含运行期绝对路径（$vault / $fixtures / $env 之类的 token）——标题必须机器无关`);
     }
 
     if (id !== "") {
@@ -211,7 +211,7 @@ function splitRow(line) {
 
 /**
  * 从 COVERAGE.md 文本里解析覆盖表（制品层，不信任生成器内存里的 rows）。
- * 返回 `{ rows: [{ item, ids, tiers }], problems }`。
+ * 返回 `{ rows: [{ item, ids, titles, tiers }], problems }`。
  *
  * 列序固定为 `| item | 场景 | 标题 | tier |`（M749 在末尾追加 tier 列，前三列不变），故 item / ids
  * 的取法与旧表逐字相同；tier 列按闭集合逐格校验——手改成不存在的档名时点名单行，而不是只留下
@@ -256,7 +256,7 @@ export function parseCoverageTable(text) {
         problems.push(`表格行 tier 取值非法（item=${item}）：${bad.join("、")}——闭集合 ${TIERS.join(" / ")}`);
       }
     }
-    rows.push({ item, ids, tiers });
+    rows.push({ item, ids, titles: cells[2]?.trim(), tiers });
   }
   if (rows.length === 0) problems.push("没有找到覆盖表数据行（表头或表格缺失）");
   return { rows, problems };
@@ -267,7 +267,7 @@ export function parseCoverageTable(text) {
  * `text === null` 表示文件不存在。
  */
 export function checkCoverageText(scenarios, text, label = "COVERAGE.md") {
-  const { markdown, problems, items } = buildCoverage(scenarios);
+  const { markdown, problems } = buildCoverage(scenarios);
   const out = [...problems];
 
   if (text === null) {
@@ -291,11 +291,23 @@ export function checkCoverageText(scenarios, text, label = "COVERAGE.md") {
     if (count > 1) out.push(`${label}: 场景 id '${id}' 出现了 ${count} 次——一个场景只能被覆盖一次`);
   }
 
-  const expectedIds = new Set();
-  for (const { entries } of items) for (const e of entries) expectedIds.add(e.id);
-  const listedIds = new Set(idCounts.keys());
-  const missing = [...expectedIds].filter((id) => !listedIds.has(id));
-  const extra = [...listedIds].filter((id) => !expectedIds.has(id));
+  // 从源场景独立核对每行，不能只把同一生成器的两份输出做字节比对。
+  const source = new Map();
+  for (const scenario of scenarios) {
+    const id = typeof scenario.id === "string" ? scenario.id.trim() : "";
+    if (!id) continue;
+    source.set(id, scenario);
+  }
+  for (const row of parsed.rows) {
+    const members = row.ids.map((id) => source.get(id));
+    if (members.some((s) => !s)) continue;
+    if (members.some((s, i) => normalizeItem(s.item) !== row.item || s.tier !== row.tiers[i]) ||
+        members.map((s) => cell(s.title)).join("<br>") !== row.titles) {
+      out.push(`${label}: item ${row.item} 的分组、标题或 tier 与源场景不一致`);
+    }
+  }
+  const missing = [...source.keys()].filter((id) => !idCounts.has(id));
+  const extra = [...idCounts.keys()].filter((id) => !source.has(id));
   if (missing.length) out.push(`${label}: 漏掉 ${missing.length} 个场景：${briefList(missing)}`);
   if (extra.length) out.push(`${label}: 含场景目录里不存在的 id：${briefList(extra)}`);
 
@@ -311,9 +323,10 @@ export async function loadScenarios(dir = SCENARIOS_DIR) {
   return Promise.all(names.map((n) => loadScenario(path.join(dir, n))));
 }
 
-/** 校验磁盘上的 COVERAGE.md；返回问题清单（空数组 = 通过）。 */
-export async function checkCoverage({ scenarios, coveragePath = COVERAGE_PATH } = {}) {
+/** 默认只回读内存生成物；显式指定快照时也检查文件缺失、手改或过期。 */
+export async function checkCoverage({ scenarios, coveragePath } = {}) {
   const list = scenarios ?? (await loadScenarios());
+  if (coveragePath === undefined) return checkCoverageText(list, buildCoverage(list).markdown);
   let text = null;
   try {
     text = await readFile(coveragePath, "utf8");
@@ -333,25 +346,19 @@ async function main() {
     return `${TIERS.map((tier) => `${tier} ${counts[tier]}`).join(" / ")}（full = 全部 ${scenarios.length} 个）`;
   })();
 
-  if (check) {
-    const problems = await checkCoverage({ scenarios });
-    if (problems.length) {
-      console.error("COVERAGE FAIL");
-      for (const p of problems) console.error(`  ✗ ${p}`);
-      process.exit(1);
-    }
-    const { items } = buildCoverage(scenarios);
-    console.log(`COVERAGE PASS（${scenarios.length} 个场景 / ${items.length} 个 item，与 COVERAGE.md 一致）`);
-    console.log(`分档：${tierLine}`);
-    return;
-  }
-
-  const { markdown, problems, items } = buildCoverage(scenarios);
+  const { markdown, items } = buildCoverage(scenarios);
+  const problems = checkCoverageText(scenarios, markdown);
   if (problems.length) {
-    console.error("COVERAGE FAIL：场景 front-matter 不合法，未写盘");
+    console.error("COVERAGE FAIL：未写盘");
     for (const p of problems) console.error(`  ✗ ${p}`);
     process.exit(1);
   }
+  if (check) {
+    console.log(`COVERAGE PASS（${scenarios.length} 个场景 / ${items.length} 个 item，内存生成与回读一致）`);
+    console.log(`分档：${tierLine}`);
+    return;
+  }
+  await mkdir(path.dirname(COVERAGE_PATH), { recursive: true });
   await writeFile(COVERAGE_PATH, markdown);
   console.log(`COVERAGE WRITE（${scenarios.length} 个场景 / ${items.length} 个 item）→ ${path.relative(repoRoot(), COVERAGE_PATH)}`);
   console.log(`分档：${tierLine}`);

@@ -310,7 +310,7 @@ steps:
 
 # 892 —— 原生输入面的 IME 就地键（WKWebView 合成序列）
 
-本场景由验收实例的 Vite dev server 注入 `scripts/acceptance/driver/ime-driver.mjs` 的
+本场景由验收实例的 Vite dev server 注入 `scripts/acceptance/dev-probe/ime-driver.mjs` 的
 `native-input` case：在真实 WKWebView 页面里按 CSS 选择器找到目标 input，派发
 
 - ① `compositionstart` → `keydown Enter(isComposing=true, keyCode=229)`

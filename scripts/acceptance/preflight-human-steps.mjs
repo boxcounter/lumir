@@ -139,6 +139,8 @@ export function render({ port, readings, steps }, opts = {}) {
   if (openSteps.length) {
     out.push(`  tasks.md「人工步骤」段另有 ${openSteps.length} 项：${openSteps.map((s) => `${s.id} ${s.text}`).join("；")}`);
   }
+  // 许可读数不含通知投递状态，缺证不改变应用授权与人工步骤的退出码。
+  out.push("  专注模式 / 免打扰：缺证（未接入已授权的公开状态接口；依赖通知横幅时先确认投递条件）");
   const consent = readings.filter((r) => r.status === "other-session" || r.status === "unapproved");
   const unknown = readings.filter((r) => r.status === "unknown");
   const denied = readings.filter((r) => r.status === "denied");

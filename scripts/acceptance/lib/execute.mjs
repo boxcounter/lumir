@@ -74,7 +74,7 @@ import { sendQuoteCommand, waitQuoteReady, waitQuoteReport, writeQuoteReport } f
 import { judgeStyleProbe } from "./style-probe.mjs";
 import { EDITOR_WITNESS_ROUTES, EDITOR_WITNESS_TAG_RE, sendEditorWitnessCommand, waitEditorWitnessReady, waitEditorWitnessReport, writeEditorWitnessReport } from "./editor-witness.mjs";
 import { takeFsScrollSnapshot, waitFsScrollReady } from "./fs-scroll-origin.mjs";
-import { IME_CASES, IME_CASE_NAMES, IME_NATIVE_SEQUENCES } from "../driver/ime-cases.mjs";
+import { IME_CASES, IME_CASE_NAMES, IME_NATIVE_SEQUENCES } from "../dev-probe/ime-cases.mjs";
 
 /** 真实用户 HOME（不依赖隔离的 `envHome()`）。 */
 function homeDir() {

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { IME_CASES, validateImeCommand } from "../driver/ime-cases.mjs";
+import { IME_CASES, validateImeCommand } from "../dev-probe/ime-cases.mjs";
 import { waitReady, sendCommand, waitReport, writeImeReport } from "./ime-driver.mjs";
 
 const withEnv = async (fn) => {

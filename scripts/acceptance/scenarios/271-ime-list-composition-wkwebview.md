@@ -98,7 +98,7 @@ steps:
 
 # 271 —— 列表行 IME 合成序列（WKWebView 事件复刻）
 
-本场景由验收实例的 Vite dev server 注入 `scripts/acceptance/driver/ime-driver.mjs`，按真实
+本场景由验收实例的 Vite dev server 注入 `scripts/acceptance/dev-probe/ime-driver.mjs`，按真实
 WKWebView 日志（`deleteCompositionText` → `insertFromComposition` → compositionend）复刻事件序，
 在真实 WKWebView 里驱动产品 JS 路径。
 

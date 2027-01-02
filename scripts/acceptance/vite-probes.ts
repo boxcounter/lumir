@@ -1,11 +1,11 @@
 // scripts/acceptance/vite-probes.ts —— 验收实例专用的 Vite 插件与 watch 忽略配置。
 //
-// 产品 vite.config.ts 只在 `LUMIR_ACCEPTANCE_PORT` 在场时调用本模块；普通 dev（1420）与
+// 仅在 `LUMIR_ACCEPTANCE_PORT` 在场时装配验收插件；普通 dev（1420）与
 // 生产构建不挂载任何探针插件，且每个插件显式声明 `apply: "serve" as const` 作为双重护栏。
 import { appendFile, mkdir, rm } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { validateImeCommand } from "./driver/ime-cases.mjs";
+import { validateImeCommand } from "./dev-probe/ime-cases.mjs";
 import { relayLayoutCommand } from "./lib/layout-command-relay.ts";
 import { createScrollProbeServer } from "./lib/scroll-probe-server.mjs";
 
@@ -61,7 +61,7 @@ function acceptanceImeDriver() {
       return [
         {
           tag: "script",
-          attrs: { type: "module", src: "/scripts/acceptance/driver/ime-driver.mjs" },
+          attrs: { type: "module", src: "/scripts/acceptance/dev-probe/ime-driver.mjs" },
           injectTo: "body" as const,
         },
       ];
@@ -133,7 +133,7 @@ function acceptanceVaultOpenDriver() {
         },
         {
           tag: "script",
-          attrs: { type: "module", src: "/scripts/acceptance/driver/vault-open-driver.mjs" },
+          attrs: { type: "module", src: "/scripts/acceptance/dev-probe/vault-open-driver.mjs" },
           injectTo: "body" as const,
         },
       ];
@@ -201,7 +201,7 @@ function acceptanceQuoteProbeDriver() {
       return [
         {
           tag: "script",
-          attrs: { type: "module", src: "/scripts/acceptance/driver/quote-probe-driver.mjs" },
+          attrs: { type: "module", src: "/scripts/acceptance/dev-probe/quote-probe-driver.mjs" },
           injectTo: "body" as const,
         },
       ];
@@ -276,7 +276,7 @@ function acceptanceLayoutProbe() {
       return [
         {
           tag: "script",
-          attrs: { type: "module", src: "/scripts/acceptance/driver/layout-probe-driver.mjs" },
+          attrs: { type: "module", src: "/scripts/acceptance/dev-probe/layout-probe-driver.mjs" },
           injectTo: "body" as const,
         },
       ];
@@ -352,7 +352,7 @@ function acceptanceEditorWitnessProbe() {
       return [
         {
           tag: "script",
-          attrs: { type: "module", src: "/scripts/acceptance/driver/editor-witness-driver.mjs" },
+          attrs: { type: "module", src: "/scripts/acceptance/dev-probe/editor-witness-driver.mjs" },
           injectTo: "body" as const,
         },
       ];
@@ -409,8 +409,7 @@ function acceptanceEditorWitnessProbe() {
 }
 
 /** 仅验收实例：部分语法树 / 块公式只读探针。 */
-function acceptancePartialTreeProbe() {
-  const configHome = process.env.XDG_CONFIG_HOME;
+function acceptancePartialTreeProbe(configHome: string | undefined) {
   if (!configHome) throw new Error("acceptancePartialTreeProbe：验收实例缺少 XDG_CONFIG_HOME");
   const outPath = path.join(configHome, "lumir", "acceptance", "partial-tree", "partial-tree.jsonl");
   void rm(outPath, { force: true });
@@ -423,7 +422,7 @@ function acceptancePartialTreeProbe() {
       return [
         {
           tag: "script",
-          attrs: { type: "module", src: "/scripts/acceptance/driver/partial-tree-probe-driver.mjs" },
+          attrs: { type: "module", src: "/scripts/acceptance/dev-probe/partial-tree-probe-driver.mjs" },
           injectTo: "head-prepend" as const,
         },
       ];
@@ -472,7 +471,7 @@ function acceptanceScrollProbeDriver() {
       return [
         {
           tag: "script",
-          attrs: { type: "module", src: "/scripts/acceptance/driver/scroll-probe-driver.mjs" },
+          attrs: { type: "module", src: "/scripts/acceptance/dev-probe/scroll-probe-driver.mjs" },
           injectTo: "body" as const,
         },
       ];
@@ -494,7 +493,7 @@ function acceptanceStyleProbeDriver() {
       return [
         {
           tag: "script",
-          attrs: { type: "module", src: "/scripts/acceptance/driver/style-probe-driver.mjs" },
+          attrs: { type: "module", src: "/scripts/acceptance/dev-probe/style-probe-driver.mjs" },
           injectTo: "body" as const,
         },
       ];
@@ -534,7 +533,7 @@ export function acceptanceViteOverlay(env: NodeJS.ProcessEnv = process.env) {
       ...(acceptanceScrollProbe ? [acceptanceScrollProbeDriver()] : []),
       ...(acceptanceStyleProbe ? [acceptanceStyleProbeDriver()] : []),
       ...(acceptanceQuoteProbe ? [acceptanceQuoteProbeDriver()] : []),
-      ...(acceptancePartialTree ? [acceptancePartialTreeProbe()] : []),
+      ...(acceptancePartialTree ? [acceptancePartialTreeProbe(env.XDG_CONFIG_HOME)] : []),
       ...(acceptanceEditorWitness ? [acceptanceEditorWitnessProbe()] : []),
     ],
     serverWatch: acceptanceRun ? { watch: { ignored: ACCEPTANCE_WATCH_IGNORED } } : {},

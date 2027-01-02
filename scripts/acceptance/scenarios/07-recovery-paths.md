@@ -54,6 +54,6 @@ steps:
           { path: plain.md, has: "磁盘被外部改写", unchangedSince: 外部版本基线, mtimeUnchangedSince: 外部版本基线 }
 ---
 
-说明：toast 文案取自 `文案-Copy.md`/openspec fs-io spec 的单一来源，断言用其中的稳定子串
+说明：toast 文案取自 `src/copy-data.ts`/openspec fs-io spec 的单一来源，断言用其中的稳定子串
 （「保存冲突」「重新载入」「强制覆盖」），避免整句标点差异导致假红。`另存为`（文件被外部删除
 路径）与「外部修改自动重载」两条在场景 07b。
