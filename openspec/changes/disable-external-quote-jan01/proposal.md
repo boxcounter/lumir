@@ -53,15 +53,26 @@ Alex 反馈（2027-01-01）：在 vault 外只读文件里选中文字，不出�
 - 视觉：新增的是一个新状态（此前 vault 外不出现钮），没有既有基线被改动；两张新元素基线在更新前给 Alex 看截图。
 - 关联约束：仓库信息卫生（fixture 全为合成路径与正文）。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
-口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；
-五要件与归档后强制完成步骤照 workflow 正文逐条填写。
+口径见 `docs/process/openspec-workflow.md`「状态分列」「失败与 finding 归类」「证据可复核性」。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待合并〕 |
+| implemented | 是 | 功能侧合并提交 `2b4f253f`（分支 `feat/quote-disabled-external-jan01` @ `e099d0d8`）；套件侧（场景 1380 写法修复）合并提交 `625346ce`（分支 `fix/acceptance-1380-jan01` @ `26e5fd7e`） |
 | released | 否 | 本批不打包 |
-| machine PASS | 否 | 〔待填〕 |
-| native PASS | 否 | 〔真机跑批由编排方合并后统一做〕 |
-| archived | 否 | 待归档 |
+| machine PASS | 是（含一项环境类放行） | 作者分支 `e099d0d8` 上整档：`GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，`exit=1`，唯一红项是 100k 列表用例超时，同 tip 单跑 `1 passed (29.5s)`，归类环境 INVALID（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/quote-disabled/gate-visual-r2.log`，日志头 `HEAD e099d0d8…`、0 个未提交改动；归因 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/quote-disabled/lists-100k-env.md`）。合并树整档 `scripts/gate.sh visual`：集成树 `94af53f3`（含本 change 合入）上 `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/visual-r2.log`）；最终合并树 `5ac21f72` 上 `GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，退出码 1，唯一红项是 `tests/visual/scenes/lists.spec.ts`「100k密集项完整回调预算与最终标记」30.0s 超时（不属本 change 改动面），负载降到 1 分钟 < 4 后单跑 3 次全过，编排方按**环境 INVALID（负载敏感）**放行（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/SUMMARY.md`、`visual-r3.log`、`100k-reruns.log`）。该用例已按 Alex 2027-01-01 22:35「挪到性能档」另行处理。套件侧 `26e5fd7e` 只改验收套件，其运行层单测读数见评审 r2 第二节 |
+| native PASS | 是 | 场景 1380 在打包测试版 `com.lumir.app.acceptance` 上 PASS：测试版按 master `d5b0f293` 构建（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/test-build/Lumir.app.fingerprint.json` 的 `commit` 字段，指纹 `9e2e45fb…`），`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-02-jan01/1380-quote-disabled-external/status.txt` = PASS（2027-01-02 本地 08:31）；此前 `e0632c5c` 分支上也 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-jan01/1380-quote-disabled-external/status.txt`）。首跑（run.log `00:18` UTC = 本地 08:18）FAIL、复跑（`00:30` UTC = 本地 08:30）PASS，归类**环境 INVALID：前台被占**。依据（编排方会话里读到的首跑 steps.md 原文，首跑现场文件已被复跑覆盖）：1360 首跑 steps.md 第 5 行「前台焦点：未取得（当前前台 pid=71312（Screen Sharing））——AXRaise 已投递但前台未改变……System Events set frontmost 已投递但前台未改变」，之后四条 FAIL 都在键入链路上（候选没出、composer 值没变、找不到目标节点），第 83 行套件自标「前台焦点未取得（或被中途抢走）」；1380 首跑开头取得了前台（System Events），但第 11 行「输入外部文件的绝对路径」typeInNode 三次注入 0 次落地、目标内容前后逐字节一致，第 13 行套件同样自标「前台焦点未取得（或被中途抢走）」。旁证：同一时段编排方会话读到前台是 Screen Sharing（pid 71312，01-01 12:34 起常驻），宿主也报告有人或程序操作了窗口；08:21 前台是 PodComma，HID 空闲 90–134s。处置：编排方停手问 Alex 是否用机，Alex 08:30 回「好，你现在跑吧」；同一构建（测试版按 `d5b0f293` 构建，指纹未变）08:30 复跑，两项都 PASS，前台都取得。不计产品 FAIL。已知边界：真机上点击是否送达只能靠驱动日志自报（灰钮被点后不产生任何变化），「点击不产卡」的行为判定由 chromium 视觉场景 `tests/visual/scenes/quote-disabled-external-jan01.spec.ts` 兜底 |
+| archived | 是 | 见下「归档后」 |
+
+**归档前（五要件）**
+
+1. 方案已批准：Alex 2027-01-01 对齐会话裁决表 G 项，原话「开工，全部都可以安排了」（文首评审记录；`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/brief.md`）。截图 Alex 10:47「灰按钮可以」，两张新元素基线获准（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-quote-disabled/README.md`「Alex 裁决」段）。未扩范围。
+2. 独立评审：
+   - 功能侧：r1（tip `cd113527`）nits / merge（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-quote-disabled/review-r1.md`）；r2 增量复审覆盖功能侧 `cd113527..e099d0d8` 与套件侧 `e0632c5c..26e5fd7e`，verdict **clean**、可以归档，**评审 tip 功能侧 `e099d0d8` / 套件侧 `26e5fd7e`**，与合并的两个分支 tip 相同（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-quote-disabled/review-r2.md`）。r2 另核对：被测文件从 `e099d0d8` 到 `d5b0f293` 零差异或只有别的批次改动。
+   - 套件侧 `96fad9b1..e0632c5c`：verdict nits、可合（P1 0 / P2 0 / P3 2；P3-1 运行层单测已由 `26e5fd7e` 补上并在 r2 复核）（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-relabel/review-1380-r2.md`）。
+3. tasks：全部勾选。
+4. 门禁与真机：见上表。反向必红读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/quote-disabled/MUTATIONS.md`（含 r1 返修节）；评审 r2 独立复跑守卫专测的变异读数。远端 CI（2027-01-02 用 `gh run list --branch master` 现读）：`d5b0f293` 的 docs-check / visual / perf 均 `completed success`（[docs-check](https://github.com/boxcounter/lumir/actions/runs/53221732408)、[visual](https://github.com/boxcounter/lumir/actions/runs/53221732388)、[perf](https://github.com/boxcounter/lumir/actions/runs/53221732498)）；`0db3d881..d5b0f293` 未改 rust.yml 的触发路径，rust 不适用，最近一次 rust 为 `0db3d881` `success`。
+5. 规格对账：归档前（分支 `chore/archive-quote-jan02`，从 master `d5b0f293` 切出）`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`docs/backlog.md` 归档跟踪队列恰一条本 change 条目。harness「摘录引用卡片」只有本 change 改，无有序链依赖。
+
+机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。
