@@ -81,7 +81,7 @@ fn sessions_root(config_dir: &Path) -> PathBuf {
 }
 
 /// 会话留存**根**目录：`<config_dir>/harness/sessions`（各 vault 目录的容器；本目录自身
-/// MUST NOT 再落 `*.jsonl`——存量平铺文件由一次性脚本归位，见 `scripts/migrate-harness-sessions.mjs`）。
+/// MUST NOT 再落 `*.jsonl`）。
 pub fn sessions_dir() -> Result<PathBuf, CommandError> {
     let dir = sessions_root(&crate::config::config_dir()?);
     std::fs::create_dir_all(&dir).map_err(|e| {
@@ -95,8 +95,7 @@ pub fn sessions_dir() -> Result<PathBuf, CommandError> {
     Ok(dir)
 }
 
-/// 保留目录名：一次性归位脚本搬不动的东西落这里（脚本侧同名常量的单一真源在脚本里，
-/// 见 `scripts/migrate-harness-sessions.mjs` 的 `ORPHANED_DIR_NAME`）。
+/// 保留目录名：不可用作 vault 目录名，用于隔离无法归属的历史会话留存。
 pub const ORPHANED_DIR_NAME: &str = "_orphaned";
 
 /// vault 目录名（id → 目录名）的保留名纪律：`valid_id` 通过且 ≠ `_orphaned`，否则 `None`。

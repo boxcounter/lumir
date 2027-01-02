@@ -27,7 +27,7 @@ const NO_INPUT_ACTIONS = new Set([
   "vaultWrite", "vaultAppend", "vaultRm", "vaultSparse", "vaultOpenPath",
   "clipboardRead", "clipboardImage", "clipboardText", "envWrite", "envChmod", "mockFill", "waitForFile",
   "expectAppGone", "layoutProbe", "quoteProbe", "styleProbe", "editorWitness", "scrollProbe", "fsScrollOrigin",
-  "migrateHarnessSessions", "cronStateEdit", "cronTaskEdit", "realConfigStat",
+  "cronStateEdit", "cronTaskEdit", "realConfigStat",
   // 页内合成序列（Vite 注入端点），不经操作系统输入；真正的原生输入法输入才算 ime 类。
   "imeDrive",
   // 重启 / 改配置：只是再起一次实例，启动方式由跑道决定（launchApp 读跑道策略），不是输入。
