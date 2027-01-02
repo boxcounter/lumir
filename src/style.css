@@ -3695,7 +3695,7 @@ body {
   border-bottom-color: var(--accent);
 }
 /* 提示（`共 M 行`）：不可压缩——越界是静默钳制，这句是用户判断「我要的行号超出了文档」的
-   唯一依据（文案 deck D158）。 */
+   唯一依据（文案表 D158）。 */
 .lumir-goto-hint {
   flex: 0 0 auto;
   font-size: var(--fs-label);

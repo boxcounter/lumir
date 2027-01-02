@@ -142,7 +142,7 @@ export function createShell(mount: HTMLElement): AppShell {
   // 覆盖）。三段分离是为了窄窗退让能只藏「分隔符 + 版本号」（src/modeline.ts）。读屏口径：
   // 可见文本本身就是可访问内容（静态文本 SR 直接读），不给容器贴 aria-label——generic span
   // 的 aria-label 在 WebKit/Chromium 都不会被报读，贴了是假读屏名；分隔符「·」是纯排版
-  // （与标题链「›」同先例，不进文案 deck 编号），标 aria-hidden 防它被读成 "dot"。
+  // （与标题链「›」同先例，不进文案表编号），标 aria-hidden 防它被读成 "dot"。
   // 初始 hidden：元信息没读到就永远不显示。
   const identityBlock = document.createElement("span");
   identityBlock.className = "titlebar-identity";

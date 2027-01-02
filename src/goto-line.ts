@@ -15,14 +15,14 @@ import { t, tPlural } from "./copy";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
 
-/** 输入框的读屏名（文案 deck D152）。输入框只有数字、没有可见标签，读屏需要一个动作说明。
+/** 输入框的读屏名（文案表 D152）。输入框只有数字、没有可见标签，读屏需要一个动作说明。
  *  **函数**而不是常量：浮层每次打开重写这两个属性，语言切换后新开的浮层自然是新语言。 */
 export const GOTO_LINE_LABEL = (): string => t("D152");
 
-/** 输入框的占位（文案 deck D157）。常态看不见——打开即预填当前行号并全选（清空后才露出）。 */
+/** 输入框的占位（文案表 D157）。常态看不见——打开即预填当前行号并全选（清空后才露出）。 */
 export const GOTO_LINE_PLACEHOLDER = (): string => t("D157");
 
-/** 总行数提示（文案 deck D158）。越界是**静默钳制**（D3 裁决），`共 M 行` 因此是用户判断
+/** 总行数提示（文案表 D158）。越界是**静默钳制**（D3 裁决），`共 M 行` 因此是用户判断
  *  「我要的行号是不是超出了文档」的唯一依据，MUST NOT 删。 */
 export function gotoLineTotalText(total: number): string {
   return tPlural("D158", total, { total });

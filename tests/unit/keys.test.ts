@@ -37,7 +37,7 @@ import { COMMAND_META } from "../../src/command-meta.ts";
 
 /** 绑定的来由文本（M282 起绑定只存文案表的键，文本住在 src/copy-data.ts）。
  *  这里显式按 `zh` 取值——既有断言的措辞判据（「表内」/「WebKit」/「muda」）是中文列的写法，
- *  `en` 面的断言在 tests/unit/copy.test.ts 的漂移门禁里（两列与 deck 逐字相等）。 */
+ *  两列的完整性与占位名由 tests/unit/copy.test.ts 检查。 */
 function docTextOf(
   binding: { docKey: CopyKey; docParams?: Record<string, string | number> } | undefined,
 ): string {

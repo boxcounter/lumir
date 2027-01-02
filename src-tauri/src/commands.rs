@@ -1161,11 +1161,11 @@ pub(crate) fn current_ui_language() -> crate::config::UiLanguage {
         .unwrap_or(crate::config::UiLanguage::En)
 }
 
-/// 原生目录选择器的标题（OS 渲染，前端不可达）。两档文案与 `文案-Copy.md` 的 D321 逐字一致。
+/// 原生目录选择器的标题（OS 渲染，前端不可达）。两档文案与 `src/copy-data.ts` 的 D321 逐字一致。
 ///
 /// **这是全仓唯一一处 Rust 侧持有可见文案的地方**，理由在 D321 的设计意图列里写着：那个对话框
 /// 由 OS 画，跑在 webview 之外的 Rust 进程里，前端拿不到也改不了。因此它是**有意的第二处**
-/// 文案落点，不是漏迁移的残留——deck 的 D321 就是它的评审面，英文列与这里的 `En` 分支逐字对应。
+/// 文案落点，不是漏迁移的残留——文案表的 D321 就是它的评审面，英文列与这里的 `En` 分支逐字对应。
 fn picker_title(language: crate::config::UiLanguage) -> &'static str {
     match language {
         crate::config::UiLanguage::Zh => "选择 vault 目录",

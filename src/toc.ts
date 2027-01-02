@@ -111,7 +111,7 @@ export interface TocOptions {
   /** 当前文档的模式与 code 语言（活读；切文件 / 切模式后由装配层保证值已更新）。 */
   context(): TocContext;
   /**
-   * 无条目文档被激活时的提示出口（装配层注入；文案见 文案-Copy.md D84 与 M197 的两条）。
+   * 无条目文档被激活时的提示出口（装配层注入；文案见 src/copy-data.ts D84 与 M197 的两条）。
    * 三种情形各一条：md 无标题（D84）/ code 无可提取符号 / code 语言不支持大纲。
    */
   toast(text: string): void;
@@ -162,7 +162,7 @@ const ITEM_ID_PREFIX = "lumir-toc-opt-";
 const LIST_ID = "lumir-toc-list";
 
 /**
- * 文案（单一来源 文案-Copy.md D84–D87；M197 的两条为 code-outline 遗留、编号与措辞逐字记在
+ * 文案（单一来源 src/copy-data.ts D84–D87；M197 的两条为 code-outline 遗留、编号与措辞逐字记在
  * openspec/changes/code-outline/tasks.md 的 5.1，已由 M199 补登为 D115/D116）。`tests/unit/
  * code-structure.test.ts` 与视觉场景按此处逐字断言。
  *

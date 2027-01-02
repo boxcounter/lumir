@@ -116,7 +116,7 @@ export function placeLinkMenu(
   return { left, top };
 }
 
-/** 打开项的文案编号（文案-Copy.md：D1174 / D1175 / D1176）。 */
+/** 打开项的文案编号（src/copy-data.ts：D1174 / D1175 / D1176）。 */
 export function openLabel(kind: LinkOpenKind): string {
   switch (kind) {
     case "browser":

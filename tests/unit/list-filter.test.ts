@@ -104,8 +104,8 @@ test("查询状态：置空回全量、首条命中为起点、关闭丢弃查�
   assert.equal(filter.cursorStart(-1), 0);
 });
 
-test("两处浮层共用的文案常量（文案-Copy.md D117–D119 逐字）", () => {
-  // 规范文本的唯一居所是文案表（deck D117–D119），三个常量只是取值点（M282）
+test("两处浮层共用的文案常量（src/copy-data.ts D117–D119 逐字）", () => {
+  // 规范文本的唯一居所是文案表（D117–D119），三个常量只是取值点（M282）
   assert.equal(NO_MATCH_TEXT(), COPY["D117"].zh);
   assert.equal(FILTER_PLACEHOLDER(), COPY["D118"].zh);
   assert.equal(FILTER_LABEL(), COPY["D119"].zh);

@@ -63,7 +63,7 @@ test("resolveGotoLine：总行数非正数时按 1 行处理（不返回 0 或�
   assert.equal(resolveGotoLine("5", 1, -3), 1);
 });
 
-test("文案常量（文案-Copy.md D152 / D157 / D158 逐字）", () => {
+test("文案常量（src/copy-data.ts D152 / D157 / D158 逐字）", () => {
   assert.equal(GOTO_LINE_LABEL(), "跳转到行");
   assert.equal(GOTO_LINE_PLACEHOLDER(), "行号");
   assert.equal(gotoLineTotalText(1), "共 1 行");

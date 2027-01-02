@@ -3,7 +3,7 @@
 //
 // 分工（REVIEW.md「同一语义两处真源」条）：
 //   - 命令清单仍只有 `COMMAND_IDS` 一份（`src/keys.ts`）；本模块以它为键，不是第二份清单。
-//   - 标签文本住文案表（`文案-Copy.md` + `src/copy-data.ts`），经 `t()` 取值——71 条命令的
+//   - 标签文本住文案表（`src/copy-data.ts`），经 `t()` 取值——71 条命令的
 //     中英双列是本 change 最大的文案面；类型 `Record<CommandId, CommandMeta>` 让「漏写标签」
 //     在编译期就红，运行期再由 `tests/unit/command-meta.test.ts` 对账一次。
 //   - 别名只进查询语料、不上屏（MUST NOT 在面板里渲染），允许含空格的自然短语

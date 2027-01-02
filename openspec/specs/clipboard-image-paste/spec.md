@@ -177,7 +177,7 @@ MUST NOT 另立「哪些 MIME 算文本」的集合。只读（不可编辑）�
 ### Requirement: 失败反馈
 
 贴图链路任一步失败（MIME 子类型未支持、超过 50MB、转码失败、写盘错误或结果不可
-确认）时，系统 SHALL 给人话 toast（文案经 `文案-Copy.md` deck），MUST NOT 静默失败、
+确认）时，系统 SHALL 给人话 toast（文案经 `src/copy-data.ts`），MUST NOT 静默失败、
 MUST NOT 插入引用后留下破图、MUST NOT 出现「文档插了引用但磁盘没有文件」的半截
 状态。渲染期失败（字节损坏、格式不可渲染）不归本 requirement，按 `attachment-display`
 的「图片引用的可见回退不变量」处置。

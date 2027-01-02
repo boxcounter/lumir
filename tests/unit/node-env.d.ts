@@ -37,7 +37,7 @@ declare module "node:assert/strict" {
   export default assert;
 }
 
-// 用例读仓内文本 fixture（如 文案-Copy.md 的 deck 表格行）用到的两个读点。
+// 用例读仓内文本 fixture 用到的接口。
 declare module "node:fs" {
   export function existsSync(path: URL | string): boolean;
   export function readFileSync(path: URL | string, encoding: "utf8"): string;

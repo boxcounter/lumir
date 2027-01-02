@@ -2149,7 +2149,7 @@ export interface EditorHandle {
   setBlockCopy(copy: { copy(range: BlockCopyRange): void } | null): void;
   /**
    * 注入剪贴板图片落盘 / 失败提示口令（M416，change paste-clipboard-image）：装配层在
-   * vault 波注册（`write` 走 ipc 的 `fsWriteAttachment`，`toast` 复用既有 deck 化提示）。
+   * vault 波注册（`write` 走 ipc 的 `fsWriteAttachment`，`toast` 复用既有文案表提示）。
    * 未注入时粘贴拦截不消费事件、默认文本粘贴逐字节不变。
    */
   setPasteImagePort(port: PasteImagePort | null): void;

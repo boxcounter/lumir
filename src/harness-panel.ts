@@ -7349,7 +7349,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 放进 Tab 序（P3-1）；加载中 / 失败 disabled 仍跳过，成功挂出图像源时置 0。
     thumb.tabIndex = -1;
     // 来源标注（change add-image-quote-to-chat design §4.2）：只有引用进来的图才有来源；
-    // 文案取 deck 的裸路径模板 D91（deck 没有「来自 …」模板，而裸路径已满足 spec 的
+    // 文案取文案表的裸路径模板 D91（文案表没有「来自 …」模板，而裸路径已满足 spec 的
     // 「悬停提示含来源的 vault 相对路径」）。该文本不进序列化 / 投递 / 草稿。
     const sourcePath = imageSourceOf.get(card.name);
     if (sourcePath !== undefined) thumb.title = t("D91", { path: sourcePath });

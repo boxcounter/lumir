@@ -1847,7 +1847,7 @@ const quickOpen = createQuickOpen({
   restoreFocus: () => focusActiveDocPaneEntry(),
 });
 
-/** 块级复制的反馈文案（文案 deck D154 / D155）。块类型词只写一处：这里的「表格 / 代码块」与
+/** 块级复制的反馈文案（文案表 D154 / D155）。块类型词只写一处：这里的「表格 / 代码块」与
  *  `block-trigger.ts` 的 `blockCopyLabel`（D153 读屏名）取自同一对词，读屏名与 toast 因此不会
  *  各写一份（改一处即两处同步）。 */
 const COPIED_TABLE_TOAST = (): string => t("D154", { block: t("D203") });
@@ -6193,7 +6193,7 @@ if (firstRunPending && startup?.visible === true) {
   app.setAttribute("aria-hidden", "true");
 }
 
-// 恢复中提示（文案-Copy.md D95）：启动态的阶段行（恢复进行中）与安全阀撤下后的既有恢复中态
+// 恢复中提示（src/copy-data.ts D95）：启动态的阶段行（恢复进行中）与安全阀撤下后的既有恢复中态
 // 共用这一句——同一等待只有一个文案真源，不新增文案条目。
 const RESTORING_NOTICE = (): string => t("D95");
 

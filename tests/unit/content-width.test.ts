@@ -115,7 +115,7 @@ test("未显式 pointerdown/keydown 的输入也从当前运行期值补记起�
   assert.deepEqual(committed, [880]);
 });
 
-test("入口读屏名与写失败文案同 deck 逐字一致", () => {
+test("入口读屏名与写失败文案同文案表逐字一致", () => {
   assert.equal(WIDTH_ENTRY_LABEL(), "栏宽：调整阅读内容区域宽度");
   assert.equal(WIDTH_ENTRY_LABEL(), COPY.D1100.zh);
   assert.equal(

@@ -3701,14 +3701,14 @@ fn focus_main_window(app: &tauri::AppHandle) -> bool {
 
 /// 人话提示（点击链路失败时的可见反馈）：前端监听 `cron:notice` 并上屏。
 ///
-/// 载荷是**直传的中文串**——既有调用点沿用（它们的文案还没迁进 deck，属独立的 i18n 收尾
-/// 治理，不在 M635 范围）。新调用点一律走 [`notice_code`]：文案只在 deck 一处，前端按当前
+/// 载荷是**直传的中文串**——既有调用点沿用（它们的文案还没迁进文案表，属独立的 i18n 收尾
+/// 治理，不在 M635 范围）。新调用点一律走 [`notice_code`]：文案只在文案表一处，前端按当前
 /// 界面语言取值（ui-language 的「Rust 侧错误只带 code + params」口径）。
 fn notice(app: &tauri::AppHandle, message: &str) {
     let _ = app.emit(CRON_NOTICE_EVENT, serde_json::json!({ "message": message }));
 }
 
-/// 按**文案 code** 上屏的人话提示（M635）：前端把 `code` 映射成 deck 条目、按当前界面语言
+/// 按**文案 code** 上屏的人话提示（M635）：前端把 `code` 映射成文案表条目、按当前界面语言
 /// 渲染并插 `params`。code 只在 `src/copy-data.ts` 的 `CRON_NOTICE_COPY` 里登记一次，Rust 侧
 /// MUST NOT 持有可见文案（D321 是唯一例外：OS 绘制的原生对话框）。
 fn notice_code(app: &tauri::AppHandle, code: &str, params: serde_json::Value) {

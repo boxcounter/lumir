@@ -80,7 +80,7 @@
 
 产品标记 SHALL 取应用元信息真源（`tauri.conf.json` 的 `productName`，经既有内置通道读取）；读取失败或尚未就绪时该标记 SHALL 整体隐藏，MUST NOT 显示占位名、MUST NOT 硬编码产品名副本。启动态 MUST NOT 显示版本号（版本号的常显位是真实壳的标题栏标识块）。首启模式不建产品标记——窗口标题 / 系统 chrome 承担身份，启动面内不显示第二个身份件。
 
-阶段行 SHALL 只反映真实状态：恢复进行中时取既有「恢复中提示」文案（文案真源仍是 `文案-Copy.md` 与运行时文案表）；其余阶段 MUST NOT 显示任何文案，MUST NOT 显示进度百分比或剩余时间。首启模式没有恢复进行中状态，MUST NOT 建阶段行。
+阶段行 SHALL 只反映真实状态：恢复进行中时取既有「恢复中提示」文案（文案真源仍是 `src/copy-data.ts`）；其余阶段 MUST NOT 显示任何文案，MUST NOT 显示进度百分比或剩余时间。首启模式没有恢复进行中状态，MUST NOT 建阶段行。
 
 启动态 SHALL 在三主题（light / dark / eink）下同构成立、颜色全部取该主题 token；启动层 SHALL 在绘制首个内容帧之前施加 `[ui] theme`，MUST NOT 先以默认主题块出图再切换。启动态 MUST NOT 引入入场动画，MUST NOT 引入 `ui-design-system`「chrome 表面与动效纪律」之外的过渡时长或缓动曲线。
 

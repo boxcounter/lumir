@@ -593,7 +593,7 @@ export interface ImageBox {
   height: number;
 }
 
-/** 图片态文案（deck D111–D113），与 `文案-Copy.md` 逐字一致：本组函数是那三条的唯一真源。 */
+/** 图片态文案（取自 `src/copy-data.ts` D111–D113）。 */
 export function imageLoadingText(rawRef: string): string {
   return t("D111", { ref: rawRef });
 }

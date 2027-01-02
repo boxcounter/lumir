@@ -242,12 +242,12 @@ test("设置面板字段错误：十条迁移 code 在 en / zh 两档都本地�
     const en = errorText(envelope, "en");
     assertNoInternalDetail(en, `${item.code}/en`);
     assert.match(en, item.expect, `${item.code}/en 要给出可行动方向：${en}`);
-    assert.equal(en, COPY[item.key].en, `${item.code}/en 与 deck 不一致`);
+    assert.equal(en, COPY[item.key].en, `${item.code}/en 与文案表不一致`);
 
     const zh = errorText(envelope, "zh");
     assert.ok(CJK.test(zh), `${item.code}/zh 应是中文（正观测）：${zh}`);
     assert.match(zh, item.zhExpect, `${item.code}/zh 要给出可行动方向：${zh}`);
-    assert.equal(zh, COPY[item.key].zh, `${item.code}/zh 与 deck 不一致`);
+    assert.equal(zh, COPY[item.key].zh, `${item.code}/zh 与文案表不一致`);
     assert.notEqual(en, zh, `${item.code}：两档必须是两份文案，不是同一句`);
 
     // 反向判据：后端原文确实是中文（上面的 en 断言有区分度）。
@@ -340,7 +340,7 @@ test("流式事件字面量码：内部错误 / 空响应在 en / zh 两档都�
     assertNoInternalDetail(enLine, `${item.code}/en`);
     assert.match(enLine, item.expect);
     assert.match(enLine, item.actionable, `${item.code}/en 要给出可行动方向：${enLine}`);
-    assert.equal(errorText(event, "en"), COPY[item.key].en, `${item.code}/en 与 deck 不一致`);
+    assert.equal(errorText(event, "en"), COPY[item.key].en, `${item.code}/en 与文案表不一致`);
 
     const zhLine = t("D348", { message: errorText(event, "zh") }, "zh");
     assert.ok(CJK.test(zhLine), `${item.code}/zh 应是中文：${zhLine}`);
@@ -507,13 +507,13 @@ test("配置诊断：设置面可达的 code 在 en / zh 两档都本地化、�
     assertNoInternalDetail(en, `${item.code}/en`);
     assert.match(en, item.expect, `${item.code}/en 要点名对象：${en}`);
     assert.match(en, item.actionable, `${item.code}/en 要给出可行动方向：${en}`);
-    assert.equal(en, COPY[item.key].en, `${item.code}/en 与 deck 不一致`);
+    assert.equal(en, COPY[item.key].en, `${item.code}/en 与文案表不一致`);
     assert.ok(!en.includes(item.value), `${item.code}/en 不得插入读数 ${item.value}：${en}`);
 
     const zh = errorText(entry, "zh");
     assert.ok(CJK.test(zh), `${item.code}/zh 应是中文（正观测）：${zh}`);
     assert.match(zh, item.zhExpect, `${item.code}/zh 要给出可行动方向：${zh}`);
-    assert.equal(zh, COPY[item.key].zh, `${item.code}/zh 与 deck 不一致`);
+    assert.equal(zh, COPY[item.key].zh, `${item.code}/zh 与文案表不一致`);
     assert.ok(!zh.includes(item.value), `${item.code}/zh 不得插入读数 ${item.value}：${zh}`);
     assert.notEqual(en, zh, `${item.code}：两档必须是两份文案，不是同一句`);
 

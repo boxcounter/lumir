@@ -2590,7 +2590,7 @@ test("浮层筛选：无命中保持浮层 + 一行提示，新增入口照常�
   assert.equal(rig.list().hidden, true, "列表让位给提示行");
   const empty = rig.popover().find("vault-empty")[0];
   assert.equal(empty.hidden, false);
-  assert.equal(empty.textContent, NO_MATCH_TEXT(), "文案与 list-filter 的常量同源（deck D117）");
+  assert.equal(empty.textContent, NO_MATCH_TEXT(), "文案与 list-filter 的常量同源（D117）");
   // 分隔线与「新增 vault…」不受筛选影响：摆脱空结果的唯一入口必须还在
   assert.equal(rig.popover().find("vault-sep")[0].hidden, false);
   assert.equal(rig.popover().find("vault-add")[0].hidden, false);

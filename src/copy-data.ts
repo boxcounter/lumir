@@ -1,39 +1,33 @@
-// 文案表数据（M282，change ui-language-i18n）：**运行时唯一取值入口**。
+// 产品文案的唯一来源：在这里维护并评审中英两列。
 //
-// 键 = 文案 deck（`文案-Copy.md`）的 D 编号；一格多串的格取 `D<编号>.<格内序>`（1 基）。
+// 键为 D 编号；新增只追加，不复用已删除编号。分组子键取 `D<编号>.<序号>`（从 1 开始）。
 // 取值与插值见 src/copy.ts；本文件只放数据，MUST NOT 出现任何逻辑。
-//
-// 与 deck 的关系（单一真源纪律，REVIEW.md 「同一语义两处真源」条）：deck 是规范文本与人评审面，本表是运行
-// 时取值面，两边由 `tests/unit/copy.test.ts` 的全量漂移门禁钉住——改一处必红。
 //
 // 三条形态约定（design §4.5）：
 //   - **普通条目**：两列各是本语言的措辞，按当前界面语言选列；
 //   - **上屏列锁定**（`lock`）：两列都保留（一列上屏、一列是沿革备查措辞），无论界面语言
-//     都取锁定列——M257 裁定的三条标签菜单项（D149–D151）即此；deck 的「设计意图」列里
-//     以 `【上屏列锁定 en】` 标记，漂移门禁核对两处一致；
+//     都取锁定列——M257 裁定的三条标签菜单项（D149–D151）即此；
 //   - **两列同形**：两列写同一串（D77 / D80 / D114 这类不分语言的标记），取哪列都一样。
 //
 // 占位名一律 ASCII 标识符（`{path}` / `{count}` / `{name}`）——两列的占位名 MUST 同名，
-// 否则 en 列漏一个参数就是静默的空格（`t()` 缺参即抛错，漂移门禁另断言两列同名）。
-// deck 的中文列里保留的 `{路径}` 一类中文占位名是**给读者看的规范写法**，与本表比对时按
-// 占位位置归一（tests/unit/copy.test.ts 的 `normalizeSlots`）。
+// 否则 en 列漏一个参数就是静默的空格（`t()` 缺参即抛错，单测另断言两列同名）。
 
 /** 单条文案：`zh` / `en` 两列，外加两个可选属性。 */
 export interface CopyEntry {
-  /** 中文列（对应 deck 的第 4 列）。 */
+  /** 中文列。 */
   zh: string;
-  /** 英文列（对应 deck 的第 5 列）。 */
+  /** 英文列。 */
   en: string;
   /** en 的**单数档**（`Intl.PluralRules` 判为 `one` 时取它）；缺省表示两档同形。
    *  只在经 `tPlural()` 取值的条目上有意义，中文没有复数区分因此不设 zhOne。 */
   enOne?: string;
-  /** 上屏列锁定：无论当前界面语言都取该列（见文件头第三条形态约定）。 */
+  /** 上屏列锁定：无论当前界面语言都取该列（见文件头的形态约定）。 */
   lock?: "zh" | "en";
 }
 
 const COPY_TABLE = {
   // -------------------------------------------------------------------------
-  // 既有 deck 条目（D1–D158）。多串格的展开与格内顺序见 §格内序。
+  // 既有条目（D1–D158）。
   // -------------------------------------------------------------------------
   D1: { zh: "未打开 vault", en: "No vault open" },
   D4: { zh: "切换", en: "Switch" },
@@ -96,7 +90,7 @@ const COPY_TABLE = {
   D61: { zh: "已丢弃崩溃备份", en: "Crash backup discarded" },
   D62: { zh: "崩溃备份已不存在", en: "The crash backup no longer exists" },
   D63: { zh: "键位速查（生效中）", en: "Keyboard shortcuts (active)" },
-  // D64：一格 12 串（分组标题，格内序即 BINDING_GROUPS 的顺序 + 末尾兜底组）。
+  // D64：12 条子键（分组标题，序号即 BINDING_GROUPS 的顺序 + 末尾兜底组）。
   "D64.1": { zh: "移动与选择", en: "Movement & selection" },
   "D64.2": { zh: "扩选", en: "Extend selection" },
   "D64.3": { zh: "删除", en: "Deletion" },
@@ -295,7 +289,7 @@ const COPY_TABLE = {
   // 退回「日志 + 未知 code 兜底」（design §7.2）。同一个 code 有多个 message 模板时（如
   // `fs_read_failed` 三种），本表给一条**覆盖式**句子——细节措辞有损失，这是 D6(a) 的明账；
   // 因此模板只使用该 code 的**全部**构造点都提供的占位名（否则 `t()` 会因缺参抛错）。
-  // 三个 code 复用既有 deck 条目：`open_url_rejected`→D78、`open_url_failed`→D79、
+  // 三个 code 复用既有条目：`open_url_rejected`→D78、`open_url_failed`→D79、
   // `link_path_rejected`→D83、`document_conflict`→D41、`fs_not_found`（保存语境）→D47。
   // -------------------------------------------------------------------------
   D159: { zh: "尚未打开 vault，请先选择目录", en: "No vault is open; pick a folder first" },
@@ -577,9 +571,8 @@ const COPY_TABLE = {
   // -------------------------------------------------------------------------
   // 键位面板的逐条来由（D259–D316，change ui-language-i18n 的 D8 裁决：纳入语言面）
   //
-  // 这 58 条原本是 `src/keys.ts` 键位表的 `doc` 文本（deck 旧口径「表即文档，不是本 deck 的
-  // 条目」已按本裁决改准）。术语原形一律保留——`M149` / `Emacs` / `C-a` / `⌘⇧L` 这类编号、
-  // 术语与键符照抄，只译句子（设计意图列写明这条约定）。D259 是模板：⌘1–⌘9 九条绑定共用它，
+  // 这 58 条原本是 `src/keys.ts` 键位表的 `doc` 文本。术语原形一律保留——`M149` / `Emacs` /
+  // `C-a` / `⌘⇧L` 这类编号、术语与键符照抄，只译句子。D259 是模板：⌘1–⌘9 九条绑定共用它，
   // 序号经 `docParams` 传入（`{n}`）。
   // -------------------------------------------------------------------------
   D259: { zh: "⌘{n} 直达第 {n} 个标签（M149，Alex 明确要求「坐上 ⌘1–9 直达」）；取 global——焦点在文件树 / 搜索框 / 大纲浮层里时同样要能直达。超出标签数时无操作。冲突已核（零冲突）：⌘ 数字不在 tauri 默认菜单的 accelerator 集合里（见文件头 M149 段），表内亦无 ⌘ 数字绑定", en: "⌘{n} jumps straight to tab {n} (M149, Alex asked for it in so many words: \"⌘1–9 goes straight there\"); scope is global so it works with focus in the file tree, the search box or the outline popover. No-op past the last tab. Conflicts checked (none): ⌘ plus a digit is not in the default tauri menu accelerator set (see the M149 section in the file header) and the table has no ⌘ digit binding" },
@@ -657,9 +650,8 @@ const COPY_TABLE = {
     en: "Rebound by user config (~/.config/lumir, the keys table): {key} → {command}",
   },
   // D321：**消费者是 Rust 侧**（`src-tauri/src/commands.rs` 的 `picker_title`），前端不取值——
-  // 原生目录选择器由 OS 绘制，跑在 webview 之外的 Rust 进程里，前端拿不到也改不了。这是全仓
-  // 唯一一处 Rust 持有可见文案的地方（有意的第二处落点，不是漏迁移）：deck 的 D321 是它的
-  // 评审面，Rust 的 `En` 分支与这里的 en 列逐字一致。
+  // 原生目录选择器由 OS 绘制，跑在 webview 之外的 Rust 进程里，前端拿不到也改不了。
+  // 原生文案在 Rust 另有落点，Rust 的 `En` 分支与这里的 en 列逐字一致。
   D321: {
     zh: "选择 vault 目录",
     en: "Choose a vault folder",
@@ -680,7 +672,7 @@ const COPY_TABLE = {
   // 文案随能力走：全部消费点在 src/harness-panel.ts（面板 DOM 与 chip / 批准闸 / 压缩标记）
   // 与 src/keys.ts（toggle 命令的来由 D345 只留 docKey 引用）。
   // D326（toggle 钮可见文本「对话 / Chat」）于 M370 退场：钮面改原型同款火花 SVG 图标
-  // （编号停用、不复用，deck 沿革记于 文案-Copy.md）——悬停提示与读屏名仍走 D327。
+  // （编号停用、不复用）——悬停提示与读屏名仍走 D327。
   // -------------------------------------------------------------------------
   D327: {
     zh: "Harness 面板",
@@ -1605,8 +1597,8 @@ const COPY_TABLE = {
   },
   // cron 通知送不出去（M635 / M636 定论）：D551 / D552 的消费者是 **Rust 侧**
   // （`src-tauri/src/cron.rs` 的 `notify_permission_notice`）——它们进 `cron_task_create` 的
-  // 工具回执，由模型原样转达给用户。前端不取值，但条目必须在表里（漂移门禁要求 deck ↔ 表
-  // 一一对应；与 D321 同一种形态）。两档分开的理由：系统不认签名身份时「去系统设置打开」是
+  // 工具回执，由模型原样转达给用户。前端不取值（与 D321 同一种形态）。
+  // 两档分开的理由：系统不认签名身份时「去系统设置打开」是
   // 误导（设置里的条目属于另一个身份）。
   D551: {
     zh: "系统未认可当前 Lumir 的通知身份（安装包缺少有效签名），通知无法送达。这条任务到点不会有提醒",
@@ -1664,8 +1656,7 @@ const COPY_TABLE = {
     zh: "移除失败：{reason}",
     en: "Couldn't remove the vault: {reason}",
   },
-  // D570–D583：按路径快速打开（change quick-open-file-oct23；消费点见 文案-Copy.md 的
-  // 「D 区间 → 归属文件 / 常量」表）。
+  // D570–D583：按路径快速打开（change quick-open-file-oct23）。
   D570: { zh: "按路径快速打开文件", en: "Open a file by path" },
   D571: { zh: "输入路径或文件名", en: "Type a path or file name" },
   D572: {
@@ -2856,7 +2847,7 @@ const COPY_TABLE = {
   // Web 搜索结果健康摘要（change compact-web-search-result-summary-nov26，Alex 2026-11-26
   // 「Web Search 按推荐」）：N = 预算裁剪后实际回送模型的结果条数，X = 最终保留结果
   // title/snippet/summary/content 的 UTF-8 字节和（`byteSizeText` 格式化）。英文单数档在
-  // 运行时表（enOne），deck 只记复数母本。
+  // enOne 字段，复数用 en。
   D1030: {
     zh: "{count} 条结果 · 文本 {size}",
     en: "{count} results · text {size}",
@@ -3853,7 +3844,7 @@ const COPY_TABLE = {
 
 } satisfies Record<string, CopyEntry>;
 
-/** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */
+/** 文案表的键（D 编号，分组子键带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */
 export type CopyKey = keyof typeof COPY_TABLE;
 
 /**
@@ -4160,12 +4151,12 @@ export const FIELD_ERROR_COPY: Record<string, CopyKey> = {
  * 由前端按当前界面语言渲染并插 `params`——Rust 侧只发 `code` + `params`（ui-language 的
  * 「Rust 侧错误只带 code + params」口径），MUST NOT 再持有可见文案。
  *
- * 既有调用点仍直传 `message`（中文串，尚未迁进 deck），所以这张表**只登记新 code**；
+ * 既有调用点仍直传 `message`（中文串，尚未迁进文案表），所以这张表**只登记新 code**；
  * `cron:notice` 的取值口只在 `src/copy.ts` 的 `cronNoticeText` 一处。
  */
 export const CRON_NOTICE_COPY: Record<string, CopyKey> = {
   // 通知投递连续失败（`src-tauri/src/lib.rs` 的 `note_notify_failure`）：params = `count`。
-  // 身份未被系统认可（签名）与其它成因分成两条——见 D553 / D554 的设计意图列。
+  // 身份未被系统认可（签名）与其它成因分成两条——见 D553 / D554。
   cron_notify_delivery_failed_identity: "D553",
   cron_notify_delivery_failed: "D554",
   // 进程退出后的通知点击被拒（change add-cron-notification-relaunch）：发出点是
