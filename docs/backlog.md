@@ -60,4 +60,4 @@
 - 左栏拖拽（场景 159）→ 下一动作：Alex 手拖复验根落点（M538）。
 - **跨面粘回文本后的撤销观察** → 下一动作：单独核对 `145-harness-composer-kill-yank` 关联的 `mod+z` 观察是否仍适用于当前输入框；跨面粘回的通过记录不代替撤销判定。
 ## 归档跟踪队列
-- **`move-100k-list-to-perf-jan01`**（16/17）：分支已实现，评审 r1 修复已提交待复审；未勾的 3.6 是 lead 归档前在 tip 上补跑 gate all；合并后按五要件归档；无序列依赖（只动 perf-measurement）。
+- **`move-100k-list-to-perf-jan01`**（19/20）：分支已实现，评审 r2 结论 merge、三条 P3 已修；未勾的 3.6 是 lead 归档前在 tip 上补跑 gate all；合并后按五要件归档；无序列依赖（只动 perf-measurement）。
