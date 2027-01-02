@@ -766,6 +766,7 @@ export function summarizeAttempt(a) {
 export function buildMeta({ attempts, acceptedAttempt, panes, xdgConfigHome, home }) {
   const accepted = attempts[acceptedAttempt - 1];
   return {
+    samplesRequested: SAMPLES,
     settleMs: SETTLE_MS,
     intervalMs: INTERVAL_MS,
     attributedPids: accepted.attributedPids,

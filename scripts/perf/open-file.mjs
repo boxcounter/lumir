@@ -30,6 +30,7 @@ await writeResult({
   contract: 100,
   samples,
   meta: {
+    samplesRequested: N,
     fixture: path.relative(repoRoot(), FIXTURE),
     fixtureBytes: EXPECTED_BYTES,
     pageCache: "warm",

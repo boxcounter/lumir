@@ -1,5 +1,6 @@
 // 统计与结果落盘 —— 四项测量脚本共用的唯一统计实现（spec: docs/specs/perf-measurement.md 总约定）。
-import { mkdir, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 /**
@@ -43,8 +44,12 @@ export function fastModeSummary(samples, cutMs, minFast) {
 
 // 产出根：`.local/perf/`（git 外，`.local/` 已在 .gitignore 内；场景分层见 .local/README.md）。
 // `PERF_RESULTS_DIR` 覆盖能力保留（本地取数、探针复跑用）。
-export function resultsDir() {
-  return process.env.PERF_RESULTS_DIR ?? path.join(repoRoot(), ".local/perf");
+export function resultsDir(local = process.env.PERF_LOCAL_RUN_ID !== undefined) {
+  const { PERF_RESULTS_DIR: dir, PERF_BASELINE_FILE: file } = process.env;
+  if (local && (dir !== undefined || file !== undefined) && (!dir?.trim() || !file?.trim())) {
+    throw Error("本地隔离必须成对指定 PERF_RESULTS_DIR 和 PERF_BASELINE_FILE");
+  }
+  return dir ?? path.join(repoRoot(), ".local/perf");
 }
 
 // 滚动基线落点：`PERF_BASELINE_FILE` > thresholds.json 的 `regression.baselineFile` > 默认。
@@ -55,6 +60,13 @@ export function baselinePath(baselineFile) {
     process.env.PERF_BASELINE_FILE ??
     path.join(repoRoot(), baselineFile ?? ".local/perf/baseline/baseline.json")
   );
+}
+
+// 同目录独占临时文件 + rename：并发读取只能看见完整的旧轮或新轮。
+export async function publishJson(file, data) {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  await writeFile(temp, JSON.stringify(data, null, 2) + "\n", { flag: "wx" });
+  await rename(temp, file);
 }
 
 // 结果 schema 见 spec 总约定：metric/unit/contract/samples/统计量/meta。
@@ -79,7 +91,7 @@ export async function writeResult({ metric, unit, contract, samples, extra = {},
   const outDir = resultsDir();
   await mkdir(outDir, { recursive: true });
   const file = path.join(outDir, `${metric}.json`);
-  await writeFile(file, JSON.stringify(result, null, 2) + "\n");
+  await publishJson(file, result);
   console.log(
     `[perf] ${metric}: p95=${result.p95.toFixed(2)}${unit} ` +
       `median=${result.median.toFixed(2)} max=${result.max.toFixed(2)} ` +
