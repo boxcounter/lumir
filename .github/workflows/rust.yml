@@ -1,8 +1,7 @@
 name: rust
 
-# Rust 质量门禁（架构复查 P1-3）：AI-only 模式下 CI 是唯一防线（ADR 0004）。
-# fmt --check + clippy -D warnings + test 三个都必须绿；cargo test 同时是
-# ADR 0003 §4 fixture 测试集与 ts-rs bindings 导出（src/bindings/ 生成物入仓）的载体。
+# Rust 质量门禁（远端第二信号；本地前置为 scripts/gate.sh quick）。
+# 覆盖 fmt、clippy、cargo test（含 ts-rs bindings 导出）、skill-eval mock、bindings/schemas 漂移与 perf 夹具测试。
 
 on:
   pull_request:
@@ -15,6 +14,9 @@ on:
       - "tests/unit/fixtures/session-name-fallback.json"
       - "tests/wikilink-fixtures/**"
       - "tests/skill-eval/vault-fixture/**"
+      - "scripts/perf/**"
+      - "tests/perf/**"
+      - "scripts/gate.sh"
       - ".github/workflows/rust.yml"
   push:
     branches: [master]
@@ -27,6 +29,9 @@ on:
       - "tests/unit/fixtures/session-name-fallback.json"
       - "tests/wikilink-fixtures/**"
       - "tests/skill-eval/vault-fixture/**"
+      - "scripts/perf/**"
+      - "tests/perf/**"
+      - "scripts/gate.sh"
       - ".github/workflows/rust.yml"
 
 permissions:
@@ -56,16 +61,14 @@ jobs:
       - name: cargo test
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      # lumir skill 评测的 mock 管线 / 隔离回归（change add-lumir-skill-eval）：feature 默认关，单独跑一遍；
       # 真 provider 用例保持 #[ignore]，CI 不联网、不读任何配置。
       - name: skill-eval mock（--features skill-eval）
         run: cargo test --features skill-eval --test skill_eval --manifest-path src-tauri/Cargo.toml
 
-      - name: ts-rs bindings 无漂移（cargo test 重导出后须与仓内一致，含未跟踪的新文件）
+      # 漂移判据看工作区相对索引的全部差异（含 untracked）；git diff 看不见新导出文件，口径与 scripts/gate.sh 一致。
+      - name: ts-rs bindings 无漂移
         run: |
           set -euo pipefail
-          # 判据是「工作区相对索引的任何差异」，不是 git diff：后者只看已跟踪文件，
-          # ts-rs 新导出的 bindings 文件（untracked）不会让它报红——正是最常见的漂移形态。
           dirty=$(git status --porcelain -- src/bindings/)
           if [ -n "$dirty" ]; then
             echo "::error::src/bindings/ 有漂移（未提交的修改或未跟踪的新文件）："
@@ -73,15 +76,20 @@ jobs:
             exit 1
           fi
 
-      - name: tauri gen/schemas 无漂移（cargo 构建重生成后须与仓内一致，含未跟踪的新文件）
+      - name: tauri gen/schemas 无漂移
         run: |
           set -euo pipefail
-          # tauri-build 每次构建都会按当前依赖的 ACL 能力面重写 gen/schemas/*.json；不提交就会
-          # 每次构建弄脏工作区，且 schema 与真实能力面脱节。与本地 scripts/gate.sh 的
-          # schemas-drift 同口径：工作区相对索引的任何差异都算漂移（git diff 看不见 untracked）。
           dirty=$(git status --porcelain -- src-tauri/gen/schemas/)
           if [ -n "$dirty" ]; then
             echo "::error::src-tauri/gen/schemas/ 有漂移（tauri-build 重生成结果与仓内不一致）："
             printf '%s\n' "$dirty"
             exit 1
           fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # perf.yml 改为每夜触发后，由本步骤保证 perf 夹具测试在 push / PR 上仍有 macOS 覆盖（零 npm 依赖）。
+      - name: perf 夹具测试（node:test，零依赖）
+        run: node --test scripts/perf/memory.test.mjs scripts/perf/check-thresholds.test.mjs scripts/perf/update-baseline.test.mjs scripts/perf/keypress-startup.test.mjs scripts/perf/isolation.test.mjs scripts/perf/load-wait.test.mjs

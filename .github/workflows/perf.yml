@@ -1,50 +1,14 @@
 name: perf
 
-# 性能合同测量（ADR 0002 §6，方法学本体见 docs/specs/perf-measurement.md）。
-# 2026-09-05 一次性校准后 enforce=true：绝对模式（open-1mb-file/resident-memory）超阈拒合；
-# 相对回归模式（cold-start/keypress-to-paint）对照 actions/cache 滚动基线，回退超「该指标」容忍线拒合
-# （容忍线逐指标、随基线窗口实测散布浮动；统计口径与容忍线以 docs/specs/perf-measurement.md
-# 「相对回归门禁」为准，此处不重复数字）；结果缺失即 exit 1。
-# 基线推进逐指标解耦（M174）：写回条件为 always()，是否推进由 update-baseline.mjs 读
-# .local/perf/gate-status.json 逐指标裁决——任一指标确定性超阈不再连带冻结其它指标的滚动基线。
-# ADR 0014（2026-12-15 Alex 裁决 A）：共享托管 runner 的墙钟读数噪声与容忍线同量级，阈值比较改为
-# continue-on-error——照常测量、注解、落盘与推进基线，但不让 run 变红；性能判定以本地 gate perf 档为准。
+# 性能合同测量（方法学与统计口径见 docs/specs/perf-measurement.md；绝对阈值见 tests/perf/thresholds.json）。
+# 按夜定时 + 手动触发；阈值比较 continue-on-error（只留注解与 gate-status.json，不阻塞），本地性能判定以 scripts/gate.sh 为准。
+# 滚动基线在 schedule 与 master 手动触发时照常推进，由 update-baseline.mjs 读 gate-status.json 逐指标裁决。
 
 on:
-  pull_request:
-    paths:
-      - "src/**"
-      - "src-tauri/**"
-      - "index.html"
-      - "vite.config.ts"
-      - "scripts/acceptance/driver/ime-cases.mjs"
-      - "scripts/acceptance/lib/layout-command-relay.ts"
-      - "scripts/acceptance/lib/scroll-probe-server.mjs"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "scripts/perf/**"
-      - "scripts/perf/load-wait.env" # 已被上一行覆盖；显式列出：负载等待常量的唯一真源（gate.sh 也 source 它）
-      - "scripts/gate.sh" # 夹具命令行与 load-wait.env 的 source 在这里；只改它也要跑 load-wait.test.mjs
-      - "tests/perf/**"
-      - ".github/workflows/perf.yml"
-  push:
-    branches: [master]
-    paths:
-      - "src/**"
-      - "src-tauri/**"
-      - "index.html"
-      - "vite.config.ts"
-      - "scripts/acceptance/driver/ime-cases.mjs"
-      - "scripts/acceptance/lib/layout-command-relay.ts"
-      - "scripts/acceptance/lib/scroll-probe-server.mjs"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "scripts/perf/**"
-      - "scripts/perf/load-wait.env" # 已被上一行覆盖；显式列出：负载等待常量的唯一真源（gate.sh 也 source 它）
-      - "scripts/gate.sh" # 夹具命令行与 load-wait.env 的 source 在这里；只改它也要跑 load-wait.test.mjs
-      - "tests/perf/**"
-      - ".github/workflows/perf.yml"
-  workflow_dispatch: # 校准期手动跑数
+  schedule:
+    # 每日 20:00 UTC = 北京时间 04:00
+    - cron: "0 20 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -56,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 恢复滚动基线（相对回归门禁用；缺失则首次/重建期，比较跳过不拒合）
+      - name: 恢复滚动基线（缺失则首次/重建期，比较跳过不拒合）
         uses: actions/cache/restore@v4
         with:
           path: .local/perf/baseline/
@@ -69,16 +33,13 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22 # 全局 WebSocket（CDP client 用）需 >= 22.4
+          node-version: 22 # CDP client 用全局 WebSocket，需 >= 22.4
           cache: pnpm
 
       - name: 安装前端依赖
         run: pnpm install --frozen-lockfile
 
-      # 常驻内存归因、阈值/基线读数有效性、keypress 注入起点与 Lumir 启动环境隔离的机器夹具（node:test，零依赖）：
-      # 隔离测试用会实际读写配置/vault 的假 app 跑 memory/cold-start 默认入口，继承宿主环境即红。
-      # 这些都必须在构建与测量之前失败，而不是等读数出来才发现；任一文件失败即本 step 红。
-      # fixture 在 tests/perf/fixtures/memory-contamination-cases.json；paths 已含 scripts/perf/** 与 tests/perf/**。
+      # 须在构建与测量前失败，防止污染读数或读数伪装成产品回归；命令行须与 scripts/gate.sh 一致（load-wait.test.mjs 断言）。
       - name: 性能测量归因、读数有效性与隔离夹具测试（node:test，零依赖）
         run: node --test scripts/perf/memory.test.mjs scripts/perf/check-thresholds.test.mjs scripts/perf/update-baseline.test.mjs scripts/perf/keypress-startup.test.mjs scripts/perf/isolation.test.mjs scripts/perf/load-wait.test.mjs
 
@@ -99,28 +60,19 @@ jobs:
       - name: keypress-to-paint <16ms（headless 注入近似，下界）
         run: node scripts/perf/keypress-to-paint.mjs
 
-      - name: 打开 1MB 文件 <100ms（占位口径且已 enforce：只量磁盘 IO + UTF-8 解码，非真实打开端点）
-        # 张力如实标注（M153）：这条 step 量的是「读 1MB 到内存」，不是「打开请求 → 首帧渲染」；
-        # 而 check-thresholds.mjs 对它就 enforce（绝对模式，contract 100ms）。
-        # 阈值有效、数字稳定，但不代表用户可感知的打开耗时；修订义务在脚本文件头。
+      - name: 打开 1MB 文件 <100ms（磁盘 IO + UTF-8 解码）
         run: node scripts/perf/open-file.mjs
 
-      - name: 常驻内存 <150MB（门禁阈值，phys_footprint）
-        # 口径（2027-01-01）：门禁样本值 = 被归因进程的 phys_footprint 合计（每样本一次 footprint 调用），
-        # 阈值 150MB；RSS 合计只作诊断。依据与读数见 docs/specs/perf-measurement.md §4「口径修订（2027-01-01）」
-        # 与 tests/perf/thresholds.json 的 resident-memory._comment。本步骤没有 continue-on-error：runner 上
-        # 取不到 footprint 时 memory.mjs 以 reason=unmeasurable 退出码 1，本步骤红、perf job 失败。
-        # 历史（RSS 口径，已停用）：M174 把 RSS 门禁阈值 200→250MB。
-        # 合同值与门禁合一：ADR 0002 §6（常驻内存一项经 ADR 0019 改为 phys_footprint 合计 <150MB）；artifact 的 contract 字段记 150，门禁阈值见 thresholds.json / gate-status.json。
+      # 本步骤不设 continue-on-error：runner 取不到 footprint 时 memory.mjs 退出码 1，直接暴露环境不可测。
+      - name: 常驻内存 <150MB（phys_footprint）
         run: node scripts/perf/memory.mjs
 
-      - name: 阈值比较（enforce：超阈/相对回归超容忍线/结果缺失即红；判据落盘 .local/perf/gate-status.json）
+      - name: 阈值比较（落盘 .local/perf/gate-status.json，只记录不阻塞）
         if: always()
-        continue-on-error: true # ADR 0014：只记录不阻塞
+        continue-on-error: true
         run: node scripts/perf/check-thresholds.mjs
 
-      # `include-hidden-files` 必须显式打开：产出根 `.local/perf/` 本身就是隐藏目录，
-      # upload-artifact v4 默认跳过隐藏文件——不开这一项会得到一个空 artifact，而 run 照绿。
+      # .local/perf/ 是隐藏目录，upload-artifact v4 默认跳过隐藏文件，必须显式开启。
       - name: 上传数值 artifact
         if: always()
         uses: actions/upload-artifact@v4
@@ -130,19 +82,14 @@ jobs:
           retention-days: 30
           include-hidden-files: true
 
-      # 条件由 success() 改为 always()（M174）：基线推进必须与「整个 run 是否全绿」解耦。
-      # 原口径下任一指标确定性超阈（M172：resident-memory 9/9 超阈 206.50–215.28MB）⇒ run 永不 success
-      # ⇒ 全部相对基线永久冻结，keypress-to-paint 长期对着单样本基线 28.15ms 比较（日志「最近 1 次 master」）。
-      # 是否推进改由脚本逐指标裁决（读上一 step 落盘的 gate-status.json：fail 不进基线、pass/skip 进，
-      # 判据缺失则 fail-closed 一条不进），读数异常与否的判定权仍在 check-thresholds.mjs 一处。
-      - name: 更新滚动基线（master push；逐指标解耦，fail 的指标不进）
-        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+      # always() 使基线推进与整次 run 绿红解耦；具体指标是否追加由脚本读 gate-status.json 裁决。
+      - name: 更新滚动基线（逐指标解耦，fail 的指标不进）
+        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'))
         run: node scripts/perf/update-baseline.mjs
 
+      # 无论是否推进，上一步都会写回基线文件，save 总有路径可取。
       - name: 写回基线 cache
-        # 同样用 always()：上一步已逐指标裁决完毕，此处只负责持久化它写回的文件
-        # （update-baseline.mjs 无论是否推进都会把基线文件写出来，save 总有路径可取）。
-        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'))
         uses: actions/cache/save@v4
         with:
           path: .local/perf/baseline/
