@@ -528,3 +528,31 @@ test("patchFileIndex：created 新条目与 deleted 改变集合；modified 与�
   assert.equal(patchFileIndex(["a.md"], [change("deleted", "a.md", null)]).changed, true);
   assert.equal(patchFileIndex(["a.md"], [change("created", "x.md", "file", true)]).changed, false, "惰性文件不进索引");
 });
+
+test("只新建 / 删除空目录：文件清单版本不变，树版本推进，@ 候选随之出现与消失（评审 r3 P3-1）", () => {
+  const r = rig([entry("notes", "dir"), entry("notes/a.md", "file")]);
+  let files = ["notes/a.md"];
+  let fileVersion = 1;
+  const handle = () => ({ key: `${fileVersion}:${r.tree.modelVersion()}`, load: () => ({ files, dirs: r.tree.dirPaths() }) });
+  const apply = (batch: FsChange[]) => {
+    r.tree.applyChanges(batch);
+    const patched = patchFileIndex(files, batch);
+    files = patched.paths;
+    if (patched.changed) fileVersion += 1;
+  };
+  const cache = createPathMentionIndexCache();
+  const labels = (q: string) => cache.query(handle(), q).map((i) => i.label);
+  assert.deepEqual(labels("empty"), [], "起点没有 empty-dir");
+
+  const treeBefore = r.tree.modelVersion();
+  apply([change("created", "empty-dir", "dir")]);
+  assert.equal(fileVersion, 1, "新建空目录不改文件清单版本");
+  assert.equal(r.tree.modelVersion(), treeBefore + 1, "新建空目录推进树版本");
+  assert.deepEqual(labels("empty"), ["empty-dir/"], "新建的空目录进入候选");
+
+  const treeAfterCreate = r.tree.modelVersion();
+  apply([change("deleted", "empty-dir", null)]);
+  assert.equal(fileVersion, 1, "删除空目录不改文件清单版本");
+  assert.equal(r.tree.modelVersion(), treeAfterCreate + 1, "删除空目录推进树版本");
+  assert.deepEqual(labels("empty"), [], "已删的空目录不再留在候选里");
+});
