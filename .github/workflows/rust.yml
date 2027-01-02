@@ -13,7 +13,15 @@ on:
       - "docs/specs/config-reference.md"
       - "tests/unit/fixtures/session-name-fallback.json"
       - "tests/wikilink-fixtures/**"
-      - "tests/skill-eval/vault-fixture/**"
+      - "tests/skill-eval/**"
+      - "scripts/skill-eval/**"
+      - "scripts/gate-select.mjs"
+      - "scripts/gen-lumir-skill.mjs"
+      - "scripts/lumir-skill-exempt.json"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/perf.yml"
       - "scripts/perf/**"
       - "tests/perf/**"
       - "scripts/gate.sh"
@@ -28,7 +36,15 @@ on:
       - "docs/specs/config-reference.md"
       - "tests/unit/fixtures/session-name-fallback.json"
       - "tests/wikilink-fixtures/**"
-      - "tests/skill-eval/vault-fixture/**"
+      - "tests/skill-eval/**"
+      - "scripts/skill-eval/**"
+      - "scripts/gate-select.mjs"
+      - "scripts/gen-lumir-skill.mjs"
+      - "scripts/lumir-skill-exempt.json"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/perf.yml"
       - "scripts/perf/**"
       - "tests/perf/**"
       - "scripts/gate.sh"
@@ -43,6 +59,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -61,8 +79,26 @@ jobs:
       - name: cargo test
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      # 真 provider 用例保持 #[ignore]，CI 不联网、不读任何配置。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 基准提交缺失时选择器保守全跑。只有显式 SKIP 才能跳过。
+      - name: 判定评测夹具是否受影响
+        id: skill
+        env:
+          GATE_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          status=0
+          result=$(node scripts/gate-select.mjs should-run skill-eval-mock) || status=$?
+          echo "$result"
+          if [[ $status == 1 && "$result" == "SKIP "* ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [[ $status != 0 ]]; then
+            exit "$status"
+          fi
       - name: skill-eval mock（--features skill-eval）
+        if: steps.skill.outputs.skip != 'true'
         run: cargo test --features skill-eval --test skill_eval --manifest-path src-tauri/Cargo.toml
 
       # 漂移判据看工作区相对索引的全部差异（含 untracked）；git diff 看不见新导出文件，口径与 scripts/gate.sh 一致。
@@ -85,10 +121,6 @@ jobs:
             printf '%s\n' "$dirty"
             exit 1
           fi
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
 
       # perf.yml 改为每夜触发后，由本步骤保证 perf 夹具测试在 push / PR 上仍有 macOS 覆盖（零 npm 依赖）。
       - name: perf 夹具测试（node:test，零依赖）
