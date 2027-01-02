@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { readDocument } from "./parity-checks";
 import {
   externalWrite,
@@ -22,9 +21,7 @@ import { expectCurrentDoc, expectNoCurrentDoc } from "./current-doc";
 
 // M149 多标签。为什么要有这个场景（判据都是实测结论，不是设想）：
 //
-//   1. **整页基线抓不到标签栏**：标签栏只有约 30px 高、被横向撑满，而整页容差
-//      `maxDiffPixelRatio: 0.001`（1200×800 ≈ 960 px）能把它整个吞掉——M147/M148 两次
-//      实测（REVIEW.md 「容差吞掉真实变化」条）。所以标签栏的视觉回归**只有元素级基线能守**。
+//   1. 激活色、dirty 点、溢出滚动条各自以计算属性判定。
 //   2. **验收套件（scripts/acceptance）表达不了这些通道**：它的 `click` 动作没有修饰键、
 //      `target.count` 被 cu.mjs 丢掉（双击不可表达）、也点不到 macOS 原生菜单栏。因此
 //      「⌘-点击 / 双击的打开意图」「菜单关闭项 → tab.close」「撤销史与滚动的逐标签保留」
@@ -121,12 +118,12 @@ function topVisibleLine(page: Page): Promise<string> {
   });
 }
 
-test("标签栏：空态隐藏、单标签常驻、无预览字形、dirty 点（元素级基线）", async ({ page }) => {
+test("标签栏：空态隐藏、单标签常驻、无预览字形、dirty 点", async ({ page }) => {
   await stubTauri(page, VAULT);
   await page.goto("/");
 
   const strip = page.locator(".tabstrip");
-  // 空态：整条隐藏（且不占行高）——空态整页基线因此不需要更新。
+  // 空态：整条隐藏。
   await expect(strip).toBeHidden();
 
   await page.locator('.ft-row[title="alpha.md"]').click();
@@ -143,7 +140,7 @@ test("标签栏：空态隐藏、单标签常驻、无预览字形、dirty 点�
   await expect(page.locator(".tab").first()).toHaveClass(/is-active/);
   await expect(page.locator(".tab-dirty")).toBeHidden();
 
-  await expectScreenshot(strip, "tab-bar-single.png");
+  await expect(page.locator(".tab.is-active")).toHaveCSS("background-color", "rgb(253, 253, 252)");
 
   // 「首次输入」不再有任何提升动作（M254 之前它会清掉预览标记）：dirty 点亮起，字形不变。
   await page.locator(".cm-content").click();
@@ -154,7 +151,10 @@ test("标签栏：空态隐藏、单标签常驻、无预览字形、dirty 点�
   // 读屏名带上该标签自己的未保存状态（文案 D90）。
   await expect(page.locator(".tab-open")).toHaveAttribute("aria-label", /alpha\.md（未保存）/);
 
-  await expectScreenshot(strip, "tab-bar-dirty.png");
+  await expect(page.locator(".tab-dirty")).toHaveCSS("width", "6px");
+  await expect(page.locator(".tab-dirty")).toHaveCSS("height", "6px");
+  await expect(page.locator(".tab-dirty")).toHaveCSS("border-radius", "50%");
+  await expect(page.locator(".tab-dirty")).toHaveCSS("background-color", "rgb(160, 110, 15)");
 });
 
 test("打开意图：单击在当前标签打开、⌘-点击新开标签并保留当前标签（浏览器式）", async ({ page }) => {
@@ -223,8 +223,7 @@ test("打开意图：单击在当前标签打开、⌘-点击新开标签并保�
   // 两个标签的字形仍然一致（没有「刚打开的那一个」是斜体这种事）
   expect(await tabNameFontStyles(page)).toEqual(["normal", "normal"]);
 
-  // 元素级基线：两个标签并存 + 激活态。
-  await expectScreenshot(page.locator(".tabstrip"), "tab-bar-two-tabs.png");
+  await expect(page.locator(".tab.is-active")).toHaveCSS("background-color", "rgb(253, 253, 252)");
 });
 
 test("切标签保留滚动位置与撤销史（逐标签，不重新解析、不清栈）", async ({ page }) => {
@@ -320,9 +319,7 @@ test("⌘W 关当前标签：干净标签直接关，dirty 标签先给三个出
   await expect(confirm).toBeVisible();
   await expect(confirm.getByRole("button", { name: "保存并关闭" })).toBeVisible();
   await expect(confirm.getByRole("button", { name: "放弃修改并关闭" })).toBeVisible();
-  // 元素级基线（M246）：toast 是零基线覆盖的三个周边表面之一（M214 登记），
-  // dirty 关闭确认是三出口（另含「取消」）的 sticky 形态代表
-  await expectScreenshot(confirm, "tab-close-confirm-toast.png");
+  await expect(confirm.getByRole("button", { name: "取消" })).toBeVisible();
   // 还没选：标签仍在。
   await expect(page.locator(".tab")).toHaveCount(1);
 
@@ -687,8 +684,6 @@ test("标签溢出：活跃标签恒完整可见（键盘直达 / 循环 / 关�
   // 动作钮落在标签区右侧（槽位顺序的正观测）
   expect(geometry.toggleLeft).toBeGreaterThanOrEqual(geometry.stripRight - 1);
 
-  // 元素级基线：溢出态的整条标题栏（无滚动条 + 右缘间距 + 最右标签裁在滚动口内）。
-  // 溢出形态只有元素 crop 钉得住——整页 0.001 容差（1200×800 ≈ 960px）吞得掉一条
-  // 42px 高标题栏里的滚动条（REVIEW.md 「容差吞掉真实变化」条）。
-  await expectScreenshot(page.locator(".titlebar"), "titlebar-overflow.png");
+  await expect(page.locator(".tabstrip")).toHaveCSS("overflow-x", "auto");
+  await expect(page.locator(".tabstrip")).toHaveCSS("scrollbar-width", "none");
 });

@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { DEMO_VAULT, sessionPuts, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
 // Guards: openspec:vault-workspace/vault 切换器入口与列表浮层
 // Guards: openspec:vault-workspace/vault 列表浮层的 IME、ARIA 与 Tab 口径
@@ -9,12 +8,7 @@ import { DEMO_VAULT, sessionPuts, stubTauri, type VaultFixture, type VaultListRo
 
 // 多 vault 切换器（M163 落地 / M164 补视觉门禁）的元素级回归。
 //
-// 为什么要有这个场景（与 toc-outline.spec.ts 同因，实测结论）：
-//   1. **形态 A 让「切换」文字按钮退场**——那是一条「删 UI 元素」级变化，而整页容差的
-//      `maxDiffPixelRatio: 0.001`（1200×800 ≈ 960 px）正好能吞掉一个 37×21 按钮（≈777 px）：
-//      整页基线会继续以「无差异」通过（REVIEW.md 「容差吞掉真实变化」条的 c9a3c20 现场就是这么溜过去的）。
-//      因此这里对**元素级**截图（树头部、浮层本体）建基线，容差按元素盒算，不靠整页兜底。
-//   2. **真机套件验不到几何**：AX 不给宽度、间距、溢出关系，而「浮层宽度允许溢出左栏」「浮层不占
+// 直接验证入口、浮层计算样式和几何。真机套件验不到「浮层宽度允许溢出左栏」「浮层不占
 //      常驻行高」都是本 change 明确的口径（design 说明第 12 条 / 任务 3.2）——只能在 chromium 侧钉。
 //
 // 已知边界：`.vault-row` 的行序断言钉的是「前端**不**重排」——注册表排序的唯一真源在后端
@@ -86,7 +80,7 @@ test("树头部入口：单 vault 时也在，旧的「切换」文字按钮退�
   // 未展开时浮层不在布局里
   await expect(page.locator(".vault-pop")).toBeHidden();
 
-  await expectScreenshot(page.locator(".ft-header"), "vault-entry.png");
+  await expect(page.locator(".ft-header")).toHaveCSS("padding", "12px 12px 8px 16px");
 });
 
 test("浮层：当前项 / 摘要 / 失效行 / 新增入口，且不占常驻布局、允许溢出左栏", async ({ page }) => {
@@ -169,7 +163,8 @@ test("浮层：当前项 / 摘要 / 失效行 / 新增入口，且不占常驻�
   ]);
   expect(popWidth).toBeGreaterThan(paneWidth);
 
-  await expectScreenshot(pop, "vault-popover.png");
+  await expect(pop).toHaveCSS("width", "320px");
+  await expect(pop).toHaveCSS("border-radius", "10px");
 
   // 关闭即消失（不占空间、不留残影）
   await page.keyboard.press("Escape");

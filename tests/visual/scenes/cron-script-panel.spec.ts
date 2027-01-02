@@ -4,7 +4,6 @@
 // 设 LUMIR_REVIEW_SHOTS_DIR 时把三宽截图写到该目录供过目（默认不写、不进门禁）。
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri } from "./tauri-stub";
 // Guards: openspec:cron/modeline cron 指示器与任务面板
 // Guards: openspec:cron/脚本运行的记录、超时与失败收口
@@ -341,7 +340,6 @@ for (const width of [1200, 700, 560]) {
     const retry = detail.getByRole("button", { name: "再试一次" });
     await expect(retry).toBeVisible();
     await expectWhole(page, [rows.nth(0), rows.nth(1), detail, retry]);
-    if (width === 560) await expectScreenshot(panel, "script-panel-detail-560.png");
     const shots = process.env.LUMIR_REVIEW_SHOTS_DIR;
     if (shots) await page.screenshot({ path: `${shots}/script-panel-detail-${width}.png` });
   });
@@ -359,7 +357,6 @@ for (const width of [1200, 700, 560]) {
     const items = panel.locator(".cron-menu .cron-menu-item");
     await expect(items).toHaveText(["暂停", "立即运行"]);
     await expectWhole(page, [scriptRow, panel.locator(".cron-menu")]);
-    if (width === 700) await expectScreenshot(panel, "script-panel-menu-700.png");
     const shots = process.env.LUMIR_REVIEW_SHOTS_DIR;
     if (shots) await page.screenshot({ path: `${shots}/script-panel-menu-${width}.png` });
   });

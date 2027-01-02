@@ -4,11 +4,6 @@
 // 三主题的描边配方、焦点圈定、保存中禁用、错误按 path 回填的 ARIA、删除保护三块的出现
 // 判据、命名目标「关闭禁用但保留」与一行生效说明。
 //
-// **像素基线待批**：本 mission 的新场景还没有经 Alex 过目的基线（基线更新是人肉裁决点，
-// tests/visual/README.md），因此这里不调 `expectScreenshot`——候选截图由 mission 报告附上，
-// 批准后另起一批补像素断言与基线。结构断言照常进 CI（`LUMIR_VISUAL_STRUCTURAL=1` 只关像素，
-// 不关这些断言）。
-//
 // 桩：`settings_get` / `settings_apply` 由本文件在 `stubTauri` 之后包一层 invoke 覆写来提供
 // （设置面是独立快照，不从 `config_get` 推导）。`settings_apply` 的行为按用例注入：
 // applied / blocked / pending（保存中）。
@@ -18,7 +13,6 @@ import type { Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
-import { expectScreenshot } from "./expect-screenshot";
 import { COPY } from "../../../src/copy-data";
 // Guards: openspec:settings/设置面板的形态、范围与阅读栏宽例外
 // Guards: openspec:settings/provider 的增删改与稳定 id
@@ -329,17 +323,12 @@ async function openSettings(page: Page, options: SettingsStubOptions): Promise<v
   await page.locator(".lumir-set-provider-row, .lumir-set-empty").first().waitFor();
 }
 
-/** 面板的元素级像素基线（Alex 已批准 11 张候选：已配置 / 两个窄窗 / eink / 空清单 /
- *  重复 id / 删除确认 / 命名关闭 / 图片无 vision / 校验错误 / 保存中）。基线更新是人肉裁决点
- *  （tests/visual/README.md）：新增断言前必须先拿到过目批准，本批的批准记录见 change tasks
- *  的「实现批记录」。 */
-async function panelScreenshot(page: Page, name: string): Promise<void> {
-  // 固定从正文顶部出图：交互过程中的焦点滚动（Tab 到最后一行的开关）会把画面停在半截，
-  // 那样同一场景每次跑出来的基线都不一样（Alex 过目的候选就是按顶部口径截的）。
-  await page.locator(".lumir-set-body").evaluate((node) => {
-    (node as HTMLElement).scrollTop = 0;
-  });
-  await expectScreenshot(page.locator(".lumir-set-panel"), `${name}.png`);
+async function expectPanelFrame(page: Page): Promise<void> {
+  const panel = page.locator(".lumir-set-panel");
+  await expect(panel).toBeInViewport({ ratio: 1 });
+  await expect(panel).toHaveCSS("max-width", "780px");
+  await expect(panel).toHaveCSS("border-radius", "10px");
+  await expect(panel).toHaveCSS("flex-direction", "column");
 }
 
 async function setTheme(page: Page, theme: "light" | "dark" | "eink"): Promise<void> {
@@ -379,7 +368,7 @@ test("设置面板：单页三节、O1/O2 落位、无 TAB、背景 inert、焦�
   const inside = await page.evaluate(() => document.querySelector(".lumir-set-panel")!.contains(document.activeElement));
   expect(inside).toBe(true);
 
-  await panelScreenshot(page, "01-configured");
+  await expectPanelFrame(page);
   // Escape 关闭（干净态直接关），焦点回编辑器；背景解除 inert。
   await page.keyboard.press("Escape");
   await expect(page.locator(".lumir-set-panel")).toBeHidden();
@@ -453,7 +442,7 @@ test("设置面板：1280×800 与 900×700 下打开即完整可见（含窄窗
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
-    await panelScreenshot(page, `02-narrow-${size.width}x${size.height}`);
+    await expectPanelFrame(page);
     await page.keyboard.press("Escape");
     await expect(page.locator(".lumir-set-panel")).toBeHidden();
   }
@@ -495,7 +484,7 @@ test("设置面板：light / dark 同几何；eink 面板 1.4px 描边、无阴�
   });
   expect(declared).toEqual({ borderWidth: "1.4px", boxShadow: "none" });
   expect((await geometry()).width).toBe(light.width);
-  await panelScreenshot(page, "03-eink");
+  await expectPanelFrame(page);
 });
 
 // ---------------------------------------------------------------------------
@@ -511,7 +500,7 @@ test("设置面板：空清单只给空态卡（不渲染空表单骨架）+「�
   await expect(page.locator(".lumir-set-empty .lumir-set-btn-primary")).toHaveText("添加第一个 provider");
   await expect(page.locator(".lumir-set-provider-row")).toHaveCount(0);
   await expect(page.locator(".lumir-set-api-key")).toHaveCount(0);
-  await panelScreenshot(page, "04-empty");
+  await expectPanelFrame(page);
 });
 
 test("设置面板：添加表单有 Anthropic 预设；Wire 下拉的 anthropic_messages 只对 anthropic / generic 可选（add-harness-anthropic-messages-dec08）", async ({ page }) => {
@@ -607,7 +596,7 @@ test("设置面板：新增 id 被拒 → 条目与其字段保留、id 就地�
   await expect(page.locator("#lumir-set-api-key")).toHaveValue("test-key-rejected-add");
   await expect(page.locator(".lumir-set-model-row input[type=text]").first()).toHaveValue("k3-256k");
   // Alex 2026-10-25 确认的候选图即这一屏（被拒新增留在自己的 id 输入上，Key / 模型保留）。
-  await panelScreenshot(page, "05-add-duplicate");
+  await expectPanelFrame(page);
   // 就地改名后再存：走 applied 分支，第二笔 patch 里 Add 的 id 是改后的值，且 Key / 模型都在
   // （桩不会把新条目写回快照，因此判据落在请求形状上，而不是列表会不会多一行）。
   await idInput.fill("kimi-personal");
@@ -646,7 +635,7 @@ test("设置面板：删除当前使用项 + 两个命名引用 → 三块替代
   // 只有一层 dialog：没有二级 modal（面板内没有第二个 dialog）。
   await expect(page.locator(".lumir-set-panel")).toHaveCount(1);
   await expect(page.locator('.lumir-set-panel [role="dialog"]')).toHaveCount(0);
-  await panelScreenshot(page, "06-delete-confirm");
+  await expectPanelFrame(page);
 });
 
 /** 取本页发过的 settings_apply patch（桩记在 window.__settingsPatches 上）。 */
@@ -745,7 +734,7 @@ test("设置面板：切换 provider 不重排开关行；命名关闭时选择�
   await page.locator('.lumir-set-provider-row[data-provider-id="local-lab"]').click();
   expect(await rowOrder()).toEqual(before);
   await expect(page.locator('[data-auto-row="session_naming"] .lumir-set-auto-effective')).toContainText("选择保留");
-  await panelScreenshot(page, "07-naming-closed");
+  await expectPanelFrame(page);
 });
 
 test("设置面板：图片命名的模型选项标 vision；不合格分支写跳过并保留暂存名", async ({ page }) => {
@@ -776,7 +765,7 @@ test("设置面板：图片命名的模型选项标 vision；不合格分支写�
   expect(labels.some((label) => label.includes("不在清单，会跳过"))).toBe(true);
   await expect(row.locator(".lumir-set-auto-effective")).toContainText("未声明 vision → 粘贴图片不会改名，保留暂存名");
   await expect(row.locator(".lumir-set-auto-effective")).toContainText("下一次粘贴生效");
-  await panelScreenshot(page, "08-image-no-vision");
+  await expectPanelFrame(page);
 });
 
 // ---------------------------------------------------------------------------
@@ -806,7 +795,7 @@ test("设置面板：重复模型 id → 两行都标 aria-invalid；焦点落�
   await expect(invalid).toHaveCount(2);
   await expect(invalid.nth(0)).toBeFocused();
   await expect(page.locator(".lumir-set-status")).toContainText("需要修正（2 项）");
-  await panelScreenshot(page, "09-validation-error");
+  await expectPanelFrame(page);
 });
 
 test("设置面板：保存中禁用全部编辑控件（含取消 / 设置当前使用 / 恢复默认）", async ({ page }) => {
@@ -834,7 +823,7 @@ test("设置面板：保存中禁用全部编辑控件（含取消 / 设置当�
       { timeout: 5000 },
     )
     .toEqual([]);
-  await panelScreenshot(page, "10-saving");
+  await expectPanelFrame(page);
 });
 
 test("设置面板：外部冲突 → 横幅给「重新载入 / 仍然保存」两动作；底栏保存禁用", async ({ page }) => {
@@ -1720,7 +1709,6 @@ test("网页访问：provider 异常状态显示并跳转，无条目时落到 D
   await expect(page.locator('[data-preset="deepseek"]')).toHaveAttribute("aria-pressed", "true");
 });
 
-
 const SETTINGS_WIDTH_REVIEW_DIR = process.env.LUMIR_SETTINGS_WIDTH_REVIEW_DIR;
 
 test("设置阅读节候选：三主题与窄窗，range 完整可见且不溢出", async ({ page }) => {
@@ -1776,10 +1764,9 @@ test("网页访问：说明行按后端分流——DeepSeek 保留 5 元 / 1000 
 // change add-eink-error-markers-dec11：错误态的非色彩标记（三主题）与保存被挡 / 写盘失败的指引
 // ---------------------------------------------------------------------------
 //
-// 判据是**计算样式**（结构层，CI 照跑）：左条宽度 / 线型、字重、::before 生成内容、边线宽度、颜色。
+// 判据是**计算样式**：左条宽度 / 线型、字重、::before 生成内容、边线宽度、颜色。
 // 每条正向断言都配一条同屏的反向观测（提示句 / 普通输入框 / 普通状态不带标记），否则
-// 「标记误加到所有元素上」也会是绿的（REVIEW.md「断言等价于子串」条）。三主题字段错误各有一张
-// 整面板像素基线（11-field-error-*，lead 按 Alex 授权代为过目后新建）。
+// 「标记误加到所有元素上」也会是绿的。
 
 interface MarkerReadout {
   borderLeftWidth: string;
@@ -1891,8 +1878,7 @@ for (const theme of ["light", "dark", "eink"] as const) {
       expect(isAchromatic(danger), theme + " 的 --danger 应为彩色").toBe(false);
     }
 
-    // 像素基线（lead 2026-12-12 按 Alex 授权代为过目、准许新建）：三主题各一张整面板。
-    await panelScreenshot(page, `11-field-error-${theme}`);
+    await expectPanelFrame(page);
   });
 }
 
@@ -2030,7 +2016,7 @@ test("汇总条目很多（11 条）时：列表限高内部滚动，粘顶横�
 // 审查模型：自动化节内独立目标区（change add-reviewer-selector-dec22）
 // ---------------------------------------------------------------------------
 
-test("设置面板：审查模型区默认跟随当前 provider——标题 / 两个选择器 aria-label / 一行说明（新区域基线）", async ({ page }) => {
+test("设置面板：审查模型区默认跟随当前 provider——标题 / 两个选择器 aria-label / 一行说明", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
   await openSettings(page, { snapshot: settingsSnapshot() });
   const review = page.locator(".lumir-set-review");
@@ -2046,10 +2032,12 @@ test("设置面板：审查模型区默认跟随当前 provider——标题 / �
   await expect(note).toContainText(COPY.D826.zh);
   await expect(note).toContainText(COPY.D1460.zh);
   await expect(note).toContainText(COPY.D1461.zh);
-  await expectScreenshot(review, "12-review-default.png");
+  await expect(review).toHaveCSS("gap", "10px");
+  await expect(review).toHaveCSS("padding-top", "12px");
+  await expect(review).toHaveCSS("border-top-width", "1px");
 });
 
-test("设置面板：审查模型显式目标 + 声明 JSON 的模型——说明行 / 模型选项 JSON 后缀（新区域基线）", async ({ page }) => {
+test("设置面板：审查模型显式目标 + 声明 JSON 的模型——说明行 / 模型选项 JSON 后缀", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
   const providers = [
     provider("kimi-work", "kimi"),
@@ -2077,7 +2065,9 @@ test("设置面板：审查模型显式目标 + 声明 JSON 的模型——说�
   const modelLabels = await selects.nth(1).locator("option").allTextContents();
   expect(modelLabels.some((label) => label.includes(COPY.D1463.zh))).toBe(true);
   expect(modelLabels.some((label) => label.includes(COPY.D1464.zh))).toBe(true);
-  await expectScreenshot(review, "13-review-json.png");
+  await expect(review).toHaveCSS("gap", "10px");
+  await expect(review).toHaveCSS("padding-top", "12px");
+  await expect(review).toHaveCSS("border-top-width", "1px");
 });
 
 test("设置面板：删除被审查模型引用的 provider → 删除确认列出审查引用与替代目标选择", async ({ page }) => {

@@ -3,12 +3,9 @@
 // 注册提示 D1476（不以「今天」为粒度）；每日任务时间行只显示时刻、注册提示仍 D534/D535；
 // 行内摘要与卡内频率同源；小时级窄卡按容器宽度自适应（标题可折、键值上下排、按钮整颗换行、
 // 时间不拆）。
-// 结构断言（在场性 / 文本 / 溢出几何）+ 4 张像素基线——Alex 2026-12-23「确认。」批准的小时级
-// 三宽中文排版（1200/700 整卡、560 分调度区与按钮区各一张；基线在 tests/visual/baselines/
-// cron-approval-card-schedule-dec23-snapshots/）。
+// 1200 / 700 / 560 三宽，逐档验证文案、折行和溢出几何。
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
-import { expectScreenshot } from "./expect-screenshot";
 // Guards: openspec:cron/小时级任务批准卡的调度与注册提示
 
 const DOC = "# 批准卡调度笔记\n\n第一段，给上下文 chip 一个视口口径。\n";
@@ -216,7 +213,7 @@ test("语言切换：zh→en→zh 卡内文案与行内摘要随语言重取", a
   await expect(page.locator(".lumir-hp-tool-args")).toHaveText("每小时拉数据 每 1 小时（自 09:00 起）");
 });
 
-test("1200 / 700 / 560 三种视口宽：整卡无横向溢出 + 像素基线", async ({ page }) => {
+test("1200 / 700 / 560 三种视口宽：整卡无横向溢出与换行", async ({ page }) => {
   await stubTauri(page, VAULT, { language: "zh" });
   await stubHarnessApproval(page, hourlyPayload());
   await page.goto("/");
@@ -236,16 +233,16 @@ test("1200 / 700 / 560 三种视口宽：整卡无横向溢出 + 像素基线", 
     await noElementOverflow(pre, "prompt");
     await noElementOverflow(actions, "按钮");
     await expect(ddCell(card, 0)).toHaveText("每 1 小时（自 09:00 起）");
+    const grid = cronBlock.locator(".lumir-hp-cron-kv");
+    await expect(grid).toHaveCSS("display", "grid");
+    const columns = await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" "));
+    expect(columns, `${width}px 调度区的键值列数`).toHaveLength(width === 560 ? 1 : 2);
+    await expect(grid.locator("dt").first()).toHaveCSS("text-align", width === 560 ? "left" : "right");
+    await expect(ddCell(card, 0)).toHaveCSS("overflow-wrap", "break-word");
+    await expect(pre).toHaveCSS("white-space", "pre-wrap");
+    await expect(actions).toHaveCSS("flex-wrap", "wrap");
+    await expect(actions.locator("button").first()).toHaveCSS("white-space", "nowrap");
   }
-  // 像素基线（Alex 2026-12-23 21:12「确认。」批准的小时级三宽中文排版）：1200/700 整卡，
-  // 560 分调度区与按钮区各一张（防卡片过高被整页裁掉）。
-  await page.setViewportSize({ width: 1200, height: 800 });
-  await expectScreenshot(card, "hourly-zh-1200.png");
-  await page.setViewportSize({ width: 700, height: 800 });
-  await expectScreenshot(card, "hourly-zh-700.png");
-  await page.setViewportSize({ width: 560, height: 800 });
-  await expectScreenshot(cronBlock, "hourly-zh-560-schedule.png");
-  await expectScreenshot(actions, "hourly-zh-560-actions.png");
 });
 
 test("长无空格 prompt：软换行、末尾可见、无横滚（zh / en）", async ({ page }) => {

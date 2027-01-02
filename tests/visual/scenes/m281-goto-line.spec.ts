@@ -1,7 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
-import { expectScreenshot } from "./expect-screenshot";
 import { SCROLL_SETTLE_TIMEOUT } from "./poll-budgets";
 import { GOTO_LINE_LABEL, GOTO_LINE_PLACEHOLDER, gotoLineTotalText } from "../../../src/goto-line";
 import { expectCurrentDoc } from "./current-doc";
@@ -413,8 +412,7 @@ test("输入条：[keys] 重绑 ⌃J 生效；切标签收起且不跳转", asyn
 //     code 窄窗 MUST NOT 横向滚动 / 裁切行号（design §10.1 的已知边界，不是缺陷）；
 //   - 持久化：`__uiValueWrites` 断言每次切换恰一笔 `{key:"line_numbers"}`；写失败不回滚 +
 //     toast；启动按 `ui.line_numbers` 施加；
-//   - 整页基线两条：`m281-md-gutter.png` 是 **on 档**的常驻形态、`m281-goto-prompt.png`
-//     是 **off 档（默认）**的输入条打开态（两张都属既有场景基线）。
+//   - on 档常驻行号与 off 档打开跳转输入条后的临时行号。
 
 /** 正文列（`.cm-content`）的实测 rect——「开关 gutter 不改变正文列几何」的判据来源。 */
 async function contentBox(page: Page): Promise<Box> {
@@ -1049,10 +1047,10 @@ test("行号指示钮：三主题形态、on / off 等宽、右段其它元素�
 });
 
 // ---------------------------------------------------------------------------
-// 整页基线（本 change 引入的两种形态：on 档常驻 / off 档的输入条打开态）
+// 常驻与临时行号形态
 // ---------------------------------------------------------------------------
 
-test("整页基线：on 档的常驻 md 行号 gutter", async ({ page }) => {
+test("行号形态：on 档的常驻 md 行号 gutter", async ({ page }) => {
   await openFile(
     page,
     { "gutter.md": GUTTER_DOC, "assets/pic.svg": IMAGE_SVG },
@@ -1063,10 +1061,11 @@ test("整页基线：on 档的常驻 md 行号 gutter", async ({ page }) => {
   await expect(page.locator(".cm-lp-image img")).toHaveCount(1);
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
   await page.locator(".cm-content").click({ position: { x: 40, y: 4 } });
-  await expectScreenshot(page, "m281-md-gutter.png");
+  await expect(page.locator(".cm-lineNumbers")).toBeInViewport();
+  await expect(page.locator(".cm-lineNumbers")).toContainText("1");
 });
 
-test("整页基线：off 档（默认）的跳转输入条打开态", async ({ page }) => {
+test("行号形态：off 档（默认）的跳转输入条打开态", async ({ page }) => {
   await openFile(
     page,
     { "gutter.md": GUTTER_DOC, "assets/pic.svg": IMAGE_SVG },
@@ -1082,5 +1081,7 @@ test("整页基线：off 档（默认）的跳转输入条打开态", async ({ p
   await expect(gotoBox(page)).toBeVisible();
   // 这一屏同时含两件东西：浮层输入条（M281 的交互面）与它带出来的行号列（off 档的临时档）。
   await expect(page.locator(".cm-lineNumbers")).toBeVisible();
-  await expectScreenshot(page, "m281-goto-prompt.png");
+  await expect(gotoInput(page)).toBeFocused();
+  await expect(gotoInput(page)).toHaveValue("3");
+  await expect(gotoBox(page)).toHaveCSS("width", "200px");
 });

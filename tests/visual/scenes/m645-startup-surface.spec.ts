@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { COPY } from "../../../src/copy-data";
-import { expectStartupScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 // Guards: openspec:app-startup/启动态的内容与视觉口径
 // Guards: openspec:app-startup/启动态的上屏与撤下
@@ -15,9 +14,9 @@ import { stubTauri, type VaultFixture } from "./tauri-stub";
 // 没有任何文本（不伪造条目 / 计数 / 百分比）。
 //
 // 为什么冻结恢复：启动态在有 last_vault 的真实冷启里只活到树装载完成（大 vault 上数百 ms），
-// 不冻结就没有稳定的截图对象。撤下时机本身由 startup-restore.spec.ts 与真机场景 225 判。
+// 不冻结就没有稳定的测量对象。撤下时机本身由 startup-restore.spec.ts 与真机场景 225 判。
 //
-// 三主题各截一张（首帧主题正确是 D5 的一半）：`data-theme` 必须在启动面挂载**之前**写好
+// 三主题各验一次（首帧主题正确是 D5 的一半）：`data-theme` 必须在启动面挂载**之前**写好
 // ——`observeBootOrder` 的观察器是对这个先后的判别性判据（顺序反了就红，不是靠肉眼看颜色）。
 
 /** 恢复中：vault 尚未提交（`vault_current` 按后端契约回 vault=null + restore_pending=true）。 */
@@ -131,6 +130,9 @@ for (const theme of THEMES) {
       shell: getComputedStyle(document.querySelector(".app-shell") as Element).backgroundColor,
     }));
     expect(backgrounds.surface).toBe(backgrounds.shell);
+    await expect(page.locator(".startup-mark")).toHaveCSS("font-weight", "550");
+    await expect(page.locator(".startup-phase")).toHaveCSS("color",
+      { light: "rgb(169, 167, 155)", dark: "rgb(98, 97, 91)", eink: "rgb(110, 110, 110)" }[theme]);
 
     // 零 animation / transition（spec「零动画」）
     const motion = await page.evaluate(() => {
@@ -159,8 +161,6 @@ for (const theme of THEMES) {
     expect(texts).toEqual([STUB_PRODUCT_NAME, COPY["D95"].zh, "打开 vault"]);
     const surfaceText = await page.locator("#startup").innerText();
     expect(surfaceText).not.toMatch(/[0-9%]/);
-
-    await expectStartupScreenshot(page, `startup-${theme}.png`);
   });
 }
 

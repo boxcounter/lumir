@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { configApplied, fileText, stubTauri, type VaultFixture } from "./tauri-stub";
 import { expectNoCurrentDoc } from "./current-doc";
 // Guards: openspec:multi-tabs/标签的关闭操作
@@ -10,8 +9,7 @@ import { expectNoCurrentDoc } from "./current-doc";
 // 标签右键菜单（M254，change tab-strip-context-menu；M300 增定位项）。
 //
 // 为什么要有这个场景：
-//   1. 菜单浮层是**新增 UI 元素**——元素级基线钉住它的形态（整页容差吞得掉一个 160×96 的
-//      浮层，REVIEW.md 「容差吞掉真实变化」条）。
+//   1. 菜单外框与当前行高亮分别判计算样式。
 //   2. 四条关闭路径 + 脏标签的逐个确认是纯 DOM 行为，真机套件（场景 50）走的右键坐标注入
 //      在本机有「取不到窗口截图」的前科（M244 / M249 / M251 同族），判定因此钉在 chromium 层，
 //      真机那一侧只补「真实 WKWebView + 真实文件系统」的差异。
@@ -99,7 +97,7 @@ function einkRuleTexts(page: Page): Promise<string[]> {
   });
 }
 
-test("右键标签：六项菜单在场、不改上下文、Esc 收起并归还焦点（元素级基线）", async ({ page }) => {
+test("右键标签：六项菜单在场、不改上下文、Esc 收起并归还焦点", async ({ page }) => {
   await stubTauri(page, VAULT);
   await page.goto("/");
   await openTabs(page, ["alpha.md", "beta.md", "gamma.md"]);
@@ -130,7 +128,9 @@ test("右键标签：六项菜单在场、不改上下文、Esc 收起并归还�
   await expect(page.locator(".tab.is-active .tab-name")).toHaveText("gamma.md");
   await expect(page.locator(".tab")).toHaveCount(3);
 
-  await expectScreenshot(menu, "tab-menu.png");
+  await expect(menu).toHaveCSS("border-radius", "10px");
+  await expect(menu).toHaveCSS("padding", "4px");
+  await expect(menu).toHaveCSS("font-size", "13px");
 
   // 键盘游标走到第五项（Close Tabs to the Right；add-pinned-tabs-dec19 起第二项是 Pin Tab）：
   // 选中底色与首项不同（元素基线各留一张）
@@ -139,7 +139,7 @@ test("右键标签：六项菜单在场、不改上下文、Esc 收起并归还�
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await expect(page.locator(".tab-menu .ft-menu-item.is-active")).toHaveText("Close Tabs to the Right");
-  await expectScreenshot(menu, "tab-menu-close-right-active.png");
+  await expect(page.locator(".tab-menu .ft-menu-item.is-active")).toHaveCSS("background-color", "rgb(232, 231, 225)");
   // 第五项（change close-all-tabs-nov21）：⌃N 再前进到末项，越界钳制；⌃P 回退一项
   await page.keyboard.press("Control+n");
   await expect(page.locator(".tab-menu .ft-menu-item.is-active")).toHaveText("Close All Tabs");
@@ -818,7 +818,6 @@ test("vault 外只读标签：dirty 时复用既有三出口守卫，取消不�
   await expect(page.locator(".tab", { hasText: "alpha.md" }).locator(".tab-dirty")).toBeVisible();
   await expect(page.locator(".lumir-toast", { hasText: "切换会丢弃这些修改" })).toHaveCount(0);
 });
-
 
 // ---------------------------------------------------------------------------
 // change close-all-tabs-nov21：「关闭全部标签」

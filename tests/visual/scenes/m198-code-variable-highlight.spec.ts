@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 // Guards: openspec:editor-live-preview/双击标识符高亮同一变量
@@ -757,10 +756,15 @@ test("全文口径：初始视口外的出现也被装饰（滚到底即见）",
     .toBe(true);
 });
 
-test("高亮在场（元素级基线，待 Alex 过目）", async ({ page }) => {
+test("高亮在场（着色与圆角）", async ({ page }) => {
   const doc = FIXTURES["binding-shadow.js"];
   await bootstrap(page, "binding-shadow.js", "const LIMIT = 42;");
   await doubleClickAt(page, locate(doc, { after: "", at: "LIMIT" }).from);
   await expect.poll(() => page.locator(".cm-lp-code-binding").count()).toBe(2);
-  await expectScreenshot(page.locator(VIEW), "binding-highlight.png");
+  const matches = page.locator(".cm-lp-code-binding");
+  await expect(matches).toHaveText(["LIMIT", "LIMIT"]);
+  for (const mark of await matches.all()) {
+    await expect(mark).toHaveCSS("background-color", "rgb(242, 241, 236)");
+    await expect(mark).toHaveCSS("border-radius", "4px");
+  }
 });

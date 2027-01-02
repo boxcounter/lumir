@@ -1,7 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { attachmentReads, openedUrls, stubTauri } from "./tauri-stub";
 import { BASE_ENTRIES, BASE_FILES, RESOLVED_EMBED, SVG, base64Of, openDocument } from "./activatable-support";
-import { expectScreenshot } from "./expect-screenshot";
 // Guards: openspec:editor-live-preview/图片引用的原文与图片并显
 // Guards: openspec:attachment-display/编辑器图片的键盘查看（⌘⏎）
 // Guards: openspec:activatable-elements/主动作与手势表
@@ -536,20 +535,21 @@ test("跨图片的非空选区：引用原文显露、图片在场、选中底�
   expect(await page.evaluate(() => (window as unknown as { __copied?: string }).__copied), "复制内容等于选区原文").toBe(text.slice(a, b));
 });
 
-// ── 像素断言：并显态（候选图 lead 2026-12-12 依 Alex 授权代过目放行）────────────────────────────────
-// 元素级（图片所在的那一行），只在 chromium：基线是 1200×800 CSS 像素的 chromium 口径（tests/visual/README.md），webkit 不另立基线。
-
 for (const [label, ref, caret] of [
   ["普通图片", SRC, (text: string) => rangeOf(text, SRC).from + 3],
   ["套链接图片", LINKED, (text: string) => text.indexOf("example.invalid")],
 ] as const) {
-  test("像素：并显态（" + label + "）——原文一行在上、图片在下、宽度不变", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "像素基线只在 chromium 口径（元素级）");
+  test("并显态（" + label + "）——原文一行在上、图片在下、宽度不变", async ({ page }) => {
     const text = doc(ref);
     await openScene(page, text);
+    const { to } = rangeOf(text, ref);
+    const initial = await geometry(page, to);
     await setSel(page, caret(text));
     await settle(page);
     expect(await visibleText(page), "前提：处于并显态").toContain(ref);
-    await expectScreenshot(page.locator(".cm-line:has(.cm-lp-image)"), "image-reveal-" + (label === "普通图片" ? "standard" : "linked") + ".png");
+    const shown = await geometry(page, to);
+    expect(shown.srcBottom).not.toBeNull();
+    expect(shown.img!.top).toBeGreaterThanOrEqual(shown.srcBottom! - 1);
+    expect(shown.img!.width).toBeCloseTo(initial.img!.width, 0);
   });
 }

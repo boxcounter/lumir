@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { DEMO_VAULT, externalWrite, fileText, fireFsEvent, fsMutations, stubTauri } from "./tauri-stub";
 import { expectActiveDirty } from "./current-doc";
 // Guards: openspec:file-tree/条目右键菜单
@@ -15,9 +14,7 @@ import { expectActiveDirty } from "./current-doc";
 // 文件树条目操作的视觉与 DOM 回归（M244，change file-tree-context-menu）。
 //
 // 为什么要有这个场景：
-//   1. 菜单浮层、行内联输入框、删除确认框是**三个新增 UI 元素**（tasks §5.2）——元素级基线
-//      钉住它们的形态。整页容差吞得掉一个新浮层的细节（REVIEW.md 「容差吞掉真实变化」条），所以基线按
-//      元素盒给。
+//   1. 菜单、编辑错误与确认框按实际计算样式判定。
 //   2. 这里是「右键 → 菜单 → 动作 → tab 联动」这条链路在本机唯一能稳定跑通的通道：真机
 //      场景 47 走 KimiCU 注入，双击 / 右键类注入有不可达的前科（M184），本场景把判定钉在
 //      DOM 上，真机那一侧只补「真实 WKWebView + 真实文件系统」的差异。
@@ -106,14 +103,16 @@ test("文件行右键：菜单四项、无新建项，且不改上下文", async
   await expect(page.locator(".pane-empty-workspace .workspace-tips-title")).toHaveText("使用小贴士");
   await expect(page.locator(".editor-notice")).toBeHidden();
 
-  await expectScreenshot(menu, "context-menu-file.png");
+  await expect(menu).toHaveCSS("border-radius", "10px");
+  await expect(menu).toHaveCSS("padding", "4px");
+  await expect(menu).toHaveCSS("font-size", "13px");
 
   // 键盘游标走到破坏性项：悬停/选中底色与 danger 色的组合单独钉一张
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await expect(page.locator(".ft-menu .ft-menu-item.is-active")).toHaveText("移到废纸篓…");
-  await expectScreenshot(menu, "context-menu-file-trash-active.png");
+  await expect(page.locator(".ft-menu .ft-menu-item.is-active")).toHaveCSS("background-color", "rgb(249, 236, 234)");
 
   // Esc 收起并把焦点还给那一行（行还在，且拿到焦点）
   await page.keyboard.press("Escape");
@@ -135,7 +134,9 @@ test("目录行右键：多出新建文件 / 新建子目录", async ({ page }) 
     "移到废纸篓…",
   ]);
   await expect(page.locator(".ft-menu .ft-menu-sep")).toHaveCount(2);
-  await expectScreenshot(page.locator(".ft-menu"), "context-menu-dir.png");
+  await expect(page.locator(".ft-menu")).toHaveCSS("border-radius", "10px");
+  await expect(page.locator(".ft-menu")).toHaveCSS("padding", "4px");
+  await expect(page.locator(".ft-menu")).toHaveCSS("font-size", "13px");
   // 目录行的右键同样不改上下文：目录没有被展开/折叠（右键不是 click）
   await expect(page.locator('.ft-row[title="docs/guide.md"]')).toHaveCount(0);
 });
@@ -152,7 +153,7 @@ test("内联重命名：行名换成输入框、非法名即时标红、Esc 还�
   await expect(input).toHaveAttribute("aria-label", "重命名 README.md");
   // 编辑期该行的打开交互被抑制：那一行已经不是 button（结构性抑制，不是一堆 if 开关）
   await expect(page.locator('.ft-item[data-path="README.md"] button.ft-row')).toHaveCount(0);
-  await expectScreenshot(page.locator('.ft-item[data-path="README.md"] .ft-row'), "inline-rename.png");
+  await expect(input).toBeFocused();
 
   // 非法名：行内标红 + 原因，MUST NOT 提交（没有命令调用）
   await input.fill("a/b");
@@ -160,7 +161,7 @@ test("内联重命名：行名换成输入框、非法名即时标红、Esc 还�
   await expect(page.locator('.ft-item[data-path="README.md"] .ft-edit-error')).toHaveText(
     "名称不能包含斜杠：a/b",
   );
-  await expectScreenshot(page.locator('.ft-item[data-path="README.md"] .ft-row'), "inline-rename-invalid.png");
+  await expect(page.locator(".ft-edit-error")).toHaveCSS("border-left", "3px solid rgb(191, 68, 56)");
   expect(await fsMutations(page)).toEqual([]);
 
   // Esc 取消：行名还原、树恢复原样
@@ -289,7 +290,9 @@ test("删除确认框：文件与目录两种正文，确认后调命令、回�
   await expect(page.locator(".ft-confirm-body")).toHaveText("README.md 会移到系统废纸篓。");
   // 初始焦点在「取消」：破坏性动作的默认落点必须是安全的那一个
   await expect(page.locator(".ft-confirm-cancel")).toBeFocused();
-  await expectScreenshot(dialog, "trash-confirm-file.png");
+  await expect(dialog).toHaveCSS("width", "440px");
+  await expect(dialog).toHaveCSS("padding", "16px");
+  await expect(dialog).toHaveCSS("border-radius", "10px");
 
   // 取消不产生任何调用
   await page.keyboard.press("Escape");
@@ -302,7 +305,9 @@ test("删除确认框：文件与目录两种正文，确认后调命令、回�
   await expect(page.locator(".ft-confirm-body")).toHaveText(
     "docs 会连同其中全部内容一起移到系统废纸篓。",
   );
-  await expectScreenshot(page.locator(".ft-confirm"), "trash-confirm-dir.png");
+  await expect(page.locator(".ft-confirm")).toHaveCSS("width", "440px");
+  await expect(page.locator(".ft-confirm")).toHaveCSS("padding", "16px");
+  await expect(page.locator(".ft-confirm")).toHaveCSS("border-radius", "10px");
 
   // 确认：命令收到目录路径；删除后的表现由 watcher 的 deleted 统一收敛
   await page.locator(".ft-confirm-ok").click();

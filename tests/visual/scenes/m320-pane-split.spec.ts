@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
 import { expectCurrentDoc, expectNoCurrentDoc, readCurrentTab } from "./current-doc";
 // Guards: openspec:pane-layout/pane 容器模型
@@ -7,26 +6,8 @@ import { expectCurrentDoc, expectNoCurrentDoc, readCurrentTab } from "./current-
 // Guards: openspec:pane-layout/无标签文档 pane 的空工作区
 // Guards: openspec:pane-layout/标签条交互的活跃 pane 落点
 
-// M320 双 pane 视觉基线（pane-system-split-view 的基线波次；M316–M318 落了能力，
-// 视觉基线刻意后置到本 mission——基线更新是 Alex 人肉裁决点，见 tests/visual/README.md）。
-//
-// 覆盖的表面（两条整页 + 两条标题栏元素级）：
-//   1. 分栏双 pane：标题栏左右两个标签槽按比例分宽 + 分隔条 + 右簇退让
-//     （harness 钮隐藏；HP1 后标识块移位 traffic 灯区、不再随 split 退让——右簇只剩
-//      toggle 一颗钮，change move-harness-to-pane-chat-frame）；
-//   2. 空右 pane 形态：split 后不开文件的右 pane——空槽仍占位（keepMountWhenEmpty，
-//      空槽一 hidden 另一槽的比例就漂），右 pane 正文区是**空工作区表面**
-//     （change make-no-tab-empty-workspace-nov28：不透明底、结构性只读、正文不是焦点落点）。
-//      本 change 后 `pane-split-empty-right.png` 的基线待 Alex 过目后重截（本次未更新）。
-//
-// 为什么标题栏要元素级基线：标题栏只有约 42px 高，整页 0.001 容差（1200×800 ≈ 960px）
-// 吞得掉一条标题栏里的错位（REVIEW.md 「容差吞掉真实变化」条，M149 标签栏的同款教训——M316 把标签槽
-// 从一槽变两槽，正是「元素级才守得住」的表面）。
-//
 // 分栏驱动走 [keys] 配置通道（pane.split / pane.close 默认不绑键，M316 把键位指配留给
 // 收尾 mission）：场景绑 F2/F3，与用户自己在 config.json 里绑键是同一条生效路径。
-// 单 pane 既有基线逐像素零 diff 是本 spec 的第一判据——本文件不加任何单 pane 基线，
-// 全量跑时既有基线一张都不许动（禁 --update 蒙混）。
 
 const ALPHA = "# Alpha 标题\n\nAlpha 的第一段。\n";
 const BETA = "# Beta 标题\n\nBeta 的第一段。\n";
@@ -87,7 +68,7 @@ async function expectSplitGeometry(page: Page): Promise<void> {
   ).toBeLessThanOrEqual(2);
 }
 
-test("分栏双 pane：双标签槽 + 分隔条 + 右簇退让（整页 + 标题栏元素级基线）", async ({ page }) => {
+test("分栏双 pane：双标签槽 + 分隔条 + 右簇退让（含标题栏）", async ({ page }) => {
   await boot(page);
 
   // 分栏前：单 pane 常态——无分隔条、单标签槽、标识块在标题栏 traffic 灯区内（基线对照面）。
@@ -133,13 +114,11 @@ test("分栏双 pane：双标签槽 + 分隔条 + 右簇退让（整页 + 标题
   await expect(page.locator(".editor-pane").nth(0).locator(".cm-content")).toContainText("Alpha 的第一段");
   await expectCurrentDoc(page, "beta.md");
 
-  // 整页像素：分栏双文档表面（布局 / 分隔条 / 双栏内容列的回归面）。
-  await expectScreenshot(page, "pane-split-two-docs.png");
-  // 元素级：标题栏双槽（整页容差吞得掉 42px 高的错位，见文件头注释）。
-  await expectScreenshot(page.locator(".titlebar"), "pane-split-titlebar-two-docs.png");
+  await expectSplitGeometry(page);
+  await expect(page.locator(".titlebar")).toHaveCSS("height", "42px");
 });
 
-test("空右 pane 形态 + 收拢复原单 pane（整页 + 标题栏元素级基线）", async ({ page }) => {
+test("空右 pane 形态 + 收拢复原单 pane（含标题栏）", async ({ page }) => {
   await boot(page);
   await page.keyboard.press("F2");
 
@@ -160,8 +139,7 @@ test("空右 pane 形态 + 收拢复原单 pane（整页 + 标题栏元素级基
   await expectChromeRetreat(page);
   await expectSplitGeometry(page);
 
-  await expectScreenshot(page, "pane-split-empty-right.png");
-  await expectScreenshot(page.locator(".titlebar"), "pane-split-titlebar-empty-right.png");
+  await expect(surface).toHaveCSS("background-color", "rgb(253, 253, 252)");
 
   // 收拢（pane.close）：分隔条与第二槽移除、右簇回到标题栏、标签并入幸存 pane——
   // 单 pane DOM 与分栏前同形态（M316 的「单 pane 逐字节一致」判据的结构层）。

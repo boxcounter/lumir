@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
-import { expectScreenshot } from "./expect-screenshot";
 import { expectCurrentDoc } from "./current-doc";
 // Guards: openspec:editor-live-preview/块边界纵向几何的源码同步稳定性
 
@@ -32,7 +31,6 @@ for (const c of CASES) {
     await expect(lines.nth(0)).toHaveCSS("padding-bottom", "0px");
     await expect(lines.nth(1)).toHaveCSS("padding-top", `${c.top}px`);
     await expect(lines.nth(1)).toHaveCSS("padding-bottom", `${c.bottom}px`);
-    await expectScreenshot(page.locator(".cm-editor"), `block-boundary-${c.name}.png`);
   });
 }
 

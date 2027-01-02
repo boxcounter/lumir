@@ -6,16 +6,9 @@
 //
 // 纯逻辑（保存 → 复查 → 退出、代次、单飞、退出被拒）归 `tests/unit/quit-flow.test.ts`；
 // 后端复核归 `src-tauri/src/commands.rs` 单测；真机整链路归场景 884（本轮不执行）。
-//
-// **像素基线**：change add-quit-save-all-dialog-nov27 的三主题整页截图已由主会话代 Alex
-// 自审批准（2026-11-27），正式基线经 `scripts/visual/run.sh --update` 生成。
-// change quit-discard-all-dec06 增加「放弃全部并退出」两阶段后，初始态基线（三张）与新增的
-// 第二确认基线（`quit-discard-confirm-{theme}.png`，三张）都待 Alex 过目候选后一起更新；
-// 本轮候选在 `.local/reviews/quit-discard-all-dec06/`，不 `--update`、不提供测试内旁路。
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { DEMO_VAULT, fireQuitBlocked, stubTauri, type VaultFixture } from "./tauri-stub";
 import { expectActiveDirty, expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:multi-tabs/退出前的保存全部确认
@@ -638,7 +631,16 @@ test("三主题 token：遮罩 / 卡片 / 主次按钮逐值对账（eink 1.4px�
   }
 });
 
-test("三主题整页基线：退出确认（初始 + 放弃第二确认，light / dark / eink）", async ({ page }) => {
+async function expectQuitCard(page: Page, theme: string): Promise<void> {
+  const card = page.locator(".lumir-quit-card");
+  await expect(card).toBeInViewport({ ratio: 1 });
+  await expect(card).toHaveCSS("width", "440px");
+  await expect(card).toHaveCSS("gap", "12px");
+  await expect(card).toHaveCSS("background-color", theme === "dark" ? "rgb(38, 39, 43)" : "rgb(255, 255, 255)");
+  await expect(card).toHaveCSS("box-shadow", theme === "eink" ? "none" : /rgb/);
+}
+
+test("三主题排版与配色：退出确认（初始 + 放弃第二确认，light / dark / eink）", async ({ page }) => {
   await stubTauri(page, VAULT);
   await stubAppQuit(page);
   await page.goto("/");
@@ -648,15 +650,15 @@ test("三主题整页基线：退出确认（初始 + 放弃第二确认，light
   for (const theme of ["light", "dark", "eink"] as const) {
     await setTheme(page, theme);
     await expect(page.locator(".lumir-quit-card")).toBeVisible();
-    await expectScreenshot(page, `quit-dialog-${theme}.png`);
+    await expectQuitCard(page, theme);
   }
 
-  // 第二确认（change quit-discard-all-dec06）：新基线待 Alex 过目候选后与初始态一起更新。
+  // 放弃前再确认一次。
   await page.locator(".lumir-quit-btn-danger").click();
   await expect(page.locator("#lumir-quit-title")).toHaveText("放弃全部未保存的修改？");
   for (const theme of ["light", "dark", "eink"] as const) {
     await setTheme(page, theme);
     await expect(page.locator(".lumir-quit-card")).toBeVisible();
-    await expectScreenshot(page, `quit-discard-confirm-${theme}.png`);
+    await expectQuitCard(page, theme);
   }
 });

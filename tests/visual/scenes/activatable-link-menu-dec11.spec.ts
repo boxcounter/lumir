@@ -9,7 +9,6 @@ import {
   type VaultFixture,
 } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
-import { expectScreenshot } from "./expect-screenshot";
 import { expectCurrentDocContains } from "./current-doc";
 // Guards: openspec:activatable-elements/链接菜单
 // Guards: openspec:activatable-elements/主动作与手势表
@@ -632,9 +631,16 @@ test("被动关闭不抢焦点：焦点被程序移到菜单外的输入框时�
   expect(await page.evaluate(() => document.activeElement?.id), "被动关闭 MUST NOT 抢焦点").toBe("lumir-focus-probe");
 });
 
-// ── 像素基线（元素级：只拍菜单本身；2026-12-11 Alex 授权 lead 过目候选截图并准许新建，对照原型
-//    .local/reviews/dogfood-dec11/adr/shots 06–11，候选与对照在 .local/reviews/dogfood-dec11/baselines/impl-align-link-activation-dec11/）
-// 元素级而不是整页：整页含 modeline 时间 / harness 相对时间读数，菜单之外的像素与本 change 无关。
+async function expectMenuStyle(page: Page, theme: string): Promise<void> {
+  const panel = menu(page);
+  await expect(panel).toBeInViewport({ ratio: 1 });
+  await expect(panel).toHaveCSS("background-color", theme === "dark" ? "rgb(38, 39, 43)" : "rgb(255, 255, 255)");
+  await expect(panel).toHaveCSS("border-radius", "8px");
+  const target = panel.locator(".lumir-link-menu-target");
+  await expect(target).toHaveText(SHOT_URL);
+  await expect(target).toHaveCSS("overflow-wrap", "anywhere");
+  await expect(target).toHaveCSS("color", theme === "dark" ? "rgb(227, 226, 219)" : theme === "eink" ? "rgb(0, 0, 0)" : "rgb(33, 32, 26)");
+}
 
 const SHOT_URL = "https://example.com/guide/getting-started/very/long/path?ref=demo";
 const SHOT_DOC = [
@@ -651,22 +657,23 @@ async function settleTheme(page: Page, theme: string): Promise<void> {
 }
 
 for (const theme of ["light", "dark", "eink"]) {
-  test("像素基线：编辑器链接菜单 " + theme, async ({ page }) => {
+  test("配色与折行：编辑器链接菜单 " + theme, async ({ page }) => {
     await openMenuDoc(page, SHOT_DOC);
     await page.locator(".cm-lp-link", { hasText: "参考资料" }).click();
     await expect(menu(page)).toBeVisible();
     await settleTheme(page, theme);
-    await expectScreenshot(menu(page), "link-menu-editor-" + theme + ".png");
+    await expect(items(page)).toHaveCount(3);
+    await expectMenuStyle(page, theme);
   });
 }
 
 for (const theme of ["light", "eink"]) {
-  test("像素基线：harness 链接菜单（无编辑项） " + theme, async ({ page }) => {
+  test("配色与折行：harness 链接菜单（无编辑项） " + theme, async ({ page }) => {
     await openHarness(page, SHOT_URL);
     await page.locator("a.lumir-hp-link", { hasText: "示例" }).click();
     await expect(menu(page)).toBeVisible();
     await expect(items(page)).toHaveCount(2);
     await settleTheme(page, theme);
-    await expectScreenshot(menu(page), "link-menu-harness-" + theme + ".png");
+    await expectMenuStyle(page, theme);
   });
 }

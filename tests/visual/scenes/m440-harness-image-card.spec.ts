@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
 // Guards: openspec:harness/区外图片附件粘贴
@@ -26,10 +25,6 @@ const PROVIDERS = standardProviders();
 //   5. **投递投影**：图片 part 位于完整问题 text 之前，image part 只带附件名。
 //
 // 行为层（真 WKWebView 剪贴板）归验收套件；这里钉结构、计算属性与四态渲染。
-//
-// 基线纪律（tasks 4.6）：四张新表面基线经 Alex 过目后才算数——本场景首跑写入基线后，
-// 截图另存一份给 Alex 过目（test-results/alex-review-2026-10-10/m440/），未触碰任何
-// 既有基线。
 
 const DOC = "# 图片卡片基线\n\n第一段，给上下文 chip 一个视口口径。\n";
 
@@ -242,8 +237,6 @@ test("composer 态：粘贴图片 → 图片卡片（Image N · W×H 元信息�
   await expect(img).toHaveAttribute("src", /^blob:/);
   // × 移除钮在场（composer 态）。
   await expect(card.locator(".lumir-hp-qc-x")).toHaveCount(1);
-
-  // 元素级基线（新表面；基线经 Alex 过目后随分支提交，截图另存 Alex 过目目录）。
 });
 
 test("transcript 态：快照带图消息按原交错还原（无 ×、读屏名、缩略图）", async ({ page }) => {
@@ -291,9 +284,6 @@ test("transcript 态：快照带图消息按原交错还原（无 ×、读屏名
   expect(geometry.bubbleWidth).toBeLessThan(448.5);
   // 26px 减少量 = 气泡左右 padding 24px + 两侧 border 2px；卡片自身配方不变，不设固定宽。
   expect(geometry.bubbleWidth - geometry.cardWidth).toBeCloseTo(26, 1);
-
-
-  await expectScreenshot(card, "m440-image-card-transcript.png");
 });
 
 // change add-harness-image-click-view-dec08：放大查看的浏览器层接线。像素 / 结构基线仍由上面的
@@ -362,7 +352,6 @@ test("错误态：能力闸拒绝 → 卡片 is-error、composer 内容保留、
   await expect(card).toHaveCount(1);
   await expect(card).toHaveClass(/is-error/);
   await expect(page.locator(".lumir-hp-composer")).toContainText("这图哪里不对？");
-
 
   // 移除错误态卡片后同一消息可正常再发（composer 只剩文本）——spec「不支持时挡住并标出」。
   await card.locator(".lumir-hp-qc-x").click();

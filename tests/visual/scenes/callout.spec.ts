@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { EditorState } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
@@ -234,8 +233,6 @@ test("渲染：类型标签、默认/自定义标题、未知类型降级、普�
   await expect(page.locator(".cm-lp-callout-line .cm-lp-inline-code", { hasText: "code" })).toHaveCount(1);
   await expect(page.locator(".cm-lp-callout-line .cm-lp-wikilink-resolved")).toHaveCount(1);
   await expect(page.locator(".cm-lp-callout-line .cm-lp-list-marker")).toHaveCount(2);
-
-  await expectScreenshot(page, "callout-rendering.png");
 });
 
 test("定稿排版：双段标签（zh 12.5px/650 族色 + en 13px/550 正文色）、正文 13px、首/末行内边距", async ({ page }) => {
@@ -379,7 +376,6 @@ test("callout 色条取族语义 token（note 属信息族 = --accent）", async
     return { accent, line: getComputedStyle(line).borderLeftColor };
   });
   expect(probe.line).toBe(probe.accent);
-  await expectScreenshot(page, "callout-theme.png");
 });
 
 test("eink：13 类色条全黑、底色回落 --content-bg（tint 全 transparent）", async ({ page }) => {

@@ -23,16 +23,10 @@ if (!webkitRealuaPresent) {
   );
 }
 
-// 容差集中在此处，全场景共享；单场景需要更严/更松时在断言上覆盖（见 README.md）。
-// - threshold：单个像素通道色差的容忍度（0-1），吸收抗锯齿/字体渲染的机器间抖动
-// - maxDiffPixelRatio：允许不同的像素占总像素的比例上限。0.001（2026-09-16 Alex 裁决收紧
-//   自 0.005：1200×800 下 4800px 容差曾让「删左栏 UI」级变化静默假绿，批次二实证）；
-//   残余渲染抖动由 threshold 吸收；删除 UI 元素后须核对相关基线是否随本次更新（用 git log
-//   看最后一次提交，别用 mtime——worktree 检出会重置它；卫生检查见 README.md）
-export const tolerance = {
-  threshold: 0.2,
-  maxDiffPixelRatio: 0.001,
-};
+// 1200×800，Chromium，threshold 0.1：隐藏标题栏最小的面板按钮图标（.lumir-hp-toggle svg），
+// katex 整页在 light / dark / eink 分别差 18 / 12 / 18 像素。预算 5px，低于最小值的一半，
+// 不随画布放大；旧 0.001 会放过 960px。--stale-check 仍按双零比对。
+export const tolerance = { threshold: 0.1, maxDiffPixels: 5 };
 
 // 像素断言开关：置位后跳过像素对比、只跑结构 / 计算属性断言。消费者是 scenes/expect-screenshot.ts。
 export const structuralOnly = process.env.LUMIR_VISUAL_STRUCTURAL === "1";
@@ -43,7 +37,7 @@ export const structuralOnly = process.env.LUMIR_VISUAL_STRUCTURAL === "1";
 // - serial：判据读像素或墙钟的 spec 文件，workers 1，在 parallel 段**跑完之后**单独执行——机器此时
 //   只剩一个浏览器，像素与墙钟判据所处的环境与改动前的整库串行相同（「截图场景串行执行，避免并发
 //   渲染引入抖动」的原约束照旧成立）。收录规则（只读源码，新增文件自动归类，不靠人维护名单）：
-//     1. spec 正文里有 `.screenshot(` 或 `toHaveScreenshot(`（自己解码截图像素的也算）；
+//     1. 整页基线集中在 theme-smoke.spec.ts；读取截图字节（如选区取色）也算像素判据；
 //     2. spec import 了 scenes 下正文含上述调用的辅助模块（expect-screenshot.ts、
 //        harness-action-targets-nov27.fixture.ts 等）；
 //     3. SERIAL_TIMING_SPECS：判据本身是墙钟 / 负载读数的文件。
@@ -55,7 +49,15 @@ const SERIAL_TIMING_SPECS = [
   "m115-table-flip-dblclick.spec.ts",
 ];
 const scenesDir = fileURLToPath(new URL("./scenes/", import.meta.url));
-const SCREENSHOT_CALL = /\.screenshot\(|toHaveScreenshot\(/;
+// 只排除独立语句写 path 留证的截图（含 if (...) await ...）。赋值、返回、解码、
+// 快照断言以及不认识的写法保守地保留在串行段。帧内容不是留证用例的判据。
+function readsPixels(text: string): boolean {
+  const withoutArtifacts = text.replace(
+    /^\s*(?:if \([^\n]*\) )?await \w+(?:\.locator\([^;\n]*?\)(?:\.first\(\))?)?\.screenshot\(\{\s*path(?:\s*:[^;]+?)?\s*\}\);\s*$/gm,
+    "",
+  );
+  return /\.screenshot\(|toHaveScreenshot\(/.test(withoutArtifacts);
+}
 const sceneFiles = readdirSync(scenesDir).filter((name) => name.endsWith(".ts"));
 const sceneText = new Map(sceneFiles.map((name) => [name, readFileSync(scenesDir + name, "utf8")]));
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -63,7 +65,7 @@ const importRe = (name: string) =>
   new RegExp(`from\\s+["']\\./${escapeRe(name.replace(/\.ts$/, ""))}(?:\\.ts)?["']`);
 // 辅助模块按 import 链递归收集：直接含截图调用的模块，加上 import 了这些模块的非 spec 模块，直到不动点。
 const helperNames = new Set(
-  sceneFiles.filter((name) => !name.endsWith(".spec.ts") && SCREENSHOT_CALL.test(sceneText.get(name) ?? "")),
+  sceneFiles.filter((name) => !name.endsWith(".spec.ts") && readsPixels(sceneText.get(name) ?? "")),
 );
 for (let grew = true; grew; ) {
   grew = false;
@@ -83,7 +85,7 @@ export const serialLaneSpecs: string[] = sceneFiles
     const text = sceneText.get(name) ?? "";
     return (
       SERIAL_TIMING_SPECS.includes(name) ||
-      SCREENSHOT_CALL.test(text) ||
+      readsPixels(text) ||
       screenshotHelpers.some((re) => re.test(text))
     );
   })
@@ -122,7 +124,7 @@ export default defineConfig({
   expect: {
     toHaveScreenshot: {
       threshold: tolerance.threshold,
-      maxDiffPixelRatio: tolerance.maxDiffPixelRatio,
+      maxDiffPixels: tolerance.maxDiffPixels,
       // 冻结 CSS 动画（CodeMirror 光标闪烁），保证逐帧确定性
       animations: "disabled",
     },

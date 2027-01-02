@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 // Guards: openspec:toc-outline/代码文件的符号大纲
 // Guards: openspec:toc-outline/当前位置指示与标题提取
@@ -185,7 +184,10 @@ test("惰性：打开与光标路径都不解析（指示段不显示），⌘�
   await expect(page.locator(".lumir-toc-hint")).toHaveText("↑↓ ⌃N⌃P 选择 · Enter 跳转 · Esc ⌃G 关闭");
   // 指示段跟着这次解析当场就位（不等节流窗口）：光标在 `greet` 里 ⇒ 立刻显示符号链
   await expect(indicator).toHaveText("Util › greet");
-  await expectScreenshot(page.locator(".lumir-toc"), "code-outline-popover.png");
+  const rows = page.locator(".lumir-toc-item");
+  expect(await rows.evaluateAll((els) => els.map((el) => getComputedStyle(el).paddingLeft)))
+    .toEqual(["8px", "8px", "26px", "26px", "8px"]);
+  await expect(page.locator(".lumir-toc-item.is-current")).toHaveCSS("font-weight", "550");
 
   // ④ 收起浮层：同一个光标位置、同一份文档，此刻指示段仍显示符号链——第 ② 步的隐藏因此确定是
   //    「没解析」，而不是「位置在条目前」或「读不到」（REVIEW.md 「读不到当成空」条）

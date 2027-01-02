@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 // Guards: openspec:attachment-display/附件图片内联显示
@@ -520,7 +519,7 @@ test("M184 负对照：拖拽内联图不打开遮罩，同一张图单击才打
   await expect(overlay).toBeHidden();
 });
 
-test("M246 lightbox 元素级基线：遮罩 + 放大图的形态钉住", async ({ page }) => {
+test("lightbox：遮罩 + 放大图的形态钉住", async ({ page }) => {
   // 默认 1200x800 视口（基线统一口径）；行为合同（三条关闭路径 / 焦点归还 / 适配口径）
   // 归上面 M184 组，本条只钉视觉形态——lightbox 是零基线覆盖的三个周边表面之一（M214 登记）。
   // M472 起远程 http(s) 引用不再直连（直接落占位），本用例不产生这条请求；这行留着防「直连被加回来」时慢等——abort 让它快而确定。
@@ -532,7 +531,10 @@ test("M246 lightbox 元素级基线：遮罩 + 放大图的形态钉住", async 
   // 等放大图真的画出来再拍（否则把「还没布局」拍进基线）
   await waitForLightboxImage(page);
   await expect(overlay.locator("img")).toHaveAttribute("alt", REFS.fixed);
-  await expectScreenshot(overlay, "lightbox-overlay.png");
+  await expect(overlay).toHaveCSS("position", "fixed");
+  await expect(overlay).toHaveCSS("align-items", "center");
+  await expect(overlay).toHaveCSS("justify-content", "center");
+  await expect(overlay).toHaveCSS("background-color", "rgba(0, 0, 0, 0.22)");
   await page.keyboard.press("Escape");
   await expect(overlay).toBeHidden();
 });

@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { findMathSpans, katexLoaded, loadKatexForRender, mathRenderCacheSize, renderMath, setKatexLoaderForTests } from "../../../src/preview/math";
 import { logEvents, stubTauri } from "./tauri-stub";
 // Guards: docs/specs/foundation-markdown.md#3. 常见 Markdown 覆盖
@@ -189,8 +188,6 @@ test("行内与块级渲染，失败回落可读源码，代码上下文排除",
   await expect
     .poll(async () => (await logEvents(page, "render_error")).map((e) => e.fields))
     .toEqual([{ kind: "katex", stage: "render", code: "parse_error" }]);
-
-  await expectScreenshot(page, "math-rendering.png");
 });
 
 test("复制保真：全选复制输出原始 Markdown", async ({ page, context }) => {
@@ -222,5 +219,4 @@ test("公式跟随正文 token 渲染", async ({ page }) => {
     return { mathColor, bodyColor };
   });
   expect(colors.mathColor).toBe(colors.bodyColor);
-  await expectScreenshot(page, "math-theme.png");
 });

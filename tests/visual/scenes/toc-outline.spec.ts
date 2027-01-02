@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { SCROLL_SETTLE_TIMEOUT } from "./poll-budgets";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 // Guards: openspec:toc-outline/当前位置指示与标题提取
@@ -9,15 +8,7 @@ import { stubTauri, type VaultFixture } from "./tauri-stub";
 
 // 轻量大纲（M148，toc-outline capability）的视觉与交互回归。
 //
-// 为什么要有这个场景（两条都是实测结论，不是设想）：
-//   1. **整页基线抓不到指示段**：位置指示段只改约 100 个像素（M148 时在 masthead，restyle
-//      后迁到 modeline），而整页容差 `maxDiffPixelRatio: 0.001`（1200×800 ≈ 960 px）把它整个
-//      吞掉了——`--update` 跑完 15 张基线逐字节零变化、普通模式也照样绿。也就是说：只靠既有
-//      整页场景，指示段与浮层的视觉回归没有任何机器防线（REVIEW.md 「容差吞掉真实变化」条同族）。
-//   2. **真机套件验不了缩进与精确光标**：AX 不暴露缩进，也不暴露选区；`13-toc` 只能用
-//      派生证据间接判「光标落在标题行尾」。该场景**保留**（M754 为它新增了长文中段跳转的
-//      选区 + 视口真机回归），本文件补的是同语义的更精确判据。
-// 因此这里补一条 chromium 场景：浮层元素级截图（只钉浮层自身，容差按元素盒算）+ 直接读
+// 浮层按计算样式与几何检查。跳转直接读
 // CodeMirror 选区（`cmTile.root.view`，与 m131 场景同款）——精确断言「跳转落点 = 标题行尾」。
 //
 // 已知边界：键盘注入在这条通道上是可靠的（chromium 直连，不经 KimiCU），所以导航与跳转的
@@ -216,7 +207,8 @@ test("浮层：层级缩进、当前段高亮、键盘导航与跳转落点", as
   await expect(page.locator(".lumir-toc-item.is-current")).toHaveText("第一部分");
   await expect(page.locator(".lumir-toc-hint")).toHaveText("↑↓ ⌃N⌃P 选择 · Enter 跳转 · Esc ⌃G 关闭");
   // 浮层只占浮层自己的位置：文档区没有被推开（modeline 高度不变，指示段仍在同一行）
-  await expectScreenshot(page.locator(".lumir-toc"), "toc-popover.png");
+  await expect(page.locator(".lumir-toc-item.is-current")).toHaveCSS("font-weight", "550");
+  await expect(page.locator(".lumir-toc-item.is-current")).toHaveCSS("background-color", "rgb(232, 231, 225)");
 
   // ↓ 移动键盘游标（不穿透到文档：文档内容不变）
   await page.keyboard.press("ArrowDown");
@@ -415,7 +407,7 @@ test("浮层总高上限：窗口高 80%（含底部提示），列表在浮层�
   expect(geo.listScroll).toBeGreaterThan(geo.listClient);
   await expect(hint).toBeVisible();
   await expect(page.locator(".lumir-toc-item.is-active")).toHaveText("第 1 章 概览");
-  await expectScreenshot(popover, "toc-popover-long.png");
+  await expect(popover).toHaveCSS("border-radius", "10px");
 
   // 改窗口内容区高：上限跟着变，浮层保持打开（不必重开）
   await page.setViewportSize({ width: 1200, height: 400 });

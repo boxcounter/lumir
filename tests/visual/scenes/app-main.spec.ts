@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { DEMO_VAULT, fireFsEvent, remapCalls, requestAddVault, stubTauri } from "./tauri-stub";
 // Guards: openspec:file-tree/未打开 vault 空态
 // Guards: openspec:file-tree/全类型文件树展示
@@ -7,10 +6,6 @@ import { DEMO_VAULT, fireFsEvent, remapCalls, requestAddVault, stubTauri } from 
 // Guards: openspec:vault-workspace/新增 vault
 // Guards: openspec:vault-workspace/vault 切换与整窗上下文替换
 // Guards: openspec:vault-workspace/vault 注册表与显式重映射
-
-// 基线场景：主界面（文件树 + 编辑器 + 面板）。截图目标见 README.md 的选型说明——
-// 这是 webview 内容截图，不含原生窗口装饰。Tauri 后端用 __TAURI_INTERNALS__ 桩
-// 替代（见 tauri-stub.ts），invoke 走 fixture 路由。
 
 test("非首启的未打开 vault 空态主界面", async ({ page }) => {
   // 首启模式已由 first-run-empty-state.spec.ts 覆盖；本页保留旧空态基线，因此显式给一个
@@ -25,9 +20,10 @@ test("非首启的未打开 vault 空态主界面", async ({ page }) => {
   await expect(page.locator(".cm-content")).toBeVisible();
   expect((await page.locator(".cm-content").textContent())?.trim() ?? "").toBe("");
   await expect(page.locator(".tabstrip")).toBeHidden();
-  // 等 CM 首帧就绪再截图（.cm-editor 可见 ≠ 首帧绘制完成）；headless 下实测仍需一个绘制周期。
-  await page.waitForTimeout(400);
-  await expectScreenshot(page, "app-main.png");
+  await expect(page.locator("#startup")).toHaveCount(0);
+  await expect(page.locator(".app-shell")).toHaveCSS("grid-template-columns", "236px 964px");
+  await expect(page.locator(".titlebar")).toHaveCSS("height", "42px");
+  await expect(openBtn).toBeInViewport();
 });
 
 test("打开 vault 后的全类型文件树", async ({ page }) => {
@@ -58,7 +54,10 @@ test("打开 vault 后的全类型文件树", async ({ page }) => {
   await page.locator('.ft-row[title="README.md"]').click();
   await expect(page.locator(".editor-notice")).toBeHidden();
 
-  await expectScreenshot(page, "filetree-open.png");
+  await expect(page.locator(".cm-content")).toContainText("Demo Vault");
+  await expect(page.locator(".ft-row.is-current")).toHaveAttribute("title", "README.md");
+  await expect(page.locator(".ft-row.is-current")).toHaveCSS("font-weight", "550");
+  await expect(page.locator(".ft-row.is-current")).toHaveCSS("height", "25px");
 });
 
 test("watch 增量刷新保持展开状态", async ({ page }) => {

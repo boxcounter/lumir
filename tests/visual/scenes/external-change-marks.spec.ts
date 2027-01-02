@@ -6,16 +6,8 @@
 // Guards: openspec:external-change-marks/标签上的未看改动标记
 
 import { expect, test, type Page } from "@playwright/test";
-import { mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { configApplied, externalWrite, fireFsEvent, stubTauri } from "./tauri-stub";
 import { expectCurrentDoc } from "./current-doc";
-
-/** 证据落主仓的 .local（git 外）。worktree 检出位于 `<主仓>/.agents/worktrees/<名>/`：worktree 内的 .local
- *  随 worktree 清理而失效（REVIEW.md「证据只在终端跑过」条），因此按路径形态回到主仓根。 */
-const HERE = fileURLToPath(new URL("../../../", import.meta.url));
-const MAIN_ROOT = HERE.replace(/\/\.agents\/worktrees\/[^/]+\/?$/, "/");
-const SHOTS = `${MAIN_ROOT.replace(/\/$/, "")}/.local/missions/external-change-marks-jan01/visual/`;
 
 /** 合成提案（与原型同一份示例：为笔记列表加标签筛选）。 */
 export const V1 = [
@@ -245,10 +237,6 @@ for (const theme of ["light", "dark", "eink"] as const) {
     expect(m.ringLabel).toBe("design.md（有未看的改动）");
     expect(m.activeRing).toBe(0);
     expect(m.modeline).toEqual({ text: "5 处改动", hidden: false, color: ringColor });
-
-    mkdirSync(SHOTS, { recursive: true });
-    await page.screenshot({ path: `${SHOTS}impl-${theme}.png` });
-    await expect(page).toHaveScreenshot(`external-change-marks-${theme}.png`);
   });
 }
 

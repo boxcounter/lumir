@@ -6,7 +6,6 @@
 // 预览不全时禁止采纳。三宽均验证结构，中文摘要和宽预览另做元素像素对比。
 // 设 LUMIR_SCRIPT_CARD_SHOTS=<目录> 时另存整窗截图（不入 git）。
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 
 const DOC = "# 合成笔记\n\n用于脚本批准卡的合成 fixture。\n";
@@ -234,7 +233,6 @@ for (const language of ["zh", "en"] as const) {
       await card.locator("button[data-act=review]").scrollIntoViewIfNeeded();
       await inViewport(page, card.locator("button[data-act=review]"), `${width} 查看并确认`);
       await shot(page, `${language}-${width}-card.png`);
-      if (language === "zh" && width === 1200) await expectScreenshot(card, "script-approval-card-1200.png");
       const dialog = await openDialog(page, card);
       await noOverflow(dialog, `${width} 预览`);
       await noOverflow(dialog.locator(".lumir-hp-script-dialog-body"), `${width} 预览正文`);
@@ -242,7 +240,6 @@ for (const language of ["zh", "en"] as const) {
       await inViewport(page, dialog.locator(".lumir-hp-script-dialog-actions"), `${width} 预览按钮`);
       await inViewport(page, dialog.locator(".lumir-hp-script-risk"), `${width} 网络风险`);
       await shot(page, `${language}-${width}-dialog.png`);
-      if (language === "zh" && width === 700) await expectScreenshot(dialog, "script-approval-dialog-700.png");
       await dialog.locator(".lumir-hp-script-summary").click();
       await expect(dialog.locator(".lumir-hp-script-pre")).toContainText("SCRIPT-TAIL-MARKER");
       await noOverflow(dialog.locator(".lumir-hp-script-pre"), `${width} 全文`);

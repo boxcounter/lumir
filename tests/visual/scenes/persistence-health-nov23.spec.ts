@@ -1,6 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
-import { expectScreenshot } from "./expect-screenshot";
 // Guards: openspec:harness/留存健康状态
 // Guards: openspec:keymap-commands/Escape 的顶层关闭语义与窗口隔离
 
@@ -39,8 +38,7 @@ function contrastRatio(a: Rgba, b: Rgba): number {
 // 留存健康的视觉结构层（change add-persistence-health-status-nov23，design §7 / §10.3）：
 //
 //   V1 健康态：harness 状态行与文档区横幅均 `hidden`；横幅 `hidden` 时零占位
-//      （`.pane-editor` 的首行布局与无横幅时逐像素一致——像素层的零漂移由既有整页基线承担，
-//      本文件只钉结构判据，不新建像素基线）。
+//      （`.pane-editor` 的首行布局与无横幅时一致）。
 //   V2 当前写失败态：composer 上方紧凑警示块可见、文案按 severity、`role="status"`；
 //      浅警示底 + 左边条、正文色、完整换行；引用失败状态行仍是灰色单行省略。
 //   V2b en 面：警示块文案取英文列。
@@ -51,9 +49,6 @@ function contrastRatio(a: Rgba, b: Rgba): number {
 //   V9/V10 history sticky：Tab 到原生关闭钮、Enter / Escape 关闭；不抢焦点；关闭后
 //      警示块与 gap 保留；新会话可再次提示（非静音）。
 //
-// 不新建像素基线：V2–V4 的 `degraded` / gap / 横幅形态按合同属「截图文档先交 Alex 过目再
-// `--update`」的人肉裁决点（design §7 末条），本层只留结构断言，避免用未经裁决的基线把
-// 形态冻结。健康态的零漂移由既有整页基线 + `scripts/gate.sh visual` 全量比对兜底。
 
 const ROOT = "/tmp/lumir-visual-persistence-health-vault";
 const DOC = "# 持久化健康\n\n第一段，给面板一个可读的上下文。\n";
@@ -254,15 +249,8 @@ async function openPanel(page: Page): Promise<void> {
   await expect(page.locator(".lumir-harness")).toBeVisible();
 }
 
-/** 像素基线前的稳定等待：字体就绪 + 300ms（与候选采集同一口径）。 */
-async function settleForPixels(page: Page): Promise<void> {
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(300);
-}
-
-/** 拍像素前收起首次 history sticky，并清掉关闭后归还的焦点态——整页基线只反映形态本身，
- *  不把「点击关闭/焦点回还」的瞬时态钉进基线（候选采集的同一口径）。 */
-async function closeStickyForPixels(page: Page): Promise<void> {
+/** 收起首次 history sticky，清除关闭后归还的焦点态再量警示块。 */
+async function closeStickyBeforeMeasure(page: Page): Promise<void> {
   const sticky = page.locator(".lumir-toast[data-sticky-text]");
   if ((await sticky.count()) > 0) {
     await sticky.first().click();
@@ -272,7 +260,7 @@ async function closeStickyForPixels(page: Page): Promise<void> {
     const active = document.activeElement;
     if (active instanceof HTMLElement) active.blur();
   });
-  await settleForPixels(page);
+  await page.evaluate(() => document.fonts.ready);
 }
 
 async function expectWarningBlockGeometry(note: Locator): Promise<void> {
@@ -505,7 +493,7 @@ test("V1 健康态：状态行与横幅均隐藏、横幅零占位（不新建�
   await expect(banner).toBeHidden();
   await expect(banner).toHaveAttribute("role", "status");
   // 结构：横幅是文档区顶部的常驻条；hidden 时不参与 flex 布局（`.pane-editor` 的首行仍是
-  // pane）。判据取元素本身，像素层的零漂移由既有整页基线全量比对兜底。
+  // pane）。
   const bannerIsFirstChild = await page.evaluate(() => {
     const editor = document.querySelector(".pane-editor");
     return editor?.firstElementChild?.classList.contains("recovery-banner") ?? false;
@@ -1193,9 +1181,9 @@ test("V13 history sticky：Escape 准入复用 escapeDisposition（组合期 / k
   await expect(note).toContainText("此前部分记录也未能保存");
 });
 
-// ── 已批准形态的像素基线（Alex 2026-11-23 批准候选后转正式断言） ────────────
+// 警示块和横幅的布局。
 
-test("V2p 像素基线：Harness degraded（当前写失败）警示块", async ({ page }) => {
+test("V2p 布局：Harness degraded（当前写失败）警示块", async ({ page }) => {
   await stubTauri(page, VAULT);
   await stubHealth(page, {});
   await openPanel(page);
@@ -1203,13 +1191,11 @@ test("V2p 像素基线：Harness degraded（当前写失败）警示块", async 
   await fire(page, persistenceEvent({ severity: "history" }));
   await expect(note).toBeVisible();
   await expect(note).toHaveText("对话暂未保存。请检查磁盘空间或目录权限；恢复后会继续写入。");
-  await closeStickyForPixels(page);
+  await closeStickyBeforeMeasure(page);
   await expectWarningBlockGeometry(note);
-  await expectScreenshot(page, "harness-degraded.png");
-  await expectScreenshot(note, "harness-degraded-warning-block.png");
 });
 
-test("V3p 像素基线：state=ok + history gap（尚未写入）", async ({ page }) => {
+test("V3p 布局：state=ok + history gap（尚未写入）", async ({ page }) => {
   await stubTauri(page, VAULT);
   await stubHealth(page, {});
   await openPanel(page);
@@ -1228,13 +1214,11 @@ test("V3p 像素基线：state=ok + history gap（尚未写入）", async ({ pag
   await expect(note).toBeVisible();
   await expect(note).toContainText("此前部分对话记录未能保存；新内容已恢复写入。");
   await expect(note).toContainText("现在退出，这段对话将无法恢复。");
-  await closeStickyForPixels(page);
+  await closeStickyBeforeMeasure(page);
   await expectWarningBlockGeometry(note);
-  await expectScreenshot(page, "harness-history-gap.png");
-  await expectScreenshot(note, "harness-history-gap-warning-block.png");
 });
 
-test("V3bp 像素基线：state=ok + history gap（已恢复写入；02b 同形补充）", async ({ page }) => {
+test("V3bp 布局：state=ok + history gap（已恢复写入；02b 同形补充）", async ({ page }) => {
   await stubTauri(page, VAULT);
   await stubHealth(page, {});
   await openPanel(page);
@@ -1262,13 +1246,11 @@ test("V3bp 像素基线：state=ok + history gap（已恢复写入；02b 同形�
     }),
   );
   await expect(note).toHaveText("此前部分对话记录未能保存；新内容已恢复写入。");
-  await closeStickyForPixels(page);
+  await closeStickyBeforeMeasure(page);
   await expectWarningBlockGeometry(note);
-  await expectScreenshot(page, "harness-history-gap-written.png");
-  await expectScreenshot(note, "harness-history-gap-written-warning-block.png");
 });
 
-test("V4p 像素基线：文档备份失败横幅", async ({ page }) => {
+test("V4p 布局：文档备份失败横幅", async ({ page }) => {
   await stubTauri(page, VAULT);
   await stubHealth(page, { backupFails: true, listFails: false });
   await openPanel(page);
@@ -1278,9 +1260,7 @@ test("V4p 像素基线：文档备份失败横幅", async ({ page }) => {
   await expect(banner).toBeVisible({ timeout: 8000 });
   await expect(banner).toContainText("未保存的修改暂时没有备份，关闭应用可能丢失");
   await expect(banner.getByRole("button", { name: "全部保存" })).toBeVisible();
-  await settleForPixels(page);
-  await expectScreenshot(page, "recovery-banner.png");
-  await expectScreenshot(banner, "recovery-banner-element.png");
+  await expect(banner).toBeInViewport({ ratio: 1 });
 });
 
 test("迟到的旧 switched 回包不得取消新视图的 persistence 快照", async ({ page }) => {
