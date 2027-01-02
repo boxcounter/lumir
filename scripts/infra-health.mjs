@@ -1,7 +1,8 @@
 // EXIT: 2027-02-02 | 等根因：起效记录不可见；删除判据：同等证据已由常用入口提供时删本汇总，试行期满复核。
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, lstatSync, existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, readdirSync, lstatSync } from "node:fs";
+import { join } from "node:path";
+import { localDirectory, localRoot, readLocal } from "./infra-health-log.mjs";
 import { pathToFileURL } from "node:url";
 import { reminders } from "./doc-budget-check.mjs";
 import { parseGate, acceptanceRows, summarize, comparison, mergedRed } from "./infra-health-history.mjs";
@@ -14,14 +15,41 @@ const help = [
   "仓库根执行 node scripts/infra-health.mjs [--last 20] [--days 90] [--since ISO日期]，只读，--since 指定耗时比较分界。",
   "git 提交尾注：Infra-Weekly: <结论>（每周产出）；Alex-Rejected: <关口>（驳回回退）；Alex-Reviewed: <关口>（送审）。",
   "历史可选 reason（同因标识）、cause=tool（工具归因）。缺证不推定同因、通过或零驳回。",
+  "周检还认主仓 .local/infra-health/YYYY-MM-DD.md 非空周报，按本机日期，未来日期不计。",
+  "验收只统计主仓默认目录 .local/acceptance/YYYY-MM-DD，不跟随 LUMIR_ACCEPTANCE_RESULTS 或符号链接。",
   "验收优先追加日志（旧行耗时为分段近似和），索引仅保留每目录末次；不可由此退役真机或单向门。",
 ].join("\n");
 
+function validDay(date) {
+  return /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date);
+}
+
+function entries(local, bucket) {
+  try {
+    const root = localDirectory(local, [bucket]);
+    return root ? readdirSync(root, { withFileTypes: true }) : [];
+  } catch { console.log(`INFO ${bucket} 目录异常，缺证`); return []; }
+}
+
+export function weeklyReports(local, now) {
+  const reports = [];
+  for (const file of entries(local, "infra-health")) {
+    if (!file.isFile() || !file.name.endsWith(".md")) continue;
+    const date = file.name.slice(0, -3);
+    if (!validDay(date)) continue;
+    const at = Date.parse(`${date}T00:00:00`);
+    if (at <= now && readLocal(local, ["infra-health"], file.name)?.trim()) {
+      reports.push({ at, weekly: `.local/infra-health/${file.name}` });
+    }
+  }
+  return reports;
+}
+
 export function governance(records, now, days) {
   const lines = [];
-  const weekly = records.find(r => r.weekly);
+  const weekly = records.filter(r => r.weekly?.trim() && r.at <= now).sort((a, b) => b.at - a.at)[0];
   const start = weekly?.at ?? Date.parse("2027-01-02T14:26:00+08:00");
-  if (now - start >= 14 * day) lines.push("红灯：连续两周未见 Infra-Weekly 产出记录");
+  if (now - start >= 14 * day) lines.push("红灯：连续两周未见周报或 Infra-Weekly 产出记录");
   lines.push(`上次结论：${weekly?.weekly || "缺证"}`);
   const recent = records.filter(r => now - r.at <= days * day);
   const gates = new Set(recent.flatMap(r => [r.review, r.reject]).filter(Boolean));
@@ -49,12 +77,13 @@ function localUsage(dir) {
 
 // 只做候选提示；带「看完后」等条件的桶不能凭 mtime 推断。lstat 不跟随符号链接。
 export function retention(local, now) {
-  const policy = read(join(local, "README.md"));
+  const policy = readLocal(local, [], "README.md");
+  if (!policy) return ["INFO 保留期缺证"];
   const lines = [];
   for (const [, bucket, days] of policy.matchAll(/^\| `([\w-]+\*?)\/?` \|.*\| (\d+) 天 \|$/gm)) {
     const pattern = bucket.endsWith("*");
     const root = pattern ? local : join(local, bucket);
-    if (!existsSync(root) || !lstatSync(root).isDirectory()) continue;
+    if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) continue;
     for (const child of dirs(root)) {
       if (pattern && !child.startsWith(bucket.slice(0, -1))) continue;
       const path = join(root, child);
@@ -65,30 +94,32 @@ export function retention(local, now) {
   return lines;
 }
 
-function scenarios(local) {
-  const base = join(local, "acceptance");
+export function scenarios(local) {
   const rows = [];
-  if (!existsSync(base)) return rows;
-  for (const name of dirs(base)) {
-    const log = join(base, name, "run.log"), index = join(base, name, "results.json");
+  for (const entry of entries(local, "acceptance")) {
+    if (!entry.isDirectory() || !validDay(entry.name)) continue;
+    const parts = ["acceptance", entry.name];
+    const index = readLocal(local, parts, "results.json");
     let results = [];
-    if (existsSync(index)) {
+    if (index !== null) {
       try {
-        results = JSON.parse(read(index));
+        results = JSON.parse(index);
         if (!Array.isArray(results)) throw new Error();
-      } catch { console.log(`INFO ${index} 无效`); results = []; }
+      } catch { console.log(`INFO ${entry.name} results.json 无效`); results = []; }
     }
-    rows.push(...acceptanceRows(existsSync(log) ? read(log) : "", results));
+    rows.push(...acceptanceRows(readLocal(local, parts, "run.log") ?? "", results));
   }
   return rows;
 }
 
 function report(names, rows, options, split) {
   const groups = new Map(names.map(name => [name, []]));
+  let unknown = 0;
   for (const row of rows) {
-    if (!groups.has(row.item)) groups.set(row.item, []);
+    if (!groups.has(row.item)) { unknown++; continue; }
     groups.get(row.item).push(row);
   }
+  if (unknown) console.log(`INFO ${unknown} 条记录不在当前清单，未纳入`);
   const missing = [];
   for (const [item, data] of groups) {
     if (!data.length) { missing.push(item); continue; }
@@ -117,10 +148,11 @@ function main(args) {
     const [ts, weekly, review, reject] = line.split("\t");
     return { at: Number(ts) * 1000, weekly, review, reject };
   });
+  const local = localRoot();
+  records.push(...weeklyReports(local, opts.now));
   for (const line of governance(records, opts.now, opts.days)) console.log(line);
-  const local = join(dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir")), ".local");
-  const history = join(local, "gate/history.jsonl");
-  const { rows, bad, retries } = parseGate(existsSync(history) ? read(history) : "", opts.now);
+  const history = readLocal(local, ["gate"], "history.jsonl");
+  const { rows, bad, retries } = parseGate(history ?? "", opts.now);
   console.log(`gate 最近 ${opts.last} 次实跑；比较分界 ${new Date(split).toISOString()}；坏行 ${bad}`);
   console.log("页面重跑记录（非自测）", retries.filter(r => !r.synthetic).length || "未见记录，不能证明未发生");
   const items = [...read("scripts/gate.sh").matchAll(/^\s*(?:if )?run_gate(?:_if_changed)? ([a-z][\w-]*) /gm)].map(m => m[1]);
@@ -130,10 +162,10 @@ function main(args) {
       const [ts, , ...parents] = line.split(" ");
       return parents.map(parent => ({ parent, at: Number(ts) * 1000 }));
     });
-  const red = mergedRed(rows, merges);
+  const red = mergedRed(rows.filter(row => items.includes(row.item) || row.item === "visual-regression"), merges);
   if (!red.length) console.log("带红合并：未见记录，仅比对分支尖端，非完整证明");
   for (const row of red) console.log("带红合并待核（仅同提交分支尖端）", row.item, row.commit);
-  console.log("真机验收（日志分段近似；索引仅保留末次，不作降频依据）");
+  console.log("真机验收（仅主仓默认 .local/acceptance/YYYY-MM-DD；日志分段近似；索引仅保留末次，不作降频依据）");
   const ids = readdirSync("scripts/acceptance/scenarios").filter(f => f.endsWith(".md")).map(f => f.slice(0, -3));
   report(ids, scenarios(local), { ...opts, incomplete: true });
   for (const line of reminders()) console.log("INFO", line);
