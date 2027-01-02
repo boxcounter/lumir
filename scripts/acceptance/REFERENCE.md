@@ -762,7 +762,7 @@ implemented / released / machine PASS / native PASS / archived 收口状态—�
 只在验收实例注入（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_SCROLL_PROBE=1`），端点
 `/__lumir-scroll-probe`；采集 root / `body` / `#app` / `.app-shell` / `.modeline` / pane 链 /
 `.cm-scroller` 的 `scrollTop` / `scrollHeight` / `clientHeight` / rect 与 `overflow` /
-`overscroll-behavior` 计算值。`driver/scroll-probe-driver.mjs` 另记录最近 40 条**白名单结构** wheel
+`overscroll-behavior` 计算值。`dev-probe/scroll-probe-driver.mjs` 另记录最近 40 条**白名单结构** wheel
 事件：target 与 `composedPath()` 上每一级只保留 tag / role / 白名单结构 class token / 滚动量 /
 overflow / overscroll / position；**不含 DOM id、文本、原始 SVG id 或任意 class**。`className` 只
 保留结构 class（如 `cm-scroller` / `lumir-qo-list` / `lumir-hp-transcript`），不是通用 class 快照。
@@ -837,7 +837,7 @@ node scripts/acceptance/probe-shell-rubber-band.mjs \
 ### 只读编辑器布局探针（dev-only）
 
 `layoutProbe` 只在含该动作的场景启动时由 `run.mjs` 设 `LUMIR_ACCEPTANCE_LAYOUT=1`；`quoteProbe` 同理设 `LUMIR_ACCEPTANCE_QUOTE_PROBE=1`，
-`scripts/acceptance/vite-probes.ts` 在 `LUMIR_ACCEPTANCE_PORT` 同时在场时注入 `driver/layout-probe-driver.mjs` 并把
+`scripts/acceptance/vite-probes.ts` 在 `LUMIR_ACCEPTANCE_PORT` 同时在场时注入 `dev-probe/layout-probe-driver.mjs` 并把
 `/__lumir-acceptance-layout/*` 挂到本机 dev server；生产构建不经过 `configureServer`，普通 1420 dev
 不带 env、端点不存在。驱动只读**当次 WKWebView** 的 CM 几何：`moveToLineBoundary(..., includeWrap)`
 取目标逻辑行的屏行行首序列，并用行元素高度 / 行高复核 `wrapped`；不 dispatch、不改选区、不改文档。
@@ -848,7 +848,7 @@ node scripts/acceptance/probe-shell-rubber-band.mjs \
 ### 编辑器文档见证探针（dev-only，只读）
 
 `editorWitness` 只在含该动作的场景启动时由 `run.mjs` 设 `LUMIR_ACCEPTANCE_EDITOR_WITNESS=1`，
-`scripts/acceptance/vite-probes.ts` 在 `LUMIR_ACCEPTANCE_PORT` 同时在场时注入 `driver/editor-witness-driver.mjs` 并把
+`scripts/acceptance/vite-probes.ts` 在 `LUMIR_ACCEPTANCE_PORT` 同时在场时注入 `dev-probe/editor-witness-driver.mjs` 并把
 `/__lumir-acceptance-editor-witness/*` 挂到本机 dev server；生产构建不经过 `configureServer`，
 `apply:"serve"` 保证 `dist/` 零驱动标识（与 layout / quote 探针同一注入纪律；机器反向断言见
 `lib/layout-probe.test.mjs` 的「生产反向断言」条）。驱动**严格只读** `EditorView.state.doc` 全文
@@ -885,7 +885,7 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
 
 `vaultOpenPath` 只在含该动作的场景启动时由 `run.mjs` 设 `LUMIR_ACCEPTANCE_VAULT_OPEN=1`，
 `scripts/acceptance/vite-probes.ts` 在 `LUMIR_ACCEPTANCE_PORT` 同时在场时注入 inline flag 与
-`scripts/acceptance/driver/vault-open-driver.mjs`，并把 `/__lumir-acceptance-vault-open/*` 挂到
+`scripts/acceptance/dev-probe/vault-open-driver.mjs`，并把 `/__lumir-acceptance-vault-open/*` 挂到
 本机 dev server。页面侧桥只在 `import.meta.env.DEV` **且** inline flag 同时成立时安装；普通
 1420 dev 不带 env、端点不存在，`pnpm build` 不经过 `configureServer`、`apply:"serve"` 保证
 `dist/` 零桥接标识。桥内部是 `switchToVault`（`loadUserVault → vaultOpenPath → applyVault`），

@@ -271,11 +271,7 @@ if (args.includes("--check")) {
     log(`筛选后选中 ${selected.length} 个场景：${selected.map((s) => s.id).join(", ") || "（无）"}\n`);
   }
   const problems = all.flatMap(checkScenario);
-  // 覆盖表（M690）：`scripts/acceptance/COVERAGE.md` 由场景 front-matter 生成，这里判它与场景
-  // 一致、以及 id / item / title 必填、id 唯一、item 在覆盖表内一项一行（场景间共用 item 合法）。
-  // 实现只有一份（coverage.mjs），docs-check.sh 调的是同一份——两处各写一遍必然漂移
-  // （REVIEW.md「同一语义两处真源」条）。tier 的闭集合 / 缺标 / 与 requires 的一致性（M749）同在
-  // 这份实现里判，故这里不另判一遍（同一件事两处判会给出两套报错格式）。
+  // 全量生成并回读覆盖表；筛选范围和本地快照都不能影响校验。
   const coverageProblems = await checkCoverage({ scenarios: all });
   const allProblems = [...problems, ...coverageProblems];
   for (const s of all) log(`CHECK ${allProblems.some((p) => p.startsWith(`${s.id}:`)) ? "FAIL" : "PASS"} ${s.id}`);

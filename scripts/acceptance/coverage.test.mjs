@@ -76,7 +76,7 @@ test("缺 id / item / title 各自判红（缺 id 认 front-matter 声明，不�
   assert.ok(problemsMatching(missingTitle.problems, /缺少 title/).length > 0);
 });
 
-test("title 含运行期绝对路径判红（覆盖表入 git，必须机器无关）", () => {
+test("title 含运行期绝对路径判红（必须机器无关）", () => {
   const title = `打开 ${path.join(repoRoot(), "scripts/acceptance/fixtures/note.md")}`;
   const { problems } = buildCoverage([scenario("a", 1, title)]);
   assert.ok(problemsMatching(problems, /title 含运行期绝对路径/).length > 0);
@@ -210,6 +210,7 @@ test("端到端：从磁盘场景生成、写到临时文件、再校验（新�
   // 新增场景但不重新生成：既报「漏场景」也报「文件不一致」。
   writeScenario(dir, { id: "c-note", item: 3, title: "丙" });
   const grown = await loadScenarios(dir);
+  assert.deepEqual(await checkCoverage({ scenarios: grown }), [], "内存校验不依赖磁盘快照");
   const stale = await checkCoverage({ scenarios: grown, coveragePath });
   assert.ok(problemsMatching(stale, /漏掉 1 个场景.*c-note/).length > 0);
   assert.ok(problemsMatching(stale, /与场景 front-matter 不一致/).length > 0);
@@ -227,6 +228,10 @@ test("表格 tier 列与场景逐个对齐；缺列 / 取值非法 / 与场景�
   assert.match(row, /\| `a-note`<br>`b-note` \| 甲<br>乙 \| core<br>full \|$/, "tier 顺序与 id 列逐个对齐");
   assert.match(markdown, /- 分档：core 1 \/ full 1 \/ bundle 0 \/ evidence 0/);
 
+  for (const changed of [row.replace("甲", "丙"), row.replace("core<br>full", "full<br>core"), row.replace("| 1 |", "| 2 |")]) {
+    const errors = checkCoverageText(scenarios, markdown.replace(row, changed));
+    assert.ok(problemsMatching(errors, /与源场景不一致/).length > 0);
+  }
   const noTierCol = markdown.replace(row, "| 1 | `a-note`<br>`b-note` | 甲<br>乙 |");
   assert.ok(problemsMatching(checkCoverageText(scenarios, noTierCol), /表格行缺 tier 列/).length > 0);
 

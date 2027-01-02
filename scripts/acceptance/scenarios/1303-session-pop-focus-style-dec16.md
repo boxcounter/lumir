@@ -126,7 +126,7 @@ change unify-selection-focus-style-dec16 的真机半边。缺陷现场是 WKWeb
 
 ## 断言口径
 
-- 计算样式由只读 dev-only 探针 `do=styleProbe` 读（`scripts/acceptance/driver/style-probe-driver.mjs`，
+- 计算样式由只读 dev-only 探针 `do=styleProbe` 读（`scripts/acceptance/dev-probe/style-probe-driver.mjs`，
   判据 `scripts/acceptance/lib/style-probe.mjs` 的 `judgeStyleProbe`，单测含反向必红）；期望值由页面内
   探针元素现场解析 token，不写死色值。
 - 鼠标收起走 `setSessPop(false)`（不程序化交还焦点）；WKWebView 点按钮不聚焦它，焦点可能落在 body——

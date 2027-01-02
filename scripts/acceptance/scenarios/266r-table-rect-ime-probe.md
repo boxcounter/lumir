@@ -1,6 +1,6 @@
 ---
 # 266r — cell 矩形选区上开始 IME 组合的探针（change propose-table-selection-shape-dec09 tasks 1.1，dev-only）。
-# 自动段：合成 IME 序列驱动（imeDrive 的 rect-* case，原型挂点与读数在 driver/ime-rect-probe.mjs），
+# 自动段：合成 IME 序列驱动（imeDrive 的 rect-* case，原型挂点与读数在 dev-probe/ime-rect-probe.mjs），
 # 真实 WKWebView、isTrusted:false 事件；判据只钉「读数已采到」，结论读报告字段（正文「读法」）。
 # 原生 TSM 是否跟随收拢后的位置组合不在自动段可达范围（README「native WKWebView IME 不可达」）：
 # 正文「人工段」用 rect-arm-* 装原型后由人用真实输入法操作，再 rect-read 读数。
@@ -122,7 +122,7 @@ steps:
 # 266r —— cell 矩形选区上开始 IME 组合（探针 1.1）
 
 只服务 change `propose-table-selection-shape-dec09` 的 tasks 1.1：在**没有产品实现**的前提下，用探针自带的原型
-（`scripts/acceptance/driver/ime-rect-probe.mjs`：fixture 形态的最小行切分、三条路径的挂点、事务层兜底、组合标志）
+（`scripts/acceptance/dev-probe/ime-rect-probe.mjs`：fixture 形态的最小行切分、三条路径的挂点、事务层兜底、组合标志）
 回答 design.md §12 的三条路径在真实 WKWebView 里的 JS 侧行为。产品实现按读数另写（tasks 2.x / 6.5），本场景不判产品。
 
 ## case 与报告字段

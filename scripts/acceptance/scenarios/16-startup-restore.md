@@ -40,7 +40,7 @@ steps:
 
 - **「恢复中」态本身不进本场景的断言**。恢复在典型 vault 上远比前端挂载快，那一态通常不可见；
   这里断言的是**它没有残留**（`ax: { not: "正在恢复上次打开的 vault" }`）——该串只可能由
-  `src/main.ts` 的 `RESTORING_NOTICE`（文案-Copy.md D95）产生，因此「不残留」是可判定的：若
+  `src/main.ts` 的 `RESTORING_NOTICE`（src/copy-data.ts D95）产生，因此「不残留」是可判定的：若
   恢复完成信号丢失或 `restore_pending` 未清，这一行会一直显示在空态里，断言即 FAIL。
 - **「打开 vault」入口的断言带 role 前缀**：空态说明行「打开一个目录作为 vault」也含「打开 vault」
   这四个字，裸子串在这个空态里恒真；`/AXButton[^\n]*打开 vault/` 要求它在**按钮节点行**上

@@ -95,8 +95,8 @@ test("生产反向断言：layout / editor-witness 探针只在 serve + env 双�
   assert.match(viteSrc, /acceptanceViteOverlay\(\)/, "vite.config.ts 必须调用 acceptanceViteOverlay()");
   const src = await readFile(new URL("../vite-probes.ts", import.meta.url), "utf8");
   const gates = [
-    { name: "Layout", env: "LAYOUT", fn: "LayoutProbe", plugin: "lumir-acceptance-layout", driver: "/scripts/acceptance/driver/layout-probe-driver.mjs" },
-    { name: "EditorWitness", env: "EDITOR_WITNESS", fn: "EditorWitnessProbe", plugin: "lumir-acceptance-editor-witness", driver: "/scripts/acceptance/driver/editor-witness-driver.mjs" },
+    { name: "Layout", env: "LAYOUT", fn: "LayoutProbe", plugin: "lumir-acceptance-layout", driver: "/scripts/acceptance/dev-probe/layout-probe-driver.mjs" },
+    { name: "EditorWitness", env: "EDITOR_WITNESS", fn: "EditorWitnessProbe", plugin: "lumir-acceptance-editor-witness", driver: "/scripts/acceptance/dev-probe/editor-witness-driver.mjs" },
   ];
   for (const { name, env, fn, plugin, driver } of gates) {
     // 门：acceptanceRun（= LUMIR_ACCEPTANCE_PORT 在场）与显式 env=1 双开，普通 1420 dev 不可见。

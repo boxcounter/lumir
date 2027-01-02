@@ -35,6 +35,7 @@ test("humanStepsFromTasks：原样列出 H 行与勾选状态", () => {
 test("render：全部已批且无未完成步骤 ⇒ 退出码 0", () => {
   const r = render({ port: fakePort({}), readings: [{ target: { path: "/a" }, status: "always", keyedBy: "path", key: "/a" }], steps: [] }, { root: "/r", home: "/h" });
   assert.equal(r.exitCode, EXIT_OK);
+  assert.match(r.text, /^  专注模式 \/ 免打扰：缺证/m);
   assert.match(r.text, /^PREFLIGHT RESULT 已批 1 · 仅某会话 0 · 未批 0 · 未知 0  退出码 0$/m);
 });
 
