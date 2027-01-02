@@ -286,7 +286,7 @@ worktree 的 dist）：用 `LUMIR_VISUAL_PORT=<端口>` 指定独立端口隔离
 ## 浏览器启动口径与 Chromium 隔离
 
 视觉门禁与临时探针只用合成 fixture，**不需要真实浏览器的登录态、Cookie 或 Keychain**。
-启动方式按优先级分两档；规则本体见 AGENTS.md 操作流程「Chromium 隔离」条。
+启动方式按优先级分两档（本节即 Chromium 隔离口径本体；安全底线摘要见 `AGENTS.md`）。
 
 ### 首选：Playwright 默认 launcher
 
@@ -402,7 +402,7 @@ macOS 上真正拦住 Safe Storage 弹窗的是 `--use-mock-keychain`（Apple-on
    `scenes/expect-screenshot.ts`）——**不要直接调 `expect(...).toHaveScreenshot(...)`**：
    直接调用会绕过本地结构模式的像素开关；CI 不跑 Playwright 场景。唯一的例外是
    `expectStartupScreenshot`（启动态在场时截图，只有 `m645-startup-surface` 用它）；
-3. **先判断更新权限，再重截**（[基线更新分两种](../../AGENTS.md#纪律长期有效的裁决级约束)）。有已裁决原型或可交互 demo 且实现与之一致，或能证明仅技术调整、画面不变（例如 PNG 编码变化但尺寸和解码像素逐一相同），由 agent 自行核对。缺少对照、仅低于容差（包括下文零容差检查忽略的抗锯齿差异）或出现原型外的视觉变化，不能按无差异处理；新视觉变化在更新前给 Alex 看截图。
+3. **先核对再重截，按批告知 Alex**（[ADR 0020](../../docs/adr/0020-infra-health-principles.md)）：大的 UX 改动在实现前出高保真可交互原型由 Alex 裁决；实现后的视觉基线变化由 agent 逐张核对（确认非意外回归、不含真实 vault 内容）后直接更新，并在本批汇报时附前后截图目录路径（`.local/reviews/<批>/`）按批告知 Alex，不再事前卡停等待审批；若 Alex 驳回则直接回退修复。
 4. 符合条件后跑 `scripts/visual/run.sh --update scenes/<该 spec>`（自带构建与端口防线），逐张确认只有预期变化再提交。报告附前后证据；不为无变化的文件制造重截。
 5. 新增低于整页容差预算（1200×800 × 0.001 ≈ 960 像素）的 UI 元素时，「在场」守卫必须落在结构断言
    （存在性 / 文案 / 可见性），不能只看整页像素。空 pane 引导水印只有 835 像素，低于这笔预算（历史提交 `fa5751ab`）。
@@ -568,7 +568,7 @@ git log -1 --format='%h %cs' -- tests/visual/baselines/<spec>-snapshots/<name>.p
 检出会把所有文件的 mtime 重置为检出时刻，时间戳判据形同虚设（评审 r1 实测 m734 的 11 张全是
 检出时间）。这张基线的最后一次提交没随本次前进就是漏网——它不会失败，只会继续拿旧画面比对。
 「断言容差过了」不等于核对完成；容差内的变化用 `--stale-check <spec...>` 逐张复核。规则本体见
-AGENTS.md 硬规则「视觉门禁卫生」，本节是它的可执行口径。
+本节是视觉门禁卫生的唯一口径本体。
 
 ## 容差调整
 
