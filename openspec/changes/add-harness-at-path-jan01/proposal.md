@@ -39,12 +39,24 @@ harness 输入区现在没有「提到一个 vault 路径」的快捷入口：�
 - 影响的代码：新模块 `src/path-mention.ts`；`src/harness-panel.ts` 接线；`src/tree.ts` 增只读目录清单查询；`src/main.ts` 注入候选来源；`src/popup-registry.ts` 登记；文案 D1580。
 - 关联约束：浮层统一导航合同（`keymap-commands`）；仓库信息卫生（测试 fixture 全部合成）。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」「失败与 finding 归类」「证据可复核性」。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：待合并 | 分支 `feat/harness-at-path-jan01` |
+| implemented | 是 | 合并提交 `79eecc3a`（分支 `feat/harness-at-path-jan01` @ `3fa71878`，第二批）；附带修复：场景 1360 定位 `fb071b13`（合并 `e37d27bd`）、D1580 读屏名随语言重取 `cfa65ab1`（随 `fix/harness-menu-relabel-jan01` 合并 `d5b0f293`） |
 | released | 否：本批不打包 | — |
-| machine PASS | 待填 | 见完工报告 |
-| native PASS | 否：真机跑批由编排方合并后统一做 | 场景 1360 |
-| archived | 否：待归档 | — |
+| machine PASS | 是（含一项环境类放行） | 合并树整档 `scripts/gate.sh visual`：集成树 `94af53f3`（含本 change 合入）上 `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/visual-r2.log`）；最终合并树 `5ac21f72` 上 `GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，退出码 1，唯一红项是 `tests/visual/scenes/lists.spec.ts`「100k密集项完整回调预算与最终标记」30.0s 超时（不属本 change 改动面），负载降到 1 分钟 < 4 后单跑 3 次全过，编排方按**环境 INVALID（负载敏感）**放行（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/integrate/SUMMARY.md`、`visual-r3.log`、`100k-reruns.log`）。该用例已按 Alex 2027-01-01 22:35「挪到性能档」另行处理。作者分支读数见 tasks 4.2（整档一次 18/19，红项 unit-tests 为 userEvent 归类漏登记，`7220f6c2` 补上；`3fa71878` 上 quick 17/17）。读屏名修复所在分支 tip `f87deacf` 上整档 `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-relabel-jan01/r3-07-gate-visual-lead.log`，日志头 `HEAD=f87deacf…`） |
+| native PASS | 是 | 场景 1360 在打包测试版 `com.lumir.app.acceptance` 上 PASS：测试版按 master `d5b0f293` 构建（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/test-build/Lumir.app.fingerprint.json` 的 `commit` 字段），`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-02-jan01/1360-harness-at-path-jan01/status.txt` = PASS（2027-01-02 本地 08:30），AX 转储含读屏名「选择要提及的路径」。此前两次首跑 FAIL：(1) 2027-01-01 21:41 在 `8d01e289` 构建上 FAIL，`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2027-01-01-jan01/1360-harness-at-path-jan01/steps.md` 记「路径候选出现（D1580 读屏名）」断言失败，归类**产品缺陷**：候选 listbox 的读屏名在构造期写一次、不随界面语言重取，由 `cfa65ab1` 修复并随 `d5b0f293` 合入；(2) 首跑（run.log `00:18` UTC = 本地 08:18）FAIL、复跑（`00:30` UTC = 本地 08:30）PASS，归类**环境 INVALID：前台被占**。依据（编排方会话里读到的首跑 steps.md 原文，首跑现场文件已被复跑覆盖）：1360 首跑 steps.md 第 5 行「前台焦点：未取得（当前前台 pid=71312（Screen Sharing））——AXRaise 已投递但前台未改变……System Events set frontmost 已投递但前台未改变」，之后四条 FAIL 都在键入链路上（候选没出、composer 值没变、找不到目标节点），第 83 行套件自标「前台焦点未取得（或被中途抢走）」；1380 首跑开头取得了前台（System Events），但第 11 行「输入外部文件的绝对路径」typeInNode 三次注入 0 次落地、目标内容前后逐字节一致，第 13 行套件同样自标「前台焦点未取得（或被中途抢走）」。旁证：同一时段编排方会话读到前台是 Screen Sharing（pid 71312，01-01 12:34 起常驻），宿主也报告有人或程序操作了窗口；08:21 前台是 PodComma，HID 空闲 90–134s。处置：编排方停手问 Alex 是否用机，Alex 08:30 回「好，你现在跑吧」；同一构建（测试版按 `d5b0f293` 构建，指纹未变）08:30 复跑，两项都 PASS，前台都取得。不计产品 FAIL |
+| archived | 是 | 见下「归档后」 |
+
+**归档前（五要件）**
+
+1. 方案已批准：Alex 2027-01-01 对齐会话裁决表 C 项，原话「开工，全部都可以安排了」（见上文节点 1；`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/brief.md`）；插入文本形态由编排方按现行路径链接口径补定（见节点 1 第二段）。截图 Alex 13:00「两组截图都可以」（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-at-path/README.md`「Alex 裁决」段）。未扩范围。
+2. 独立评审：r1（tip `7220f6c2`）changes-requested / hold（两条 P2）；r2（tip `4e8cdcff`）nits / merge，两条 P2 关闭；r3 增量复审 `4e8cdcff..3fa71878`，附带过目 `fb071b13` 与 `cfa65ab1`（两者都 clean），verdict **nits**、可以归档，**评审 tip `3fa71878`** = 合并的分支 tip（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/jan01-at-path/review-r1.md` / `review-r2.md` / `review-r3.md`）。r3 唯一 P3-1（树侧「空目录新建 / 删除递增版本」缺防回退单测）不挡归档，编排方另派人补。
+3. tasks：全部勾选。
+4. 门禁与真机：见上表。反向必红：读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/at-path-reverse-red.md`。**原始读数**：实现期三轮（`6e8d8f47`、`08e7110f` + `4e8cdcff`、`3fa71878`）由作者 2027-01-02 09:10 从当时会话照原文誊写；单测读数当时没落盘，只有会话原文，视觉读数有 4 份日志落盘（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/at-path-reverse-red/original-session/`），所以原始单测读数只算「作者誊写」，不算可复核证据。**重做读数**：2027-01-02 在 master `d5b0f293`（detached worktree，起跑前干净）上经 `scripts/visual/mutation-check.sh` 逐条重做 32 条，29 条判红（退出码 1），3 条没抓到（退出码 0），没有读数无效或变异未生效；批日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/at-path-reverse-red/batch.log`（首行 HEAD），逐条输出 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/at-path-reverse-red/run-<label>.txt`。**没抓到的三条照实写**：u19 / u20（增量新建 / 删除不推进树版本）即评审 r3 P3-1 的缺口，补测在**未合并**分支 `test/at-path-empty-dir-jan02` @ `f8f9f371`（该分支上两处变异各自判红，quick `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/at-path-emptydir-quick.log`），本次归档不含它；v05（点击候选时不先把游标挪到被点的行）是视觉场景只点第一行造成的断言覆盖缺口，未补测。u09 附带的一条 link-suggest 性能单测红判为负载抖动，不计入读数。远端 CI（2027-01-02 用 `gh run list --branch master` 现读）：`d5b0f293` 的 docs-check / visual / perf 均 `completed success`（[docs-check](https://github.com/boxcounter/lumir/actions/runs/53221732408)、[visual](https://github.com/boxcounter/lumir/actions/runs/53221732388)、[perf](https://github.com/boxcounter/lumir/actions/runs/53221732498)）；`0db3d881..d5b0f293` 未改 rust.yml 的触发路径，rust 不适用，最近一次 rust 为 `0db3d881` `success`。
+5. 规格对账：归档前（分支 `chore/archive-quote-jan02`）`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`docs/backlog.md` 归档跟踪队列恰一条本 change 条目。harness 只 ADDED「composer 的 @ 路径提及」；keymap-commands「浮层的统一导航合同」只有本 change 改，无有序链依赖。
+
+机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。
