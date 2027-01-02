@@ -15,8 +15,8 @@
 //     有带内容的出口，或至少一个 canonical 指针（docs/ openspec/ src/ src-tauri/ scripts/ tests/
 //     .github/ 下的仓内路径；demo/ 已于 2027-01-01 删除，不再是合法指针目录），或写带内容的 `复核：` 口径；canonical 指针不存在 ⇒ FAIL
 //     （死指针）。空标记（`→ ` / `下一动作：` / `复核：` 后面没有内容）不算合规形态。
-//   - decision（标题含 `待 Alex 裁决` / `#decide`）与 queue（标题含 `归档跟踪队列`）：不判出口。
-//     前者由 Alex 裁，后者由 scripts/openspec-archive-check.mjs 判条目在场。
+//   - decision（标题含 `待 Alex 裁决` / `#decide`）：不判出口。
+//     归档队列从活跃 change 目录生成，不在 backlog 中维护。
 //   - 未识别区块：只 WARN，不判红——新区块须显式归类，否则出口判据会静默漏掉一整块。
 //
 // 全区块适用：
@@ -33,6 +33,7 @@
 // 不判条目内容是否正确（那是 review 的事）。
 //
 // 测试：node --test scripts/backlog-check.test.mjs
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -66,7 +67,6 @@ const DATE_RE = /\b((?:19|20)\d{2})-(\d{2})-(\d{2})\b/;
 export function classifySection(title) {
   if (/待\s*Alex\s*裁决|#decide/.test(title)) return 'decision';
   if (/承接残项|记录在案|长期口径/.test(title)) return 'record';
-  if (/归档(跟踪)?队列/.test(title)) return 'queue';
   if (/待修|已立项|待真机验收/.test(title)) return 'work';
   return 'other';
 }
@@ -153,6 +153,18 @@ export function ageBucket(days) {
 
 // --- 判定 ---
 
+// 存量条目常无日期。仅用本行最后改动日估算（不是首次登记日），浅检出不推断。
+function lineDates(root, fileRel) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' });
+  try {
+    if (git('rev-parse', '--is-shallow-repository').trim() !== 'false') return [];
+    return [...git('blame', '-M', '--line-porcelain', '--', fileRel).matchAll(/^author-time (\d+)$/gm)]
+      .map(m => new Date(Number(m[1]) * 1000).toISOString().slice(0, 10));
+  } catch {
+    return []; // 非 git 夹具或文件尚未跟踪；报告未标日期，不猜。
+  }
+}
+
 // text 为 docs/backlog.md 全文；root 用于解析 canonical / .local 指针，findingsDir 单独可注入
 //（CI 与 worktree 没有 .tower/，目录缺失时只 INFO 跳过，不冒充死指针）。
 export function checkBacklog(text, options = {}) {
@@ -171,7 +183,7 @@ export function checkBacklog(text, options = {}) {
   const entries = sections.flatMap((s) => s.entries.map((e) => ({ ...e, kind: s.kind, section: s.title })));
   const add = (kind, line, message) => problems.push({ kind, line, message });
 
-  const sectionCounts = { decision: 0, work: 0, record: 0, queue: 0, other: 0 };
+  const sectionCounts = { decision: 0, work: 0, record: 0, other: 0 };
   const findingRefs = new Map(); // slug -> [行号]
   const ageBuckets = { '0-14': 0, '15-30': 0, '31-60': 0, '>60': 0 };
   let undated = 0;
@@ -185,7 +197,7 @@ export function checkBacklog(text, options = {}) {
 
   for (const section of sections) {
     if (section.kind === 'other') {
-      warnings.push({ kind: 'unknown-section', message: `未归类区块「${section.title}」——出口判据不覆盖它；请用已知区块标题（待修 / 已立项 / 待真机验收 / 记录在案 / 待 Alex 裁决 / 归档跟踪队列）` });
+      warnings.push({ kind: 'unknown-section', message: `未归类区块「${section.title}」——出口判据不覆盖它；请用已知区块标题（待修 / 已立项 / 待真机验收 / 记录在案 / 待 Alex 裁决）` });
     }
     for (const entry of section.entries) {
       const { line, text: body } = entry;
@@ -193,11 +205,13 @@ export function checkBacklog(text, options = {}) {
       if (kind in sectionCounts) sectionCounts[kind]++;
 
       // 年龄只统计进报告，永不判红。
-      const date = entryDate(body);
+      const explicit = entryDate(body);
+      const date = explicit ?? options.lineDates?.[line - 1];
       if (date) {
         const days = Math.max(0, Math.floor((now - dayNumber(date)) / 86400000));
         ageBuckets[ageBucket(days)]++;
         if (!oldest || days > oldest.days) oldest = { date, days };
+        if (days > 30) warnings.push({ kind: 'overdue', line, message: `${explicit ? '条目日期' : 'Git 最后改动日（估算）'} ${date}，已 ${days} 天；本月复核：处理、转长期决定或删除` });
       } else {
         undated++;
       }
@@ -376,6 +390,7 @@ function main(argv) {
   }
   const result = checkBacklog(fs.readFileSync(file, 'utf8'), {
     root,
+    lineDates: lineDates(root, fileRel),
     today,
     ...(findingsDir ? { findingsDir } : {}),
     ...(localRoot ? { localRoot } : {}),

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // scripts/openspec-archive-check.mjs — OpenSpec 归档对账：MODIFIED requirement 的静默丢段面
-// + 归档队列面（tasks 全勾的活跃 change 是否已进 docs/backlog.md 的归档跟踪队列）。
+// + 从活跃目录生成归档队列与节点记录，核对轻流程及短补丁。
 //
 // 背景（finding 20261018-worker-m566）：`openspec archive`（1.12.0，无 dry-run / diff，`archive --help`
 // 只有 --yes / --skip-specs / --no-validate / --json）对 MODIFIED requirement 的做法是**整块替换**——
@@ -37,25 +37,10 @@
 // 「删一段、同位置增一段无关内容」会被当作改写放行；这类改动在 PR diff 里是可见的，不属本脚本守的
 // 静默丢失面。
 //
-// 归档队列面（2026-10-24，M684）：规则出处是 docs/process/openspec-workflow.md「批次收尾 checklist
-// （归档跟踪）」的「每个 change 在实现 PR 合并时即落一条归档跟踪记录」。人读规则整批漏记过一次
-// （oct24 批 11 个 change 在 docs/backlog.md 里零条目，M682 补账；另有 6 个已完成 change 从未进过任何
-// 队列，M684 补登），故门禁模式同时判台账：
-//   - **完成判定**：tasks.md 的 checkbox 行（`- [x]` / `- [ ]`，`]` 之后是否紧跟正文不限——既有
-//     tasks 有 `- [ ]（归档时执行…）` 这种无空格写法）全部勾选且至少一项 ⇒ 完成。零任务项不判完成
-//     （避免空真放行；tasks.md 本身缺失才报红，制品完整性另有 validate 兜底）。
-//   - **条目判定**：docs/backlog.md 里一行列表项，加粗首段**恰好**是 `序 N · `<change-id>``（新批次可
-//     省略「序 N ·」，只写 `<change-id>`），即 `- **序 3 · `scrollbar-tiers-oct24`**（…）`。正文里的
-//     提及不算条目（如「外部前置」段落），否则判据退化成子串匹配（REVIEW.md「断言等价于子串，没有
-//     区分度」条）。同一 change 两条即判重复。
-//   - **活跃面按位置判**：只有 openspec/changes/ 的直接子目录是活跃 change；撤回件在
-//     changes/archive/<日期>-withdrawn-<id>/ 之下，天然不在扫描面。不按名字里的 `withdrawn` / `archive`
-//     字样过滤——活跃 id 恰好含这些字样时仍是活跃 change。
-//   - 本判据只判台账在场：不判节点 2 是否通过、不判归档顺序、不执行 archive。
 //
 // 依赖：node 内置模块 + git，不引入第三方包（CI 的 docs-check.yml 直接 `bash scripts/docs-check.sh`，
 // ubuntu runner 自带 node；同目录 openspec-links.sh 是纯 bash 的同类判据）。
-// 判据的区分度测试（真丢段 / 整段改写 / 声明认领 / 场景整块丢失 / 队列缺失与重复 / 撤回件与提及不误报）：
+// 定向验证：
 //   node --test scripts/openspec-archive-check.test.mjs
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -349,8 +334,6 @@ function unlandedDeltaParagraphs(deltaText, afterText) {
 // checkbox 行；`]` 后是否紧跟正文不限（既有 tasks 有 `- [ ]（归档时执行…）` 的写法，REVIEW.md
 // 「断言等价于子串」条的近邻陷阱：要求 `]` 后有空格会把这类未勾项漏数成 0，进而把未完成判成完成）。
 const TASK_ITEM = /^\s*[-*]\s+\[([^\]]*)\]/;
-// 队列条目：列表项 + 加粗首段恰好是 `序 N · `<id>`` 或 `<id>`。正文提及不在判据内。
-const QUEUE_ENTRY = /^\s*[-*]\s+\*\*(?:序\s*\d+\s*·\s*)?`([^`]+)`\*\*/;
 
 export function taskProgress(text) {
   let total = 0;
@@ -362,40 +345,6 @@ export function taskProgress(text) {
     if (/^[xX]$/.test(m[1].trim())) done++;
   }
   return { total, done, open: total - done, complete: total > 0 && total === done };
-}
-
-// change-id → 出现的行号（1 基）。行号供「重复条目」报错直接定位。
-export function archiveQueueEntries(text) {
-  const entries = new Map();
-  text.split('\n').forEach((line, idx) => {
-    const m = QUEUE_ENTRY.exec(line);
-    if (!m) return;
-    const lines = entries.get(m[1]) ?? [];
-    lines.push(idx + 1);
-    entries.set(m[1], lines);
-  });
-  return entries;
-}
-
-// changes: [{ id, tasks }]，tasks 为 tasks.md 全文，读不到时传 null。
-// 已完成（tasks 全勾）的活跃 change 必须有且仅有一条队列条目。
-export function queueProblems(changes, backlogText) {
-  const entries = archiveQueueEntries(backlogText);
-  const problems = [];
-  let checked = 0;
-  for (const { id, tasks } of changes) {
-    if (typeof tasks !== 'string') {
-      problems.push({ kind: 'tasks-missing', id });
-      continue;
-    }
-    const progress = taskProgress(tasks);
-    if (!progress.complete) continue;
-    checked++;
-    const lines = entries.get(id) ?? [];
-    if (lines.length === 0) problems.push({ kind: 'missing-entry', id, progress });
-    else if (lines.length > 1) problems.push({ kind: 'duplicate-entry', id, lines, progress });
-  }
-  return { problems, checked };
 }
 
 // --- 文件与 git ---
@@ -413,18 +362,79 @@ export function listActiveChanges(changesRoot) {
     .sort();
 }
 
-function listDeltaFiles(changesRoot) {
-  const files = [];
-  if (!fs.existsSync(changesRoot)) return files;
-  for (const id of listActiveChanges(changesRoot)) {
-    const specsDir = path.join(changesRoot, id, 'specs');
-    if (!fs.existsSync(specsDir)) continue;
-    for (const cap of fs.readdirSync(specsDir).sort()) {
-      const delta = path.join(specsDir, cap, 'spec.md');
-      if (fs.existsSync(delta)) files.push({ id, cap, delta });
-    }
+// 短补丁以原文作锚点。所有偏移都在同一份基线上计算，拒绝猜测或级联替换。
+export function expandPatch(living, edits) {
+  if (!Array.isArray(edits) || !edits.length) throw new Error('空补丁');
+  const blocks = parseSpec(living);
+  const grouped = new Map();
+  for (const edit of edits) {
+    const { requirement, before, after } = edit;
+    if (typeof before !== 'string' || !before.trim() || typeof after !== 'string' || before === after ||
+        /^#{2,3}\s/m.test(after)) throw new Error(`无效补丁或跨需求标题：${requirement}`);
+    const matches = blocks.filter(b => b.name === requirement);
+    if (matches.length !== 1) throw new Error(`需求缺失或重名：${requirement}`);
+    const body = matches[0].lines.slice(1).join('\n');
+    const start = body.indexOf(before);
+    if (start < 0 || start !== body.lastIndexOf(before)) throw new Error(`原文缺失或不唯一：${requirement}`);
+    if (!grouped.has(requirement)) grouped.set(requirement, { body, spans: [] });
+    grouped.get(requirement).spans.push({ start, end: start + before.length, after });
   }
-  return files;
+  const result = ['## MODIFIED Requirements'];
+  for (const [name, { body, spans }] of grouped) {
+    let text = body;
+    let limit = body.length;
+    for (const { start, end, after } of spans.sort((a, b) => b.start - a.start)) {
+      if (end > limit) throw new Error(`补丁重叠：${name}`);
+      text = text.slice(0, start) + after + text.slice(end);
+      limit = start;
+    }
+    if (/^#{2,3}\s/m.test(text)) throw new Error(`补丁越界：${name}`);
+    result.push(`### Requirement: ${name}\n${text.trimEnd()}`);
+  }
+  return result.join('\n\n') + '\n';
+}
+
+const generated = '<!-- generated from patch.json -->\n';
+const optional = file => fs.existsSync(file) ? readFile(file) : '';
+const added = /^\s*##\s+ADDED\s+Requirements\b/im;
+
+
+// 先生成全部候选再写；审计和归档只读核对，基线漂移须重新展开并评审。
+export function prepareChange(root, id, expand = false) {
+  if (!id || path.basename(id) !== id || ['.', '..', 'archive'].includes(id)) throw new Error('非法 change id');
+  const dir = path.join(root, 'openspec/changes', id);
+  const proposal = readFile(path.join(dir, 'proposal.md'));
+  const light = /^Flow:\s*light\s*$/im.test(proposal);
+  const skip = /^skip_specs:[ \t]*true[ \t]*(?:#.*)?$/m.test(optional(path.join(dir, '.openspec.yaml')));
+  if ((light || skip) && added.test(proposal)) throw new Error('轻流程或免增量 proposal 不得有 ADDED Requirements');
+  const specs = path.join(dir, 'specs');
+  const files = fs.existsSync(specs) ? fs.readdirSync(specs, { recursive: true }).filter(f => !fs.statSync(path.join(specs, f)).isDirectory()) : [];
+  if (skip && files.length) throw new Error('skip_specs: true 不得携带增量');
+  if (light && fs.existsSync(path.join(dir, 'design.md'))) throw new Error('轻流程不写 design.md');
+  const deltas = [];
+  for (const cap of new Set(files.filter(f => ['spec.md', 'patch.json'].includes(path.basename(f))).map(f => path.dirname(f)))) {
+    if (cap === '.') throw new Error('增量缺少 capability');
+    const delta = path.join(specs, cap, 'spec.md');
+    const patch = path.join(specs, cap, 'patch.json');
+    const living = optional(path.join(root, 'openspec/specs', cap, 'spec.md'));
+    const original = optional(delta);
+    let text = original;
+    if (fs.existsSync(patch)) {
+      if (fs.existsSync(delta) && !original.startsWith(generated)) throw new Error(`${cap}: 不覆盖手写 spec.md`);
+      text = generated + expandPatch(living, JSON.parse(readFile(patch)));
+      if (!expand && text !== original) throw new Error(`${cap}: 请先执行 node scripts/openspec-archive.mjs --expand ${id} 并复核`);
+    } else if (original.startsWith(generated)) throw new Error(`${cap}: 缺 patch.json`);
+    if (light && added.test(text)) throw new Error(`${cap}: 轻流程不得有 ADDED Requirements`);
+    const result = checkDelta(text, living);
+    if (result.problems.length) {
+      reportProblems(result.problems, path.relative(root, delta));
+      throw new Error(`${cap}: 增量对账失败`);
+    }
+    deltas.push({ delta, text, original, result });
+  }
+  if (!skip && !deltas.length) throw new Error('没有增量须声明 skip_specs: true');
+  if (expand) for (const d of deltas) if (d.text !== d.original) fs.writeFileSync(d.delta, d.text);
+  return { skip, light, deltas };
 }
 
 function shortPreview(text, limit = 80) {
@@ -445,69 +455,36 @@ function reportProblems(problems, deltaPath) {
   }
 }
 
-function reportQueueProblems(problems, backlogRel) {
-  for (const p of problems) {
-    if (p.kind === 'missing-entry') {
-      console.log(`::error file=${backlogRel}::活跃 change「${p.id}」tasks 已全部完成（${p.progress.total}/${p.progress.total}），但没有任何归档跟踪条目——按 docs/process/openspec-workflow.md「批次收尾 checklist（归档跟踪）」补一条：`);
-      console.log(`    - **序 N · \`${p.id}\`**（M…，${p.progress.total}/${p.progress.total}）：<节点 2 状态 / 归档顺序 / 阻塞>`);
-    } else if (p.kind === 'duplicate-entry') {
-      console.log(`::error file=${backlogRel}::活跃 change「${p.id}」有 ${p.lines.length} 条归档跟踪条目（第 ${p.lines.join('、')} 行）——有且仅有一条，删到只剩一条`);
-    } else {
-      console.log(`::error file=openspec/changes/${p.id}/tasks.md::tasks.md 读不到，无法判定归档队列义务（该制品由 validate / docs-check.yml 的 openspec job 兜底）`);
-    }
-  }
-}
-
-// 归档队列面：已完成（tasks 全勾）的活跃 change 必须在 docs/backlog.md 有且仅有一条队列条目。
-function checkArchiveQueue(changesRoot, backlogPath, targetChange) {
-  if (!fs.existsSync(backlogPath)) {
-    console.log(`::error file=${path.relative(ROOT, backlogPath)}::找不到 docs/backlog.md，归档队列无法对账`);
-    return { problems: 1, checked: 0 };
-  }
-  const ids = listActiveChanges(changesRoot).filter((id) => !targetChange || id === targetChange);
-  const changes = ids.map((id) => {
-    const tasksPath = path.join(changesRoot, id, 'tasks.md');
-    return { id, tasks: fs.existsSync(tasksPath) ? readFile(tasksPath) : null };
-  });
-  const result = queueProblems(changes, readFile(backlogPath));
-  reportQueueProblems(result.problems, path.relative(ROOT, backlogPath));
-  return { problems: result.problems.length, checked: result.checked };
+// 五态和五要件共用同一份读数。无外部证据的项不可由任务勾选或审计成功推断。
+export function nodeRecord(tasks, commit, ok) {
+  const { done, total, complete } = taskProgress(tasks);
+  return [
+    `五态：implemented 待核实现提交；released 待核版本；machine PASS 待核 GATE RESULT 与退出码；native PASS 待核场景证据或豁免；archived ${commit ? commit + (ok ? ' PASS' : ' FAIL') : '否'}`,
+    `五要件：授权/合同 待核；独立 clean/merge 与 tip 待核；tasks ${done}/${total} ${complete ? '完成' : '待核未勾项理由'}；门禁/真机 待核；规格对账 ${ok ? 'PASS' : 'FAIL'}（strict 与实现一致性另核）`,
+  ].join('\n');
 }
 
 function gateMode(targetChange) {
   const changesRoot = path.join(ROOT, 'openspec/changes');
-  let files = listDeltaFiles(changesRoot);
-  if (targetChange) files = files.filter((f) => f.id === targetChange);
-  if (targetChange && files.length === 0) {
-    console.log(`::error::找不到活跃 change '${targetChange}' 的 spec delta（openspec/changes/${targetChange}/specs/*/spec.md）`);
-    return 1;
-  }
-  let problems = 0;
-  let checked = 0;
-  let compared = 0;
-  let scanned = 0;
-  for (const f of files) {
-    const livingPath = path.join(ROOT, 'openspec/specs', f.cap, 'spec.md');
-    if (!fs.existsSync(livingPath)) continue;
-    const result = checkDelta(readFile(f.delta), readFile(livingPath));
-    scanned++;
-    checked += result.checked;
-    compared += result.compared;
-    if (result.problems.length) {
-      problems += result.problems.length;
-      reportProblems(result.problems, path.relative(ROOT, f.delta));
+  const ids = listActiveChanges(changesRoot);
+  if (targetChange && !ids.includes(targetChange)) throw new Error(`找不到活跃 change：${targetChange}`);
+  let failures = 0;
+  const queue = [];
+  for (const id of targetChange ? [targetChange] : ids) {
+    try {
+      const tasks = readFile(path.join(changesRoot, id, 'tasks.md'));
+      if (taskProgress(tasks).complete) queue.push(id);
+      const { deltas, light } = prepareChange(ROOT, id);
+      console.log(`${id}：${light ? '轻流程' : '全流程'}，${deltas.length} 份增量`);
+      if (targetChange) console.log(nodeRecord(tasks, null, true));
+    } catch (err) {
+      console.log(`::error::${id}: ${err.message}`);
+      failures++;
     }
   }
-  const deltaProblems = problems;
-  const queue = checkArchiveQueue(changesRoot, path.join(ROOT, 'docs/backlog.md'), targetChange);
-  problems += queue.problems;
-  const scope = targetChange ? `（--change ${targetChange}）` : '';
-  if (problems) {
-    console.log(`openspec-archive-check: FAIL（${problems} 处：静默丢段面 ${deltaProblems} / 归档队列面 ${queue.problems}；扫过 ${scanned} 份 delta，${checked} 条 MODIFIED，对比 ${compared} 段；已完成 change ${queue.checked} 项${scope}）`);
-    return 1;
-  }
-  console.log(`openspec-archive-check: PASS（扫过 ${scanned} 份 delta，${checked} 条 MODIFIED，对比 ${compared} 段，无静默丢段；归档队列 ${queue.checked} 项已完成 change 均有唯一条目${scope}）`);
-  return 0;
+  console.log(`归档队列（tasks 全勾）：${queue.join('、') || '空'}`);
+  console.log(`openspec-archive-check: ${failures ? 'FAIL' : 'PASS'}（${failures} 个异常 change）`);
+  return failures ? 1 : 0;
 }
 
 function git(args) {
@@ -548,9 +525,12 @@ function archivedMode(arg, showRewrites) {
     console.log(`::error::无法在 git 历史里定位 ${dirRel} 的归档提交（proposal.md 的首次加入提交）`);
     return 1;
   }
-  const specsDir = path.join(dir, 'specs');
-  if (!fs.existsSync(specsDir)) {
+  // 以归档提交为准，不能因当前工作树删除 delta 就误报无需对账。
+  const files = git(['ls-tree', '-r', '--name-only', '-z', commit, '--', `${dirRel}/specs/`]).split('\0');
+  const deltas = files.filter(file => file.endsWith('/spec.md'));
+  if (!deltas.length) {
     console.log(`openspec-archive-check: PASS（${dirRel} 没有 specs/ 增量，无需对账）`);
+    console.log(nodeRecord(optional(path.join(dir, 'tasks.md')), commit, true));
     return 0;
   }
   let failures = 0;
@@ -558,17 +538,12 @@ function archivedMode(arg, showRewrites) {
   let declared = 0;
   let compared = 0;
   let checked = 0;
-  for (const cap of fs.readdirSync(specsDir).sort()) {
-    const deltaPath = path.join(specsDir, cap, 'spec.md');
-    if (!fs.existsSync(deltaPath)) continue;
+  for (const file of deltas) {
+    const cap = path.dirname(path.relative(`${dirRel}/specs`, file));
+    const deltaPath = path.join(ROOT, file);
     const livingRel = `openspec/specs/${cap}/spec.md`;
-    let before;
-    try {
-      before = git(['show', `${commit}^:${livingRel}`]);
-    } catch {
-      console.log(`  INFO ${cap}：归档提交前没有 living spec（新建 capability），无基线可对账`);
-      continue;
-    }
+    const existed = git(['ls-tree', `${commit}^`, '--', livingRel]);
+    const before = existed ? git(['show', `${commit}^:${livingRel}`]) : '';
     let after;
     try {
       after = git(['show', `${commit}:${livingRel}`]);
@@ -577,7 +552,7 @@ function archivedMode(arg, showRewrites) {
       failures++;
       continue;
     }
-    const deltaText = readFile(deltaPath);
+    const deltaText = git(['show', `${commit}:${file}`]);
     const result = checkDelta(deltaText, before);
     checked += result.checked;
     compared += result.compared;
@@ -625,6 +600,7 @@ function archivedMode(arg, showRewrites) {
       }
     }
   }
+  console.log(nodeRecord(optional(path.join(dir, 'tasks.md')), commit, failures === 0));
   if (failures) {
     console.log(`openspec-archive-check: FAIL（${failures} 处 / ${dirRel}，${checked} 条 MODIFIED，对比 ${compared} 段）`);
     return 1;
@@ -645,8 +621,8 @@ function main(argv) {
     else if (a === '--verbose') showRewrites = true;
     else if (a === '-h' || a === '--help') {
       console.log('用法：node scripts/openspec-archive-check.mjs [--change <active-change-id>] [--archived <change-id|归档目录>] [--verbose]');
-      console.log('  默认：门禁模式，扫所有活跃 change 的 delta 对账 living spec，并判已完成 change 的归档队列条目（scripts/docs-check.sh 调的就是这条）。');
-      console.log('  --change：把上面两条判据都收窄到单个活跃 change。');
+      console.log('  默认：门禁模式，扫所有活跃 change 的 delta 对账 living spec，并从 tasks 生成归档队列（scripts/docs-check.sh 调的就是这条）。');
+      console.log('  --change：只审计一个活跃 change 并生成节点 2 记录。');
       console.log('  --archived：事后审计，用 git 里归档提交的前后快照核对是否真的丢了段落。');
       return 0;
     } else {

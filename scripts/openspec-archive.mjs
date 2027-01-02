@@ -37,6 +37,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { generateFiles, SKILL_DIR_REL } from './gen-lumir-skill.mjs';
+import { prepareChange } from './openspec-archive-check.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -274,7 +275,9 @@ export function archiveChange({ changeId, extra = [], root = ROOT, exec = defaul
   }
   const archiveRoot = path.join(changesRoot, 'archive');
   const before = new Set(fs.existsSync(archiveRoot) ? fs.readdirSync(archiveRoot) : []);
-  const args = archiveArgs(changeId, extra);
+  const { skip } = prepareChange(root, changeId);
+  if (!skip && extra.includes('--skip-specs')) throw new Error('不能跳过实际增量');
+  const args = archiveArgs(changeId, skip && !extra.includes('--skip-specs') ? [...extra, '--skip-specs'] : extra);
   log(`openspec-archive: ${args.join(' ')}`);
   try {
     exec(args, root);
@@ -330,6 +333,7 @@ export function runArchive({ changeId, extra = [], root = ROOT, exec = defaultEx
 
 function usage() {
   console.log('用法：node scripts/openspec-archive.mjs <change-id> [传给 openspec archive 的额外参数…]');
+  console.log('      node scripts/openspec-archive.mjs --expand <change-id>  从 patch.json 生成完整增量，不归档');
   console.log('  归档 change 并只修「当前不可达且前加一层 ../ 可达」的相对链接；修完跑 scripts/openspec-links.sh，');
   console.log('  红即非零退出（真死链不遮蔽）。随后重新生成 lumir skill 并 --check 自验，失败同样非零退出。');
   console.log('  规则与背景见文件头与 docs/process/openspec-workflow.md「归档链接修复」「归档后的强制完成步骤」。');
@@ -340,6 +344,12 @@ export function main(argv) {
   if (args.length === 0 || args[0] === '-h' || args[0] === '--help') {
     usage();
     return args.length === 0 ? 2 : 0;
+  }
+  if (args[0] === '--expand') {
+    if (args.length !== 2) throw new Error('--expand 需要一个 change id');
+    const { deltas } = prepareChange(ROOT, args[1], true);
+    console.log(`openspec-archive: 已核对 ${deltas.length} 份增量，更新 ${deltas.filter(d => d.original !== d.text).length} 份`);
+    return 0;
   }
   return runArchive({ changeId: args[0], extra: args.slice(1), root: ROOT }).code;
 }
