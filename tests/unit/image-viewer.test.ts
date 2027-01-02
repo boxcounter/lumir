@@ -7,14 +7,13 @@
 // 覆盖什么：
 //   - 装载 → 终态的读数（宽高 + 字节数），终态 src 与 surface 收到的 src **逐字相同**
 //     （双击放大取同一份图像源，不重读字节）；
-//   - 读取失败 / 解码不可见两类失败，文案与文档内图片**同一份来源**（D111–D113，对 deck 逐字）；
+//   - 读取失败 / 解码不可见两类失败，文案与文档内图片同源（D111–D113）；
 //   - D3 的释放与切回重读（release 后同一路径会重新读一次）；
 //   - 同一路径在途去重、迟到的旧装载不覆盖新图、失败是终态（不反复重读）。
 // 不覆盖什么：像素与解码本身（需要渲染引擎）、双击事件的 DOM 接线。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import {
   createImageViewerState,
   dataUrlByteLength,
@@ -23,16 +22,6 @@ import {
 } from "../../src/image-viewer.ts";
 import type { ImageViewerSurface } from "../../src/image-viewer.ts";
 import { imageFallbackText, imageLoadingText, imageReadErrorText } from "../../src/preview/attachments.ts";
-
-const deck = readFileSync(new URL("../../文案-Copy.md", import.meta.url), "utf8");
-
-/** deck 表格行（`| 编号 | 位置 | 角色 | 中文 | English | 设计意图 |`）。 */
-function deckRow(id: string): { zh: string; en: string } {
-  const line = deck.split("\n").find((entry) => entry.startsWith(`| ${id} | `));
-  assert.ok(line, `文案-Copy.md 里缺少 ${id}`);
-  const cells = line.split("|").map((cell) => cell.trim());
-  return { zh: cells[4], en: cells[5] };
-}
 
 /** data: URL 的合成载荷：`AAAA` 解出 3 字节（无填充），`AA==` 解出 1 字节。 */
 const DATA_URL = "data:image/png;base64,AAAA";
@@ -99,14 +88,8 @@ test("读数格式化：B / KB / MB 三档（单位是 ASCII，与 D437 的 MB �
 });
 
 test("modeline 读数：装载中只有标签（D546），完成后是「图片 · 宽×高 · 文件大小」（D547）", () => {
-  const label = deckRow("D546").zh; // 图片
-  const template = deckRow("D547").zh; // {width}×{height} · {size}
-  assert.equal(imageModelineText(null), label);
-  const text = imageModelineText({ width: 96, height: 32, bytes: 3072 });
-  assert.equal(
-    text,
-    `${label} · ${template.replace("{width}", "96").replace("{height}", "32").replace("{size}", "3.0 KB")}`,
-  );
+  assert.equal(imageModelineText(null), "图片");
+  assert.equal(imageModelineText({ width: 96, height: 32, bytes: 3072 }), "图片 · 96×32 · 3.0 KB");
 });
 
 test("装载 → 终态：读数取自然尺寸与字节数；终态 src 与 surface 收到的 src 逐字相同", async () => {
@@ -137,9 +120,7 @@ test("读取失败：占位文案与文档内图片同一份（D112，含路径�
     throw error;
   });
 
-  const expected = deckRow("D112").zh
-    .replace("{引用}", "assets/missing.png")
-    .replace("{原因}", "文件不存在：assets/missing.png");
+  const expected = "图片读取失败：assets/missing.png（文件不存在：assets/missing.png）";
   assert.deepEqual(rig.log.fails, [expected]);
   assert.equal(rig.log.fails[0], imageReadErrorText("assets/missing.png", error.message));
   assert.equal(state.info(), null);
@@ -155,7 +136,7 @@ test("解码不可见（零尺寸）：落 D113 占位，不产出读数", async
   rig.settle({ visible: false, natural: { width: 0, height: 0 } });
   await loading;
 
-  const expected = deckRow("D113").zh.replace("{引用}", "assets/broken.svg");
+  const expected = "图片无法显示：assets/broken.svg";
   assert.deepEqual(rig.log.fails, [expected]);
   assert.equal(rig.log.fails[0], imageFallbackText("assets/broken.svg"));
   assert.equal(state.info(), null);

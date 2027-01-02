@@ -939,7 +939,7 @@ toggle）；② 编辑器 caret 落在一张**当前渲染为 grid** 的表内�
 SHALL 是「该表当前渲染为 grid」这一事实的结构性结果，MUST NOT 用降级提示或「强制放大」旁路模拟。
 
 打开路径 SHALL 有两条（裁决点 3 的 D3 裁决：命令 + 表格 hover 触发钮双入口）：① 上面的命令；
-② 表格右上角内侧的 hover 触发钮——四角框字形、`aria-label` 取 `文案-Copy.md` D124，零新 token、
+② 表格右上角内侧的 hover 触发钮——四角框字形、`aria-label` 取 `src/copy-data.ts` D124，零新 token、
 无阴影、eink 白底黑框 + 热态**硬编码**黑底白字（独立于 `--sel` 族：M291 起 eink 的选中态是明度带 + 黑字，本钮热态不在该族面内），静止态零足迹。触发钮 SHALL 锚定在**表格可视盒**的坐标系
 （表格内容横滚时钮不动），且 SHALL 只对渲染为 grid 的表存在——降级表没有 `.cm-lp-table` 子树，
 钮无处可挂，因此「降级表没有钮」与「降级表没有命令入口」是同一个结构性事实的两面。
@@ -960,7 +960,7 @@ MUST NOT 从源码切片重建第二套呈现口径（那会丢掉全部 inline 
 填满而拉伸。钮 SHALL 与既有块级动作钮同族（共享形态类 `.lumir-block-trigger` 的 26×24、`--preview-bg`
 底、1px `--border`、圆角 r6、无阴影、零新 token；eink 白底黑框，打开态取 `--sel` 明度带 + `--sel-text`，
 与既有触发钮热态同族），锚定在面板可视盒外沿的右上方、不随内容滚动、不覆盖表格内容；读屏名取
-`文案-Copy.md` 新登记的词条（草案：「智能折行」，打开态提示「恢复不折行」），SHALL 带 `aria-pressed`
+`src/copy-data.ts` 新登记的词条（草案：「智能折行」，打开态提示「恢复不折行」），SHALL 带 `aria-pressed`
 如实表达当前态。钮 MUST NOT 进入 `Tab` 序（遮罩内 `Tab` 只在快照里的可激活元素之间循环、不出遮罩，没有可激活元素时就地消费，见下方「快照里的可激活元素」段与「遮罩持焦期间编辑键不
 穿透」场景）；键盘入口是命令 `table.toggle-fullscreen-wrap`。点击钮 MUST NOT 令遮罩失焦或触发
 「焦点离开遮罩」的 `blur` 关闭路径，也 MUST NOT 被当作「点击遮罩（表格以外的区域）」关闭。
@@ -1213,7 +1213,7 @@ md 模式下，**渲染为 grid 的 pipe table** 与**围栏 / 缩进代码块**
 overflow），且 SHALL 在 md 模式下**不依赖折行设置**存在——「代码块折行」打开时块内 MUST NOT 出现
 横向滚动容器（既有口径不变），但复制钮 SHALL 仍然存在。
 
-复制钮 SHALL 有 `aria-label`（`文案-Copy.md` D153：「复制表格」/「复制代码块」），块编号
+复制钮 SHALL 有 `aria-label`（`src/copy-data.ts` D153：「复制表格」/「复制代码块」），块编号
 MUST NOT 下沉到按钮文案——上下文由容器既有的 `Markdown 表格 N` / `Markdown 代码块 N` 标签提供。
 
 点击复制钮 SHALL NOT 改写文档（`EditorState.doc` 与磁盘文件逐字节不变，ADR 0003 §3）、
@@ -1259,7 +1259,7 @@ SHALL NOT 改变选区或光标落点。**降级表与非矩形表 MUST NOT 有�
 剪贴板写入 SHALL 复用既有纯前端通道（`navigator.clipboard.writeText`，M244 先例），
 MUST NOT 引入剪贴板插件、MUST NOT 新增后端命令或 capabilities。
 
-成功反馈 SHALL 走既有 toast 机制、成功 tone（✓ 前缀），文案取 `文案-Copy.md` D154
+成功反馈 SHALL 走既有 toast 机制、成功 tone（✓ 前缀），文案取 `src/copy-data.ts` D154
 （「已复制表格」/「已复制代码块」，与触发钮读屏名同词）；写入失败（剪贴板不可用 / 权限被拒）
 SHALL 给 D155（「复制失败：{原因}」）的 toast 并另记一条 console 线索，MUST NOT 静默、
 MUST NOT 报成功。
@@ -1300,7 +1300,7 @@ MUST NOT 用开关、提示或「整份文件放大」的旁路模拟；本 capa
 MUST NOT 存在块内横滚容器），这也是结构性结果；② 在两种折行口径下都成立。
 
 打开路径 SHALL 有两条（与表格全屏同一裁决形态：命令 + 内容区 hover 触发钮）：
-① 上面的命令；② 代码块右上角内侧的 hover 触发钮——四角框字形、`aria-label` 取 `文案-Copy.md`
+① 上面的命令；② 代码块右上角内侧的 hover 触发钮——四角框字形、`aria-label` 取 `src/copy-data.ts`
 D152、零新 token、无阴影、eink 白底黑框 + 热态**硬编码**黑底白字（独立于 `--sel` 族），静止态零足迹（`visibility: hidden`：
 不绘制、不占位、不进读屏树、不接收指针）。触发钮 SHALL 锚定在**块可视盒**的坐标系
 （块内容横滚时钮不动），且 SHALL 只对代码块存在——它挂在**无条件存在**的块级 slot 包装层上，
@@ -2232,7 +2232,7 @@ md 模式下，正文末尾 SHALL 出现一个装饰标记，表明「正文到�
 标记的形态 SHALL 与作者书写的正文结构可区分：MUST NOT 与作者手写的分隔线同形（分隔线是**通栏**发丝线，
 `src/preview/theme.ts:139-146` 的既有形态）——标记的横线 SHALL 短于阅读栏宽的一半，且 SHALL 夹着文字。
 文字 SHALL 取弱化色（`--dim`）、线段 SHALL 取发丝线色（`--bd-2`），MUST NOT 使用朱红（`--accent` 留给
-链接与错误态）。标记的可见文字 SHALL 与 `文案-Copy.md` 的 deck 条目逐字一致（单一来源，不得在实现里
+链接与错误态）。标记的可见文字 SHALL 与 `src/copy-data.ts` 的条目逐字一致（单一来源，不得在实现里
 另写一份串）。
 
 标记 SHALL 只出现在 md 模式（live preview 装饰层）；code 模式（只读源码视图）MUST NOT 出现标记。

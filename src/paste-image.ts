@@ -40,7 +40,7 @@ export interface SemanticNameTask extends PasteContext {
 
 /**
  * 剪贴板图片口令（装配层注入）：`write` 走 `ipc.ts` 的 `fsWriteAttachment`，`toast` 复用装配层
- * 既有的 deck 化提示出口（错误信封按 code 渲染，文案表见 `copy-data.ts` 的 `ERROR_COPY`）。
+ * 既有的文案表提示出口（错误信封按 code 渲染，文案表见 `copy-data.ts` 的 `ERROR_COPY`）。
  * 未注入时整条拦截不启用——能力没接线是结构性表现，与 `setLightbox` 一族同口径。
  */
 export interface PasteImagePort {

@@ -335,7 +335,7 @@ grid 表格行与跨块级 replace widget 是两条显式例外：表格行不�
 
 **从对齐空白起步的扩选**（2026-12-10 真机现场：引用里的表 `> | qc | qd |`，`⌃A` 落在首格内容起点之前的对齐空白，`⇧→` ×3 只扩到 `qc` 末尾、键入 `Q` 吃掉对齐空格得 `> |Q | qd |`）：折叠光标停在 cell 的对齐空白里（例如 `⌃A` 的落点是行的可见行首、即首格内容起点之前的对齐空白）时，第一次水平扩选 SHALL 先把起点归到这一格内容的近端——向前扩选归到内容起点，向后扩选归到内容末端——再按本条的步长推进；对齐空白 MUST NOT 单独成为一步扩选的落点，也 MUST NOT 被这次扩选选进选区（它不是用户看得见的内容，ADR 0009 Decision 8 的「按看到的意图」）。空 cell 与已在内容边缘的落点不受影响。
 
-**`⇧` 方向键进统一键位表**：`Shift-ArrowLeft` / `Shift-ArrowRight` / `Shift-ArrowUp` / `Shift-ArrowDown` SHALL 各有一条绑定，分别归四条**新命令** `editor.table-extend-backward` / `editor.table-extend-forward` / `editor.table-extend-up` / `editor.table-extend-down`；它们在表格里的落点与 `⌃⇧B` / `⌃⇧F` / `⌃⇧P` / `⌃⇧N` 逐值相同（同一份实现）。为什么是新命令而不是给既有扩选命令多绑一个键：命中条件需要编辑器状态，只能走命令级命中条件（`KeymapContext.commandGate`，M240 先例，`[keys]` 重绑后的绑定没有 `when`），而命令级条件按命令生效——挂在 `editor.extend-char-forward` 上会让 `⌃⇧F` 在段落里一并失效。命中条件 SHALL 是：md 模式、可编辑或只读会话均可、且 head 所在的逻辑行是矩形且未降级的 grid 表格行（判据复用 `src/cell-geometry.ts` 的表格模型，与 grid Enter 同一份行相交规则）；条件不满足时 MUST NOT 消费，交回原生——段落、列表、引用、callout 与 code 模式里的 `⇧` 方向键行为逐字节不变，从表格外按 `⇧` 方向键进入表格的那一步同样走原生（落点可能是管道符旁的零宽位，形状仍按 `cellClamp` 的归属判定，绘制不依赖该落点的坐标）。这是本 change 对线性内容「不改判」的承诺面。命中时 `⇧↑` / `⇧↓` 与 `⌃⇧P` / `⌃⇧N` 同一表格行路由；从表格末行 / 首行离开的那一步按逻辑行落点（表格行本身不软折）。四条命令的作用域 SHALL 是 `editor`：它们 MUST NOT 进 `COMPOSER_TEXT_COMMAND_IDS`（既有扩选命令在那张清单里、派生为 `text`），因为命中条件读的是编辑器的 head、不看事件目标，派生成 `text` 会让焦点在 composer 时的 `⇧→` 被编辑器劫持。四条命令 SHALL 进键位查看面板与 `[keys]` 覆盖面，命中条件在面板详情里以一句人话说明（文案进 `文案-Copy.md`）。
+**`⇧` 方向键进统一键位表**：`Shift-ArrowLeft` / `Shift-ArrowRight` / `Shift-ArrowUp` / `Shift-ArrowDown` SHALL 各有一条绑定，分别归四条**新命令** `editor.table-extend-backward` / `editor.table-extend-forward` / `editor.table-extend-up` / `editor.table-extend-down`；它们在表格里的落点与 `⌃⇧B` / `⌃⇧F` / `⌃⇧P` / `⌃⇧N` 逐值相同（同一份实现）。为什么是新命令而不是给既有扩选命令多绑一个键：命中条件需要编辑器状态，只能走命令级命中条件（`KeymapContext.commandGate`，M240 先例，`[keys]` 重绑后的绑定没有 `when`），而命令级条件按命令生效——挂在 `editor.extend-char-forward` 上会让 `⌃⇧F` 在段落里一并失效。命中条件 SHALL 是：md 模式、可编辑或只读会话均可、且 head 所在的逻辑行是矩形且未降级的 grid 表格行（判据复用 `src/cell-geometry.ts` 的表格模型，与 grid Enter 同一份行相交规则）；条件不满足时 MUST NOT 消费，交回原生——段落、列表、引用、callout 与 code 模式里的 `⇧` 方向键行为逐字节不变，从表格外按 `⇧` 方向键进入表格的那一步同样走原生（落点可能是管道符旁的零宽位，形状仍按 `cellClamp` 的归属判定，绘制不依赖该落点的坐标）。这是本 change 对线性内容「不改判」的承诺面。命中时 `⇧↑` / `⇧↓` 与 `⌃⇧P` / `⌃⇧N` 同一表格行路由；从表格末行 / 首行离开的那一步按逻辑行落点（表格行本身不软折）。四条命令的作用域 SHALL 是 `editor`：它们 MUST NOT 进 `COMPOSER_TEXT_COMMAND_IDS`（既有扩选命令在那张清单里、派生为 `text`），因为命中条件读的是编辑器的 head、不看事件目标，派生成 `text` 会让焦点在 composer 时的 `⇧→` 被编辑器劫持。四条命令 SHALL 进键位查看面板与 `[keys]` 覆盖面，命中条件在面板详情里以一句人话说明（文案进 `src/copy-data.ts`）。
 
 本 requirement 的编辑器逻辑行口径 MUST NOT 施加到 harness composer：composer 的 `⇧⌃N` / `⇧⌃P` 与 `⌃N` / `⌃P` 仍按 `harness` 的「composer 竖直移动的同列位口径」在渲染行之间移动 / 扩选（含软折行逐屏行），本 change MUST NOT 改变它。
 
@@ -2291,7 +2291,7 @@ NSApplication 分发阶段截获物理键，既会让 `⌘/` 的 `[keys]` 重绑
 ### Requirement: 命令元数据与键位字形的单一来源
 
 每条 `COMMAND_IDS` 中的命令 SHALL 恰有一个中英双列的人类标签，标签 SHALL 住文案表
-（`文案-Copy.md` + `src/copy-data.ts`）并可由 `t()` 取值；MUST NOT 在面板、快捷键表或第二份映射表里
+（`src/copy-data.ts`）并可由 `t()` 取值；MUST NOT 在面板、快捷键表或第二份映射表里
 另写一份标签字面量。新增命令漏写标签时，单测 SHALL 在引入该命令的改动里报红（键集对账）。
 搜索别名 MAY 按命令提供，别名只用于查询、MUST NOT 上屏，且 MUST NOT 是空串。别名 MAY 是含空格的
 自然短语（如 `select all` / `quick open`），因为用户会按自己说命令的方式查询；实现与测试 MUST NOT 以
@@ -2341,7 +2341,7 @@ SHALL 在表格全屏模块（`src/table-fullscreen.ts`）及其求解模块里�
 命令 SHALL 带命中条件，由**命令级门**（`KeymapContext.commandGate`）承担：仅当表格全屏遮罩已打开
 **且**折行钮当前存在（快照表格自然宽超过可用宽度）时命中并切换折行态；否则 SHALL NOT 消费事件
 （不 `preventDefault`）。该命令 SHALL 进 `COMMAND_IDS` 与 `GLOBAL_COMMAND_IDS`，SHALL 在命令面板登记
-（读屏名与别名取 `文案-Copy.md` 新词条），`[keys]` 配置 SHALL 能对它绑定 / 重绑 / 解绑，
+（读屏名与别名取 `src/copy-data.ts` 新词条），`[keys]` 配置 SHALL 能对它绑定 / 重绑 / 解绑，
 `app.describe-bindings` 面板 SHALL 列出它：默认不绑键时显示「未绑定」并沿用既有说明口径，MUST NOT 让
 命令从视野里消失。
 

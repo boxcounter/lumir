@@ -56,12 +56,12 @@ import { onRelabel, t } from "./copy";
  *  caret 同一工艺（stroke = currentColor、1.3px、圆头圆角）。图形只表达状态——可访问名仍由
  *  按钮的 aria-label（D579）承担，图标带 `aria-hidden`，不进读屏树。字节是静态常量、无插值。
  *  旧的可见文字后缀（D578「· 只读」）随本改动退场：零消费者的文案条目按「变更默认直接切断」
- *  从 deck 与 copy-data 一并删除，编号不复用。 */
+ *  从 copy-data 删除，编号不复用。 */
 const READONLY_LOCK_SVG =
   '<svg width="10" height="10" viewBox="0 0 12 12" fill="none"><rect x="2.6" y="5.3" width="6.8" height="5.2" rx="1.1" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 5.3V3.9a1.8 1.8 0 0 1 3.6 0v1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
 
 // ---------------------------------------------------------------------------
-// 文案（编号见 文案-Copy.md 的 D148 起；本模块是它们唯一一份字面量）
+// 文案（编号见 src/copy-data.ts 的 D148 起）
 // ---------------------------------------------------------------------------
 
 /** 标签右键菜单的读屏名（`role=menu` 的 aria-label）。不叫「右键菜单」：键盘路径也能开，
@@ -73,7 +73,7 @@ export const TAB_MENU_LABEL = (): string => t("D148");
  *  **这与 D128「在 Finder 中显示」不是同一个动作**：那一条的对象是系统文件管理器。
  *  与下面三条关闭项同一口径：**上屏列锁定 en**（Alex 2026-10-01 裁决「菜单内语言统一」），
  *  无论界面语言都取 English 列——`zh` 界面下整条菜单因此都是英文（中文措辞留在
- *  `文案-Copy.md` 的 zh 列作沿革备查）。 */
+ *  `src/copy-data.ts` 的 zh 列作沿革备查）。 */
 export const TAB_MENU_REVEAL = (): string => t("D322");
 /** vault 外只读标签的定位项（change external-vault-tab-navigation-dec06，D1116）：这一条
  *  的文件不在当前 vault 里，普通 `Reveal in File Tree` 在当前的树上**必然找不到**它。

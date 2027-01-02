@@ -42,7 +42,7 @@ export interface ImageInfo {
   bytes: number;
 }
 
-/** modeline 右段的段落分隔（纯排版，与 D208 的「 · 」同形）——不是文案，不进 deck。 */
+/** modeline 右段的段落分隔（纯排版，与 D208 的「 · 」同形）——不是文案，不进文案表。 */
 const MODELINE_SEP = " · ";
 
 /** data: URL 的 base64 载荷 → 解码后的字节数。不带 `=` 填充的串按 4/3 折算；空载荷为 0。 */
@@ -55,7 +55,7 @@ export function dataUrlByteLength(src: string): number {
   return Math.max(0, Math.floor((payload.length * 3) / 4) - padding);
 }
 
-/** 字节数 → 人话读数（B / KB / MB，单位是 ASCII、两档语言同形，与 deck D437 的 MB 用法同源）。
+/** 字节数 → 人话读数（B / KB / MB，单位是 ASCII、两档语言同形，与文案表 D437 的 MB 用法同源）。
  *  只做数量级压缩，不做本地化宽度对齐：读数出现在 modeline 右段，同一行还会有「宽×高」。
  *  阈值与舍入口径的唯一实现是 `byteSizeText`（Web 搜索文本大小共用同一份）。 */
 export function imageSizeText(bytes: number): string {
@@ -65,7 +65,7 @@ export function imageSizeText(bytes: number): string {
 /**
  * modeline 右段的图片读数（D5 裁决：「图片 · 宽×高 · 文件大小」）。
  *
- * 两态各一条 deck 文案：装载中 / 无法读取只给标签（D546），装载完成给标签 + 读数（D547）。
+ * 两态各一条文案：装载中 / 无法读取只给标签（D546），装载完成给标签 + 读数（D547）。
  * `info === null` 就是「还没有读数」——MUST NOT 用它冒充 0×0（REVIEW.md「读不到当成空」条）。
  */
 export function imageModelineText(info: ImageInfo | null): string {

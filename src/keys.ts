@@ -653,8 +653,8 @@ export interface KeyBinding {
   /** 这条绑定的归属与来由——**表即文档**，新绑定必须写清为什么是它。
    *
    *  M282（change ui-language-i18n 的 D8 裁决）起这里存的是**文案表的键**而不是文本：来由是
-   *  可见文案（键位面板逐条显示），因此随界面语言切换取列；文本住在 src/copy-data.ts，两列在
-   *  `文案-Copy.md` 里并排评审。取值的实现点只有 `src/bindings-panel.ts` 一处（MUST NOT
+   *  可见文案（键位面板逐条显示），因此随界面语言切换取列；文本住在 src/copy-data.ts。
+   *  取值的实现点只有 `src/bindings-panel.ts` 一处（MUST NOT
    *  在本层渲染），键与 `COMMAND_IDS` 一样由单测对账。 */
   docKey: CopyKey;
   /** 来由模板的插值参数（只有需要序号的模板用得上——⌘1–⌘9 九条绑定共用 D259）。 */

@@ -49,8 +49,8 @@ test("currentTheme：三档都读得出来，未知值 / 缺字段 / 空串一�
   assert.equal(currentTheme({ dataset: { theme: undefined } }), null);
 });
 
-test("文案 D122：指示钮的悬停提示 / 读屏名逐字等于 deck 模板", () => {
-  // 与 文案-Copy.md 的 D122 行逐字对齐（两边漂移即红，与 image-widget / content-width 同口径）
+test("文案 D122：指示钮的悬停提示 / 读屏名逐字等于文案表模板", () => {
+  // 与 src/copy-data.ts 的 D122 行逐字对齐
   assert.equal(THEME_INDICATOR_LABEL("light"), "主题：light（点击切换）");
   assert.equal(THEME_INDICATOR_LABEL("dark"), "主题：dark（点击切换）");
   assert.equal(THEME_INDICATOR_LABEL("eink"), "主题：eink（点击切换）");
@@ -58,7 +58,7 @@ test("文案 D122：指示钮的悬停提示 / 读屏名逐字等于 deck 模板
   assert.ok(THEME_INDICATOR_LABEL("eink").includes("eink"));
 });
 
-test("文案 D123：写盘失败 toast 逐字等于 deck 模板，且不点名具体主题", () => {
+test("文案 D123：写盘失败 toast 逐字等于文案表模板，且不点名具体主题", () => {
   const text = THEME_SAVE_FAILED_TEXT("无法写入配置 /tmp/config.json：Permission denied");
   assert.equal(
     text,

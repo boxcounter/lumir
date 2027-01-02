@@ -27,7 +27,7 @@
 // 生命周期跟着表格装饰走：表格不再渲染为 grid 时 widget 一并消失，「降级表没有入口」因此是
 // 结构性事实（降级表没有 `.cm-lp-table` 子树，钮无处可挂），不是一条要维护的开关。
 //
-// 读屏名 = 文案 deck D124（「放大查看表格」；M262 登记的 finding 指出这两条注释漂移成 D120，随 M277 一并改准）。遮罩自己的读屏名不在这里——它复用表格容器既有的
+// 读屏名 = 文案表 D124（「放大查看表格」；M262 登记的 finding 指出这两条注释漂移成 D120，随 M277 一并改准）。遮罩自己的读屏名不在这里——它复用表格容器既有的
 // `Markdown 表格 N` 标签同一来源（从源元素的 aria-label 取，见下）。
 
 import { WidgetType } from "@codemirror/view";
@@ -42,7 +42,7 @@ export const TABLE_SLOT_CLASS = "cm-lp-table-slot";
  *  `top: 6px; right: 6px` 这个偏移，M240 的既有选择器与断言逐字继续有效）。 */
 export const TABLE_TRIGGER_CLASS = "lumir-table-fs-trigger";
 
-/** 触发钮的读屏名（文案 deck D124，`文案-Copy.md` 与本常量逐字一致）。 */
+/** 触发钮的读屏名（文案表 D124）。 */
 export const TABLE_TRIGGER_LABEL = (): string => t("D124");
 
 /** 四角框图标在 ./block-trigger（复制钮与代码块放大钮共用同一份字形，MUST NOT 各抄一份）。 */

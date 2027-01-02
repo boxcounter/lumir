@@ -2273,8 +2273,8 @@ harness 面板（触发钮仍在 DOM 时回到该钮，否则回到输入区）�
 渲染——同一个 `attachment_decode_failed` 在粘贴路径读粘贴语境条目、在引用路径读引用语境条目。
 粘贴路径的上屏文案 MUST NOT 因本条款改变任何字。
 
-引用语境的解码失败文案 SHALL 是文案表的一条独立条目（编号唯一；deck 与运行时表两列逐字一致，
-由既有漂移门禁强制）。参数 `{reason}` SHALL 来自后端错误信封，前端 MUST NOT 重算或改写它；
+引用语境的解码失败文案 SHALL 是文案表的一条独立条目（编号唯一；中英两列占位名一致，
+由既有占位名门禁强制）。参数 `{reason}` SHALL 来自后端错误信封，前端 MUST NOT 重算或改写它；
 信封缺该参数时上屏 SHALL 回落为后端提供的 message，MUST NOT 抛错，MUST NOT 出现未替换的占位符。
 
 该失败 SHALL 沿用引用事务既有的失败契约：该张不产图片卡片、其余张照常插入、失败读数随结果返回
@@ -5637,7 +5637,7 @@ provider wire 前整体剥除），旧记录缺完整原名时 SHALL 回落展�
 ### Requirement: 标题栏 toggle 钮的悬停提示与可访问名
 
 标题栏 harness toggle 钮的悬停提示（`title`）与可访问名（`aria-label`）、以及 harness 面板容器
-的可访问名 SHALL 取同一条文案真源（`src/copy-data.ts` 的 D327，规范文本见 `文案-Copy.md` 同行）。
+的可访问名 SHALL 取同一条文案真源（`src/copy-data.ts` 的 D327）。
 英文档 SHALL 逐字为 `Harness pane`，中文档 SHALL 逐字为 `Harness 面板`；MUST NOT 再出现
 `Chat pane` / `Chat panel` / 「对话面板」这类把 harness 能力读成普通聊天框的措辞。
 

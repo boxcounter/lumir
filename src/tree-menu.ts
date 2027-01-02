@@ -24,7 +24,7 @@ import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./esca
 import { bindFocusLeave, bindPopupNav, pointerRowIndex } from "./popup-nav";
 
 // ---------------------------------------------------------------------------
-// 文案（编号见 文案-Copy.md 的 D125 起；本模块是它们唯一一份字面量）
+// 文案（编号见 src/copy-data.ts 的 D125 起）
 // ---------------------------------------------------------------------------
 
 /** 「这一行是当前菜单的作用行」的在场标记（M251）：由本模块在 `open` / `close` 装卸——菜单开着

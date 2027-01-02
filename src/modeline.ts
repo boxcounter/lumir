@@ -19,7 +19,7 @@
 // @tauri-apps/api/app 的 getName()/getVersion()，装配层 src/main.ts 读一次），本模块只
 // 排版不取值；分隔符「·」只有 IDENTITY_SEP 一处字面量，标题栏段与 modeline 段都从它派生。
 
-/** 产品名与版本号之间的排版分隔符（纯排版，与标题链「›」同先例，不进文案 deck 编号）。 */
+/** 产品名与版本号之间的排版分隔符（纯排版，与标题链「›」同先例，不进文案表编号）。 */
 export const IDENTITY_SEP = "·";
 
 /** 窄窗退让阈值（px，D2 裁决采纳的备选量级）：窗口宽 < 640 时版本号退 modeline。

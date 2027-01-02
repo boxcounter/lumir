@@ -36,7 +36,7 @@ export function vaultAbsolutePath(root: string, rel: string): string {
   return rel === "" ? base : `${base}/${rel}`;
 }
 
-/** 内联编辑的文案（编号见 文案-Copy.md 的 D125 起）：新建时的输入框占位与三条读屏名。
+/** 内联编辑的文案（编号见 src/copy-data.ts 的 D125 起）：新建时的输入框占位与三条读屏名。
  *  编辑框中「非法原因」的措辞与 `src-tauri/src/fs_io.rs` 的同名分支一致（见 validateEntryName）。 */
 export const UNNAMED_TEXT = (): string => t("D139");
 export const RENAME_INPUT_LABEL = (name: string): string => t("D140", { name });

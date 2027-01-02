@@ -55,8 +55,8 @@ test("gutterVisible：无标签压过 on / ⌥G 两个开关；有标签时按�
   assert.notEqual(gutterVisible(true, true, false), gutterVisible(false, true, false));
 });
 
-test("文案 D974：指示钮的悬停提示 / 读屏名逐字等于 deck 模板，读数不译文", () => {
-  // 与 文案-Copy.md 的 D974 行逐字对齐（两边漂移即红，与 D122 同口径）。
+test("文案 D974：指示钮的悬停提示 / 读屏名逐字等于文案表模板，读数不译文", () => {
+  // 与 src/copy-data.ts 的 D974 行逐字对齐。
   assert.equal(LINE_NUMBERS_INDICATOR_LABEL("on"), "行号：on（点击切换）");
   assert.equal(LINE_NUMBERS_INDICATOR_LABEL("off"), "行号：off（点击切换）");
   // `{state}` 是 on / off 读数本身，MUST NOT 被译成中文

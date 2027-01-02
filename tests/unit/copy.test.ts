@@ -1,8 +1,7 @@
-// 文案层门禁（M282，change ui-language-i18n）：deck ↔ 表全量漂移、取值门禁（AST）、
+// 文案层门禁：全表键名与双语完整性、取值门禁（AST）、
 // 占位名与复数、上屏列锁定、语言域纯逻辑。design §4.4 / tasks §3.4 / §7。
 //
-// 这一层的判据是**机械的**：deck（`文案-Copy.md`）是规范文本与人的评审面，`src/copy-data.ts`
-// 是运行时唯一取值入口，两边不许漂移；`src/**` 里除文案表自身外不许再有中文串字面量
+// `src/copy-data.ts` 是唯一文案源。`src/**` 里除文案表自身外不许再有中文串字面量
 //（诊断面与进磁盘的数据有显式豁免，见 `EXEMPT_CATEGORIES`）。
 //
 // 本层不造 DOM 替身：语言域的纯逻辑经结构注入（`currentLanguage({ lang })`）断言，
@@ -35,114 +34,31 @@ import {
 import { CRON_NOTICE_COPY } from "../../src/copy-data.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const deckText = readFileSync(path.join(root, "文案-Copy.md"), "utf8");
 
 // ---------------------------------------------------------------------------
-// deck 解析
+// 1）全表完整性和分组子键
 // ---------------------------------------------------------------------------
 
-/** 一格多串的行 → 格内键序列（**显式声明**，不按分隔符猜——D67 本身就是一条含 ` / ` 的串，
- *  机械切分会把它劈成两条；D64 一格 12 条、D66 一格 2 条且会随扩写变）。声明与 deck 不一致
- *  时下面会报红（条数或逐条文本对不上），扩写一行必须同一次改动里同步这里。 */
-const MULTI_STRING_ROWS: Record<string, string[]> = {
-  D64: ["D64.1", "D64.2", "D64.3", "D64.4", "D64.5", "D64.6", "D64.7", "D64.8", "D64.9", "D64.10", "D64.11", "D64.12"],
-  D66: ["D66.1", "D66.2"],
-  D69: ["D69.1", "D69.2"],
-  D72: ["D72.1", "D72.2"],
-  D93: ["D93.1", "D93.2", "D93.3"],
-  D99: ["D99.1", "D99.2", "D99.3"],
-  D100: ["D100.1"],
-  D104: ["D104.1", "D104.2"],
-  D110: ["D110.1", "D110.2", "D110.3"],
-};
-
-interface DeckRow {
-  key: string;
-  /** 位置（第 2 列）。 */
-  position: string;
-  /** 中文列（第 4 列）与 English 列（第 5 列），已还原 `\n` 与 `\\`。 */
-  zh: string;
-  en: string;
-  /** 设计意图（第 6 列）。 */
-  intent: string;
-}
-
-function unescapeCell(text: string): string {
-  return text.replaceAll("\\n", "\n").replaceAll("\\|", "|").replaceAll("\\\\", "\\");
-}
-
-function parseDeck(): DeckRow[] {
-  const rows: DeckRow[] = [];
-  for (const line of deckText.split("\n")) {
-    if (!/^\| D\d+(?:\.\d+)? \| /.test(line)) continue;
-    const cells = line.split("|");
-    assert.equal(cells.length, 8, `deck 行的列数不是 6：${line}`);
-    rows.push({
-      key: cells[1].trim(),
-      position: cells[2].trim(),
-      zh: unescapeCell(cells[4].trim()),
-      en: unescapeCell(cells[5].trim()),
-      intent: cells[6].trim(),
-    });
+test("文案表：每个键格式合法，中英两列及可选单数档非空", () => {
+  assert.ok(Object.keys(COPY).length > 200, "文案表条数异常");
+  for (const [key, entry] of Object.entries(COPY)) {
+    assert.match(key, /^D[1-9]\d*(?:\.[1-9]\d*)?$/);
+    assert.ok(entry.zh.trim(), `${key} 中文列为空`);
+    assert.ok(entry.en.trim(), `${key} English 列为空`);
+    if (entry.enOne !== undefined) assert.ok(entry.enOne.trim(), `${key} 单数档为空`);
   }
-  return rows;
-}
-
-/** 占位名归一：**只按位置**比对（deck 的中文列保留 `{原因}` 这类中文占位名作可读性，
- *  文案表里两列一律 ASCII 同名——design §6.1）。占位名的**个数与位置**仍逐字参与比对，
- *  少一个/多一个/换位置都会红。 */
-function normalizeSlots(text: string): string {
-  return text.replace(/\{[^}]*\}/g, "{}");
-}
-
-// ---------------------------------------------------------------------------
-// 1）漂移门禁：deck ↔ 表全量
-// ---------------------------------------------------------------------------
-
-test("漂移门禁：deck 的每条活跃行的两列与文案表逐字相等（占位名按位置归一）", () => {
-  const rows = parseDeck();
-  assert.ok(rows.length > 200, `deck 行数异常（${rows.length}）`);
-  const seen = new Set<string>();
-  for (const row of rows) {
-    const keys = MULTI_STRING_ROWS[row.key];
-    if (keys === undefined) {
-      const entry = COPY[row.key as keyof typeof COPY];
-      assert.ok(entry !== undefined, `deck 行 ${row.key} 在文案表里没有条目`);
-      assert.equal(normalizeSlots(entry.zh), normalizeSlots(row.zh), `${row.key} 的中文列与表不一致`);
-      assert.equal(normalizeSlots(entry.en), normalizeSlots(row.en), `${row.key} 的 English 列与表不一致`);
-      seen.add(row.key);
-      continue;
-    }
-    // 一格多串：按声明的键序列与格内顺序逐条比对。
-    const items = row.zh.split(" / ");
-    assert.equal(items.length, keys.length, `${row.key} 的格内条数与声明的键序列不一致`);
-    const enItems = row.en.split(" / ");
-    assert.equal(enItems.length, keys.length, `${row.key} 的 English 格内条数与声明的键序列不一致`);
-    keys.forEach((key, index) => {
-      const entry = COPY[key as keyof typeof COPY];
-      assert.ok(entry !== undefined, `${key} 不在文案表里`);
-      assert.equal(normalizeSlots(entry.zh), normalizeSlots(items[index]), `${key} 的中文列与格内第 ${index + 1} 条不一致`);
-      assert.equal(normalizeSlots(entry.en), normalizeSlots(enItems[index]), `${key} 的 English 列与格内第 ${index + 1} 条不一致`);
-      seen.add(key);
-    });
-  }
-  // 反向：文案表的键必须都能在 deck 里找到（多一个键即红——表比 deck 多出一条就是未经评审的新文案）。
-  const tableKeys = new Set(Object.keys(COPY));
-  const missing = [...tableKeys].filter((key) => !seen.has(key));
-  assert.deepEqual(missing, [], "文案表里这些键在 deck 里没有对应行");
-  const extra = [...seen].filter((key) => !tableKeys.has(key));
-  assert.deepEqual(extra, []);
 });
 
-test("漂移门禁：格内多串的声明与 deck 的实际形态逐条可读（反向判据）", () => {
-  // 反向验证（REVIEW.md 「断言等价于子串」条）：把声明里的条数改一位，断言必须能红——这里用「切分后
-  // 条数」这一条判据直接演示区分度：D67 是一条含 ` / ` 的串，MUST NOT 被切分。
-  const rows = parseDeck();
-  const d67 = rows.find((row) => row.key === "D67");
-  assert.ok(d67 !== undefined);
-  assert.ok(MULTI_STRING_ROWS.D67 === undefined, "D67 是一条串，不得进 MULTI_STRING_ROWS");
-  assert.ok(d67.zh.includes(" / "), "D67 的中文列本就含 ` / `——机械切分会把它劈成两条");
-  assert.equal(COPY["D67"].zh, d67.zh);
+test("分组子键从 1 连续编号；含分隔符的单条文案不拆分", () => {
+  const keys = new Set(Object.keys(COPY));
+  for (const key of keys) {
+    const [base, suffix] = key.split(".");
+    if (!suffix) continue;
+    assert.ok(!keys.has(base), `${base} 同时用作单条和分组`);
+    if (Number(suffix) > 1) assert.ok(keys.has(`${base}.${Number(suffix) - 1}`), `${key} 之前缺项`);
+  }
+  assert.equal(COPY.D67.zh, "Esc / ⌃G 或点击遮罩关闭");
+  assert.equal(COPY.D67.en, "Close with Esc / ⌃G or by clicking outside");
 });
 
 // ---------------------------------------------------------------------------
@@ -160,17 +76,14 @@ test("占位名：每条目的两列占位名集合逐字相同（个数与顺�
   }
 });
 
-test("上屏列锁定：D149–D151 / D946 / D1116 在 zh 与 en 下上屏的都是 English 列，且 deck 的设计意图列有标记", () => {
-  const rows = parseDeck();
-  for (const key of ["D149", "D150", "D151", "D946", "D1116"] as const) {
+test("上屏列锁定：标签与定位菜单项在 zh 与 en 下都显示 English 列", () => {
+  const locked = ["D149", "D150", "D151", "D322", "D946", "D1116", "D1354", "D1355"] as const;
+  for (const key of locked) {
     const entry = COPY[key];
     assert.equal(entry.lock, "en", `${key} 必须是上屏列锁定条目`);
     assert.equal(t(key, undefined, "zh"), entry.en, `${key} 在 zh 界面下上屏的必须是锁定列（英文原文）`);
     assert.equal(t(key, undefined, "en"), entry.en);
     assert.notEqual(entry.zh, entry.en, `${key} 的两列是两个不同的串（锁定列 ≠ 沿革备查的措辞）`);
-    const row = rows.find((r) => r.key === key);
-    assert.ok(row !== undefined);
-    assert.ok(row.intent.includes("【上屏列锁定 en】"), `${key} 的设计意图列缺少锁列标记`);
   }
 });
 
@@ -184,7 +97,7 @@ test("两列同形条目（D77 / D80 / D114 / D447）不分语言", () => {
 test("generic 预设标签与引用它的文案用新标签（rename-generic-preset-label-dec09）", () => {
   // 标签换名的依据：Alex 2026-12-09「改。」——generic 预设同时支持 OpenAI 系与 Anthropic Messages
   // 两类 wire，旧标签「OpenAI 兼容」只覆盖一半能力。D725 是标签的唯一真源，D696 / D907 / D937
-  // 按同一措辞引用它；漂移门禁只能保证 deck 与表一致，保证不了标签本身是对的，故在这里钉值。
+  // 按同一措辞引用它；这里直接钉住标签本身。
   assert.equal(COPY.D725.zh, "兼容端点（OpenAI / Anthropic）");
   assert.equal(COPY.D725.en, "Compatible endpoint (OpenAI / Anthropic)");
   // 列表行短标签 D1155（Alex 2026-12-09「1」选择的两面口径）：类别词只上列表行，
@@ -202,7 +115,6 @@ test("generic 预设标签与引用它的文案用新标签（rename-generic-pre
 
 test("模型声明指引：D402 / D404 的两列都按 id / effort / vision / window 四字段点名", () => {
   // 与 `HarnessModelSpec` 的 schema 对齐（config.rs：id / effort / vision / window）。
-  // deck 漂移门禁只能保证两边一致，不能保证这份「怎么写」的指引本身没漏字段——
   // 漏 vision 会让用户按提示声明三字段，图片能力永远判为不支持。
   for (const key of ["D402", "D404"] as const) {
     assert.ok(COPY[key].zh.includes("（id / effort / vision / window）"), `${key} 的中文列漏了四字段指引`);

@@ -98,7 +98,7 @@ test("收起态的 class 名只在这里定义一次（装配层与 CSS 共用�
   );
 });
 
-test("文案常量与 deck 表格行逐字一致（D549 / D550）", () => {
+test("文案常量与文案表逐字一致（D549 / D550）", () => {
   assert.equal(SIDEBAR_DIVIDER_LABEL(), "调整左栏宽度");
   assert.equal(SIDEBAR_DIVIDER_LABEL(), COPY.D549.zh, "常量与文案表同源");
   assert.equal(

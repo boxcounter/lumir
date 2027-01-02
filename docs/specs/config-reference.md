@@ -98,7 +98,7 @@ token 形态注意：含 Alt 的组合按物理键 `KeyboardEvent.code` 判定�
 它只管**界面文案的取值列**：文档内容、frontmatter 值、文件名与路径、以及只进诊断日志 / 配置告警的文本
 （`console.warn` 的句子、`ConfigSnapshot.warnings`、日志事件名 / 等级 / 字段名 / 集合值字段、`CommandError.code`）
 都**不随它变**（后者的理由是诊断面向开发者、语言固定）。迁移后的文案取值入口是 `src/copy.ts` 的
-`t(key, params?)`（表在 `src/copy-data.ts`，键 = `文案-Copy.md` 的 D 编号）；写回走通用合并写 IPC
+`t(key, params?)`（表在 `src/copy-data.ts`，键为 D 编号）；写回走通用合并写 IPC
 （`config_set_ui_value("language", …)`），**写通道不校验取值**——手写非法值由下次启动的 `validate()`
 兜（与 `ui.theme` 同款既有边界）。
 

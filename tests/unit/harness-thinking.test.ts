@@ -3,7 +3,7 @@
 //   - 思考块四态：零思考不产块（零噪声）/ 首分片开块（折叠态源数据）/ 流式流入
 //     （同块合并、多块按序号序、时长随末分片前进）/ 轮次结束定格（时长不再变）；
 //   - 时长格式：thinkingDurationSec 的取整 / 不为负，thinkingHeadText 的 zh/en 两串模板
-//     （D388，与 deck 逐字对账由 tests/unit/copy.test.ts 的漂移门禁守）；
+//     （D388，取自 src/copy-data.ts）；
 //   - 思考 chip 状态：thinkingStateOf 的宽容提取（缺键 / 非法档 / supported 严格 true）；
 //   - 档位名上屏形态：effortLabel 小写原词 → 首字母大写（zh/en 均英文原文的专有名词）。
 // 合同：mission M363 任务 1–4 与 src/harness-panel.ts 思考块段的注释判词。

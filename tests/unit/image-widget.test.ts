@@ -1,5 +1,5 @@
 // src/preview/attachments.ts 的图片终态纯逻辑单测（M178）：终态可见判据、尺寸兜底取点、
-// 三条图片态文案（deck D111–D113）与 widget 相等性；M187 起另加「替换区尺寸的记忆与预留」
+// 三条图片态文案（文案表 D111–D113）与 widget 相等性；M187 起另加「替换区尺寸的记忆与预留」
 //（几何缓存 + 预留样式推导）。
 //
 // 不在这一层：真 <img> 的加载 / 解码 / 布局（需要 DOM 与渲染引擎）——那部分归
@@ -9,7 +9,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { COPY } from "../../src/copy-data.ts";
 import {
   ImageWidget,
   forgetGeometry,
@@ -23,16 +23,6 @@ import {
   knownGeometry,
   rememberGeometry,
 } from "../../src/preview/attachments.ts";
-
-const deck = readFileSync(new URL("../../文案-Copy.md", import.meta.url), "utf8");
-
-/** deck 表格行（`| 编号 | 位置 | 角色 | 中文 | English | 设计意图 |`）；编号不按序排，按 id 找。 */
-function deckRow(id: string): { zh: string; en: string } {
-  const line = deck.split("\n").find((l) => l.startsWith(`| ${id} | `));
-  assert.ok(line, `文案-Copy.md 里缺少 ${id}`);
-  const cells = line.split("|").map((cell) => cell.trim());
-  return { zh: cells[4], en: cells[5] };
-}
 
 test("终态可见判据：两个维度都必须非零", () => {
   assert.equal(imageVisible({ width: 300, height: 100 }), true);
@@ -55,13 +45,11 @@ test("尺寸兜底取点：布局尺寸为零且自然尺寸非零时按自然�
   assert.equal(imageFallbackWidth({ width: 0, height: 0 }, { width: 0, height: 100 }), null);
 });
 
-test("三条图片态文案与 deck D111–D113 逐字一致（deck 是模板的唯一真源）", () => {
+test("图片三态：中文上屏措辞与英文模板逐字断言", () => {
   const ref = "![Sample Diagram](images/sample-diagram.en.svg)";
-  assert.equal(imageLoadingText(ref), deckRow("D111").zh.replace("{引用}", ref));
-  assert.equal(imageReadErrorText(ref, "文件不存在"), deckRow("D112").zh.replace("{引用}", ref).replace("{原因}", "文件不存在"));
-  assert.equal(imageFallbackText(ref), deckRow("D113").zh.replace("{引用}", ref));
-
-  // 位串本身（英文字段同样在 deck 里，防只改一边）
+  assert.equal(COPY.D111.en, "Loading… {ref}");
+  assert.equal(COPY.D112.en, "Image read failed: {ref} ({reason})");
+  assert.equal(COPY.D113.en, "Image can't be displayed: {ref}");
   assert.equal(imageLoadingText(ref), `加载中… ${ref}`);
   assert.equal(imageReadErrorText(ref, "文件不存在"), `图片读取失败：${ref}（文件不存在）`);
   assert.equal(imageFallbackText(ref), `图片无法显示：${ref}`);

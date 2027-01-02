@@ -480,7 +480,7 @@ ready。后台自动重载、恢复备份与 vault 外只读文档 SHALL 保持�
 **首项按会话类型分流——vault 内标签为 Reveal in File Tree（D322），vault 外只读标签为
 Switch to Its Vault and Reveal…（D1116）**；第二项按右键目标 pin 状态切换（`Pin Tab` / `Unpin Tab`）；vault 外只读标签不能 pin，其第二项恒为 `Pin Tab` 且**显示为禁用（不隐藏）**；其余四项恒为 Close / Close Other Tabs /
 Close Tabs to the Right / Close All Tabs。六项的**上屏文案 SHALL 一律取英文原文、不随界面语言变**：
-三条关闭项是 M257 裁决（原中文措辞留在 `文案-Copy.md` 备查），定位项是 Alex 2026-10-01 的裁决
+三条关闭项是 M257 裁决（原中文措辞留在 `src/copy-data.ts` 备查），定位项是 Alex 2026-10-01 的裁决
 「菜单内语言统一」（其需求原话「在左栏中定位到此文件」留在中文列作沿革备查），关闭全部项（D946）
 与外部标签的切换并定位项（D1116）沿用同一口径——`zh` 界面下整条菜单因此都是英文（MUST NOT
 回落中文列）。读屏名 D148「标签操作」不随这些裁决改语言。

@@ -3,13 +3,9 @@
 // 分层（REVIEW.md 「同一语义两处真源」条：同一语义不留两处真源）：
 //   - 本模块：`t()` / `tPlural()` 的取值与插值、运行期当前语言的**读取**（真源是
 //     `<html lang>`，本模块不缓存）、`Intl` 格式化、以及长驻 chrome 的重绘注册表；
-//   - src/copy-data.ts：**唯一的文案数据**（每键 zh / en 两列，键 = 文案 deck 的 D 编号）；
+//   - src/copy-data.ts：**唯一的文案数据**（每键 zh / en 两列，键 = D 编号）；
 //   - src/main.ts 的 `applyLanguage`：**唯一施加点**——写 `<html lang>` 并跑重绘注册表，
 //     启动装配与运行期切换都经它，MUST NOT 出现第二处语言写入者（与 `applyTheme` 同款纪律）。
-//
-// 真源与评审面的分工：`文案-Copy.md` 是**规范文本 + 人评审面**（含「设计意图」列），本表是
-// **运行时唯一取值入口**，两边由 `tests/unit/copy.test.ts` 的全量漂移门禁钉住（改一处必红）。
-// 表不是从 deck 生成的，理由见 design §4.2（deck 的格是编辑性 bundle，不是「一格一条串」）。
 
 import { COPY, CRON_NOTICE_COPY, ERROR_COPY } from "./copy-data";
 import type { CopyEntry, CopyKey } from "./copy-data";
@@ -24,7 +20,7 @@ export type Language = "zh" | "en";
  *  时用它兜底——那只发生在 DOM 尚未挂载的极早期（如单测环境），正常运行期施加点先写属性。 */
 export const DEFAULT_LANGUAGE: Language = "en";
 
-/** 两档循环序（`view.language-cycle` 的循环取下一档）。顺序与 deck 的编号无关，
+/** 两档循环序（`view.language-cycle` 的循环取下一档）。顺序与文案表的编号无关，
  *  只表达「按一下换到另一档」——两档语言的循环就是切换，不新增第二套交互。 */
 export const LANGUAGE_CYCLE: readonly Language[] = ["en", "zh"];
 
@@ -136,7 +132,7 @@ export function interpolate(
   });
 }
 
-/** 模板里出现的占位名（按出现顺序，含重名）。漂移门禁与「两列占位名同名」断言共用这一份口径。 */
+/** 模板里出现的占位名（按出现顺序，含重名）。用于检查两列及英文单数档的占位名是否一致。 */
 export function placeholders(template: string): string[] {
   return [...template.matchAll(PLACEHOLDER)].map((m) => m[1]);
 }
@@ -193,7 +189,7 @@ function messageOf(e: unknown): string {
 }
 
 /** `cron:notice` 的载荷（M635）：两种形态二选一——`code` 走文案表（当前界面语言 + 插值），
- *  `message` 是既有调用点直传的串（那批文案还没迁进 deck）。 */
+ *  `message` 是既有调用点直传的串（那批文案还没迁进文案表）。 */
 export interface CronNoticePayload {
   code?: string;
   params?: Record<string, string | number>;

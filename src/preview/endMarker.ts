@@ -53,7 +53,7 @@ export const END_MARKER_LINE_CLASS = "cm-lp-end-marker-line";
 export const END_MARKER_TEXT_CLASS = "cm-lp-end-marker-text";
 
 /** 标记的可见文案（Alex 2026-09-27 裁决：改用「END」，无破折号，替代 M238 的「— End —」；
- *  单一来源，`tests/unit/end-marker.test.ts` 按 deck D114 逐字断言）。 */
+ *  单一来源，`tests/unit/end-marker.test.ts` 按文案表 D114 逐字断言）。 */
 export const END_MARKER_TEXT = "END";
 
 /**
