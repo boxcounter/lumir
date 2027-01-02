@@ -1,8 +1,6 @@
 {
-  "_comment": "门禁阈值与参数（口径见 docs/specs/perf-measurement.md，逐条以该 spec 为准）。2026-09-05 一次性校准后 enforce=true：mode=absolute 超阈拒合；mode=relative 对照滚动基线（CI 经 actions/cache 持久化于 .local/perf/baseline/baseline.json）回退超该指标容忍线拒合。enforce 下任一指标本次结果缺失即 exit 1。历史口径修正：① 2026-09-05（M37/M38，非 ADR 0002 合同校准）相对回归的 gate 由 p95 改 median、maxRegressionPct 20→40，绝对模式 gate 仍为 p95（resident-memory 按 spec §4 例外取 max）；② 2026-09-18（M174）resident-memory 门禁阈值 200→250MB（2027-01-01 起改为 phys_footprint 口径 150MB，见该指标 _comment）、相对回归新增 minRuns/spreadHeadroom/outlierMultiplier 与逐指标 maxRegressionPct（keypress-to-paint 60%）。**注意**：M174 的提阈改动了 ADR 0002 §6 的数字之一（200MB），与 M37 那种「只改统计口径、不动合同值」**不同类**；当时的合同 / 门禁分叉已于 2027-01-01 由 ADR 0019 消除（合同值改为 phys_footprint 合计 150MB，与 resident-memory 门禁同数）。",
   "enforce": true,
   "regression": {
-    "_comment": "相对回归模式参数：baselineFile 可由环境变量 PERF_BASELINE_FILE 覆盖；window 为基线滚动窗口（取最近 N 次 master 门禁值的 median 为基线值，即 median of medians）；maxRegressionPct 为默认容忍线（40% 依据 M37：基线窗口自身散布 43%、同代码背靠背 run 方差 2.8x，20% 在 CI runner 噪声下必误报），可被 metrics.<name>.maxRegressionPct 逐指标覆盖；minRuns 为基线样本下限，不足时该指标降级为 ::warning:: 不拒合（依据 M174 穷举：k<5 的窗口 median 在实测散布里可达 +76%～+138% 假回退）；spreadHeadroom 为容忍线浮动项系数（容忍线 = max(配置值, 窗口高侧散布 × 该系数)），只松不紧且仅在窗口自身已含高端读数时生效：按 M174 的子集穷举，k≥minRuns=5 的窗口高侧散布上界 57.9%×1.2 = 69.4% 会高于 60% 配置值（窗口 22.35/26.75/33.70/33.90/53.20），而完整 9 条窗口 33.7%×1.2 = 40.4%、S3b 低端紧致角落 18.1%×1.2 = 21.7% 低于配置值（这两处惰性）；outlierMultiplier 为薄基线期仍要拒合的量级异常线（读数超基线 median 该倍数即拒合且不进基线）。",
     "baselineFile": ".local/perf/baseline/baseline.json",
     "window": 10,
     "minRuns": 5,
@@ -11,7 +9,12 @@
     "outlierMultiplier": 3
   },
   "metrics": {
-    "cold-start": { "threshold": 300, "unit": "ms", "gate": "median", "mode": "relative" },
+    "cold-start": {
+      "threshold": 300,
+      "unit": "ms",
+      "gate": "median",
+      "mode": "relative"
+    },
     "keypress-to-paint": {
       "threshold": 16,
       "unit": "ms",
@@ -19,16 +22,22 @@
       "mode": "relative",
       "maxRegressionPct": 60,
       "fastCutMs": 45,
-      "minFastSamples": 5,
-      "_comment": "2026-12-15（stabilize-keypress-to-paint-ci-dec15）gate 由 median 改 fastMedian（≤fastCutMs 样本的 median）：40 次 master run 样本为快约 20ms / 慢约 100ms 双峰，整批 median 17.35–92.40ms 随慢占比跳变、回放 3 次假红；快模态中位数 16.0–29.3ms、回放 0 次假红。快样本 < minFastSamples 判 fail/fast-mode-collapsed（先于基线比较）。60% 沿用：快模态窗口高侧散布最大 +40%，40% 回放有 1 次假红。"
+      "minFastSamples": 5
     },
-    "open-1mb-file": { "threshold": 100, "unit": "ms", "gate": "p95", "mode": "absolute" },
+    "open-1mb-file": {
+      "threshold": 100,
+      "unit": "ms",
+      "gate": "p95",
+      "mode": "absolute",
+      "localProxyWatchMs": 3
+    },
     "resident-memory": {
       "threshold": 150,
       "unit": "MB",
+      "_comment": "归属进程 phys_footprint 合计，RSS 仅供诊断。",
       "gate": "max",
-      "mode": "absolute",
-      "_comment": "口径：phys_footprint 合计（被归因进程逐 pid 的 footprint 之和；RSS 合计只作诊断）。2027-01-01 change resident-memory-footprint-jan01 经 Alex 批准由「RSS 合计 250MB」改为「footprint 合计 150MB」：同版本 footprint 跨次差 ≤1MB（RSS 10–13MB），本机 master footprint max 约 127–128MB（RSS 约 226–229MB）。测量方法学修订（spec §4 预授权），不占 ADR 0002 一次性校准额度。同日 Alex 把合同值也改为 footprint 合计 150MB（ADR 0019，取代 ADR 0002 §6 常驻内存一项）：合同与门禁同数同口径，artifact 的 contract 字段记 150，门禁判据记在 .local/perf/gate-status.json。"
+      "mode": "absolute"
     }
-  }
+  },
+  "_comment": "threshold 为合同数字；相对模式不按绝对值判定。localProxyWatchMs 只提示，不判红；仅限本地热缓存读取与解码，非首屏合同。"
 }

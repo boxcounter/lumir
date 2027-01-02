@@ -8,6 +8,7 @@ import test from "node:test";
 // keypress-to-paint 快模态判据夹具随本文件进入 gate quick 与 perf workflow 的同一条 node --test 命令
 // （stabilize-keypress-to-paint-ci-dec15；不改两处命令行）。
 import "./keypress-fast-mode.test.mjs";
+import "./local-baseline.test.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

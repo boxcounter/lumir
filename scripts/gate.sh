@@ -262,11 +262,13 @@ if [ "$tier" = all ]; then
     skip_gate cargo-build-release "前端构建失败"
   fi
   if [ -n "$perf_binary" ]; then
+    export PERF_LOCAL_RUN_ID="$$-$(date +%s)-$RANDOM"
     run_gate perf-cold-start node scripts/perf/cold-start.mjs --binary "$perf_binary"
     run_gate perf-keypress-to-paint node scripts/perf/keypress-to-paint.mjs
     run_gate perf-open-file node scripts/perf/open-file.mjs
     run_gate perf-memory node scripts/perf/memory.mjs --binary "$perf_binary"
-    run_gate perf-thresholds node scripts/perf/check-thresholds.mjs
+    run_gate perf-thresholds node scripts/perf/check-thresholds.mjs --local
+    unset PERF_LOCAL_RUN_ID
   else
     for step in perf-cold-start perf-keypress-to-paint perf-open-file perf-memory perf-thresholds; do
       skip_gate "$step" "本次构建未成功或产物不明"
