@@ -106,6 +106,12 @@ worker 动工前、reviewer 给出 verdict 前逐条过一遍。每条按「症�
   - **旧编号整体退役**：全部调用点随文案迁移，`src` 中旧编号的调用必须清零。
   - **两个分支撞号**：优先让新增一侧换号。清零的是**改号一侧对旧编号的误用**，保留主线原有用途并逐处核对。例如上例中，图片移除按钮改用 `D1169`，表格扩选快捷键的说明仍用 `D1156`。
 
+**31. 长驻元素的语言相关文案只在构造期写一次，切换语言后停在旧语言**
+- 症状：harness 面板里 `@` 路径候选与 Skill 候选的 listbox 读屏名在面板构造时取一次 `t(...)`，那时拿到 en 列；套件把界面钉成 zh 后它仍读 "Select a path to mention"，真机场景判红。视觉层的 `@` 候选场景用 `/路径|path/` 判读屏名，en 值也能过，于是放行。同一面板里同形的还有：消息复制钮读屏名；任务区子任务行的「Background」标记与子任务批准卡（评审探针实测切到 zh 后残留 7 处 en，批准卡「已存在的卡不重建」于是永远停在创建时的语言）；对话流在跑子任务的指针行；composer 附件卡的 `@` / × 钮与编号读屏名（CodeMirror 部件切语言时不重建）。同族旧现场：M285 标签段读屏名（`src/shell.ts` 构造期取值、配置未到达时落默认 en）。
+- 根因：元素是长驻、开合复用的（或是不重建的部件 / 卡片），文案却按「按需构建的浮层」写在构造期；ui-language 的不变量（挂载后无法重写的语言相关文本 MUST NOT 存在）没有机器扫描，只有逐案例断言，且断言用了两种语言都能过的正则。
+- 证据：真机 `.local/acceptance/2027-01-01-jan01/1360-harness-at-path-jan01/ax/02-01-路径候选.txt` 第 353 行；修复分支 `fix/harness-menu-relabel-jan01`；评审探针 `.local/reviews/jan01-relabel/r1-probe-task-area.log`；不变量扫描场景 `tests/visual/scenes/harness-relabel-jan01.spec.ts`；反向必红读数 `.local/missions/fix-relabel-jan01/05-reverse-red-mutation.log` 与 `r2-05-reverse-red.log`（mutation-check 退出码均为 1）。
+- 防线：给长驻元素（构造一次、之后只改 `hidden` 或只改内容；含「已存在就不重建」的卡片与 CM 部件）写读屏名 / 提示 / 占位 / 按钮文字时，写点放进该模块的 `onRelabel` 重跑路径，不放构造期；先确认 relabel 已经调到的 render 函数会不会重写它（不会就单独重取，会就不要再加一次）。判读屏名一律逐字等于当前语言列，不用两种语言都能过的正则。新增 harness 面板长驻件时，让它在 `harness-relabel-jan01.spec.ts` 的扫描布置里出场，并加一条正观测证明扫描真的覆盖到它。
+
 ## 四、真机与并行环境
 
 **16. 标题栏内元素上的 `mousedown` preventDefault 会静默打断窗口拖拽（真机场景 39 判红，成因未定位）**

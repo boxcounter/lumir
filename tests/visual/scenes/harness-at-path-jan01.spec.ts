@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { COPY } from "../../../src/copy-data";
 import { invokes, stubTauri, type VaultFixture } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
 // Guards: openspec:harness/composer 的 @ 路径提及
@@ -55,7 +56,8 @@ test("@ 弹出文件与目录候选，Enter 只插入纯路径 + 空格，不触
   await page.keyboard.type("别读 @plan");
   await expect(menu(page)).toBeVisible();
   await expect(options(page)).toHaveText(["my notes/plan a.md", "notes/plan.md"]);
-  await expect(menu(page).locator("[role=listbox]")).toHaveAttribute("aria-label", /路径|path/);
+  // 桩的界面语言是 zh：读屏名逐字等于 zh 列（/路径|path/ 两种语言都能过，REVIEW.md「构造期写一次」条）。
+  await expect(menu(page).locator("[role=listbox]")).toHaveAttribute("aria-label", COPY["D1580"].zh);
   await expect(composer(page)).toHaveAttribute("aria-activedescendant", "lumir-hp-path-option-0");
   const before = (await invokes(page)).length;
   await page.keyboard.press("ArrowDown");
