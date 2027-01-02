@@ -75,4 +75,9 @@ Alex 反馈（2027-01-01）：在 vault 外只读文件里选中文字，不出�
 4. 门禁与真机：见上表。反向必红读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/jan01/quote-disabled/MUTATIONS.md`（含 r1 返修节）；评审 r2 独立复跑守卫专测的变异读数。远端 CI（2027-01-02 用 `gh run list --branch master` 现读）：`d5b0f293` 的 docs-check / visual / perf 均 `completed success`（[docs-check](https://github.com/boxcounter/lumir/actions/runs/53221732408)、[visual](https://github.com/boxcounter/lumir/actions/runs/53221732388)、[perf](https://github.com/boxcounter/lumir/actions/runs/53221732498)）；`0db3d881..d5b0f293` 未改 rust.yml 的触发路径，rust 不适用，最近一次 rust 为 `0db3d881` `success`。
 5. 规格对账：归档前（分支 `chore/archive-quote-jan02`，从 master `d5b0f293` 切出）`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`docs/backlog.md` 归档跟踪队列恰一条本 change 条目。harness「摘录引用卡片」只有本 change 改，无有序链依赖。
 
+**归档后**
+
+- 包装器：`Totals: + 0, ~ 1, - 0, → 0`；`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 845 条相对链接，全部可达）`；`openspec-archive: lumir skill 无变化`。
+- 归档提交 `8539e452`；`--archived` 审计：`openspec-archive-check: PASS（openspec/changes/archive/2027-01-02-disable-external-quote-jan01：1 条 MODIFIED，对比 7 段；人工恢复 0 段，声明认领 0 段）`（2027-01-02）。
+
 机器 + 独立评审放行（节点 2 五要件齐，未命中送裁例外）。
