@@ -13,13 +13,15 @@ import { standardProviders } from "./provider-config";
 //     Reject / Stop / Background）按整值匹配，不会误中数据里恰好含这个词的句子。
 //     覆盖的状态（只声明这些；扫描绿不等于其他状态也无残留）：两个候选浮层、一轮进行中 + 计划
 //     （任务控制区）、后台子任务行 + 子任务批准卡（写类带 diff、删除类带判定依据与后果说明）、
-//     对话流里的在跑子任务指针行、composer 草稿里的
-//     引用卡与图片卡、消息复制钮；
+//     对话流里的在跑子任务指针行、composer 草稿里的引用卡与图片卡、消息复制钮；
+//     另一条用例专门布置对话记录里已上屏的状态标注：已按你的消息转向、已停止、未完成、压缩标记
+//     （标记行与摘要钮）、写冲突块（标题 / 副句 / 两个键名）、错误行前缀；同一条用例里任务区
+//     从未出现（隐藏态），它的读屏名与段标题也要跟着换；
 //   - 案例回归：两个 listbox 的读屏名逐字等于当前语言列（旧场景用 /路径|path/，en 也能过）。
-// 显式排除（待 Alex 裁定）：已显示在对话记录里的状态标注——已转向、未完成、压缩标记与其摘要、
-// 写冲突块——切换语言后要不要跟着换尚未裁定，本场景不判它们（见 PENDING_RULING）。
+// 状态标注随语言重取是 Alex 2027-01-02 的裁决（「标注跟着语言换」）；消息正文（用户与模型说的话）
+// 与压缩摘要正文、冲突 hash 读数是数据，不改写，扫描也不把它们当文案。
 // 反向必红：把 `applyLabels` 里的重取挪走（listbox 读屏名回构造期、composer 卡 / 子任务批准卡 /
-// 后台标记 / 指针行不重取），属性扫描与案例断言判红。REVIEW.md「构造期写一次」条。
+// 后台标记 / 指针行 / 任一类状态标注不重取），属性扫描与案例断言判红。REVIEW.md「构造期写一次」条。
 
 const VAULT: VaultFixture = {
   entries: [
@@ -31,18 +33,15 @@ const VAULT: VaultFixture = {
   links: {},
 };
 
-// 两列不同、切语言后是否重取待 Alex 裁定的对话记录状态标注（见文件头）。
-const PENDING_RULING = new Set(["D1131", "D964", "D341", "D342", "D1339", "D1340", "D1341", "D1342"]);
-
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==";
 
 const SKILLS = [
   { name: "acc-skill", description: "synthetic", source: "vault", user_invocable: true, model_invocable: true, invocation_valid: true },
 ];
 
-async function setup(page: Page): Promise<void> {
+async function setup(page: Page, messages: unknown[] = []): Promise<void> {
   await stubTauri(page, { ...VAULT, config: { language: "en" } });
-  await page.addInitScript(({ skills, providers, png }) => {
+  await page.addInitScript(({ skills, providers, png, messages }) => {
     const w = window as unknown as Record<string, any>;
     const internals = w.__TAURI_INTERNALS__;
     const invoke = internals.invoke;
@@ -58,7 +57,7 @@ async function setup(page: Page): Promise<void> {
       if (cmd === "harness_write_image") return { name: "pasted-0123456789abcdef.png", width: 2, height: 2 };
       if (cmd === "harness_state") {
         return JSON.stringify({
-          messages: [],
+          messages,
           usage: { ctx_pct: 0, cache_pct_session: 0 },
           pending_approvals: [],
           in_flight: w.__sent === true,
@@ -79,7 +78,7 @@ async function setup(page: Page): Promise<void> {
       if (payload.type === "plan") w.__plan = payload.items;
       for (const id of w.__handlers) internals.runCallback(id, { event: "harness:event", id, payload });
     };
-  }, { skills: SKILLS, providers: standardProviders(), png: PNG });
+  }, { skills: SKILLS, providers: standardProviders(), png: PNG, messages });
   await page.goto("/");
   await page.locator('.ft-row[title="note.md"]').click();
   await page.locator(".lumir-hp-toggle").click();
@@ -123,11 +122,11 @@ async function clearComposer(page: Page): Promise<void> {
 /** 「两列不同、未锁列」文案的 en 列，编成两档正则（`{param}` 处放宽为任意串）：
  *  - 长句（≥2 词且 ≥8 字母）按子串匹配：拼接串（如「名字 · 状态」）与混排文本里的 en 列同样能扫到；
  *  - 短串按整值 `^…$` 匹配：单词级文案（Reject / Stop）做子串会误中数据与其他文案，整值不会。
- *  排除口径：锁列条目、两列同形条目、待 Alex 裁定的条目（PENDING_RULING）。 */
+ *  排除口径：锁列条目、两列同形条目（两种语言下本来就逐字相同）。 */
 function staleEnPatterns(): Array<{ key: string; re: RegExp }> {
   const out: Array<{ key: string; re: RegExp }> = [];
   for (const [key, entry] of Object.entries(COPY)) {
-    if (entry.lock !== undefined || entry.zh === entry.en || PENDING_RULING.has(key)) continue;
+    if (entry.lock !== undefined || entry.zh === entry.en) continue;
     const fixed = entry.en.replace(/\{[^}]+\}/g, " ").trim();
     const letters = fixed.replace(/[^A-Za-z]/g, "");
     // 纯占位 / 纯符号的条目（如 "{count}"、"·"）没有可辨认的英文，两档都不收。
@@ -175,6 +174,14 @@ async function readableStrings(page: Page): Promise<Array<{ where: string; value
     }
     return out;
   });
+}
+
+/** 扫描面里仍停在 en 列的文案（两档匹配，见 `staleEnPatterns`）。 */
+function staleOf(strings: Array<{ where: string; value: string }>): string[] {
+  const patterns = staleEnPatterns();
+  return strings.flatMap((s) =>
+    patterns.filter((p) => p.re.test(s.value)).map((p) => `${s.where} = ${JSON.stringify(s.value)} (${p.key}.en)`),
+  );
 }
 
 test("en 启动后切到 zh：harness 面板与候选浮层不残留任何 en 列文案（不变量扫描）", async ({ page }) => {
@@ -245,11 +252,65 @@ test("en 启动后切到 zh：harness 面板与候选浮层不残留任何 en �
   expect(strings.some((s) => s.value === COPY["D435"].zh), "扫描面含删除类后果说明").toBe(true);
   expect(strings.some((s) => s.value === COPY["D1013"].zh), "扫描面含判定依据行").toBe(true);
   await expect(page.locator(".lumir-tp-ask .lumir-hp-reason").first()).toHaveValue("keep this reason");
-  const patterns = staleEnPatterns();
-  const stale = strings.flatMap((s) =>
-    patterns.filter((p) => p.re.test(s.value)).map((p) => `${s.where} = ${JSON.stringify(s.value)} (${p.key}.en)`),
-  );
-  expect(stale, "切到 zh 后仍停在 en 列的文案").toEqual([]);
+  expect(staleOf(strings), "切到 zh 后仍停在 en 列的文案").toEqual([]);
+});
+
+test("对话记录里已上屏的状态标注随语言重取，消息正文不改写（不变量扫描）", async ({ page }) => {
+  // 恢复快照：一条被转向的回答 + 一条被停止的回答 + 一个压缩标记（走恢复路径上屏）。
+  await setup(page, [
+    { role: "user", text: "MARK-Q1", ts: 1765900000 },
+    { role: "assistant", text: "MARK-STEERED-BODY", ts: 1765900001, status: "steer_interrupted" },
+    { role: "user", text: "MARK-Q2", ts: 1765900002 },
+    { role: "assistant", text: "MARK-STOPPED-BODY", ts: 1765900003, status: "stopped" },
+    { role: "compact", summary: "MARK-COMPACT-SUMMARY" },
+  ]);
+  const transcript = page.locator(".lumir-hp-transcript");
+  await expect(transcript.locator(".lumir-hp-steer-interrupted")).toHaveText(COPY["D1131"].en);
+  await expect(transcript.locator(".lumir-hp-stopped:not(.lumir-hp-steer-interrupted)")).toHaveText(COPY["D383"].en);
+  await expect(transcript.locator(".lumir-hp-compact-line")).toHaveText(COPY["D341"].en);
+  await expect(transcript.locator(".lumir-hp-compact summary")).toHaveText(COPY["D342"].en);
+  // live：一次写冲突（工具块后挂冲突块），然后半截正文 + 错误（标「未完成」）。
+  const fire = (p: unknown) => page.evaluate((b) => (window as unknown as { __fire: (p: unknown) => void }).__fire(b), p);
+  await composer(page).fill("synthetic turn");
+  await page.locator(".lumir-hp-send").click();
+  await fire({ type: "tool_call", name: "vault_patch", status: "started", summary: "", call_id: "c1" });
+  await fire({ type: "tool_call", name: "vault_patch", status: "done", summary: "error·document_conflict", call_id: "c1", conflict: { read_hash: "3f2a…91c", current_hash: "7bd4…20e" } });
+  await expect(transcript.locator(".lumir-hp-conflict-head")).toContainText(COPY["D1339"].en);
+  await fire({ type: "text_chunk", text: "MARK-PARTIAL-BODY" });
+  await expect(transcript).toContainText("MARK-PARTIAL-BODY");
+  await fire({ type: "error", code: "harness_stream_error", message: "x", retry: { turn: 1 } });
+  await expect(transcript.locator(".lumir-hp-incomplete")).toHaveText(COPY["D964"].en);
+  // 错误行：前缀「Error: 」是界面词；message 没有文案表条目（code 未登记），按原文保留。
+  const errorLine = transcript.locator(".lumir-hp-error-text");
+  await expect(errorLine).toHaveText(COPY["D348"].en.replace("{message}", "x"));
+  // 任务区本用例从未出现：隐藏，但读屏名与段标题同样要随语言换（隐藏态 renderTaskArea 提前返回）。
+  await expect(page.locator(".lumir-tp")).toBeHidden();
+  await expect(page.locator(".lumir-tp")).toHaveAttribute("aria-label", COPY["D1325"].en);
+
+  await page.keyboard.press("Meta+Shift+L");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
+
+  const strings = await readableStrings(page);
+  // 正观测：每类标注都在扫描面里，且已是 zh。
+  const has = (value: string) => strings.some((s) => s.value === value);
+  expect(has(COPY["D1131"].zh), "扫描面含转向标注").toBe(true);
+  expect(has(COPY["D383"].zh), "扫描面含已停止标注").toBe(true);
+  expect(has(COPY["D964"].zh), "扫描面含未完成标注").toBe(true);
+  expect(has(COPY["D341"].zh), "扫描面含压缩标记行").toBe(true);
+  expect(has(COPY["D342"].zh), "扫描面含压缩摘要钮").toBe(true);
+  expect(has(COPY["D1339"].zh), "扫描面含冲突块标题").toBe(true);
+  expect(has(COPY["D1340"].zh), "扫描面含冲突块副句").toBe(true);
+  expect(has(COPY["D1341"].zh), "扫描面含冲突块「读取时」").toBe(true);
+  expect(has(COPY["D1342"].zh), "扫描面含冲突块「当前」").toBe(true);
+  expect(has(COPY["D348"].zh.replace("{message}", "x")), "扫描面含错误行").toBe(true);
+  expect(has(COPY["D1325"].zh), "扫描面含隐藏任务区读屏名").toBe(true);
+  expect(has(COPY["D1322"].zh), "扫描面含隐藏任务区计划段标题").toBe(true);
+  expect(has(COPY["D1323"].zh), "扫描面含隐藏任务区子任务段标题").toBe(true);
+  // 数据不改写：消息正文、压缩摘要正文、错误码与 hash 读数逐字保留。
+  for (const data of ["MARK-STEERED-BODY", "MARK-STOPPED-BODY", "MARK-PARTIAL-BODY", "MARK-COMPACT-SUMMARY", "document_conflict", "3f2a…91c", "7bd4…20e"]) {
+    expect(has(data), `数据保留：${data}`).toBe(true);
+  }
+  expect(staleOf(strings), "切到 zh 后仍停在 en 列的文案").toEqual([]);
 });
 
 test("@ 路径候选与 Skill 候选的读屏名随语言逐字切换（en → zh → en）", async ({ page }) => {

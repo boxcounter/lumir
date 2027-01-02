@@ -73,9 +73,10 @@
 // 计算与路由在装配层 src/main.ts，面板不认焦点、不自持档位）；
 // 长驻元素（toggle 钮 / harness 段 / 输入框 placeholder / 按钮 / 上下文 chip / ctx 读数 /
 // 合并选择器 chip / 待决批准项）注册 onRelabel，
-// 语言切换时从已存状态重渲（design §5.2 的不变量）；transcript 的历史条目是已发生事实的记
-// 录，不随语言切换改写（与 toast 历史同口径）——复制钮的 ✓ 反馈与 provider 浮层是交互件
-//（前者每次点击现取、后者每次打开现建），天然跟当前语言走。
+// 语言切换时从已存状态重渲（design §5.2 的不变量）；transcript 里的消息正文（用户与模型说的话）
+// 不随语言改写，正文以外的界面词——含已上屏的状态标注（已停止 / 已按你的消息转向 / 未完成 /
+// 压缩标记 / 写冲突块）——随语言重取（Alex 2027-01-02 裁决「标注跟着语言换」）。复制钮的 ✓ 反馈与
+// provider 浮层是交互件（前者每次点击现取、后者每次打开现建），天然跟当前语言走。
 
 import { GFM, parser as commonmarkParser } from "@lezer/markdown";
 import { EditorView } from "@codemirror/view";
@@ -5693,7 +5694,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const taskHead = document.createElement("button");
   taskHead.type = "button";
   taskHead.className = "lumir-tp-head";
-  taskArea.setAttribute("aria-label", t("D1325"));
   const taskTitle = document.createElement("span");
   taskTitle.className = "lumir-tp-title";
   const taskCounts = document.createElement("span");
@@ -5709,13 +5709,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   planSection.className = "lumir-tp-sec lumir-tp-plan";
   const planLabel = document.createElement("div");
   planLabel.className = "lumir-tp-sec-label";
-  planLabel.textContent = t("D1322");
   const planListEl = document.createElement("ul");
   planListEl.className = "lumir-tp-plan-list";
   planSection.append(planLabel, planListEl);
   const runsLabel = document.createElement("div");
   runsLabel.className = "lumir-tp-sec lumir-tp-sec-label lumir-tp-runs-label";
-  runsLabel.textContent = t("D1323");
   taskList.append(planSection, runsLabel);
   taskArea.append(taskHead, taskList);
 
@@ -6035,7 +6033,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         closeOrphanedTail();
       }
       if (stopViewGeneration !== viewGeneration) return;
-      appendError(t("D348", { message: errorMessage(e) }));
+      appendError(() => t("D348", { message: errorMessage(e) }));
     });
   };
   /** ctx% 读数（usage 事件 / 快照同源消费；null = 尚无读数，读数件整体隐藏）。 */
@@ -7887,6 +7885,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // composer 里的附件卡是草稿里交互中的 UI（不是记录）：CM 部件在语言切换时不重建，
     // 按钮读屏名 / 编号读屏名 / 组名在这里就地重取（REVIEW.md「构造期写一次」条）。
     relabelComposerCards();
+    // 任务区的读屏名与两个段标题：在场与否都在这里写（隐藏态 `renderTaskArea` 提前返回）。
+    taskArea.setAttribute("aria-label", t("D1325"));
+    planLabel.textContent = t("D1322");
+    runsLabel.textContent = t("D1323");
     // 对话流里在跑子任务的指针行是在跑状态（不是已发生事实）：说明句随语言重取。
     relabelTaskPointers();
     applyEmptyTips();
@@ -7938,8 +7940,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // refreshWhoLines 按当前语言与时刻重算）。
     for (const rec of decidedApprovals.values()) relabelDecided(rec);
     // who 角色行 / 操作行 when / 工具折叠摘要都是 meta chrome（非消息正文）：随语言重绘——消息正文
-    // 不改写（已上屏内容不随语言翻，与徽标同口径）。
+    // 不改写（用户与模型说的话不随语言翻）。
     refreshWhoLines();
+    // 已上屏的状态标注同属界面词（Alex 2027-01-02 裁决「标注跟着语言换」）：随语言重取。
+    relabelTranscriptMarks();
+    relabelErrorLines();
     relabelToolSummaries();
     relabelThinkingViews();
     relabelWebAuditUnits();
@@ -8731,7 +8736,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           // 回滚后的重建：键取回滚后的当前项（不是失败的新项）——焦点因此落回旧项。
           rebuildPermPopIfOpen(target.seg);
         }
-        appendError(t("D348", { message: errorMessage(e) }));
+        appendError(() => t("D348", { message: errorMessage(e) }));
       })
       .finally(() => {
         if (epoch !== permEpoch) return; // 切换时计数已按新代际重置
@@ -8760,7 +8765,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       selSelection!.provider = previous;
       applySelChip();
       rebuildSelPopIfOpen("provider");
-      appendError(t("D348", { message: errorMessage(e) }));
+      appendError(() => t("D348", { message: errorMessage(e) }));
     });
   }
 
@@ -8784,7 +8789,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       applySelChip();
       // 回滚后的重建：键取回滚后的当前 model（不是失败的新 model）——焦点因此落回旧项。
       rebuildSelPopIfOpen("model");
-      appendError(t("D348", { message: errorMessage(e) }));
+      appendError(() => t("D348", { message: errorMessage(e) }));
     });
   }
 
@@ -8801,7 +8806,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       thinkLevel = previous;
       applySelChip();
       rebuildSelPopIfOpen("effort");
-      appendError(t("D348", { message: errorMessage(e) }));
+      appendError(() => t("D348", { message: errorMessage(e) }));
     });
   }
 
@@ -9574,7 +9579,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     } catch (e) {
       if (actionVault !== currentVault || actionToken !== viewGeneration) return;
       dismissWithdrawConfirm();
-      appendError(t("D348", { message: errorText(e) }));
+      appendError(() => t("D348", { message: errorText(e) }));
       return;
     } finally {
       withdrawInFlight = false;
@@ -10003,7 +10008,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       withdrawn = await harnessSteerCancel(steerId);
     } catch (e) {
       if (actionVault !== currentVault || actionGeneration !== viewGeneration) return;
-      appendError(t("D348", { message: errorText(e) }));
+      appendError(() => t("D348", { message: errorText(e) }));
       return;
     }
     if (actionVault !== currentVault || actionGeneration !== viewGeneration) return;
@@ -10063,7 +10068,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   /** 被 steer 转向的半截回答的标注（design §2.4 / §5）：复用「已停止」的同一处 meta 行位与
    *  样式，只换文案——steer 是用户中途改向、本轮在同一轮内继续，不是中断用户动作；`stopped`
    *  是用户主动停止的语义，MUST NOT 用在这里（change fix-steer-mark-dec08，Alex 2026-12-08 裁决 5A）。
-   *  与 [`attachStoppedMark`] 同口径：已发生事实的记录，不进 onRelabel。
+   *  与 [`attachStoppedMark`] 同口径：标注是界面词，随语言重取（`relabelTranscriptMarks`；
+   *  Alex 2027-01-02 裁决「标注跟着语言换」）。
    *  落位跟**正文**走：插在最后一个正文段之后、其后的工具块之前——恢复路径的面板序是
    *  「assistant 行（正文 + 标注）→ 工具行」，live 一律 append 时该响应带 tool block 的现场
    *  会把标注落到已完成工具行下方（与恢复不一致）。无正文段时退回消息尾。 */
@@ -11076,7 +11082,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     follow.contentGrew();
   }
 
-  function appendError(text: string, retryTurnValue: number | null = null): void {
+  /** 错误行正文的取值函数（元素 → 按当前语言重算整行）：错误行是已上屏的状态标注，前缀
+   *  「错误：」等是界面词，随语言重取（`relabelErrorLines`；Alex 2027-01-02 裁决「标注跟着语言换」）。
+   *  参数里的后端错误按 code 取文案表（`errorText`），同样随语言；无 code 的原文不变。 */
+  const errorLineText = new WeakMap<HTMLElement, () => string>();
+
+  function appendError(produce: () => string, retryTurnValue: number | null = null): void {
+    const text = produce();
     // 同文案去重（design §6）：同一原因的反复报错就地滚回视野，不追加堆叠（Alex 真机
     // 同一错误曾堆 6 条）。元素被 resetView 清掉后引用同步失效（transcript.contains 复核）。
     // 重试动作随之重绑到**最新** turn（change add-harness-turn-retry-nov23 design §9.1）；
@@ -11094,6 +11106,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const label = document.createElement("span");
     label.className = "lumir-hp-error-text";
     label.textContent = text;
+    errorLineText.set(label, produce);
     el.append(label);
     appendTranscriptNode(el);
     lastErrorEl = el;
@@ -11101,6 +11114,18 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     attachErrorRetryAction(el, retryTurnValue);
     syncEmptyHint();
     follow.contentGrew();
+  }
+
+  /** 已上屏错误行的文案重取：按元素记下的取值函数重算；同文案去重的比较串一并换成新语言。 */
+  function relabelErrorLines(): void {
+    for (const label of transcript.querySelectorAll<HTMLElement>(".lumir-hp-error-text")) {
+      const produce = errorLineText.get(label);
+      if (produce !== undefined) label.textContent = produce();
+    }
+    if (lastErrorEl !== null) {
+      const label = lastErrorEl.querySelector<HTMLElement>(".lumir-hp-error-text");
+      if (label !== null) lastErrorText = label.textContent ?? "";
+    }
   }
 
   // ── 可重试失败的动作（change add-harness-turn-retry-nov23 design §9 / §6.3）──────────
@@ -11229,9 +11254,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           return;
         }
         const code = errorCodeOf(e);
-        const reason =
-          code === "harness_image_unsupported" ? t("D965") : errorText(e);
-        appendError(t("D970", { reason }), null);
+        appendError(
+          () => t("D970", { reason: code === "harness_image_unsupported" ? t("D965") : errorText(e) }),
+          null,
+        );
         fetchRetrySnapshot();
       });
   }
@@ -11804,7 +11830,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         request.id,
         approved,
         reasonText === "" ? undefined : reasonText,
-      ).catch((e: unknown) => appendError(t("D348", { message: errorMessage(e) })));
+      ).catch((e: unknown) => appendError(() => t("D348", { message: errorMessage(e) })));
     };
     if (dialog !== null) {
       const modal = dialog;
@@ -12115,7 +12141,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
 
   /** 中断标注（M348，D383）：挂在被打断的 assistant 消息上的「已停止」徽标——
    *  事件路径（aborted 终态事件）与快照恢复路径（status="stopped" 的留存消息）共用。
-   *  徽标是已发生事实的记录，不进 onRelabel（与 transcript 历史同口径）。 */
+   *  徽标是界面词，随语言重取（`relabelTranscriptMarks`；Alex 2027-01-02 裁决「标注跟着语言换」）。 */
   function attachStoppedMark(el: HTMLElement): void {
     const mark = document.createElement("span");
     mark.className = "lumir-hp-stopped";
@@ -12142,6 +12168,39 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         btn.title = t("D962");
         btn.setAttribute("aria-label", t("D962"));
       }
+    }
+  }
+
+  /** 已上屏状态标注的文案重取（Alex 2027-01-02 裁决「标注跟着语言换」）：只改界面词，不碰消息正文、
+   *  压缩摘要正文与冲突块的 hash 读数。按类各一段（反向必红逐类删一段即红）。 */
+  function relabelTranscriptMarks(): void {
+    // 转向 / 已停止：两者共用 `.lumir-hp-stopped`，转向另带 `.lumir-hp-steer-interrupted`。
+    for (const mark of transcript.querySelectorAll<HTMLElement>(".lumir-hp-steer-interrupted")) {
+      mark.textContent = t("D1131");
+    }
+    for (const mark of transcript.querySelectorAll<HTMLElement>(".lumir-hp-stopped:not(.lumir-hp-steer-interrupted)")) {
+      mark.textContent = t("D383");
+    }
+    for (const mark of transcript.querySelectorAll<HTMLElement>(".lumir-hp-incomplete")) {
+      mark.textContent = t("D964");
+    }
+    // 压缩标记：标记行与折叠件的摘要钮是界面词；折叠件正文是压缩摘要（模型产出），不改写。
+    for (const marker of transcript.querySelectorAll<HTMLElement>(".lumir-hp-compact")) {
+      const line = marker.querySelector<HTMLElement>(".lumir-hp-compact-line");
+      if (line !== null) line.textContent = t("D341");
+      const summary = marker.querySelector<HTMLElement>(":scope > details > summary");
+      if (summary !== null) summary.textContent = t("D342");
+    }
+    // 写冲突块：标题（文本节点 + 错误码 span）、副句与两个键名；错误码与 hash 读数是数据，不改写。
+    for (const block of transcript.querySelectorAll<HTMLElement>(".lumir-hp-conflict")) {
+      const head = block.querySelector<HTMLElement>(".lumir-hp-conflict-head");
+      const headText = head === null ? undefined : [...head.childNodes].find((node) => node.nodeType === 3);
+      if (headText !== undefined) headText.textContent = t("D1339");
+      const sub = block.querySelector<HTMLElement>(".lumir-hp-conflict-sub");
+      if (sub !== null) sub.textContent = t("D1340");
+      const labels = block.querySelectorAll<HTMLElement>(".lumir-hp-conflict-kv > dt");
+      if (labels[0] !== undefined) labels[0].textContent = t("D1341");
+      if (labels[1] !== undefined) labels[1].textContent = t("D1342");
     }
   }
 
@@ -12466,7 +12525,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     taskDecisions.set(entry.runId, list);
     subruns = detachRunApproval(subruns, id);
     approveInView(id, approved, reasonText).catch((e: unknown) =>
-      appendError(t("D348", { message: errorMessage(e) })),
+      appendError(() => t("D348", { message: errorMessage(e) })),
     );
     renderTaskArea();
   }
@@ -12591,7 +12650,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       stop.addEventListener("click", (event: MouseEvent) => {
         event.stopPropagation();
         harnessSubagentStop(run.runId).catch((e: unknown) =>
-          appendError(t("D348", { message: errorMessage(e) })),
+          appendError(() => t("D348", { message: errorMessage(e) })),
         );
       });
       els.actions.append(stop);
@@ -12742,10 +12801,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     taskArea.classList.toggle("is-danger", summary.pending === 0 && summary.unconfirmed > 0);
     // 展开体上限 = pane 高度的 40%（CSS 缺省 40% 兜底；测试替身 DOM 无 style 时跳过）。
     taskArea.style?.setProperty?.("--lumir-tp-max", `${Math.floor(panel.clientHeight * 0.4)}px`);
-    // 文案在渲染时取（界面语言可能在面板构造之后才就绪 / 切换）。
-    taskArea.setAttribute("aria-label", t("D1325"));
-    planLabel.textContent = t("D1322");
-    runsLabel.textContent = t("D1323");
+    // 读屏名与两个段标题的唯一写点在 `applyLabels`：隐藏态本函数提前返回，写在这里会让
+    // 没出现过的任务区留着旧语言（REVIEW.md「构造期写一次」条）。
     renderPlanSection();
     runsLabel.hidden = visible.length === 0;
     const visibleIds = new Set(visible.map((run) => run.runId));
@@ -12949,7 +13006,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
             renderTaskArea();
             refreshTaskState();
           })
-          .catch((e: unknown) => appendError(t("D348", { message: errorMessage(e) })));
+          .catch((e: unknown) => appendError(() => t("D348", { message: errorMessage(e) })));
       });
       body.append(textEl, button);
       el.append(body);
@@ -13480,7 +13537,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // 可重试性只读事件里的 `retry` 键（后端唯一分类的产物，design §6.1）；缺键 = 不渲染
         // 动作，前端 MUST NOT 按 code / 文案自行推断。
         appendError(
-          t("D348", {
+          () => t("D348", {
             message: errorText({
               code: event.code,
               message: typeof event.message === "string" ? event.message : event.code,
@@ -14432,7 +14489,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           }
           deps.toast(errorText(e), "error");
         } else {
-          appendError(t("D347", { reason: errorText(e) }));
+          appendError(() => t("D347", { reason: errorText(e) }));
         }
         setComposerExpanded(expandedBeforeSend);
         resetComposer(mergeRejectedComposerContent(args.content, composerContentOf(composerView.state)));
@@ -14566,7 +14623,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           // 忙：后端另有一轮在跑，相位只能由快照的 in_flight 权威收口（「这一轮没起来」
           // ≠「整体空闲」）；错误行照旧保留，让用户知道这次没发出去。
           rollbackRejectedSend(optimistic, prevFirstUserText, content);
-          appendError(t("D347", { reason: errorText(e) }));
+          appendError(() => t("D347", { reason: errorText(e) }));
           fetchActivitySnapshot();
           return;
         }
@@ -14580,7 +14637,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           return;
         }
         rollbackRejectedSend(optimistic, prevFirstUserText, content);
-        appendError(t("D347", { reason: errorText(e) }));
+        appendError(() => t("D347", { reason: errorText(e) }));
       });
   }
 
@@ -14774,7 +14831,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // 错误行只写回发起视图（切走后不写进 B）。
         if (actionVault !== null && actionVault !== currentVault) return;
         if (actionToken !== viewGeneration) return;
-        appendError(t("D348", { message: errorMessage(e) }));
+        appendError(() => t("D348", { message: errorMessage(e) }));
       });
   }
   segNew.addEventListener("click", startNewSession);
@@ -15159,7 +15216,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
                   // 失败（活跃会话拒删 / IO 失败）上报错误行并收浮层——错误行在
                   // transcript，浮层留着会挡住它。
                   setSessPop(false);
-                  appendError(t("D348", { message: errorText(e) }));
+                  appendError(() => t("D348", { message: errorText(e) }));
                 });
             });
             row.replaceChildren(promptEl, confirmBtn, cancelBtn);
@@ -15275,7 +15332,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       })
       .catch((e: unknown) => {
         if (actionVault !== currentVault || actionToken !== viewGeneration) return;
-        appendError(t("D348", { message: errorText(e) }));
+        appendError(() => t("D348", { message: errorText(e) }));
       });
   }
 
@@ -15358,7 +15415,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         adoptWindow = false;
         if (actionVault !== null && actionVault !== currentVault) return;
         if (actionToken !== viewGeneration) return;
-        appendError(t("D348", { message: errorText(e) }));
+        appendError(() => t("D348", { message: errorText(e) }));
       });
   }
   // 会话名下拉：展开/收起浮层（浮层 = 历史会话选择器，M392；「新建会话」动作项随 M406

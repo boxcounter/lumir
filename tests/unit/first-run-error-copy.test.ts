@@ -77,7 +77,7 @@ test("无 provider：发送失败行在 en / zh 两档都本地化并可行动",
   assert.ok(CJK.test(zh), `zh 上屏应是中文（正观测）：${zh}`);
   assert.match(zh, /设置/, `zh 要指向设置面板：${zh}`);
 
-  // 组合形态 = 面板实际拼出的那一行（`appendError(t("D347", {reason: …}))`）。
+  // 组合形态 = 面板实际拼出的那一行（`appendError(() => t("D347", {reason: …}))`）。
   const enLine = t("D347", { reason: en }, "en");
   assert.ok(!CJK.test(enLine), `完整错误行不得含中文：${enLine}`);
   assert.match(enLine, /settings/i);
@@ -335,7 +335,7 @@ test("流式事件字面量码：内部错误 / 空响应在 en / zh 两档都�
   for (const item of cases) {
     // 事件载荷形状见 `src-tauri/src/harness/events.rs` 的 `error(code, message)`：没有 params。
     const event = { code: item.code, message: item.message };
-    // 面板实际拼出的那一行（`appendError(t("D348", {message: errorText(...)}))`）。
+    // 面板实际拼出的那一行（`appendError(() => t("D348", {message: errorText(...)}))`）。
     const enLine = t("D348", { message: errorText(event, "en") }, "en");
     assertNoInternalDetail(enLine, `${item.code}/en`);
     assert.match(enLine, item.expect);
