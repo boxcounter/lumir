@@ -37,9 +37,9 @@
 
 **AX 没有这些几何，不代表页面没有。** 仓库已有只读 dev-only 页面探针先例：
 
-- [scripts/acceptance/lib/style-probe.mjs](../../../../scripts/acceptance/lib/style-probe.mjs) + [scripts/acceptance/driver/style-probe-driver.mjs](../../../../scripts/acceptance/driver/style-probe-driver.mjs)：`do=styleProbe`，Vite dev server 注入，`LUMIR_ACCEPTANCE_STYLE_PROBE=1`；
-- `do=layoutProbe`：[scripts/acceptance/driver/layout-probe-driver.mjs](../../../../scripts/acceptance/driver/layout-probe-driver.mjs) 已用 `view.coordsAtPos`（`reveal` 的参照文字）与 `Range.getBoundingClientRect`；注释写明 WKWebView 对 text run 的 `coordsAtPos` / Range 矩形做整数截断（探针实测 407 vs 元素矩形 407.17，≤1px）；只在 Vite dev server（`apply:"serve"`）可用，bundle 实例直接 `InfraError`；
-- `do=quoteProbe`：[scripts/acceptance/driver/quote-probe-driver.mjs](../../../../scripts/acceptance/driver/quote-probe-driver.mjs) 用 `Range` 读摘录卡的客户端矩形；
+- [scripts/acceptance/lib/style-probe.mjs](../../../../scripts/acceptance/lib/style-probe.mjs) + [scripts/acceptance/driver/style-probe-driver.mjs](../../../../scripts/acceptance/dev-probe/style-probe-driver.mjs)：`do=styleProbe`，Vite dev server 注入，`LUMIR_ACCEPTANCE_STYLE_PROBE=1`；
+- `do=layoutProbe`：[scripts/acceptance/driver/layout-probe-driver.mjs](../../../../scripts/acceptance/dev-probe/layout-probe-driver.mjs) 已用 `view.coordsAtPos`（`reveal` 的参照文字）与 `Range.getBoundingClientRect`；注释写明 WKWebView 对 text run 的 `coordsAtPos` / Range 矩形做整数截断（探针实测 407 vs 元素矩形 407.17，≤1px）；只在 Vite dev server（`apply:"serve"`）可用，bundle 实例直接 `InfraError`；
+- `do=quoteProbe`：[scripts/acceptance/driver/quote-probe-driver.mjs](../../../../scripts/acceptance/dev-probe/quote-probe-driver.mjs) 用 `Range` 读摘录卡的客户端矩形；
 - 视觉侧 [tests/visual/scenes/m291-selection-contrast.spec.ts](../../../../tests/visual/scenes/m291-selection-contrast.spec.ts) 用 `view.coordsAtPos` 现算采样点（但它的「强调段字形跨度」在 chromium 只打印、不断言——chromium 对这条假绿，真机 68 才是 oracle）。
 
 因此本 change 新增一个同构的只读 dev-only **文本锚点页面探针**：在页面内用 CodeMirror 的位置几何与 DOM Range 几何定位文字后返回窗口局部点。**它不是 AX 节点锚点的替代品，也不是坐标回退**；AX 节点锚点仍是第二种形态，用于没有合适文本面的纯分栏底色区等。
