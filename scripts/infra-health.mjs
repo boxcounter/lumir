@@ -1,6 +1,6 @@
 // EXIT: 2027-02-02 | 等根因：起效记录不可见；删除判据：同等证据已由常用入口提供时删本汇总，试行期满复核。
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, lstatSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { localDirectory, localRoot, readLocal } from "./infra-health-log.mjs";
 import { pathToFileURL } from "node:url";
@@ -131,6 +131,25 @@ function report(names, rows, options, split) {
   if (missing.length) console.log("缺证（无记录）：", missing.join(" "));
 }
 
+
+// 周检只比较版本声明和 Git 元数据，不安装依赖或调用可能下载工具链的代理。
+export function environmentReport() {
+  const lines = [`环境：本机 Node ${process.version}`];
+  const visual = read(".github/workflows/visual.yml");
+  const ci = visual.match(/node-version:\s*(\d+)/)?.[1];
+  lines.push(ci ? `CI Node ${ci}（${ci === process.versions.node.split(".")[0] ? "主版本相同" : "主版本不同，仅提示"}）` : "CI Node 版本缺证");
+  for (const pair of [["package.json", "pnpm-lock.yaml"], ["tests/visual/package.json", "tests/visual/pnpm-lock.yaml"], ["src-tauri/Cargo.toml", "src-tauri/Cargo.lock"]]) {
+    const tracked = git("ls-files", "--", ...pair).split("\n");
+    const missing = pair.filter(file => !tracked.includes(file) || !existsSync(file));
+    if (missing.length) { lines.push(`依赖缺证：${missing.join(", ")}`); continue; }
+    const dirty = git("diff", "--name-only", "HEAD", "--", ...pair);
+    const changes = git("log", "--since=7 days ago", "--format=", "--name-only", "--", ...pair);
+    const files = new Set([dirty, changes].join("\n").split("\n").filter(Boolean));
+    lines.push(`${pair[0]}：近七天与工作区变化 ${[...files].join(", ") || "未见"}${files.size === 1 ? "（单边变更待核）" : ""}`);
+  }
+  return lines;
+}
+
 function main(args) {
   if (args.includes("--help")) return console.log(help);
   const opts = { now: Date.now(), days: 90, last: 20 };
@@ -151,6 +170,8 @@ function main(args) {
   const local = localRoot();
   records.push(...weeklyReports(local, opts.now));
   for (const line of governance(records, opts.now, opts.days)) console.log(line);
+  try { for (const line of environmentReport()) console.log(line); }
+  catch { console.log("环境或依赖元数据缺证"); }
   const history = readLocal(local, ["gate"], "history.jsonl");
   const { rows, bad, retries } = parseGate(history ?? "", opts.now);
   console.log(`gate 最近 ${opts.last} 次实跑；比较分界 ${new Date(split).toISOString()}；坏行 ${bad}`);

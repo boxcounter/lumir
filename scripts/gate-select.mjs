@@ -26,7 +26,7 @@ export const GATE_INPUTS = {
     "scripts/gate.sh",
   ],
   "visual-fingerprint-tests": [
-    "scripts/acceptance/", "scripts/infra-health-retry.mjs", "tests/unit/",
+    "scripts/acceptance/", "scripts/infra-health-retry.mjs", "scripts/infra-health-log.mjs", "tests/unit/",
     "scripts/visual/visual-fingerprint.mjs",
     "scripts/visual/visual-fingerprint.test.mjs",
     "scripts/visual/run.sh",

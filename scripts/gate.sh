@@ -39,31 +39,11 @@ skip=0
 # 沿用计入 PASS，但在 GATE RESULT 里单列。
 reused=0
 
-# 持久门禁记录路径：落在主仓根 .local/gate/history.jsonl（所有 worktree 共用）。
-gate_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || gate_common="$PWD/.git"
-gate_main_root=$(dirname "$gate_common")
-gate_history_file="${gate_main_root}/.local/gate/history.jsonl"
 gate_head_commit=$(git rev-parse --short=8 HEAD 2>/dev/null || echo "unknown")
 
 record_history() {
-  local item="$1" result="$2" secs="$3" is_reused="${4:-false}"
-  node -e '
-    const fs = require("node:fs");
-    const path = require("node:path");
-    const [file, tier, item, result, secs, commit, reused] = process.argv.slice(1);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const row = {
-      ts: new Date().toISOString(),
-      tier,
-      item,
-      result,
-      secs: Number(secs),
-      commit,
-      reused: reused === "true",
-    };
-    fs.appendFileSync(file, JSON.stringify(row) + "\n");
-  ' "$gate_history_file" "$tier" "$item" "$result" "$secs" "$gate_head_commit" "$is_reused" 2>/dev/null \
-    || echo "INFO gate history 写入失败（不影响判定）：$gate_history_file"
+  node scripts/infra-health-log.mjs "$tier" "$1" "$2" "$3" "$gate_head_commit" "${4:-false}" \
+    || echo "INFO gate history 写入失败（不影响判定）"
 }
 
 run_gate() {

@@ -149,7 +149,14 @@ test("隔离仓库重跑只记事件，无正文；回收排除待审桶，CLI �
   assert.equal(retention(local, Date.now() + 31 * 86400000).length, 1);
   mkdirSync(join(cwd, "scripts/acceptance/scenarios"), { recursive: true });
   writeFileSync(join(cwd, "scripts/gate.sh"), "run_gate cargo-fmt true");
+  mkdirSync(join(cwd, ".github/workflows"), { recursive: true });
+  writeFileSync(join(cwd, ".github/workflows/visual.yml"), "node-version: 22");
+  for (const file of ["package.json", "pnpm-lock.yaml"]) writeFileSync(join(cwd, file), "");
+  git("add", "package.json", "pnpm-lock.yaml");
   const output = execFileSync(process.execPath, [join(import.meta.dirname, "infra-health.mjs")], { cwd, encoding: "utf8" });
+  assert.match(output, /CI Node 22/);
+  assert.match(output, /依赖缺证：src-tauri/);
+  assert.match(output, /package.json：近七天与工作区变化/);
   assert.match(output, /上次结论：verified/);
   assert.match(output, /缺证（无记录）： cargo-fmt/);
   assert.equal(readFileSync(history, "utf8"), text);
